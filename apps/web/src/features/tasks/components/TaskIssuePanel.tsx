@@ -132,8 +132,8 @@ export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, is
               isAdmin={isAdmin}
               canApprove={isAdmin || (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id}
               currentEmpId={user?.emp_id}
-              members={[]}
-              comments={[]}
+              currentUserName={user?.name}
+              currentUserAvatar={(user as { profile_picture?: string | null } | null)?.profile_picture ?? null}
               canEditDates={isAdmin}
               onClose={onClose}
               onEdit={isAdmin ? onEdit : undefined}

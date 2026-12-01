@@ -6,6 +6,8 @@ describe('notificationPath', () => {
   it('opens the task itself', () => {
     assert.equal(notificationPath({ kind: 'task_assigned', entity_type: 'task', entity_id: 42 }), '/my-tasks?task=42');
     assert.equal(notificationPath({ kind: 'task_review_requested', entity_type: 'task', entity_id: 7 }), '/my-tasks?task=7');
+    assert.equal(notificationPath({ kind: 'task_comment_added', entity_type: 'task', entity_id: 19 }), '/my-tasks?task=19');
+    assert.equal(notificationPath({ kind: 'task_comment_mention', entity_type: 'task', entity_id: 19 }), '/my-tasks?task=19');
     assert.equal(notificationPath({ kind: 'task_assigned' }), '/my-tasks');
   });
 

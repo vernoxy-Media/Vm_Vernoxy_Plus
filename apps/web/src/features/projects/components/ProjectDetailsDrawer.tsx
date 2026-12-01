@@ -536,10 +536,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     setTasksSubTab('bugs');
   };
 
-  const issuePrefix = drawerTaskDetail ? `[${drawerTaskDetail.task_code}] ` : '';
-  const issueComments = drawerTaskDetail
-    ? discussions.filter((d) => d.message.startsWith(issuePrefix)).map((d) => ({ ...d, message: d.message.slice(issuePrefix.length) }))
-    : [];
   const issueSprintId = drawerTaskDetail ? tasks.find((t) => t.task_id === drawerTaskDetail.task_id)?.sprint_id : null;
   const issueSprintName = sprints.find((x) => x.sprint_id === issueSprintId)?.sprint_name ?? null;
 
@@ -723,7 +719,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                         currentEmpId={user?.emp_id}
                         canManage={isManagerOrAdmin}
                         members={mentionable.length ? mentionable : project.members || []}
-                        comments={issueComments}
                         currentUserName={user?.name}
                         currentUserAvatar={(user as { profile_picture?: string | null } | null)?.profile_picture ?? null}
                         onClose={() => setSelectedDrawerTaskId(null)}
@@ -735,11 +730,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                         onChangeDate={changeDate}
                         onMoveStage={moveStageStrict}
                         onTrackWorkSession={trackSessionStrict}
-                        onUploadFile={(file) => uploadDiscussionFile(projectId, file)}
-                        onComment={async (message, taggedIds, files) => {
-                          await createProjectDiscussion(projectId, `${issuePrefix}${message}`, files, taggedIds);
-                          setDiscussions(await fetchProjectDiscussions(projectId));
-                        }}
                       />
                     ) : (
                       /* Otherwise, show INDIVIDUAL LOGS list view (Image 3) */

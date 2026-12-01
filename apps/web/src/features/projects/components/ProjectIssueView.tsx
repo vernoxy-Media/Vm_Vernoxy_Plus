@@ -23,7 +23,23 @@ import type { TaskStage } from '@/features/tasks/types';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { useContainerWidth } from '@/shared/ui/useContainerWidth';
 import { DUE_TONE_CLASS, dueLabel, dueStatus, isPastDate } from '@/shared/utils/schedule.utils';
-import { ProjectComments } from './ProjectComments';
+import { useSocket } from '@/shared/socket/SocketContext';
+import {
+  createTaskComment,
+  deleteTaskComment,
+  fetchTaskComments,
+  fetchTaskMentionable,
+  toggleTaskCommentReaction,
+  updateTaskComment,
+  uploadTaskCommentFile,
+  type TaskComment,
+  type TaskMentionableEmployee,
+} from '@/features/tasks/api/task-comments.api';
+import {
+  SingleCommentItem,
+  TaskComments,
+} from '@/features/tasks/components/TaskComments';
+import { mergeTaskActivity } from '@/features/tasks/utils/task-activity';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
 /* ───────────────────────────── Jira vocabulary ───────────────────────────── */
@@ -126,9 +142,9 @@ export interface ProjectIssueViewProps {
   currentEmpId?: number;
   /** Admin or project manager: may add child issues. */
   canManage?: boolean;
-  members: ProjectMember[];
-  /** Comments written on this issue, already without the [KEY] prefix. */
-  comments: ProjectDiscussionItem[];
+  members?: ProjectMember[];
+  /** Legacy prop kept optional for backwards compatibility. */
+  comments?: ProjectDiscussionItem[];
   currentUserName?: string;
   currentUserAvatar?: string | null;
   onClose: () => void;
@@ -157,25 +173,36 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   canApprove,
   currentEmpId,
   canManage = false,
-  members,
-  comments,
+  members = [],
   currentUserName,
   currentUserAvatar,
   onClose,
   onEdit,
   onMoveStage,
   onTrackWorkSession,
-  onComment,
-  onUploadFile,
   onAddChild,
   onOpenIssue,
   projectDeadline,
   canEditDates = false,
   onChangeDate,
 }) => {
+  const { socket } = useSocket();
   const [box, boxWidth] = useContainerWidth<HTMLDivElement>();
   const twoColumns = boxWidth >= 760;
-  const [tab, setTab] = useState<'comments' | 'worklog' | 'history'>(onComment ? 'comments' : 'worklog');
+  const [tab, setTab] = useState<'all' | 'comments' | 'history' | 'worklog'>('comments');
+  const [taskComments, setTaskComments] = useState<TaskComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(true);
+  const [mentionablePeople, setMentionablePeople] = useState<TaskMentionableEmployee[]>(() =>
+    members.map((m) => ({
+      emp_id: m.employee_id,
+      name: m.name,
+      role_name:
+        (m as { role_name?: string | null; role?: string | null }).role_name ??
+        (m as { role?: string | null }).role ??
+        null,
+      profile_picture: m.profile_picture ?? null,
+    })),
+  );
   const [tick, setNow] = useState(Date.now());
   /* If this computer's clock runs behind the server's, a timer that "started in the future" would show no
      movement. Remember how far behind we are and add it, so the counter always moves from the moment it started. */
@@ -320,6 +347,83 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     return rows.sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp));
   }, [task, subs]);
   const history = useMemo(() => [...(task.history ?? [])].sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at)), [task.history]);
+
+  const loadComments = React.useCallback(async () => {
+    try {
+      const data = await fetchTaskComments(task.task_id);
+      setTaskComments(data);
+    } catch {
+      // keep existing state on transient error
+    } finally {
+      setCommentsLoading(false);
+    }
+  }, [task.task_id]);
+
+  useEffect(() => {
+    setCommentsLoading(true);
+    loadComments();
+    fetchTaskMentionable(task.task_id)
+      .then((list) => {
+        if (list.length > 0) setMentionablePeople(list);
+      })
+      .catch(() => {});
+  }, [task.task_id, loadComments]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onCommentSocket = (payload: { task_id?: number; taskId?: number }) => {
+      const tid = Number(payload?.task_id ?? payload?.taskId);
+      if (tid === task.task_id) {
+        loadComments();
+      }
+    };
+    socket.on('task:comment_added', onCommentSocket);
+    socket.on('task:comment_updated', onCommentSocket);
+    socket.on('task:comment_deleted', onCommentSocket);
+    return () => {
+      socket.off('task:comment_added', onCommentSocket);
+      socket.off('task:comment_updated', onCommentSocket);
+      socket.off('task:comment_deleted', onCommentSocket);
+    };
+  }, [socket, task.task_id, loadComments]);
+
+  const totalCommentCount = useMemo(
+    () => taskComments.reduce((sum, c) => sum + 1 + (c.replies?.length ?? 0), 0),
+    [taskComments],
+  );
+
+  const allActivity = useMemo(
+    () => mergeTaskActivity({ comments: taskComments, worklog, history }),
+    [taskComments, worklog, history],
+  );
+
+  const handleCreateComment = async (payload: {
+    body: string;
+    parent_comment_id?: number | null;
+    mentioned_emp_ids: number[];
+    attachment_ids: number[];
+  }) => {
+    await createTaskComment(task.task_id, payload);
+    await loadComments();
+  };
+
+  const handleUpdateComment = async (
+    commentId: number,
+    payload: { body: string; mentioned_emp_ids: number[]; attachment_ids?: number[] },
+  ) => {
+    await updateTaskComment(task.task_id, commentId, payload);
+    await loadComments();
+  };
+
+  const handleDeleteComment = async (commentId: number) => {
+    await deleteTaskComment(task.task_id, commentId);
+    await loadComments();
+  };
+
+  const handleToggleReaction = async (commentId: number, emoji: string) => {
+    await toggleTaskCommentReaction(task.task_id, commentId, emoji);
+    await loadComments();
+  };
 
   /* A compact set of buttons for one issue (the task, or a sub-task row) */
   const WorkButtons: React.FC<{ t: TaskDetailDto; big?: boolean }> = ({ t, big }) => {
@@ -578,8 +682,13 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           {/* Activity */}
           <section aria-label="Activity">
             <h3 className="mb-3 text-[16px] font-semibold text-[#172B4D]">Activity</h3>
-            <div role="tablist" aria-label="Activity" className="mb-4 flex gap-1.5">
-              {([['comments', 'Comments', comments.length], ['worklog', 'Work log', worklog.length], ['history', 'History', history.length]] as const).filter(([id]) => id !== 'comments' || Boolean(onComment)).map(([id, label, n]) => (
+            <div role="tablist" aria-label="Activity" className="mb-4 flex flex-wrap gap-1.5">
+              {([
+                ['all', 'All', allActivity.length],
+                ['comments', 'Comments', totalCommentCount],
+                ['history', 'History', history.length],
+                ['worklog', 'Work log', worklog.length],
+              ] as const).map(([id, label, n]) => (
                 <button
                   key={id}
                   type="button"
@@ -593,16 +702,137 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
               ))}
             </div>
 
-            {tab === 'comments' && onComment && (
-              <ProjectComments
-                heading={null}
-                comments={comments}
-                members={members}
-                currentUserId={currentEmpId}
+            {tab === 'all' && (
+              allActivity.length === 0 ? (
+                <p className="rounded-[3px] bg-[#F4F5F7] px-3 py-6 text-center text-[13px] text-[#5E6C84]">
+                  No activity recorded on this issue yet.
+                </p>
+              ) : (
+                <ul className="space-y-4">
+                  {allActivity.map((item) => {
+                    if (item.kind === 'comment') {
+                      return (
+                        <li key={item.id} className="space-y-3">
+                          <SingleCommentItem
+                            comment={item.comment}
+                            mentionable={mentionablePeople}
+                            currentEmpId={currentEmpId}
+                            isAdmin={isAdmin}
+                            onUpdateComment={handleUpdateComment}
+                            onDeleteComment={handleDeleteComment}
+                            onToggleReaction={handleToggleReaction}
+                            onUploadFile={uploadTaskCommentFile}
+                          />
+                          {item.comment.replies.length > 0 && (
+                            <div className="ml-10 space-y-3 border-l-2 border-[#DFE1E6] pl-4">
+                              {item.comment.replies.map((reply) => (
+                                <SingleCommentItem
+                                  key={reply.comment_id}
+                                  comment={reply}
+                                  isReply
+                                  mentionable={mentionablePeople}
+                                  currentEmpId={currentEmpId}
+                                  isAdmin={isAdmin}
+                                  onUpdateComment={handleUpdateComment}
+                                  onDeleteComment={handleDeleteComment}
+                                  onToggleReaction={handleToggleReaction}
+                                  onUploadFile={uploadTaskCommentFile}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    }
+                    if (item.kind === 'worklog') {
+                      const l = item.worklog;
+                      return (
+                        <li key={item.id} className="flex gap-3">
+                          <JiraAvatar name={l.employee_name} id={l.employee_id} size={32} />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[14px] leading-5 text-[#172B4D]">
+                              <b className="font-semibold">{l.employee_name}</b>{' '}
+                              <span className="text-[#42526E]">
+                                {(l.phase === 'qa' ? QA_ACTION : WORK_ACTION)[l.action] ?? l.action}
+                              </span>
+                              {l.phase === 'qa' && (
+                                <span className="ml-1.5 rounded-[3px] bg-[#FFE2BD] px-1 py-px text-[11px] font-bold uppercase text-[#974F0C]">
+                                  QA
+                                </span>
+                              )}
+                              {l.code && l.code !== task.task_code && (
+                                <span className="ml-1.5 rounded-[3px] bg-[#DFE1E6] px-1 py-px text-[11px] font-semibold text-[#42526E]">
+                                  {l.code}
+                                </span>
+                              )}
+                              {typeof l.duration_seconds === 'number' && l.duration_seconds > 0 && (
+                                <span className="ml-2 inline-flex items-center gap-1 rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1 py-px text-[12px] font-medium text-[color:var(--ac-dark,#0747A6)]">
+                                  <Clock className="h-3 w-3" />
+                                  {dur(l.duration_seconds)}
+                                </span>
+                              )}
+                            </p>
+                            {l.note && (
+                              <p className="mt-1 whitespace-pre-wrap text-[14px] text-[#172B4D]">
+                                {l.note}
+                              </p>
+                            )}
+                            <p className="mt-0.5 text-[12px] text-[#5E6C84]">
+                              {fmtDateTime(l.timestamp)}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    }
+                    const h = item.history;
+                    return (
+                      <li key={item.id} className="flex gap-3">
+                        <JiraAvatar name={h.actor_name ?? 'System'} id={h.actor_id ?? 0} size={32} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[14px] leading-5 text-[#172B4D]">
+                            <b className="font-semibold">{h.actor_name ?? 'System'}</b>{' '}
+                            <span className="text-[#42526E]">
+                              {h.event_type.replace(/_/g, ' ')}
+                            </span>
+                          </p>
+                          {h.from_stage && h.to_stage && (
+                            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px]">
+                              <Lozenge stage={h.from_stage} />{' '}
+                              <span className="text-[#5E6C84]">→</span>{' '}
+                              <Lozenge stage={h.to_stage} />
+                            </p>
+                          )}
+                          {h.note && (
+                            <p className="mt-1 whitespace-pre-wrap text-[14px] text-[#172B4D]">
+                              {h.note}
+                            </p>
+                          )}
+                          <p className="mt-0.5 flex items-center gap-1 text-[12px] text-[#5E6C84]">
+                            <History className="h-3 w-3" />
+                            {fmtDateTime(h.created_at)}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            )}
+
+            {tab === 'comments' && (
+              <TaskComments
+                comments={taskComments}
+                mentionable={mentionablePeople}
+                currentEmpId={currentEmpId}
                 currentUserName={currentUserName}
                 currentUserAvatar={currentUserAvatar}
-                onSend={onComment}
-                onUploadFile={onUploadFile}
+                isAdmin={isAdmin}
+                loading={commentsLoading}
+                onCreateComment={handleCreateComment}
+                onUpdateComment={handleUpdateComment}
+                onDeleteComment={handleDeleteComment}
+                onToggleReaction={handleToggleReaction}
+                onUploadFile={uploadTaskCommentFile}
               />
             )}
 
