@@ -1,3 +1,4 @@
+import { TaskLabelEntity } from '../entities/task-label.entity';
 import {
   TaskEntity,
   TaskHistoryEntity,
@@ -49,6 +50,7 @@ export interface TaskBoardCard {
     email: string;
     avatar_url: string | null;
   }[];
+  labels?: TaskLabelEntity[];
 }
 
 export interface TaskBoardResult {
@@ -91,6 +93,7 @@ export interface TaskBoardFilters {
   stage?: TaskStage;
   source?: TaskSource;
   overdue_only?: boolean;
+  label?: string;
 }
 
 export interface CreateSubTaskRepoInput {

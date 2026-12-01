@@ -136,5 +136,12 @@ export interface ProjectTaskEntity {
     email: string;
     profile_picture?: string | null;
   }>;
+  labels?: Array<{
+    label_id: number;
+    project_id: number;
+    name: string;
+    color: string;
+    description: string | null;
+  }>;
   created_at: string;
 }

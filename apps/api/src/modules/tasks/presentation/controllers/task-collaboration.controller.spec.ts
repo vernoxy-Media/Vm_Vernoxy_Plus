@@ -40,6 +40,22 @@ describe('TaskCollaborationController socket privacy', () => {
       }),
     } as any;
 
+    const attachTaskLabel = {
+      execute: jest.fn().mockResolvedValue({
+        labels: [{ label_id: 3, project_id: projectId ?? 15, name: 'bugfix', color: '#DE350B', description: null }],
+        project_id: projectId ?? 15,
+        viewer_emp_ids: viewerEmpIds,
+      }),
+    } as any;
+
+    const detachTaskLabel = {
+      execute: jest.fn().mockResolvedValue({
+        labels: [],
+        project_id: projectId ?? 15,
+        viewer_emp_ids: viewerEmpIds,
+      }),
+    } as any;
+
     const controller = new TaskCollaborationController(
       accessPolicy,
       eventsService,
@@ -48,6 +64,9 @@ describe('TaskCollaborationController socket privacy', () => {
       createComment,
       {} as any,
       {} as any,
+      {} as any,
+      attachTaskLabel,
+      detachTaskLabel,
       {} as any,
     );
 
@@ -87,6 +106,37 @@ describe('TaskCollaborationController socket privacy', () => {
       task_id: 10,
       comment_id: 77,
       project_id: null,
+    });
+  });
+
+  it('emits only { task_id, project_id } on task:labels_updated to project and viewer user rooms and never to tasks:board', async () => {
+    const { controller, eventsService } = setup(15, [1, 5]);
+
+    await controller.attachLabel(10, { label_id: 3 }, { user: { emp_id: 5 } } as any);
+
+    expect(eventsService.emitToBoard).not.toHaveBeenCalled();
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:labels_updated', {
+      task_id: 10,
+      project_id: 15,
+    });
+    expect(eventsService.emitToUsers).toHaveBeenCalledWith([1, 5], 'task:labels_updated', {
+      task_id: 10,
+      project_id: 15,
+    });
+
+    eventsService.emitToProject.mockClear();
+    eventsService.emitToUsers.mockClear();
+
+    await controller.detachLabel(10, 3, { user: { emp_id: 5 } } as any);
+
+    expect(eventsService.emitToBoard).not.toHaveBeenCalled();
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:labels_updated', {
+      task_id: 10,
+      project_id: 15,
+    });
+    expect(eventsService.emitToUsers).toHaveBeenCalledWith([1, 5], 'task:labels_updated', {
+      task_id: 10,
+      project_id: 15,
     });
   });
 });

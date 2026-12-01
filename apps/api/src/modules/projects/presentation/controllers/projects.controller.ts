@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Query,
   Body,
@@ -54,7 +55,19 @@ import {
 
 import { EventsService } from '../../../websockets/public-api';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
-import { AddSubTaskUseCase, CreateTaskUseCase, parseDueDate, validateDateRange } from '../../../tasks/public-api';
+import {
+  AddSubTaskUseCase,
+  CreateProjectLabelDto,
+  CreateProjectLabelUseCase,
+  CreateTaskUseCase,
+  DeleteProjectLabelUseCase,
+  ListProjectLabelsUseCase,
+  TaskLabelDto,
+  UpdateProjectLabelDto,
+  UpdateProjectLabelUseCase,
+  parseDueDate,
+  validateDateRange,
+} from '../../../tasks/public-api';
 import { CreateSubTaskDto } from '../../../tasks/presentation/dto/task.dto';
 import { mapTaskErrorToHttp } from '../../../tasks/presentation/tasks-error.mapper';
 import { ProjectFinancialsService } from '../../application/services/project-financials.service';
@@ -113,6 +126,10 @@ export class ProjectsController {
     private readonly financials: ProjectFinancialsService,
     private readonly createTaskUseCase: CreateTaskUseCase,
     private readonly addSubTaskUseCase: AddSubTaskUseCase,
+    private readonly listProjectLabelsUseCase: ListProjectLabelsUseCase,
+    private readonly createProjectLabelUseCase: CreateProjectLabelUseCase,
+    private readonly updateProjectLabelUseCase: UpdateProjectLabelUseCase,
+    private readonly deleteProjectLabelUseCase: DeleteProjectLabelUseCase,
   ) {}
 
   private readonly logger = new Logger(ProjectsController.name);
@@ -513,6 +530,90 @@ export class ProjectsController {
   async getMentionable(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     await this.access.assertMember(id, req.user!.emp_id);
     return this.access.mentionable(id);
+  }
+
+  @Get(':id/labels')
+  @ApiOperation({ summary: 'List active labels in a project' })
+  @ApiResponse({ status: 200, type: [TaskLabelDto] })
+  async getProjectLabels(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    try {
+      return await this.listProjectLabelsUseCase.execute(id);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/labels')
+  @ApiOperation({ summary: 'Create a project label (Admin or Project Manager)' })
+  @ApiResponse({ status: 201, type: TaskLabelDto })
+  async createProjectLabel(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreateProjectLabelDto,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      const label = await this.createProjectLabelUseCase.execute({
+        projectId: id,
+        name: dto.name,
+        color: dto.color,
+        description: dto.description,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:labels_updated', { project_id: id });
+      return label;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Patch(':id/labels/:labelId')
+  @ApiOperation({ summary: 'Update a project label (Admin or Project Manager)' })
+  @ApiResponse({ status: 200, type: TaskLabelDto })
+  async updateProjectLabel(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('labelId', ParseIntPipe) labelId: number,
+    @Body() dto: UpdateProjectLabelDto,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      const label = await this.updateProjectLabelUseCase.execute({
+        projectId: id,
+        labelId,
+        name: dto.name,
+        color: dto.color,
+        description: dto.description,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:labels_updated', { project_id: id });
+      return label;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Delete(':id/labels/:labelId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Soft-delete a project label and remove it from tasks (Admin or Project Manager)' })
+  async deleteProjectLabel(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('labelId', ParseIntPipe) labelId: number,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      await this.deleteProjectLabelUseCase.execute({
+        projectId: id,
+        labelId,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:labels_updated', { project_id: id });
+      return { deleted: true, label_id: labelId };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
   }
 
   @Get(':id/discussions')

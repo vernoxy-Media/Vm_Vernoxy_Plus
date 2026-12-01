@@ -1,3 +1,5 @@
+import { TaskLabelEntity } from './task-label.entity';
+
 export type TaskStage = 'assigned' | 'in_progress' | 'in_qa' | 'hold' | 'requested' | 'completed';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'critical';
 export type TaskSource = 'personal' | 'project' | 'quick';
@@ -84,6 +86,7 @@ export interface TaskEntity {
   created_by: number | null;
   created_by_name: string | null;
   assignees: TaskAssigneeEntity[];
+  labels?: TaskLabelEntity[];
 }
 
 export interface TaskHistoryEntity {

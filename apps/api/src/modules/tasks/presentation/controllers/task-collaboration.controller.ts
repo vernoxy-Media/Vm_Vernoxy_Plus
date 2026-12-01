@@ -21,6 +21,7 @@ import {
   JwtAuthGuard,
 } from '../../../auth/public-api';
 import { EventsService } from '../../../websockets/public-api';
+import { AttachTaskLabelUseCase, DetachTaskLabelUseCase, ListVisibleLabelNamesUseCase } from '../../application/use-cases/manage-task-labels.use-case';
 import { CreateTaskCommentUseCase } from '../../application/use-cases/create-task-comment.use-case';
 import { DeleteTaskCommentUseCase } from '../../application/use-cases/delete-task-comment.use-case';
 import { GetTaskCommentsUseCase } from '../../application/use-cases/get-task-comments.use-case';
@@ -34,6 +35,7 @@ import {
   ToggleCommentReactionDto,
   UpdateTaskCommentDto,
 } from '../dto/task-comment.dto';
+import { AttachTaskLabelDto, TaskLabelDto } from '../dto/task-label.dto';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -51,6 +53,9 @@ export class TaskCollaborationController {
     private readonly updateTaskCommentUseCase: UpdateTaskCommentUseCase,
     private readonly deleteTaskCommentUseCase: DeleteTaskCommentUseCase,
     private readonly toggleCommentReactionUseCase: ToggleCommentReactionUseCase,
+    private readonly attachTaskLabelUseCase: AttachTaskLabelUseCase,
+    private readonly detachTaskLabelUseCase: DetachTaskLabelUseCase,
+    private readonly listVisibleLabelNamesUseCase: ListVisibleLabelNamesUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -70,6 +75,83 @@ export class TaskCollaborationController {
     }
     if (viewerEmpIds.length > 0) {
       this.eventsService.emitToUsers(viewerEmpIds, event, payload);
+    }
+  }
+
+  private emitTaskLabelEvent(
+    taskId: number,
+    projectId: number,
+    viewerEmpIds: number[],
+  ): void {
+    const payload = {
+      task_id: taskId,
+      project_id: projectId,
+    };
+    this.eventsService.emitToProject(projectId, 'task:labels_updated', payload);
+    if (viewerEmpIds.length > 0) {
+      this.eventsService.emitToUsers(viewerEmpIds, 'task:labels_updated', payload);
+    }
+  }
+
+  @Get('labels/options')
+  @ApiOperation({ summary: 'List active label names visible to the signed-in user for cross-project filtering' })
+  @ApiResponse({ status: 200, type: [String] })
+  async getVisibleLabelOptions(@Req() req: Request) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      return await this.listVisibleLabelNamesUseCase.execute(empId, isAdmin);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/labels')
+  @ApiOperation({ summary: 'Attach a project label to a project task' })
+  @ApiResponse({ status: 201, type: [TaskLabelDto] })
+  async attachLabel(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: AttachTaskLabelDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const result = await this.attachTaskLabelUseCase.execute({
+        taskId,
+        labelId: dto.label_id,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.emitTaskLabelEvent(taskId, result.project_id, result.viewer_emp_ids);
+      return result.labels;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Delete(':id/labels/:labelId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Detach a project label from a project task' })
+  @ApiResponse({ status: 200, type: [TaskLabelDto] })
+  async detachLabel(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Param('labelId', ParseIntPipe) labelId: number,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const result = await this.detachTaskLabelUseCase.execute({
+        taskId,
+        labelId,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.emitTaskLabelEvent(taskId, result.project_id, result.viewer_emp_ids);
+      return result.labels;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
     }
   }
 

@@ -843,6 +843,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       where,
       include: {
         project_sprints: true,
+        task_label_assignments: {
+          where: { deleted_at: null, project_labels: { deleted_at: null } },
+          include: { project_labels: true },
+        },
         task_assignees: {
           where: { deleted_at: null },
           include: {
@@ -892,6 +896,16 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           profile_picture: emp.profile_picture,
         };
       }),
+      labels: ((t as any).task_label_assignments || [])
+        .filter((a: any) => a.project_labels && a.project_labels.deleted_at === null)
+        .map((a: any) => ({
+          label_id: a.project_labels.label_id,
+          project_id: a.project_labels.project_id,
+          name: a.project_labels.name,
+          color: a.project_labels.color,
+          description: a.project_labels.description ?? null,
+        }))
+        .sort((x: any, y: any) => x.name.localeCompare(y.name)),
       created_at: t.created_at.toISOString(),
     }));
   }

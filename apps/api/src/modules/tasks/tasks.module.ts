@@ -9,16 +9,29 @@ import { ApproverResolverPort } from './domain/ports/approver-resolver.port';
 import { TaskClockPort } from './domain/ports/clock.port';
 import { EmployeeDirectoryPort } from './domain/ports/employee-directory.port';
 import { TaskCommentRepositoryPort } from './domain/ports/task-comment.repository.port';
+import { TaskLabelRepositoryPort } from './domain/ports/task-label.repository.port';
 import { TaskRepositoryPort } from './domain/ports/task.repository.port';
 import { TASK_TOKENS } from './domain/ports/tokens';
 import { ApproverResolverAdapter } from './infrastructure/adapters/approver-resolver.adapter';
 import { EmployeeDirectoryAdapter } from './infrastructure/adapters/employee-directory.adapter';
 import { TaskSystemClock } from './infrastructure/adapters/system-clock.adapter';
 import { PrismaTaskCommentRepository } from './infrastructure/repositories/prisma-task-comment.repository';
+import { PrismaTaskLabelRepository } from './infrastructure/repositories/prisma-task-label.repository';
 import { PrismaTaskRepository } from './infrastructure/repositories/prisma-task.repository';
 import { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
 import { CreateTaskCommentUseCase } from './application/use-cases/create-task-comment.use-case';
 import { DeleteTaskCommentUseCase } from './application/use-cases/delete-task-comment.use-case';
+import {
+  CreateProjectLabelUseCase,
+  DeleteProjectLabelUseCase,
+  ListProjectLabelsUseCase,
+  UpdateProjectLabelUseCase,
+} from './application/use-cases/manage-project-labels.use-case';
+import {
+  AttachTaskLabelUseCase,
+  DetachTaskLabelUseCase,
+  ListVisibleLabelNamesUseCase,
+} from './application/use-cases/manage-task-labels.use-case';
 import { AddSubTaskUseCase } from './application/use-cases/add-sub-task.use-case';
 import { GetAdminBoardUseCase } from './application/use-cases/get-admin-board.use-case';
 import { GetAdminSummaryUseCase } from './application/use-cases/get-admin-summary.use-case';
@@ -64,6 +77,10 @@ import { TaskAdminGuard } from './presentation/guards/task-admin.guard';
     {
       provide: TASK_TOKENS.TaskCommentRepository,
       useClass: PrismaTaskCommentRepository,
+    },
+    {
+      provide: TASK_TOKENS.TaskLabelRepository,
+      useClass: PrismaTaskLabelRepository,
     },
     {
       provide: CreateTaskUseCase,
@@ -234,12 +251,60 @@ import { TaskAdminGuard } from './presentation/guards/task-admin.guard';
       ) => new ToggleCommentReactionUseCase(getDetail, repo, audience),
       inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository, TaskAudienceService],
     },
+    {
+      provide: ListProjectLabelsUseCase,
+      useFactory: (repo: TaskLabelRepositoryPort) => new ListProjectLabelsUseCase(repo),
+      inject: [TASK_TOKENS.TaskLabelRepository],
+    },
+    {
+      provide: CreateProjectLabelUseCase,
+      useFactory: (repo: TaskLabelRepositoryPort) => new CreateProjectLabelUseCase(repo),
+      inject: [TASK_TOKENS.TaskLabelRepository],
+    },
+    {
+      provide: UpdateProjectLabelUseCase,
+      useFactory: (repo: TaskLabelRepositoryPort) => new UpdateProjectLabelUseCase(repo),
+      inject: [TASK_TOKENS.TaskLabelRepository],
+    },
+    {
+      provide: DeleteProjectLabelUseCase,
+      useFactory: (repo: TaskLabelRepositoryPort) => new DeleteProjectLabelUseCase(repo),
+      inject: [TASK_TOKENS.TaskLabelRepository],
+    },
+    {
+      provide: AttachTaskLabelUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskLabelRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new AttachTaskLabelUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskLabelRepository, TaskAudienceService],
+    },
+    {
+      provide: DetachTaskLabelUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskLabelRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new DetachTaskLabelUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskLabelRepository, TaskAudienceService],
+    },
+    {
+      provide: ListVisibleLabelNamesUseCase,
+      useFactory: (repo: TaskLabelRepositoryPort) => new ListVisibleLabelNamesUseCase(repo),
+      inject: [TASK_TOKENS.TaskLabelRepository],
+    },
   ],
   exports: [
     TASK_TOKENS.TaskRepository,
     TASK_TOKENS.TaskCommentRepository,
+    TASK_TOKENS.TaskLabelRepository,
     CreateTaskUseCase,
     AddSubTaskUseCase,
+    ListProjectLabelsUseCase,
+    CreateProjectLabelUseCase,
+    UpdateProjectLabelUseCase,
+    DeleteProjectLabelUseCase,
   ],
 })
 export class TasksModule {}

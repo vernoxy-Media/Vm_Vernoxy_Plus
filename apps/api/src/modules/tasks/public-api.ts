@@ -2,6 +2,25 @@ export { TasksModule } from './tasks.module';
 export { TASK_TOKENS } from './domain/ports/tokens';
 export { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
 export { AddSubTaskUseCase } from './application/use-cases/add-sub-task.use-case';
+export {
+  CreateProjectLabelDto,
+  UpdateProjectLabelDto,
+  TaskLabelDto,
+} from './presentation/dto/task-label.dto';
+export {
+  ListProjectLabelsUseCase,
+  CreateProjectLabelUseCase,
+  UpdateProjectLabelUseCase,
+  DeleteProjectLabelUseCase,
+} from './application/use-cases/manage-project-labels.use-case';
+export type { TaskLabelEntity } from './domain/entities/task-label.entity';
+export { canEditIssueCollaborationFields } from './domain/services/issue-collaboration-policy';
+export type { IssueCollaborationContext } from './domain/services/issue-collaboration-policy';
+export {
+  TaskLabelNotFoundError,
+  TaskLabelValidationError,
+  TaskLabelConflictError,
+} from './domain/errors/task.errors';
 export type { CreateTaskCommand } from './application/use-cases/create-task.use-case';
 export type {
   TaskEntity,

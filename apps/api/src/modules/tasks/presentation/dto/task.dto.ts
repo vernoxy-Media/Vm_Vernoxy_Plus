@@ -17,6 +17,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { TaskPriority, TaskSource, TaskStage } from '../../domain/entities/task.entity';
+import { TaskLabelDto } from './task-label.dto';
 
 export class TaskWorkLogItemDto {
   @ApiProperty({ type: String, example: 'log_12345' })
@@ -166,6 +167,9 @@ export class TaskBoardCardDto {
 
   @ApiProperty({ type: [TaskAssigneeSummaryDto] })
   assignees!: TaskAssigneeSummaryDto[];
+
+  @ApiPropertyOptional({ type: () => [TaskLabelDto] })
+  labels?: TaskLabelDto[];
 }
 
 export class TaskBoardColumnsDto {
@@ -403,6 +407,9 @@ export class TaskDetailDto {
 
   @ApiProperty({ type: [TaskHistoryItemDto] })
   history!: TaskHistoryItemDto[];
+
+  @ApiPropertyOptional({ type: () => [TaskLabelDto] })
+  labels?: TaskLabelDto[];
 }
 
 export class CreateSubTaskDto {
@@ -670,6 +677,12 @@ export class TaskBoardQueryDto {
   @Type(() => Boolean)
   @IsBoolean()
   overdue_only?: boolean;
+
+  @ApiPropertyOptional({ type: String, description: 'Filter by active label name across projects' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  label?: string;
 }
 
 export class PendingReviewCountDto {

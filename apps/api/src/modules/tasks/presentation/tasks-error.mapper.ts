@@ -12,22 +12,30 @@ import {
   TaskCommentNotFoundError,
   TaskCommentValidationError,
   TaskCompletedLockedError,
+  TaskLabelConflictError,
+  TaskLabelNotFoundError,
+  TaskLabelValidationError,
   TaskNotFoundError,
   TaskPermissionDeniedError,
 } from '../domain/errors/task.errors';
 
 export function mapTaskErrorToHttp(err: unknown): HttpException {
-  if (err instanceof TaskNotFoundError || err instanceof TaskCommentNotFoundError) {
+  if (
+    err instanceof TaskNotFoundError ||
+    err instanceof TaskCommentNotFoundError ||
+    err instanceof TaskLabelNotFoundError
+  ) {
     return new NotFoundException(err.message);
   }
   if (
     err instanceof InvalidStageTransitionError ||
     err instanceof AssigneeValidationError ||
-    err instanceof TaskCommentValidationError
+    err instanceof TaskCommentValidationError ||
+    err instanceof TaskLabelValidationError
   ) {
     return new BadRequestException(err.message);
   }
-  if (err instanceof TaskCompletedLockedError) {
+  if (err instanceof TaskCompletedLockedError || err instanceof TaskLabelConflictError) {
     return new ConflictException(err.message);
   }
   if (err instanceof TaskPermissionDeniedError) {

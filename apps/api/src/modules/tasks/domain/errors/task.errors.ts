@@ -53,3 +53,24 @@ export class TaskCommentValidationError extends TaskDomainError {
     this.name = 'TaskCommentValidationError';
   }
 }
+
+export class TaskLabelNotFoundError extends TaskDomainError {
+  constructor(labelId: number) {
+    super(`Label #${labelId} not found`, 'TASK_LABEL_NOT_FOUND');
+    this.name = 'TaskLabelNotFoundError';
+  }
+}
+
+export class TaskLabelValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_LABEL_VALIDATION_ERROR');
+    this.name = 'TaskLabelValidationError';
+  }
+}
+
+export class TaskLabelConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_LABEL_CONFLICT');
+    this.name = 'TaskLabelConflictError';
+  }
+}

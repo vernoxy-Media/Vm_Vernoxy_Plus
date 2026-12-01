@@ -1291,6 +1291,18 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       whereClause += ` AND t.stage <> 'completed' AND t.due_date IS NOT NULL AND t.due_date < CURRENT_DATE`;
     }
 
+    if (filters?.label) {
+      whereClause += ` AND EXISTS (
+        SELECT 1
+        FROM task_label_assignments tla_f
+        JOIN project_labels pl_f ON pl_f.label_id = tla_f.label_id AND pl_f.deleted_at IS NULL
+        WHERE tla_f.task_id = t.task_id
+          AND tla_f.deleted_at IS NULL
+          AND LOWER(pl_f.name) = LOWER($${pIdx++})
+      )`;
+      params.push(filters.label.trim());
+    }
+
     const sql = `
       SELECT
         t.task_id,
@@ -1359,7 +1371,24 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             WHERE ta.task_id = t.task_id AND ta.deleted_at IS NULL
           ),
           '[]'::json
-        ) AS assignees
+        ) AS assignees,
+        COALESCE(
+          (
+            SELECT JSON_AGG(
+              JSON_BUILD_OBJECT(
+                'label_id', pl.label_id,
+                'project_id', pl.project_id,
+                'name', pl.name,
+                'color', pl.color,
+                'description', pl.description
+              ) ORDER BY pl.name ASC, pl.label_id ASC
+            )
+            FROM task_label_assignments tla
+            JOIN project_labels pl ON pl.label_id = tla.label_id AND pl.deleted_at IS NULL
+            WHERE tla.task_id = t.task_id AND tla.deleted_at IS NULL
+          ),
+          '[]'::json
+        ) AS labels
       FROM tasks t
       LEFT JOIN tasks t_p ON t.parent_task_id = t_p.task_id AND t_p.deleted_at IS NULL
       LEFT JOIN projects proj ON proj.project_id = COALESCE(t.project_id, t_p.project_id) AND proj.deleted_at IS NULL
@@ -1411,6 +1440,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         email: a.email,
         avatar_url: this.signPhotoUrl(a.profile_picture_url),
       })),
+      labels: Array.isArray(r.labels) ? r.labels : [],
     }));
   }
 
@@ -1525,6 +1555,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             employees_task_assignees_employee_idToemployees: true,
           },
         },
+        task_label_assignments: {
+          where: { deleted_at: null, project_labels: { deleted_at: null } },
+          include: { project_labels: true },
+        },
       },
     });
 
@@ -1547,6 +1581,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             include: {
               employees_task_assignees_employee_idToemployees: true,
             },
+          },
+          task_label_assignments: {
+            where: { deleted_at: null, project_labels: { deleted_at: null } },
+            include: { project_labels: true },
           },
         },
       });
@@ -1599,6 +1637,16 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             a.employees_task_assignees_employee_idToemployees?.profile_picture,
           ),
         })),
+        labels: (cr.task_label_assignments || [])
+          .filter((a: any) => a.project_labels && a.project_labels.deleted_at === null)
+          .map((a: any) => ({
+            label_id: a.project_labels.label_id,
+            project_id: a.project_labels.project_id,
+            name: a.project_labels.name,
+            color: a.project_labels.color,
+            description: a.project_labels.description ?? null,
+          }))
+          .sort((x: any, y: any) => x.name.localeCompare(y.name)),
       }));
     }
 
@@ -1689,6 +1737,16 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           a.employees_task_assignees_employee_idToemployees?.profile_picture,
         ),
       })),
+      labels: (row.task_label_assignments || [])
+        .filter((a: any) => a.project_labels && a.project_labels.deleted_at === null)
+        .map((a: any) => ({
+          label_id: a.project_labels.label_id,
+          project_id: a.project_labels.project_id,
+          name: a.project_labels.name,
+          color: a.project_labels.color,
+          description: a.project_labels.description ?? null,
+        }))
+        .sort((x: any, y: any) => x.name.localeCompare(y.name)),
     };
   }
 
