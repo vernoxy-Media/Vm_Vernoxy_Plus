@@ -4,15 +4,25 @@ services:
   - type: web
     name: vernoxy-pulse-api-qa
     runtime: node
-    plan: starter            # the free plan sleeps after 15 min, which breaks sockets and background jobs
+    # Free plan: all free services in the workspace share 750 instance-hours a month, and a service
+    # sleeps after 15 min without traffic. Keep-warm (apps/api/src/health/keep-warm.service.ts) keeps
+    # this one awake only during working hours (~324 h/month), leaving the rest for the other service.
+    # On a paid plan ("starter") nothing sleeps: set KEEP_WARM=false there.
+    plan: free
     region: singapore
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @vernoxy-pulse/api exec prisma generate && pnpm --filter @vernoxy-pulse/api build
     startCommand: pnpm --filter @vernoxy-pulse/api start:prod
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /api/v1/health/live
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
         value: 22
+      - key: KEEP_WARM_HOURS           # stay awake in this window; outside it the service sleeps
+        value: "09:00-21:00"
+      - key: KEEP_WARM_DAYS            # 1 = Monday … 7 = Sunday
+        value: "1-6"
+      - key: KEEP_WARM_TZ
+        value: Asia/Kolkata
       - key: NODE_ENV
         value: production
       - key: ALLOW_DATA_FLUSH          # QA only: shows the "Reset data" tool for Admins. Never set on production.

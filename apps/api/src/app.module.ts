@@ -5,6 +5,7 @@ import { PrismaModule } from './core/prisma/prisma.module';
 import { PrismaService } from './core/prisma/prisma.service';
 import { AppLogger } from './core/logging/logger.service';
 import { HealthController } from './health/health.controller';
+import { KeepWarmService } from './health/keep-warm.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { OrganizationModule } from './modules/organization/organization.module';
 import { StorageModule } from './modules/storage/public-api';
@@ -76,6 +77,7 @@ import { HomeDashboardModule } from './modules/home-dashboard/public-api';
   controllers: [HealthController],
   providers: [
     PrismaService,
+    KeepWarmService,
     AppLogger,
     {
       provide: APP_GUARD,
