@@ -498,6 +498,12 @@ model employees {
   task_comments_task_comments_created_byToemployees                                          task_comments[]                   @relation("task_comments_created_byToemployees")
   task_comments_task_comments_deleted_byToemployees                                          task_comments[]                   @relation("task_comments_deleted_byToemployees")
   task_comments_task_comments_updated_byToemployees                                          task_comments[]                   @relation("task_comments_updated_byToemployees")
+  project_labels_project_labels_created_byToemployees                                        project_labels[]                  @relation("project_labels_created_byToemployees")
+  project_labels_project_labels_deleted_byToemployees                                        project_labels[]                  @relation("project_labels_deleted_byToemployees")
+  project_labels_project_labels_updated_byToemployees                                        project_labels[]                  @relation("project_labels_updated_byToemployees")
+  task_label_assignments_task_label_assignments_created_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_created_byToemployees")
+  task_label_assignments_task_label_assignments_deleted_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_deleted_byToemployees")
+  task_label_assignments_task_label_assignments_updated_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_updated_byToemployees")
   tasks_tasks_completed_byToemployees                                                        tasks[]                           @relation("tasks_completed_byToemployees")
   tasks_tasks_created_byToemployees                                                          tasks[]                           @relation("tasks_created_byToemployees")
   tasks_tasks_deleted_byToemployees                                                          tasks[]                           @relation("tasks_deleted_byToemployees")
@@ -1082,6 +1088,7 @@ model tasks {
   project_bugs                                project_bugs[]
   task_assignees                              task_assignees[]
   task_comments                               task_comments[]
+  task_label_assignments                      task_label_assignments[]
   employees_tasks_completed_byToemployees     employees?        @relation("tasks_completed_byToemployees", fields: [completed_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_completed_by")
   employees_tasks_created_byToemployees       employees?        @relation("tasks_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_created_by")
   employees_tasks_deleted_byToemployees       employees?        @relation("tasks_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_deleted_by")
@@ -1353,6 +1360,7 @@ model projects {
   project_credentials                              project_credentials[]
   project_deployments                              project_deployments?
   project_discussions                              project_discussions[]
+  project_labels                                   project_labels[]
   project_members                                  project_members[]
   project_sprints                                  project_sprints[]
   employees_projects_created_byToemployees         employees?             @relation("projects_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_created_by")
@@ -3141,6 +3149,44 @@ model task_comments {
   other_task_comments                              task_comments[]          @relation("task_commentsTotask_comments")
   tasks                                            tasks                    @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_comments_task_id")
   employees_task_comments_updated_byToemployees    employees?               @relation("task_comments_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_comments_updated_by")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model project_labels {
+  label_id                                       Int                      @id(map: "pk_project_labels") @default(autoincrement())
+  project_id                                     Int
+  name                                           String                   @db.VarChar(40)
+  color                                          String                   @db.VarChar(24)
+  description                                    String?                  @db.VarChar(200)
+  created_at                                     DateTime                 @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                     Int?
+  updated_at                                     DateTime?                @db.Timestamptz(6)
+  updated_by                                     Int?
+  deleted_at                                     DateTime?                @db.Timestamptz(6)
+  deleted_by                                     Int?
+  employees_project_labels_created_byToemployees employees?               @relation("project_labels_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_labels_created_by")
+  employees_project_labels_deleted_byToemployees employees?               @relation("project_labels_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_labels_deleted_by")
+  projects                                       projects                 @relation(fields: [project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_labels_project_id")
+  employees_project_labels_updated_byToemployees employees?               @relation("project_labels_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_labels_updated_by")
+  task_label_assignments                         task_label_assignments[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_label_assignments {
+  assignment_id                                          Int            @id(map: "pk_task_label_assignments") @default(autoincrement())
+  task_id                                                Int
+  label_id                                               Int
+  created_at                                             DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                             Int?
+  updated_at                                             DateTime?      @db.Timestamptz(6)
+  updated_by                                             Int?
+  deleted_at                                             DateTime?      @db.Timestamptz(6)
+  deleted_by                                             Int?
+  employees_task_label_assignments_created_byToemployees employees?     @relation("task_label_assignments_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_label_assignments_created_by")
+  employees_task_label_assignments_deleted_byToemployees employees?     @relation("task_label_assignments_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_label_assignments_deleted_by")
+  project_labels                                         project_labels @relation(fields: [label_id], references: [label_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_label_assignments_label_id")
+  tasks                                                  tasks          @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_label_assignments_task_id")
+  employees_task_label_assignments_updated_byToemployees employees?     @relation("task_label_assignments_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_label_assignments_updated_by")
 }
 
 enum channel_type {
