@@ -1237,18 +1237,6 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           WHERE st_chk.parent_task_id = t.task_id AND ta_chk.employee_id = $${pIdx}
         ))
         OR (t.source = 'quick' AND t.created_by = $${pIdx})
-        -- Every main task of a project the person manages or is a member of (sub tasks stay with their assignees)
-        OR (t.parent_task_id IS NULL AND t.project_id IS NOT NULL AND EXISTS (
-          SELECT 1 FROM projects p_my
-          WHERE p_my.project_id = t.project_id
-            AND p_my.deleted_at IS NULL
-            AND (p_my.project_manager_id = $${pIdx} OR EXISTS (
-              SELECT 1 FROM project_members pm_my
-              WHERE pm_my.project_id = p_my.project_id
-                AND pm_my.employee_id = $${pIdx}
-                AND pm_my.deleted_at IS NULL
-            ))
-        ))
         OR (t.qa_assignee_id = $${pIdx} AND t.stage IN ('in_qa', 'requested', 'completed'))
         -- The tester also sees the task while it is still in development, to plan the testing.
         -- Only the main task: its sub tasks carry the same tester and would show it twice.
@@ -1481,18 +1469,6 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           WHERE st_chk.parent_task_id = t.task_id AND ta_chk.employee_id = $${pIdx}
         ))
         OR (t.source = 'quick' AND t.created_by = $${pIdx})
-        -- Every main task of a project the person manages or is a member of (sub tasks stay with their assignees)
-        OR (t.parent_task_id IS NULL AND t.project_id IS NOT NULL AND EXISTS (
-          SELECT 1 FROM projects p_my
-          WHERE p_my.project_id = t.project_id
-            AND p_my.deleted_at IS NULL
-            AND (p_my.project_manager_id = $${pIdx} OR EXISTS (
-              SELECT 1 FROM project_members pm_my
-              WHERE pm_my.project_id = p_my.project_id
-                AND pm_my.employee_id = $${pIdx}
-                AND pm_my.deleted_at IS NULL
-            ))
-        ))
         OR (t.qa_assignee_id = $${pIdx} AND t.stage IN ('in_qa', 'requested', 'completed'))
       )`;
       params.push(forEmpId);
