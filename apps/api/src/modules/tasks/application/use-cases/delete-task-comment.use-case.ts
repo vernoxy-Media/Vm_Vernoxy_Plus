@@ -41,16 +41,13 @@ export class DeleteTaskCommentUseCase {
     await this.commentRepo.softDeleteComment(commentId, actorEmpId, isAdmin);
 
     const projectId = task.project_id ?? null;
-    const viewerIds =
-      projectId == null
-        ? (await this.taskAudience.getTaskProjectAndViewers(taskId)).viewer_emp_ids
-        : [];
+    const { viewer_emp_ids } = await this.taskAudience.getTaskProjectAndViewers(taskId);
 
     return {
       comment_id: commentId,
       task_id: taskId,
       project_id: projectId,
-      viewer_emp_ids: viewerIds,
+      viewer_emp_ids,
     };
   }
 }

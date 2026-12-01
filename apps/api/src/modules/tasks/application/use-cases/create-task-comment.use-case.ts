@@ -116,15 +116,12 @@ export class CreateTaskCommentUseCase {
     }
 
     const projectId = task.project_id ?? null;
-    const viewerIds =
-      projectId == null
-        ? (await this.taskAudience.getTaskProjectAndViewers(command.taskId)).viewer_emp_ids
-        : [];
+    const { viewer_emp_ids } = await this.taskAudience.getTaskProjectAndViewers(command.taskId);
 
     return {
       comment,
       project_id: projectId,
-      viewer_emp_ids: viewerIds,
+      viewer_emp_ids,
     };
   }
 }

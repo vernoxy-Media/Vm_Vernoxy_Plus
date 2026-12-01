@@ -160,7 +160,7 @@ describe('TaskComments use cases', () => {
       comment_id: 1,
       task_id: 42,
       project_id: 7,
-      viewer_emp_ids: [],
+      viewer_emp_ids: [10, 11, 12],
     });
     expect(repo.softDeleteComment).toHaveBeenLastCalledWith(1, 12, false);
 
@@ -168,7 +168,7 @@ describe('TaskComments use cases', () => {
       comment_id: 1,
       task_id: 42,
       project_id: 7,
-      viewer_emp_ids: [],
+      viewer_emp_ids: [10, 11, 12],
     });
     expect(repo.softDeleteComment).toHaveBeenLastCalledWith(1, 99, true);
   });

@@ -54,16 +54,20 @@ describe('TaskCollaborationController socket privacy', () => {
     return { controller, eventsService };
   }
 
-  it('emits only { task_id, comment_id, project_id } to the project room on project tasks and never to tasks:board', async () => {
-    const { controller, eventsService } = setup(15, []);
+  it('emits only { task_id, comment_id, project_id } to both the project room and viewer user:<id> rooms on project tasks and never to tasks:board', async () => {
+    const { controller, eventsService } = setup(15, [1, 5]);
 
     await controller.createComment(10, { body: 'TOP SECRET SALARY OR CLIENT TEXT' } as any, {
       user: { emp_id: 5 },
     } as any);
 
     expect(eventsService.emitToBoard).not.toHaveBeenCalled();
-    expect(eventsService.emitToUsers).not.toHaveBeenCalled();
     expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:comment_added', {
+      task_id: 10,
+      comment_id: 77,
+      project_id: 15,
+    });
+    expect(eventsService.emitToUsers).toHaveBeenCalledWith([1, 5], 'task:comment_added', {
       task_id: 10,
       comment_id: 77,
       project_id: 15,

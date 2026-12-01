@@ -67,7 +67,6 @@ export class TaskCollaborationController {
     };
     if (projectId != null) {
       this.eventsService.emitToProject(projectId, event, payload);
-      return;
     }
     if (viewerEmpIds.length > 0) {
       this.eventsService.emitToUsers(viewerEmpIds, event, payload);
