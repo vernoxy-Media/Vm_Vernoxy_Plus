@@ -203,45 +203,61 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     if (!isOpen || !projectId || !socket) return;
     joinProject(projectId);
 
-    const handleTaskUpdated = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchSprintTasks(projectId).then(setTasks);
-      }
-    };
-    const handleSprintUpdated = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchProjectSprints(projectId).then(setSprints);
-      }
-    };
-    const handleDiscussionAdded = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchProjectDiscussions(projectId).then(setDiscussions);
-      }
-    };
-    const handleActivityLogged = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchProjectActivityLogs(projectId).then(setActivityLogs);
-      }
-    };
-    const handleBugUpdated = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchProjectBugs(projectId).then(setBugs);
-      }
+    const isForThisProject = (payload: any): boolean => {
+      const pid = payload?.project_id ?? payload?.projectId ?? payload?.updated?.project_id;
+      return pid == null || Number(pid) === projectId;
     };
 
-    socket.on('project:task_updated', handleTaskUpdated);
-    socket.on('project:sprint_updated', handleSprintUpdated);
-    socket.on('project:discussion_added', handleDiscussionAdded);
-    socket.on('project:activity_logged', handleActivityLogged);
-    socket.on('project:bug_updated', handleBugUpdated);
+    const handleTaskChange = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+    const handleSprintChange = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectSprints(projectId).then(setSprints).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+    const handleDiscussionAdded = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectDiscussions(projectId).then(setDiscussions).catch(() => {});
+    };
+    const handleBugChange = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectBugs(projectId).then(setBugs).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+    const handleProjectStatusChanged = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectDetail(projectId).then(setProject).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+
+    socket.on('task:created', handleTaskChange);
+    socket.on('task:updated', handleTaskChange);
+    socket.on('task:stage_changed', handleTaskChange);
+    socket.on('sprint:created', handleSprintChange);
+    socket.on('sprint:updated', handleSprintChange);
+    socket.on('discussion:new_message', handleDiscussionAdded);
+    socket.on('bug:created', handleBugChange);
+    socket.on('bug:updated', handleBugChange);
+    socket.on('bug:status_changed', handleBugChange);
+    socket.on('bug:comment_added', handleBugChange);
+    socket.on('project:status_changed', handleProjectStatusChanged);
 
     return () => {
       leaveProject(projectId);
-      socket.off('project:task_updated', handleTaskUpdated);
-      socket.off('project:sprint_updated', handleSprintUpdated);
-      socket.off('project:discussion_added', handleDiscussionAdded);
-      socket.off('project:activity_logged', handleActivityLogged);
-      socket.off('project:bug_updated', handleBugUpdated);
+      socket.off('task:created', handleTaskChange);
+      socket.off('task:updated', handleTaskChange);
+      socket.off('task:stage_changed', handleTaskChange);
+      socket.off('sprint:created', handleSprintChange);
+      socket.off('sprint:updated', handleSprintChange);
+      socket.off('discussion:new_message', handleDiscussionAdded);
+      socket.off('bug:created', handleBugChange);
+      socket.off('bug:updated', handleBugChange);
+      socket.off('bug:status_changed', handleBugChange);
+      socket.off('bug:comment_added', handleBugChange);
+      socket.off('project:status_changed', handleProjectStatusChanged);
     };
   }, [isOpen, projectId, socket, joinProject, leaveProject]);
 
