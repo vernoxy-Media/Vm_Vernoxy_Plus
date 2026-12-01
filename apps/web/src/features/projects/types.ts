@@ -189,6 +189,15 @@ export interface ProjectTaskItem {
   logged_seconds?: number;
   /** Seconds each employee worked on this task. */
   time_by_employee?: Array<{ employee_id: number; employee_name: string; seconds: number }>;
+  labels?: Array<{
+    label_id: number;
+    project_id: number;
+    name: string;
+    color: string;
+    description: string | null;
+    created_at?: string;
+    updated_at?: string;
+  }>;
   created_at: string;
 }
 

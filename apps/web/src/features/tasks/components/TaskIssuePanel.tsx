@@ -22,13 +22,14 @@ interface TaskIssuePanelProps {
   onMoveStage: (taskId: number, stage: TaskStage, note?: string, holdReason?: string) => void | Promise<void>;
   onTrackWorkSession: (taskId: number, action: 'start' | 'pause' | 'finish', note?: string) => void | Promise<void>;
   onChangeDate?: (taskId: number, field: 'start_date' | 'due_date', date: string | null) => Promise<void>;
+  onLabelsUpdated?: () => void;
 }
 
 /**
  * The task opened from My Tasks or Task Management: the same Jira issue view the projects use, in a side panel.
  * Description, child issues, work log, history and the Details and Time tracking panels are all there.
  */
-export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, isAdmin, heading, onClose, onEdit, onMoveStage, onTrackWorkSession, onChangeDate }) => {
+export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, isAdmin, heading, onClose, onEdit, onMoveStage, onTrackWorkSession, onChangeDate, onLabelsUpdated }) => {
   const { user } = useAuth();
 
   // Report a bug against this task (QA and anyone else working on a project task)
@@ -140,6 +141,7 @@ export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, is
               onMoveStage={onMoveStage}
               onTrackWorkSession={async (id, action, note) => { await onTrackWorkSession(id, action, note); }}
               onChangeDate={onChangeDate}
+              onLabelsUpdated={onLabelsUpdated}
             />
           ) : (
             <div className="flex h-64 items-center justify-center gap-2 text-[14px] text-[#5E6C84]">

@@ -39,6 +39,19 @@ import {
   SingleCommentItem,
   TaskComments,
 } from '@/features/tasks/components/TaskComments';
+import {
+  attachTaskLabel,
+  createProjectLabel,
+  detachTaskLabel,
+  fetchProjectLabels,
+  type TaskLabel,
+} from '@/features/tasks/api/task-labels.api';
+import { TaskLabelPicker } from '@/features/tasks/components/TaskLabels';
+import {
+  canEditTaskLabelsRole,
+  canManageProjectLabelsRole,
+  canShowTaskLabels,
+} from '@/features/tasks/utils/task-labels';
 import { mergeTaskActivity } from '@/features/tasks/utils/task-activity';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
@@ -163,6 +176,7 @@ export interface ProjectIssueViewProps {
   /** Who may change a due date in place (the admin). */
   canEditDates?: boolean;
   onChangeDate?: (taskId: number, field: 'start_date' | 'due_date', date: string | null) => Promise<void>;
+  onLabelsUpdated?: () => void;
 }
 
 export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
@@ -185,6 +199,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   projectDeadline,
   canEditDates = false,
   onChangeDate,
+  onLabelsUpdated,
 }) => {
   const { socket } = useSocket();
   const [box, boxWidth] = useContainerWidth<HTMLDivElement>();
@@ -192,6 +207,8 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [tab, setTab] = useState<'all' | 'comments' | 'history' | 'worklog'>('comments');
   const [taskComments, setTaskComments] = useState<TaskComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
+  const [taskLabels, setTaskLabels] = useState<TaskLabel[]>(() => ((task as TaskDetailDto & { labels?: TaskLabel[] }).labels ?? []));
+  const [projectLabels, setProjectLabels] = useState<TaskLabel[]>([]);
   const [mentionablePeople, setMentionablePeople] = useState<TaskMentionableEmployee[]>(() =>
     members.map((m) => ({
       emp_id: m.employee_id,
@@ -228,6 +245,19 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   /** The tester decides a task that is In QA; the admin or project manager may step in. */
   const canDecideQa = stage === 'in_qa' && (qa.qa_assignee_id === currentEmpId || canApprove);
   const isAssignee = task.assignees?.some((a) => a.employee_id === currentEmpId) || task.lead_employee_id === currentEmpId;
+  const canEditLabels = canEditTaskLabelsRole({
+    projectId: task.project_id,
+    isAdmin,
+    isProjectManager: canApprove || canManage,
+    currentEmpId,
+    assigneeIds: task.assignees?.map((a) => a.employee_id),
+    leadEmployeeId: task.lead_employee_id,
+    qaAssigneeId: qa.qa_assignee_id,
+  });
+  const canManageProjectLabels = canManageProjectLabelsRole({
+    isAdmin,
+    isProjectManager: canApprove || canManage,
+  });
   const mySub = task.has_sub_tasks || subs.length ? subs.find((s) => s.assignees.some((a) => a.employee_id === currentEmpId)) : null;
   /** The issue this user does the work on: their own sub-task, or the task itself when it has none. */
   const mine = mySub ?? (!task.has_sub_tasks && subs.length === 0 && isAssignee ? task : null);
@@ -359,6 +389,27 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     }
   }, [task.task_id]);
 
+  const loadProjectLabels = React.useCallback(async () => {
+    if (task.project_id == null) {
+      setProjectLabels([]);
+      return;
+    }
+    try {
+      const list = await fetchProjectLabels(task.project_id);
+      setProjectLabels(list);
+    } catch {
+      // keep existing state on transient error
+    }
+  }, [task.project_id]);
+
+  useEffect(() => {
+    setTaskLabels((task as TaskDetailDto & { labels?: TaskLabel[] }).labels ?? []);
+  }, [task.task_id, (task as TaskDetailDto & { labels?: TaskLabel[] }).labels]);
+
+  useEffect(() => {
+    loadProjectLabels();
+  }, [loadProjectLabels]);
+
   useEffect(() => {
     setCommentsLoading(true);
     loadComments();
@@ -377,15 +428,53 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         loadComments();
       }
     };
+    const onTaskLabelsSocket = (payload: { task_id?: number; project_id?: number }) => {
+      const tid = Number(payload?.task_id);
+      if (tid === task.task_id) {
+        onLabelsUpdated?.();
+      }
+    };
+    const onProjectLabelsSocket = (payload: { project_id?: number }) => {
+      if (task.project_id != null && Number(payload?.project_id) === task.project_id) {
+        loadProjectLabels();
+        onLabelsUpdated?.();
+      }
+    };
     socket.on('task:comment_added', onCommentSocket);
     socket.on('task:comment_updated', onCommentSocket);
     socket.on('task:comment_deleted', onCommentSocket);
+    socket.on('task:labels_updated', onTaskLabelsSocket);
+    socket.on('project:labels_updated', onProjectLabelsSocket);
     return () => {
       socket.off('task:comment_added', onCommentSocket);
       socket.off('task:comment_updated', onCommentSocket);
       socket.off('task:comment_deleted', onCommentSocket);
+      socket.off('task:labels_updated', onTaskLabelsSocket);
+      socket.off('project:labels_updated', onProjectLabelsSocket);
     };
-  }, [socket, task.task_id, loadComments]);
+  }, [socket, task.task_id, task.project_id, loadComments, loadProjectLabels, onLabelsUpdated]);
+
+  const handleAttachLabel = async (labelId: number) => {
+    const next = await attachTaskLabel(task.task_id, labelId);
+    setTaskLabels(next);
+    onLabelsUpdated?.();
+  };
+
+  const handleDetachLabel = async (labelId: number) => {
+    const next = await detachTaskLabel(task.task_id, labelId);
+    setTaskLabels(next);
+    onLabelsUpdated?.();
+  };
+
+  const handleCreateProjectLabel = async (payload: { name: string; color: string }) => {
+    if (task.project_id == null) {
+      throw new Error('Labels are only supported on project tasks');
+    }
+    const created = await createProjectLabel(task.project_id, payload);
+    setProjectLabels((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+    onLabelsUpdated?.();
+    return created;
+  };
 
   const totalCommentCount = useMemo(
     () =>
@@ -976,6 +1065,19 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
               </Row>
               <Row label="Priority"><PriorityBadge priority={task.priority as string} /></Row>
               <Row label="Type"><span>{task.other_task_type || task.task_type_label || 'Task'}</span></Row>
+              {canShowTaskLabels(task.project_id) && (
+                <Row label="Labels">
+                  <TaskLabelPicker
+                    labels={taskLabels}
+                    availableLabels={projectLabels}
+                    canEdit={canEditLabels}
+                    canManageLabels={canManageProjectLabels}
+                    onAttach={handleAttachLabel}
+                    onDetach={handleDetachLabel}
+                    onCreateProjectLabel={canManageProjectLabels ? handleCreateProjectLabel : undefined}
+                  />
+                </Row>
+              )}
               {sprintName !== undefined && <Row label="Sprint"><span className={sprintName ? '' : 'text-[#7A869A]'}>{sprintName || 'Backlog'}</span></Row>}
               <Row label="Start date">
                 <DueDateRow

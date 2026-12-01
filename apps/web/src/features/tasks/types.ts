@@ -14,7 +14,7 @@ import type {
 export type TaskStage = TaskBoardCardDtoStage;
 export type TaskPriority = TaskBoardCardDtoPriority;
 export type TaskSource = TaskBoardCardDtoSource;
-export type TaskBoardQueryDto = TasksControllerGetBoardParams;
+export type TaskBoardQueryDto = TasksControllerGetBoardParams & { label?: string };
 
 export type {
   TaskBoardResultDto,

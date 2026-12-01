@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { keepPreviousData } from '@tanstack/react-query';
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import { Bug, CheckSquare, LayoutGrid, Zap } from 'lucide-react';
 import {
   useMyTasksControllerGetBoard,
@@ -46,6 +46,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
   }, [initialTaskId]);
   const [isQuickTaskOpen, setIsQuickTaskOpen] = useState(false);
   const { socket } = useSocket();
+  const queryClient = useQueryClient();
 
 
   // A typed search waits for a pause, and the board that is already on screen stays (dimmed) while the new one loads
@@ -75,6 +76,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
   const handleRefresh = () => {
     refetchBoard();
     refetchSummary();
+    queryClient.invalidateQueries({ queryKey: ['task-label-options'] });
     if (selectedTaskId !== null) refetchDetail();
   };
 
@@ -85,19 +87,27 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
       refetchSummary();
       if (selectedTaskId !== null) refetchDetail();
     };
+    const handleLabelEvent = () => {
+      handleTaskEvent();
+      queryClient.invalidateQueries({ queryKey: ['task-label-options'] });
+    };
 
     socket.on('task:created', handleTaskEvent);
     socket.on('task:stage_changed', handleTaskEvent);
     socket.on('task:updated', handleTaskEvent);
     socket.on('task:assigned', handleTaskEvent);
+    socket.on('task:labels_updated', handleLabelEvent);
+    socket.on('project:labels_updated', handleLabelEvent);
 
     return () => {
       socket.off('task:created', handleTaskEvent);
       socket.off('task:stage_changed', handleTaskEvent);
       socket.off('task:updated', handleTaskEvent);
       socket.off('task:assigned', handleTaskEvent);
+      socket.off('task:labels_updated', handleLabelEvent);
+      socket.off('project:labels_updated', handleLabelEvent);
     };
-  }, [socket, selectedTaskId, refetchBoard, refetchSummary, refetchDetail]);
+  }, [socket, selectedTaskId, refetchBoard, refetchSummary, refetchDetail, queryClient]);
 
   const handleMoveStage = async (taskId: number, targetStage: TaskStage, note?: string, holdReason?: string) => {
     try {
@@ -221,6 +231,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
         }}
         onMoveStage={handleMoveStage}
         onTrackWorkSession={handleTrackWorkSession}
+        onLabelsUpdated={handleRefresh}
       />
 
       {/* Quick Task Modal */}

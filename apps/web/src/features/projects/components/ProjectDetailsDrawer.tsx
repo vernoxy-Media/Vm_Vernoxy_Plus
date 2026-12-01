@@ -53,6 +53,7 @@ import type {
   SprintItem,
 } from '../types';
 import type { TaskStage } from '../../tasks/types';
+import { fetchProjectLabels, type TaskLabel } from '../../tasks/api/task-labels.api';
 import { CreateSprintModal } from './CreateSprintModal';
 import { ProjectSprintBoard } from './ProjectSprintBoard';
 import { ProjectComments } from './ProjectComments';
@@ -117,6 +118,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [sprints, setSprints] = useState<SprintItem[]>([]);
   const [tasks, setTasks] = useState<ProjectTaskItem[]>([]);
   const [bugs, setBugs] = useState<ProjectBugItem[]>([]);
+  const [projectLabels, setProjectLabels] = useState<TaskLabel[]>([]);
   const [discussions, setDiscussions] = useState<ProjectDiscussionItem[]>([]);
   const [activityLogs, setActivityLogs] = useState<ProjectActivityLogItem[]>([]);
   const [employees, setEmployees] = useState<AssignableEmployee[]>([]);
@@ -163,7 +165,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     try {
       setIsLoading(true);
       setError(null);
-      const [pData, sData, tData, dData, aData, bData, empData, mentionData] = await Promise.all([
+      const [pData, sData, tData, dData, aData, bData, empData, mentionData, labelsData] = await Promise.all([
         fetchProjectDetail(projectId),
         fetchProjectSprints(projectId),
         fetchSprintTasks(projectId),
@@ -172,6 +174,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
         fetchProjectBugs(projectId),
         fetchAssignableEmployees(),
         fetchProjectMentionable(projectId),
+        fetchProjectLabels(projectId).catch(() => []),
       ]);
 
       setMentionable(
@@ -184,6 +187,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       setActivityLogs(aData);
       setBugs(bData);
       setEmployees(empData);
+      setProjectLabels(labelsData);
     } catch (err: any) {
       console.error('Failed to load project details:', err);
       setError('Could not load project details. Please try again.');
@@ -232,10 +236,22 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       fetchProjectDetail(projectId).then(setProject).catch(() => {});
       fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
     };
+    const handleProjectLabelsChanged = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {});
+      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+    };
+    const handleTaskLabelsUpdated = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
 
     socket.on('task:created', handleTaskChange);
     socket.on('task:updated', handleTaskChange);
     socket.on('task:stage_changed', handleTaskChange);
+    socket.on('task:labels_updated', handleTaskLabelsUpdated);
+    socket.on('project:labels_updated', handleProjectLabelsChanged);
     socket.on('sprint:created', handleSprintChange);
     socket.on('sprint:updated', handleSprintChange);
     socket.on('discussion:new_message', handleDiscussionAdded);
@@ -250,6 +266,8 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       socket.off('task:created', handleTaskChange);
       socket.off('task:updated', handleTaskChange);
       socket.off('task:stage_changed', handleTaskChange);
+      socket.off('task:labels_updated', handleTaskLabelsUpdated);
+      socket.off('project:labels_updated', handleProjectLabelsChanged);
       socket.off('sprint:created', handleSprintChange);
       socket.off('sprint:updated', handleSprintChange);
       socket.off('discussion:new_message', handleDiscussionAdded);
@@ -730,6 +748,11 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                         onChangeDate={changeDate}
                         onMoveStage={moveStageStrict}
                         onTrackWorkSession={trackSessionStrict}
+                        onLabelsUpdated={() => {
+                          if (!projectId) return;
+                          fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {});
+                          fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+                        }}
                       />
                     ) : (
                       /* Otherwise, show INDIVIDUAL LOGS list view (Image 3) */
@@ -751,9 +774,17 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                         {/* SUB-VIEW 1: Jira-style sprint board / backlog */}
                         {tasksSubTab === 'board' && (
                           <ProjectSprintBoard
+                            projectId={project.project_id}
                             tasks={tasks}
                             sprints={sprints}
                             members={project.members ?? []}
+                            projectLabels={projectLabels}
+                            canManageLabels={isManagerOrAdmin}
+                            onLabelsChanged={() => {
+                              if (!projectId) return;
+                              fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {});
+                              fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+                            }}
                             canManage={isManagerOrAdmin}
                             isAdmin={isAdmin}
                             canApprove={isManagerOrAdmin}

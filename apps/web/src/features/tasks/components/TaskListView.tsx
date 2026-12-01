@@ -28,6 +28,8 @@ import { HoldReasonModal } from './HoldReasonModal';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { STAGE_LOZENGE, STAGE_NAME } from '../utils/stage-labels';
 import { useTaskLabels } from '../hooks/use-task-labels';
+import type { TaskLabel } from '../api/task-labels.api';
+import { TaskLabelChips } from './TaskLabels';
 
 /** Moves the employee can make from the Stage dropdown (Task BFD 3.3). */
 const EMPLOYEE_MOVES: Partial<Record<TaskStage, TaskStage[]>> = {
@@ -226,6 +228,11 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                             </span>
                           )}
                         </div>
+                        {(task as { labels?: TaskLabel[] }).labels?.length ? (
+                          <div className="mt-1">
+                            <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={2} />
+                          </div>
+                        ) : null}
                         {task.stage === 'hold' && task.hold_reason && (
                           <div className="flex items-center gap-1 text-[11px] text-amber-700 mt-0.5">
                             <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />

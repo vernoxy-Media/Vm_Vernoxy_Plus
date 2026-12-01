@@ -31,11 +31,15 @@ import {
   Lock,
   Plus,
   Search,
+  Tag,
   X,
 } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
+import { ManageProjectLabelsModal, TaskLabelChips } from '@/features/tasks/components/TaskLabels';
+import { filterTasksByLabelId } from '@/features/tasks/utils/task-labels';
+import type { TaskLabel } from '@/features/tasks/api/task-labels.api';
 import type { TaskStage } from '@/features/tasks/types';
 import { DUE_TONE_CLASS, dueStatus } from '@/shared/utils/schedule.utils';
 import type { ProjectTaskItem, SprintItem } from '../types';
@@ -203,6 +207,11 @@ const BoardCard: React.FC<{
       }`}
     >
       <p className={`text-[14px] font-medium leading-5 ${JIRA.text}`}>{task.title}</p>
+      {task.labels && task.labels.length > 0 && (
+        <div className="mt-2">
+          <TaskLabelChips labels={task.labels} max={2} />
+        </div>
+      )}
       {(task.due_date || task.qa_assignee_name || task.review_note) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           <DueChip task={task} />
@@ -430,9 +439,13 @@ const CompleteSprintModal: React.FC<{
 /* ─────────────────────────────── Component ─────────────────────────────── */
 
 export interface ProjectSprintBoardProps {
+  projectId?: number;
   tasks: ProjectTaskItem[];
   sprints: SprintItem[];
   members: Array<{ employee_id: number; name: string }>;
+  projectLabels?: TaskLabel[];
+  canManageLabels?: boolean;
+  onLabelsChanged?: () => void;
   canManage: boolean;
   isAdmin: boolean;
   /** Approvers (the admin, or the project manager) approve or send back work that is In Review, and may pass QA. Defaults to isAdmin. */
@@ -458,8 +471,12 @@ export interface ProjectSprintBoardProps {
 }
 
 export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
+  projectId,
   tasks,
   sprints,
+  projectLabels = [],
+  canManageLabels,
+  onLabelsChanged,
   canManage,
   isAdmin,
   canApprove: canApproveProp,
@@ -482,6 +499,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const view = controlledView ?? ownView;
   const setView = onViewChange ?? setOwnView;
   const [search, setSearch] = useState('');
+  const [labelFilter, setLabelFilter] = useState<string>('all');
+  const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [allSubs, setAllSubs] = useState<Set<number>>(new Set());
@@ -504,16 +523,17 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return [...map.values()];
   }, [tasks]);
 
-  /** Tasks after the sprint / assignee / search filters. */
+  /** Tasks after the sprint / assignee / label / search filters. */
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tasks.filter((t) => {
+    const byCore = tasks.filter((t) => {
       if (sprintFilter !== 'all' && String(t.sprint_id) !== sprintFilter) return false;
       if (assigneeFilter !== 'all' && !t.assignees?.some((a) => String(a.emp_id) === assigneeFilter)) return false;
       if (q && !`${t.task_code ?? ''} ${t.title}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [tasks, sprintFilter, assigneeFilter, search]);
+    return filterTasksByLabelId(byCore, labelFilter);
+  }, [tasks, sprintFilter, assigneeFilter, labelFilter, search]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -528,7 +548,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return { topLevel: top, subsOf: subs };
   }, [visible]);
 
-  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || search !== '';
+  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || labelFilter !== 'all' || search !== '';
 
   const sprintInfo = useMemo(() => {
     if (!sprint) return null;
@@ -665,6 +685,11 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             <span className={`block truncate text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${JIRA.text}`}>{task.title}</span>
             <span className="block text-[11px] text-[#5E6C84] sm:hidden">{task.task_code}</span>
           </button>
+          {task.labels && task.labels.length > 0 && (
+            <div className="hidden lg:block">
+              <TaskLabelChips labels={task.labels} max={2} />
+            </div>
+          )}
           {depth === 0 && <span className="hidden md:block"><SubtaskCount subs={subs} /></span>}
           <span className="hidden md:block"><DueChip task={task} /></span>
           <span className={`hidden shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase tracking-[0.01em] sm:inline-block ${LOZENGE[task.stage ?? 'assigned'] ?? LOZENGE.assigned}`}>
@@ -848,8 +873,32 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               Only my issues
             </button>
           )}
+          {(projectLabels.length > 0 || labelFilter !== 'all') && (
+            <select
+              aria-label="Filter by label"
+              value={labelFilter}
+              onChange={(e) => setLabelFilter(e.target.value)}
+              className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-[14px] text-[#42526E] hover:border-slate-300 focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none"
+            >
+              <option value="all">All labels</option>
+              {projectLabels.map((l) => (
+                <option key={l.label_id} value={String(l.label_id)}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {(canManageLabels ?? canManage) && projectId != null && (
+            <button
+              type="button"
+              onClick={() => setLabelsModalOpen(true)}
+              className={BTN_SUBTLE}
+            >
+              <Tag className="h-3.5 w-3.5" /> Labels
+            </button>
+          )}
           {hasFilters && (
-            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setLabelFilter('all'); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
               Clear filters
             </button>
           )}
@@ -974,6 +1023,15 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           targets={moveTargets(sprint.sprint_id)}
           onClose={() => setCompleting(false)}
           onConfirm={(moveTo) => onCompleteSprint(sprint.sprint_id, moveTo)}
+        />
+      )}
+      {projectId != null && (
+        <ManageProjectLabelsModal
+          projectId={projectId}
+          labels={projectLabels}
+          isOpen={labelsModalOpen}
+          onClose={() => setLabelsModalOpen(false)}
+          onChanged={() => onLabelsChanged?.()}
         />
       )}
     </div>

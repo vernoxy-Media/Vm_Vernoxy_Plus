@@ -24,6 +24,8 @@ import { TaskBoardCardDto } from '@vernoxy-pulse/api-client';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import type { TaskPriority, TaskStage } from '../types';
+import type { TaskLabel } from '../api/task-labels.api';
+import { TaskLabelChips } from './TaskLabels';
 import { formatMinutesToHuman } from './DurationField';
 import { formatDisplayDate } from '@/shared/utils/date.utils';
 import { dueLabel, dueStatus, minutesOverEstimate } from '@/shared/utils/schedule.utils';
@@ -196,6 +198,12 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           <span className="line-clamp-2">{task.hold_reason}</span>
         </p>
       )}
+
+      {(task as { labels?: TaskLabel[] }).labels?.length ? (
+        <div className="mt-2">
+          <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={3} />
+        </div>
+      ) : null}
 
       {/* Issue type, key, priority and assignee */}
       <div className="mt-2.5 flex items-center justify-between gap-2">
