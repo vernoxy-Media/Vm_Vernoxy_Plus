@@ -32,6 +32,7 @@ export interface TaskCommentEntity {
   reactions: TaskCommentReactionSummary[];
   is_edited: boolean;
   edited_at: Date | null;
+  is_deleted?: boolean;
   created_at: Date;
   updated_at: Date | null;
   replies: TaskCommentEntity[];

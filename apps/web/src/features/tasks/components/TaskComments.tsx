@@ -436,6 +436,22 @@ export const SingleCommentItem: React.FC<SingleCommentRowProps> = ({
     comment.body === FILES_ONLY_TEXT && comment.attachments.length > 0
   );
 
+  if (comment.is_deleted) {
+    return (
+      <div className="flex gap-3">
+        <div
+          aria-hidden="true"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F4F5F7] text-[12px] font-semibold text-[#7A869A]"
+        >
+          —
+        </div>
+        <div className="min-w-0 flex-1 py-1">
+          <p className="text-[13px] italic text-[#7A869A]">This comment was deleted</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex gap-3">
       <JiraAvatar

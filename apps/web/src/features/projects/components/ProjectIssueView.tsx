@@ -388,7 +388,11 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   }, [socket, task.task_id, loadComments]);
 
   const totalCommentCount = useMemo(
-    () => taskComments.reduce((sum, c) => sum + 1 + (c.replies?.length ?? 0), 0),
+    () =>
+      taskComments.reduce(
+        (sum, c) => sum + (c.is_deleted ? 0 : 1) + (c.replies?.length ?? 0),
+        0,
+      ),
     [taskComments],
   );
 

@@ -205,7 +205,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
 
     const isForThisProject = (payload: any): boolean => {
       const pid = payload?.project_id ?? payload?.projectId ?? payload?.updated?.project_id;
-      return pid == null || Number(pid) === projectId;
+      return pid != null && Number(pid) === projectId;
     };
 
     const handleTaskChange = (payload: any) => {

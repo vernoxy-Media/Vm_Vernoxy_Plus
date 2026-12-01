@@ -290,6 +290,25 @@ describe('Task Comments Collaboration API (e2e)', () => {
     expect(edited.body.is_edited).toBe(true);
     expect(edited.body.body).toBe('Edited body');
 
+    // Author deletes parent comment: must preserve other user's reply under a deleted placeholder
+    await request(app.getHttpServer())
+      .delete(`/api/v1/tasks/${taskId}/comments/${topCommentId}`)
+      .set('Authorization', `Bearer ${staff1Token}`)
+      .expect(200);
+
+    const afterParentDelete = await request(app.getHttpServer())
+      .get(`/api/v1/tasks/${taskId}/comments`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(afterParentDelete.body).toHaveLength(1);
+    expect(afterParentDelete.body[0]).toMatchObject({
+      comment_id: topCommentId,
+      is_deleted: true,
+      body: 'This comment was deleted',
+    });
+    expect(afterParentDelete.body[0].replies).toHaveLength(1);
+    expect(afterParentDelete.body[0].replies[0].comment_id).toBe(replyId);
+
     // Admin can delete reply
     await request(app.getHttpServer())
       .delete(`/api/v1/tasks/${taskId}/comments/${replyId}`)

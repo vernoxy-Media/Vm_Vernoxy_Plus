@@ -157,6 +157,9 @@ export class TaskCommentResponseDto {
   @ApiPropertyOptional({ type: String, nullable: true })
   edited_at!: Date | null;
 
+  @ApiPropertyOptional({ type: Boolean })
+  is_deleted?: boolean;
+
   @ApiProperty({ type: String })
   created_at!: Date;
 

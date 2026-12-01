@@ -34,6 +34,7 @@ export interface TaskComment {
   reactions: TaskCommentReaction[];
   is_edited: boolean;
   edited_at: string | null;
+  is_deleted?: boolean;
   created_at: string;
   updated_at: string | null;
   replies: TaskComment[];

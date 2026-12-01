@@ -4,18 +4,21 @@ import {
 } from '../../domain/errors/task.errors';
 import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
 import { canDeleteComment } from '../../domain/services/task-comment-rules';
+import { TaskAudienceService } from '../services/task-audience.service';
 import { GetTaskDetailUseCase } from './get-task-detail.use-case';
 
 export interface DeleteTaskCommentResult {
   comment_id: number;
   task_id: number;
   project_id: number | null;
+  viewer_emp_ids: number[];
 }
 
 export class DeleteTaskCommentUseCase {
   constructor(
     private readonly getTaskDetail: GetTaskDetailUseCase,
     private readonly commentRepo: TaskCommentRepositoryPort,
+    private readonly taskAudience: TaskAudienceService,
   ) {}
 
   async execute(
@@ -35,12 +38,19 @@ export class DeleteTaskCommentUseCase {
       throw new TaskPermissionDeniedError('Only the author or an admin can delete this comment');
     }
 
-    await this.commentRepo.softDeleteComment(commentId, actorEmpId);
+    await this.commentRepo.softDeleteComment(commentId, actorEmpId, isAdmin);
+
+    const projectId = task.project_id ?? null;
+    const viewerIds =
+      projectId == null
+        ? (await this.taskAudience.getTaskProjectAndViewers(taskId)).viewer_emp_ids
+        : [];
 
     return {
       comment_id: commentId,
       task_id: taskId,
-      project_id: task.project_id ?? null,
+      project_id: projectId,
+      viewer_emp_ids: viewerIds,
     };
   }
 }

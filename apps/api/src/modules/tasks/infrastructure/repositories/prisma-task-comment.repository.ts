@@ -158,7 +158,60 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
     });
 
     const hydrated = await this.hydrateComments(rows, currentEmpId);
-    return nestTaskComments(hydrated);
+    const activeIds = new Set(hydrated.map((c) => c.comment_id));
+    const missingParentIds = Array.from(
+      new Set(
+        hydrated
+          .map((c) => c.parent_comment_id)
+          .filter((pid): pid is number => pid != null && !activeIds.has(pid)),
+      ),
+    );
+
+    if (missingParentIds.length === 0) {
+      return nestTaskComments(hydrated);
+    }
+
+    const deletedParents = await this.prisma.task_comments.findMany({
+      where: {
+        task_id: taskId,
+        comment_id: { in: missingParentIds },
+        deleted_at: { not: null },
+        parent_comment_id: null,
+      },
+      select: {
+        comment_id: true,
+        task_id: true,
+        created_at: true,
+      },
+    });
+
+    const placeholders: TaskCommentEntity[] = deletedParents.map((p) => ({
+      comment_id: p.comment_id,
+      task_id: p.task_id,
+      parent_comment_id: null,
+      author_emp_id: 0,
+      author_name: 'Deleted comment',
+      author_avatar: null,
+      body: 'This comment was deleted',
+      mentioned_emp_ids: [],
+      mentioned_employees: [],
+      attachments: [],
+      reactions: [],
+      is_edited: false,
+      edited_at: null,
+      is_deleted: true,
+      created_at: p.created_at,
+      updated_at: null,
+      replies: [],
+    }));
+
+    const combined = [...hydrated, ...placeholders].sort(
+      (a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime() ||
+        a.comment_id - b.comment_id,
+    );
+
+    return nestTaskComments(combined);
   }
 
   async findById(commentId: number, currentEmpId = 0): Promise<TaskCommentEntity | null> {
@@ -360,7 +413,11 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
     return updated;
   }
 
-  async softDeleteComment(commentId: number, actorEmpId: number): Promise<void> {
+  async softDeleteComment(
+    commentId: number,
+    actorEmpId: number,
+    cascadeReplies: boolean,
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const existing = await tx.task_comments.findFirst({
         where: { comment_id: commentId, deleted_at: null },
@@ -370,11 +427,14 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
         throw new TaskCommentNotFoundError(commentId);
       }
 
-      const childRows = await tx.task_comments.findMany({
-        where: { parent_comment_id: commentId, deleted_at: null },
-        select: { comment_id: true },
-      });
-      const idsToDelete = [commentId, ...childRows.map((c) => c.comment_id)];
+      const idsToDelete = [commentId];
+      if (cascadeReplies) {
+        const childRows = await tx.task_comments.findMany({
+          where: { parent_comment_id: commentId, deleted_at: null },
+          select: { comment_id: true },
+        });
+        idsToDelete.push(...childRows.map((c) => c.comment_id));
+      }
       const now = new Date();
 
       await tx.task_comment_reactions.updateMany({
@@ -414,39 +474,46 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
     employeeId: number,
     emoji: string,
   ): Promise<ToggleCommentReactionResult> {
-    const added = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.task_comment_reactions.findFirst({
-        where: {
-          comment_id: commentId,
-          employee_id: employeeId,
-          emoji,
-          deleted_at: null,
-        },
-        select: { reaction_id: true },
-      });
+    const existing = await this.prisma.task_comment_reactions.findFirst({
+      where: {
+        comment_id: commentId,
+        employee_id: employeeId,
+        emoji,
+        deleted_at: null,
+      },
+      select: { reaction_id: true },
+    });
 
-      if (existing) {
-        await tx.task_comment_reactions.update({
-          where: { reaction_id: existing.reaction_id },
+    let added: boolean;
+    if (existing) {
+      await this.prisma.task_comment_reactions.updateMany({
+        where: { reaction_id: existing.reaction_id, deleted_at: null },
+        data: {
+          deleted_at: new Date(),
+          deleted_by: employeeId,
+          updated_by: employeeId,
+        },
+      });
+      added = false;
+    } else {
+      try {
+        await this.prisma.task_comment_reactions.create({
           data: {
-            deleted_at: new Date(),
-            deleted_by: employeeId,
-            updated_by: employeeId,
+            comment_id: commentId,
+            employee_id: employeeId,
+            emoji,
+            created_by: employeeId,
           },
         });
-        return false;
+        added = true;
+      } catch (err) {
+        if ((err as { code?: unknown } | null)?.code === 'P2002') {
+          added = true;
+        } else {
+          throw err;
+        }
       }
-
-      await tx.task_comment_reactions.create({
-        data: {
-          comment_id: commentId,
-          employee_id: employeeId,
-          emoji,
-          created_by: employeeId,
-        },
-      });
-      return true;
-    });
+    }
 
     const activeReactions = await this.prisma.task_comment_reactions.findMany({
       where: { comment_id: commentId, deleted_at: null },
@@ -460,102 +527,108 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
     };
   }
 
-  async filterViewableEmployeeIds(
-    taskId: number,
-    candidateEmpIds: number[],
-  ): Promise<number[]> {
-    const uniqueIds = Array.from(new Set(candidateEmpIds.filter((id) => Number.isInteger(id) && id > 0)));
-    if (uniqueIds.length === 0) return [];
-
-    const rows = await this.prisma.$queryRaw<Array<{ emp_id: number }>>`
-      SELECT e.emp_id
-      FROM employees e
-      LEFT JOIN roles r ON r.role_id = e.role_id
-      JOIN tasks t ON t.task_id = ${taskId} AND t.deleted_at IS NULL
-      LEFT JOIN projects p ON p.project_id = t.project_id AND p.deleted_at IS NULL
-      WHERE e.emp_id = ANY(${uniqueIds}::int[])
-        AND e.status = 'Active'
-        AND e.deleted_at IS NULL
-        AND (
-          r.is_admin = true
-          OR t.lead_employee_id = e.emp_id
-          OR t.qa_assignee_id = e.emp_id
-          OR p.project_manager_id = e.emp_id
-          OR EXISTS (
-            SELECT 1 FROM task_assignees ta
-            WHERE ta.task_id = t.task_id AND ta.employee_id = e.emp_id AND ta.deleted_at IS NULL
-          )
-          OR EXISTS (
-            SELECT 1 FROM tasks st
-            JOIN task_assignees sta ON sta.task_id = st.task_id AND sta.deleted_at IS NULL
-            WHERE st.parent_task_id = t.task_id AND st.deleted_at IS NULL AND sta.employee_id = e.emp_id
-          )
-        )
-    `;
-
-    return rows.map((r) => Number(r.emp_id));
-  }
-
-  async getMentionableEmployees(taskId: number): Promise<MentionableEmployee[]> {
+  async getTaskViewerContext(taskId: number): Promise<{
+    task_id: number;
+    project_id: number | null;
+    participant_ids: number[];
+  } | null> {
     const task = await this.prisma.tasks.findFirst({
       where: { task_id: taskId, deleted_at: null },
-      select: { project_id: true },
+      select: {
+        task_id: true,
+        project_id: true,
+        lead_employee_id: true,
+        qa_assignee_id: true,
+        projects: {
+          select: {
+            project_manager_id: true,
+            deleted_at: true,
+          },
+        },
+        task_assignees: {
+          where: { deleted_at: null },
+          select: { employee_id: true },
+        },
+        other_tasks: {
+          where: { deleted_at: null },
+          select: {
+            task_assignees: {
+              where: { deleted_at: null },
+              select: { employee_id: true },
+            },
+          },
+        },
+      },
     });
-    if (!task) return [];
+    if (!task) return null;
 
-    let rows: Array<{
-      emp_id: number;
-      name: string;
-      role_name: string | null;
-      profile_picture: string | null;
-    }>;
-
-    if (task.project_id != null) {
-      rows = await this.prisma.$queryRaw`
-        SELECT DISTINCT e.emp_id, e.name, r.role_name, e.profile_picture
-        FROM employees e
-        LEFT JOIN roles r ON r.role_id = e.role_id
-        WHERE e.status = 'Active'
-          AND e.deleted_at IS NULL
-          AND (
-            r.is_admin = true
-            OR e.emp_id IN (
-              SELECT pm.employee_id FROM project_members pm
-              WHERE pm.project_id = ${task.project_id} AND pm.deleted_at IS NULL
-            )
-            OR e.emp_id IN (
-              SELECT p.project_manager_id FROM projects p
-              WHERE p.project_id = ${task.project_id} AND p.deleted_at IS NULL
-            )
-            OR e.emp_id IN (
-              SELECT ta.employee_id FROM task_assignees ta
-              WHERE ta.task_id = ${taskId} AND ta.deleted_at IS NULL
-            )
-            OR e.emp_id IN (
-              SELECT t.lead_employee_id FROM tasks t
-              WHERE t.task_id = ${taskId} AND t.lead_employee_id IS NOT NULL
-            )
-            OR e.emp_id IN (
-              SELECT t.qa_assignee_id FROM tasks t
-              WHERE t.task_id = ${taskId} AND t.qa_assignee_id IS NOT NULL
-            )
-          )
-        ORDER BY e.name ASC
-      `;
-    } else {
-      rows = await this.prisma.$queryRaw`
-        SELECT e.emp_id, e.name, r.role_name, e.profile_picture
-        FROM employees e
-        LEFT JOIN roles r ON r.role_id = e.role_id
-        WHERE e.status = 'Active' AND e.deleted_at IS NULL
-        ORDER BY e.name ASC
-      `;
+    const candidateSet = new Set<number>();
+    if (task.lead_employee_id) candidateSet.add(task.lead_employee_id);
+    if (task.qa_assignee_id) candidateSet.add(task.qa_assignee_id);
+    if (task.projects && !task.projects.deleted_at && task.projects.project_manager_id) {
+      candidateSet.add(task.projects.project_manager_id);
+    }
+    for (const a of task.task_assignees) {
+      candidateSet.add(a.employee_id);
+    }
+    for (const sub of task.other_tasks) {
+      for (const a of sub.task_assignees) {
+        candidateSet.add(a.employee_id);
+      }
     }
 
+    const candidateIds = Array.from(candidateSet);
+    if (candidateIds.length === 0) {
+      return {
+        task_id: task.task_id,
+        project_id: task.project_id ?? null,
+        participant_ids: [],
+      };
+    }
+
+    const activeParticipants = await this.prisma.employees.findMany({
+      where: {
+        emp_id: { in: candidateIds },
+        status: 'Active',
+        deleted_at: null,
+      },
+      select: { emp_id: true },
+    });
+
+    return {
+      task_id: task.task_id,
+      project_id: task.project_id ?? null,
+      participant_ids: activeParticipants.map((e) => e.emp_id),
+    };
+  }
+
+  async getActiveEmployeesByIds(empIds: number[]): Promise<MentionableEmployee[]> {
+    const uniqueIds = Array.from(
+      new Set(empIds.filter((id) => Number.isInteger(id) && id > 0)),
+    );
+    if (uniqueIds.length === 0) return [];
+
+    const rows = await this.prisma.employees.findMany({
+      where: {
+        emp_id: { in: uniqueIds },
+        status: 'Active',
+        deleted_at: null,
+      },
+      select: {
+        emp_id: true,
+        name: true,
+        profile_picture: true,
+        roles_employees_role_idToroles: {
+          select: { role_name: true },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
     return rows.map((r) => ({
-      emp_id: Number(r.emp_id),
+      emp_id: r.emp_id,
       name: r.name,
-      role_name: r.role_name ?? null,
+      role_name: r.roles_employees_role_idToroles?.role_name ?? null,
       profile_picture: this.signAvatarUrl(r.profile_picture),
     }));
   }
