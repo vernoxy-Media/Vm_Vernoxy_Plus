@@ -31,6 +31,7 @@ import { useAuth } from '@/features/auth/context/AuthContext';
 import { useSocket } from '@/shared/socket/SocketContext';
 import { useDebouncedSearch } from '../hooks/use-debounced-search';
 import { TaskManagementPage } from './TaskManagementPage';
+import { useManagedProjects } from '../hooks/use-managed-projects';
 
 export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed?: () => void }> = ({
   initialTaskId = null,
@@ -239,6 +240,10 @@ export const MyTasksPage: React.FC = () => {
   // Admin = role marked is_admin (same rule as the API).
   const isAdmin = Boolean(user?.access?.can_manage_organization);
 
+  // A Project Manager also gets Task management, limited by the API to the projects they manage.
+  const { data: managedProjects = [] } = useManagedProjects(user?.emp_id, !isAdmin);
+  const canManageTasks = isAdmin || managedProjects.length > 0;
+
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: rawEmployees } = useTasksControllerGetAssignableEmployees({ query: { enabled: isAdmin } });
   const people = (Array.isArray(rawEmployees) ? rawEmployees : Array.isArray((rawEmployees as any)?.data) ? (rawEmployees as any).data : []).map((e: any) => ({ id: e.emp_id as number, name: e.name as string, avatar: e.avatar_url as string | null }));
@@ -249,7 +254,7 @@ export const MyTasksPage: React.FC = () => {
   const activeTab =
     currentTab === 'bugs'
       ? 'bugs'
-      : isAdmin && (currentTab === 'management' || (linkedTaskId !== null && currentTab !== 'my-tasks'))
+      : (canManageTasks && currentTab === 'management') || (isAdmin && linkedTaskId !== null && currentTab !== 'my-tasks')
         ? 'management'
         : 'my-tasks';
 
@@ -272,15 +277,19 @@ export const MyTasksPage: React.FC = () => {
         tabs={[
           { id: 'my-tasks', label: 'My tasks', icon: CheckSquare },
           { id: 'bugs', label: 'My bugs', icon: Bug },
-          ...(isAdmin ? [{ id: 'management', label: 'Task management', icon: LayoutGrid }] : []),
+          ...(canManageTasks ? [{ id: 'management', label: 'Task management', icon: LayoutGrid }] : []),
         ]}
         value={activeTab}
         onChange={(id) => handleTabChange(id as 'my-tasks' | 'bugs' | 'management')}
       />
 
       {/* Tab Content */}
-      {activeTab === 'management' && isAdmin ? (
-        <TaskManagementPage initialTaskId={linkedTaskId} onTaskClosed={clearLinkedTask} />
+      {activeTab === 'management' && canManageTasks ? (
+        <TaskManagementPage
+          initialTaskId={linkedTaskId}
+          onTaskClosed={clearLinkedTask}
+          managedProjects={isAdmin ? undefined : managedProjects}
+        />
       ) : activeTab === 'bugs' ? (
         <MyBugsView isAdmin={isAdmin} people={people} linkedBugId={linkedBugId} />
       ) : (

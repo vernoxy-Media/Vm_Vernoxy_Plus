@@ -31,11 +31,14 @@ import { PRIMARY_BUTTON, TaskPageHeader, TaskStatStrip, ViewSwitch } from '../co
 import { TaskFormModal } from '../components/TaskFormModal';
 import { useSocket } from '@/shared/socket/SocketContext';
 import { useDebouncedSearch } from '../hooks/use-debounced-search';
+import type { ManagedProject } from '../hooks/use-managed-projects';
 
-export const TaskManagementPage: React.FC<{ initialTaskId?: number | null; onTaskClosed?: () => void }> = ({
-  initialTaskId = null,
-  onTaskClosed,
-}) => {
+export const TaskManagementPage: React.FC<{
+  initialTaskId?: number | null;
+  onTaskClosed?: () => void;
+  /** Set for a Project Manager: a new task must go into one of these projects. Undefined for an Admin. */
+  managedProjects?: ManagedProject[];
+}> = ({ initialTaskId = null, onTaskClosed, managedProjects }) => {
   const [filters, setFilters] = useState<TaskBoardQueryDto>({});
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(initialTaskId);
@@ -267,6 +270,11 @@ export const TaskManagementPage: React.FC<{ initialTaskId?: number | null; onTas
         employees={employees}
         taskTypeOptions={taskTypeLookups.map((l) => ({ id: l.id, label: l.label }))}
         initialData={editingTask}
+        projectOptions={managedProjects?.map((p) => ({
+          id: p.project_id,
+          label: `${p.project_no} · ${p.project_name}`,
+          memberIds: p.member_ids,
+        }))}
         title={editingTask ? `Edit Task: ${editingTask.task_code}` : 'Create New Task'}
       />
     </div>

@@ -27,13 +27,25 @@ import { TrackWorkSessionUseCase } from './application/use-cases/track-work-sess
 import { UpdateTaskUseCase } from './application/use-cases/update-task.use-case';
 import { TasksController } from './presentation/controllers/tasks.controller';
 import { MyTasksController } from './presentation/controllers/my-tasks.controller';
-import { TaskAdminGuard } from './presentation/guards/task-admin.guard';
+import { TaskManagementGuard } from './presentation/guards/task-management.guard';
+import { ManagerScopeService } from './application/services/manager-scope.service';
+import { ProjectScopeAdapter } from './infrastructure/adapters/project-scope.adapter';
+import { ProjectScopePort } from './domain/ports/project-scope.port';
 
 @Module({
   imports: [PrismaModule, AuthModule, NotificationsModule, StorageModule],
   controllers: [TasksController, MyTasksController],
   providers: [
-    TaskAdminGuard,
+    TaskManagementGuard,
+    {
+      provide: TASK_TOKENS.ProjectScope,
+      useClass: ProjectScopeAdapter,
+    },
+    {
+      provide: ManagerScopeService,
+      useFactory: (repo: TaskRepositoryPort, scope: ProjectScopePort) => new ManagerScopeService(repo, scope),
+      inject: [TASK_TOKENS.TaskRepository, TASK_TOKENS.ProjectScope],
+    },
     {
       provide: TASK_TOKENS.Clock,
       useClass: TaskSystemClock,

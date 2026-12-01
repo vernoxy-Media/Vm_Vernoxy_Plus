@@ -87,6 +87,8 @@ export interface TaskBoardFilters {
   stage?: TaskStage;
   source?: TaskSource;
   overdue_only?: boolean;
+  /** Only tasks of projects this Project Manager manages. Set by the server, never taken from the request. */
+  project_manager_id?: number | null;
 }
 
 export interface CreateSubTaskRepoInput {
@@ -180,9 +182,9 @@ export interface TaskRepositoryPort {
   trackWorkSession(taskId: number, input: TrackWorkSessionRepoInput): Promise<TaskEntity>;
   getBoard(filters?: TaskBoardFilters): Promise<TaskBoardResult>;
   getMyBoard(empId: number, filters?: TaskBoardFilters): Promise<TaskBoardResult>;
-  getSummary(): Promise<TaskSummaryResult>;
+  getSummary(projectManagerId?: number | null): Promise<TaskSummaryResult>;
   getMySummary(empId: number): Promise<TaskSummaryResult>;
-  getPendingReviewCount(): Promise<number>;
+  getPendingReviewCount(projectManagerId?: number | null): Promise<number>;
   getHistory(taskId: number): Promise<TaskHistoryEntity[]>;
   getSubTasks(parentTaskId: number): Promise<TaskEntity[]>;
 }

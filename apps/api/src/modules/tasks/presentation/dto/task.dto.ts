@@ -540,6 +540,29 @@ export class CreateTaskDto {
   sub_tasks?: CreateSubTaskDto[];
 }
 
+/** Create from Task Management. Kept apart from CreateTaskDto so the quick-task route cannot set a project. */
+export class CreateManagedTaskDto extends CreateTaskDto {
+  @ApiPropertyOptional({ type: Number, description: 'Required for a Project Manager; ignored for an Admin' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  project_id?: number;
+}
+
+export class ManagedProjectDto {
+  @ApiProperty({ type: Number, example: 3 })
+  project_id!: number;
+
+  @ApiProperty({ type: String, example: 'VM-IN003' })
+  project_no!: string;
+
+  @ApiProperty({ type: String, example: 'Vernoxy Pulse' })
+  project_name!: string;
+
+  @ApiProperty({ type: [Number] })
+  member_ids!: number[];
+}
+
 export class UpdateTaskDto {
   @ApiPropertyOptional({ type: String, maxLength: 150 })
   @IsOptional()
