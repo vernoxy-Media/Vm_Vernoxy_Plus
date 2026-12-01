@@ -39,3 +39,17 @@ export class TaskPermissionDeniedError extends TaskDomainError {
     this.name = 'TaskPermissionDeniedError';
   }
 }
+
+export class TaskCommentNotFoundError extends TaskDomainError {
+  constructor(commentId: number) {
+    super(`Task comment #${commentId} not found`, 'TASK_COMMENT_NOT_FOUND');
+    this.name = 'TaskCommentNotFoundError';
+  }
+}
+
+export class TaskCommentValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_COMMENT_VALIDATION_ERROR');
+    this.name = 'TaskCommentValidationError';
+  }
+}

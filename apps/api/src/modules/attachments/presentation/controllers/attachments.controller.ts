@@ -162,7 +162,11 @@ export class AttachmentsController {
     if (!entityType) {
       throw new BadRequestException('entity_type is required');
     }
-    if (entityType.trim().toLowerCase() === 'project_discussion' && !isShareableType(file.mimetype)) {
+    const normalizedEntityType = entityType.trim().toLowerCase();
+    if (
+      (normalizedEntityType === 'project_discussion' || normalizedEntityType === 'task_comment') &&
+      !isShareableType(file.mimetype)
+    ) {
       throw new BadRequestException('That type of file cannot be shared. Send a picture, video, PDF, document, spreadsheet or zip.');
     }
 

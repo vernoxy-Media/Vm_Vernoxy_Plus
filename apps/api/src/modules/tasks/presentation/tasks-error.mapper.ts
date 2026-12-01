@@ -9,16 +9,22 @@ import {
 import {
   AssigneeValidationError,
   InvalidStageTransitionError,
+  TaskCommentNotFoundError,
+  TaskCommentValidationError,
   TaskCompletedLockedError,
   TaskNotFoundError,
   TaskPermissionDeniedError,
 } from '../domain/errors/task.errors';
 
 export function mapTaskErrorToHttp(err: unknown): HttpException {
-  if (err instanceof TaskNotFoundError) {
+  if (err instanceof TaskNotFoundError || err instanceof TaskCommentNotFoundError) {
     return new NotFoundException(err.message);
   }
-  if (err instanceof InvalidStageTransitionError || err instanceof AssigneeValidationError) {
+  if (
+    err instanceof InvalidStageTransitionError ||
+    err instanceof AssigneeValidationError ||
+    err instanceof TaskCommentValidationError
+  ) {
     return new BadRequestException(err.message);
   }
   if (err instanceof TaskCompletedLockedError) {

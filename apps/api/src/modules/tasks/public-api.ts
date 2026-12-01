@@ -24,7 +24,16 @@ export {
   TaskCompletedLockedError,
   AssigneeValidationError,
   TaskPermissionDeniedError,
+  TaskCommentNotFoundError,
+  TaskCommentValidationError,
 } from './domain/errors/task.errors';
+export type {
+  TaskCommentEntity,
+  TaskCommentAttachment,
+  TaskCommentReactionSummary,
+  TaskCommentMentionedEmployee,
+  MentionableEmployee,
+} from './domain/entities/task-comment.entity';
 export {
   validateAssigneeIds,
   canTransitionStage,

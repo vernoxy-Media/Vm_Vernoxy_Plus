@@ -6,13 +6,17 @@ import { StorageModule } from '../storage/public-api';
 import { ApproverResolverPort } from './domain/ports/approver-resolver.port';
 import { TaskClockPort } from './domain/ports/clock.port';
 import { EmployeeDirectoryPort } from './domain/ports/employee-directory.port';
+import { TaskCommentRepositoryPort } from './domain/ports/task-comment.repository.port';
 import { TaskRepositoryPort } from './domain/ports/task.repository.port';
 import { TASK_TOKENS } from './domain/ports/tokens';
 import { ApproverResolverAdapter } from './infrastructure/adapters/approver-resolver.adapter';
 import { EmployeeDirectoryAdapter } from './infrastructure/adapters/employee-directory.adapter';
 import { TaskSystemClock } from './infrastructure/adapters/system-clock.adapter';
+import { PrismaTaskCommentRepository } from './infrastructure/repositories/prisma-task-comment.repository';
 import { PrismaTaskRepository } from './infrastructure/repositories/prisma-task.repository';
 import { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
+import { CreateTaskCommentUseCase } from './application/use-cases/create-task-comment.use-case';
+import { DeleteTaskCommentUseCase } from './application/use-cases/delete-task-comment.use-case';
 import { AddSubTaskUseCase } from './application/use-cases/add-sub-task.use-case';
 import { GetAdminBoardUseCase } from './application/use-cases/get-admin-board.use-case';
 import { GetAdminSummaryUseCase } from './application/use-cases/get-admin-summary.use-case';
@@ -20,18 +24,23 @@ import { GetAssignableEmployeesUseCase } from './application/use-cases/get-assig
 import { GetMyBoardUseCase } from './application/use-cases/get-my-board.use-case';
 import { GetMySummaryUseCase } from './application/use-cases/get-my-summary.use-case';
 import { GetPendingRequestsCountUseCase } from './application/use-cases/get-pending-requests-count.use-case';
+import { GetTaskCommentsUseCase } from './application/use-cases/get-task-comments.use-case';
 import { GetTaskDetailUseCase } from './application/use-cases/get-task-detail.use-case';
+import { GetTaskMentionableUseCase } from './application/use-cases/get-task-mentionable.use-case';
 import { GetSubTasksUseCase } from './application/use-cases/get-sub-tasks.use-case';
 import { MoveTaskStageUseCase } from './application/use-cases/move-task-stage.use-case';
+import { ToggleCommentReactionUseCase } from './application/use-cases/toggle-comment-reaction.use-case';
 import { TrackWorkSessionUseCase } from './application/use-cases/track-work-session.use-case';
 import { UpdateTaskUseCase } from './application/use-cases/update-task.use-case';
+import { UpdateTaskCommentUseCase } from './application/use-cases/update-task-comment.use-case';
+import { TaskCollaborationController } from './presentation/controllers/task-collaboration.controller';
 import { TasksController } from './presentation/controllers/tasks.controller';
 import { MyTasksController } from './presentation/controllers/my-tasks.controller';
 import { TaskAdminGuard } from './presentation/guards/task-admin.guard';
 
 @Module({
   imports: [PrismaModule, AuthModule, NotificationsModule, StorageModule],
-  controllers: [TasksController, MyTasksController],
+  controllers: [TasksController, MyTasksController, TaskCollaborationController],
   providers: [
     TaskAdminGuard,
     {
@@ -49,6 +58,10 @@ import { TaskAdminGuard } from './presentation/guards/task-admin.guard';
     {
       provide: TASK_TOKENS.TaskRepository,
       useClass: PrismaTaskRepository,
+    },
+    {
+      provide: TASK_TOKENS.TaskCommentRepository,
+      useClass: PrismaTaskCommentRepository,
     },
     {
       provide: CreateTaskUseCase,
@@ -150,7 +163,54 @@ import { TaskAdminGuard } from './presentation/guards/task-admin.guard';
       useFactory: (dir: EmployeeDirectoryPort) => new GetAssignableEmployeesUseCase(dir),
       inject: [TASK_TOKENS.EmployeeDirectory],
     },
+    {
+      provide: GetTaskCommentsUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskCommentRepositoryPort) =>
+        new GetTaskCommentsUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository],
+    },
+    {
+      provide: GetTaskMentionableUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskCommentRepositoryPort) =>
+        new GetTaskMentionableUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository],
+    },
+    {
+      provide: CreateTaskCommentUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskCommentRepositoryPort,
+        notif: CreateNotificationUseCase,
+      ) => new CreateTaskCommentUseCase(getDetail, repo, notif),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository, CreateNotificationUseCase],
+    },
+    {
+      provide: UpdateTaskCommentUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskCommentRepositoryPort,
+        notif: CreateNotificationUseCase,
+      ) => new UpdateTaskCommentUseCase(getDetail, repo, notif),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository, CreateNotificationUseCase],
+    },
+    {
+      provide: DeleteTaskCommentUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskCommentRepositoryPort) =>
+        new DeleteTaskCommentUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository],
+    },
+    {
+      provide: ToggleCommentReactionUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskCommentRepositoryPort) =>
+        new ToggleCommentReactionUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository],
+    },
   ],
-  exports: [TASK_TOKENS.TaskRepository, CreateTaskUseCase, AddSubTaskUseCase],
+  exports: [
+    TASK_TOKENS.TaskRepository,
+    TASK_TOKENS.TaskCommentRepository,
+    CreateTaskUseCase,
+    AddSubTaskUseCase,
+  ],
 })
 export class TasksModule {}
