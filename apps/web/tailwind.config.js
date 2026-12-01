@@ -118,6 +118,16 @@ export default {
         sans: ['Geist', 'Inter', '"SF Pro Display"', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['"Geist Mono"', 'monospace'],
       },
+      keyframes: {
+        'fade-up': { from: { opacity: '0', transform: 'translateY(12px)' }, to: { opacity: '1', transform: 'none' } },
+        'grow-y': { from: { transform: 'scaleY(0)' }, to: { transform: 'scaleY(1)' } },
+        float: { '0%,100%': { transform: 'translate(0,0)' }, '50%': { transform: 'translate(-12px,10px)' } },
+      },
+      animation: {
+        'fade-up': 'fade-up 0.5s cubic-bezier(0.22,1,0.36,1) both',
+        'grow-y': 'grow-y 0.7s cubic-bezier(0.22,1,0.36,1) both',
+        float: 'float 9s ease-in-out infinite',
+      },
     },
   },
   plugins: [

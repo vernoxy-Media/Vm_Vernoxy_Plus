@@ -187,6 +187,8 @@ export interface SalesMastersResponse {
   state_country_map?: Record<string, string>;
   /** City name -> its state. A city that is not here is offered for every state. */
   city_state_map?: Record<string, string>;
+  /** Everyone who has added at least one company (the "Created by" filter). */
+  created_by_users?: Array<{ emp_id: number; name: string }>;
 }
 
 export interface DuplicateMatchItem {

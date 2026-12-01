@@ -88,6 +88,20 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
     )`;
   }
 
+  /**
+   * My Tasks plus the tasks I am the tester of, at any stage (the same as the My Tasks board), so a tester
+   * can plan their testing while development is still going on. Counts stay on `myTask` (own work only).
+   */
+  private myTaskOrTesting(empId: number): Prisma.Sql {
+    return Prisma.sql`(${this.myTask(empId)} OR (t.qa_assignee_id = ${empId} AND t.parent_task_id IS NULL))`;
+  }
+
+  /** True when the person is only this task's tester (not working on it). Alias `t`. */
+  private asTester(empId: number): Prisma.Sql {
+    return Prisma.sql`(t.qa_assignee_id = ${empId} AND t.lead_employee_id IS DISTINCT FROM ${empId} AND NOT EXISTS (
+      SELECT 1 FROM task_assignees ta_me WHERE ta_me.task_id = t.task_id AND ta_me.employee_id = ${empId} AND ta_me.deleted_at IS NULL))`;
+  }
+
   /** The Projects listing rule: Admin sees all; others the projects they manage or belong to. Alias `p`. */
   private projectAccess(viewer: DashboardViewer): Prisma.Sql {
     if (viewer.is_admin) return Prisma.sql`TRUE`;
@@ -203,10 +217,11 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
              CASE WHEN t.due_date = CURRENT_DATE THEN 'today'
                   WHEN t.due_date < CURRENT_DATE THEN 'overdue'
                   WHEN t.due_date > CURRENT_DATE THEN 'upcoming'
-                  ELSE 'no_date' END AS bucket
+                  ELSE 'no_date' END AS bucket,
+             ${this.asTester(empId)} AS as_tester
       FROM tasks t
       LEFT JOIN projects pr ON pr.project_id = t.project_id
-      WHERE t.deleted_at IS NULL AND t.stage <> 'completed' AND ${this.myTask(empId)}
+      WHERE t.deleted_at IS NULL AND t.stage <> 'completed' AND ${this.myTaskOrTesting(empId)}
       ORDER BY CASE WHEN t.due_date = CURRENT_DATE THEN 0
                     WHEN t.due_date < CURRENT_DATE THEN 1
                     WHEN t.due_date > CURRENT_DATE THEN 2
@@ -225,6 +240,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
       start_date: r.start_date ?? null,
       allocated_minutes: numOrNull(r.allocated_minutes),
       bucket: r.bucket,
+      as_tester: Boolean(r.as_tester),
     }));
   }
 
@@ -251,7 +267,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
                to_char(t.due_date, 'YYYY-MM-DD') AS date_text, t.due_date::timestamptz AS sort_at
         FROM tasks t
         LEFT JOIN projects pr ON pr.project_id = t.project_id
-        WHERE t.deleted_at IS NULL AND t.stage <> 'completed' AND t.due_date >= CURRENT_DATE AND ${this.myTask(me)}
+        WHERE t.deleted_at IS NULL AND t.stage <> 'completed' AND t.due_date >= CURRENT_DATE AND ${this.myTaskOrTesting(me)}
         UNION ALL
         SELECT 'project', p.project_id, p.project_name, p.project_no,
                to_char(p.deadline, 'YYYY-MM-DD'), p.deadline::timestamptz
@@ -400,7 +416,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
       : Prisma.sql`(
           l.performed_by = ${me}
           OR (l.entity_type = 'TASK' AND EXISTS (
-            SELECT 1 FROM tasks t WHERE t.task_id = l.entity_id AND t.deleted_at IS NULL AND ${this.myTask(me)}))
+            SELECT 1 FROM tasks t WHERE t.task_id = l.entity_id AND t.deleted_at IS NULL AND ${this.myTaskOrTesting(me)}))
           OR (l.entity_type = 'PROJECT' AND EXISTS (
             SELECT 1 FROM projects p WHERE p.project_id = l.entity_id AND p.deleted_at IS NULL AND ${this.projectAccess(viewer)}))
         )`;

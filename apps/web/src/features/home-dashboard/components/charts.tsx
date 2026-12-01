@@ -1,10 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+
+/** False on the first paint, true right after: lets bars and rings animate in from zero. */
+function useMounted() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return ready;
+}
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Info } from 'lucide-react';
 import { ALL_PROJECT_STATUSES } from '@/features/projects/components/dashboard/project-dashboard.types';
 import { STAGE_COLORS, normalizeStage } from '@/features/recruitment/components/dashboard/dashboard.utils';
 import type { CountByKey } from '../types';
-import { CATEGORICAL, EmptyLine, TASK_STAGE_LABEL, titleCase } from './dashboard-ui';
+import { CARD, CATEGORICAL, EmptyLine, TASK_STAGE_LABEL, titleCase } from './dashboard-ui';
 
 /**
  * Charts of the Main User Dashboard, built on the same pattern as the Project, Employee, Recruitment and Sales
@@ -94,15 +104,15 @@ export function recruitmentStageData(rows: CountByKey[], to: string): ChartDatum
 // ---------------------------------------------------------------------------
 
 const ICON_TONE = {
-  blue: 'bg-blue-50 text-blue-600',
-  indigo: 'bg-indigo-50 text-indigo-600',
-  emerald: 'bg-emerald-50 text-emerald-600',
-  amber: 'bg-amber-50 text-amber-600',
-  rose: 'bg-rose-50 text-rose-600',
-  purple: 'bg-purple-50 text-purple-600',
+  blue: 'from-blue-500 to-indigo-600 shadow-blue-500/25',
+  indigo: 'from-indigo-500 to-violet-600 shadow-indigo-500/25',
+  emerald: 'from-emerald-400 to-teal-600 shadow-emerald-500/25',
+  amber: 'from-amber-400 to-orange-500 shadow-amber-500/25',
+  rose: 'from-rose-400 to-pink-600 shadow-rose-500/25',
+  purple: 'from-purple-500 to-fuchsia-600 shadow-purple-500/25',
 } as const;
 
-/** The frame every chart on this page uses (same anatomy as the module dashboards' chart cards). */
+/** The frame every chart on this page uses: icon chip, title, info tooltip, the chart, then a footer with a link. */
 export const ChartCard: React.FC<{
   title: string;
   subtitle?: string;
@@ -118,54 +128,50 @@ export const ChartCard: React.FC<{
   const navigate = useNavigate();
   const [showInfo, setShowInfo] = useState(false);
   return (
-    <section
-      aria-label={title}
-      className={`relative flex h-full min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs transition-shadow hover:shadow-md sm:p-5 ${className}`}
-    >
-      <div>
-        <div className="mb-3 flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${ICON_TONE[tone]}`}>
-              <Icon className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="truncate text-sm font-bold tracking-tight text-slate-900">{title}</h3>
-              {subtitle && <p className="truncate text-[11px] text-slate-500">{subtitle}</p>}
-            </div>
+    <section aria-label={title} className={`${CARD} group relative flex h-full min-w-0 flex-col p-4 transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-slate-200/80 motion-safe:animate-fade-up sm:p-5 ${className}`}>
+      <div className="mb-5 flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-md transition-transform duration-300 group-hover:scale-110 ${ICON_TONE[tone]}`}>
+            <Icon className="h-4 w-4" />
           </div>
-          {info && (
-            <div className="relative shrink-0">
-              <button
-                type="button"
-                onMouseEnter={() => setShowInfo(true)}
-                onMouseLeave={() => setShowInfo(false)}
-                onClick={() => setShowInfo((v) => !v)}
-                aria-label={`About ${title}`}
-                className="cursor-pointer rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-              >
-                <Info className="h-4 w-4" />
-              </button>
-              {showInfo && (
-                <div className="absolute right-0 top-8 z-30 w-60 rounded-xl border border-slate-200 bg-slate-900 p-3 text-xs text-white shadow-xl">
-                  <p className="mb-1 font-semibold text-slate-100">{title}</p>
-                  <p className="text-[11px] leading-relaxed text-slate-300">{info}</p>
-                </div>
-              )}
-            </div>
-          )}
+          <div className="min-w-0">
+            <h3 className="truncate text-[15px] font-semibold leading-5 tracking-tight text-slate-900">{title}</h3>
+            {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}
+          </div>
         </div>
-        {children}
+        {info && (
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onMouseEnter={() => setShowInfo(true)}
+              onMouseLeave={() => setShowInfo(false)}
+              onClick={() => setShowInfo((v) => !v)}
+              aria-label={`About ${title}`}
+              aria-expanded={showInfo}
+              className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            >
+              <Info className="h-4 w-4" />
+            </button>
+            {showInfo && (
+              <div role="tooltip" className="absolute right-0 top-9 z-30 w-64 rounded-xl bg-slate-900 p-3 text-xs text-white shadow-xl">
+                <p className="mb-1 font-semibold text-white">{title}</p>
+                <p className="text-[11px] leading-relaxed text-slate-300">{info}</p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
+      <div className="min-w-0 flex-1">{children}</div>
       {(footer || to) && (
-        <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
-          <span className="min-w-0 truncate text-[11px] text-slate-500">{footer}</span>
+        <div className="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <span className="min-w-0 truncate text-xs text-slate-500">{footer}</span>
           {to && (
             <button
               type="button"
               onClick={() => navigate(to)}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-semibold text-blue-600 transition hover:text-blue-800"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 transition hover:bg-blue-50 hover:text-blue-700"
             >
-              <span>All View</span>
+              <span>View all</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           )}
@@ -186,14 +192,16 @@ export const ChartCard: React.FC<{
 export const Donut: React.FC<{ data: ChartDatum[]; centerLabel: string; unit?: string }> = ({ data, centerLabel, unit = 'items' }) => {
   const navigate = useNavigate();
   const [hover, setHover] = useState<string | null>(null);
+  const ready = useMounted();
   const items = data.map((d, i) => ({ ...d, color: d.color ?? CATEGORICAL[i % CATEGORICAL.length] }));
   const total = items.reduce((s, d) => s + d.value, 0);
-  // Sized so the donut and its legend fit side by side in a one-third-width card (about 310px of room)
-  const size = 132;
-  const stroke = 22;
-  const r = (size - stroke) / 2;
+  const size = 156;
+  const stroke = 18;
+  // Room for the hovered segment to thicken without clipping
+  const r = (size - stroke) / 2 - 3;
   const c = 2 * Math.PI * r;
   const visible = items.filter((d) => d.value > 0);
+  // A 2px surface gap between segments
   const gap = visible.length > 1 ? 2 : 0;
   const active = items.find((d) => d.key === hover);
   const pct = (v: number) => (total ? Math.round((v / total) * 100) : 0);
@@ -202,12 +210,11 @@ export const Donut: React.FC<{ data: ChartDatum[]; centerLabel: string; unit?: s
   if (total === 0) return <EmptyLine />;
 
   return (
-    <div className="flex flex-col items-center gap-5">
+    <div className="flex flex-col items-center">
       <div className="relative flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
         {active && (
-          <div className="pointer-events-none absolute -top-8 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-xl border border-slate-700/60 bg-slate-900/95 px-2.5 py-1 text-[10px] text-white shadow-xl">
-            <span className="font-bold">{active.label}:</span> <span className="font-bold text-blue-300">{active.value} {unit}</span>{' '}
-            <span className="text-slate-400">({pct(active.value)}%)</span>
+          <div className="pointer-events-none absolute -top-9 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] text-white shadow-xl">
+            <span className="font-semibold">{active.label}</span> · {active.value} {unit} <span className="text-slate-400">({pct(active.value)}%)</span>
           </div>
         )}
         <svg width={size} height={size} className="-rotate-90" role="img" aria-label={`${centerLabel}: ${total}`}>
@@ -222,10 +229,11 @@ export const Donut: React.FC<{ data: ChartDatum[]; centerLabel: string; unit?: s
                 r={r}
                 fill="none"
                 stroke={d.color}
-                strokeWidth={hover === d.key ? stroke + 4 : stroke}
-                strokeDasharray={`${Math.max(len - gap, 0.5)} ${c}`}
+                strokeWidth={hover === d.key ? stroke + 5 : stroke}
+                strokeDasharray={`${ready ? Math.max(len - gap, 0.5) : 0} ${c}`}
                 strokeDashoffset={-acc}
-                className={`transition-all duration-300 ${d.to ? 'cursor-pointer' : ''}`}
+                opacity={hover && hover !== d.key ? 0.35 : 1}
+                className={`transition-all duration-700 ease-out ${d.to ? 'cursor-pointer' : ''}`}
                 onMouseEnter={() => setHover(d.key)}
                 onMouseLeave={() => setHover(null)}
                 onClick={() => d.to && navigate(d.to)}
@@ -236,26 +244,31 @@ export const Donut: React.FC<{ data: ChartDatum[]; centerLabel: string; unit?: s
           })}
         </svg>
         <div className="pointer-events-none absolute flex flex-col items-center justify-center text-center">
-          <span className="text-2xl font-black tracking-tight tabular-nums text-slate-900">{active ? active.value : total}</span>
-          <span className="max-w-[76px] truncate text-[10px] font-semibold uppercase tracking-wider text-slate-400">{active ? active.label : centerLabel}</span>
+          <span className="text-3xl font-bold tracking-tight tabular-nums text-slate-900">{active ? active.value : total}</span>
+          <span className="max-w-[96px] truncate text-[11px] font-medium text-slate-500">{active ? active.label : centerLabel}</span>
         </div>
       </div>
 
-      <ul className="grid w-full min-w-0 grid-cols-1 gap-y-1 border-t border-slate-100 pt-3 text-xs">
+      <ul className="mt-5 w-full min-w-0 space-y-0.5 text-[13px]">
         {items.map((d) => {
           const body = (
             <>
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: d.color }} aria-hidden />
-              <span className="min-w-0 flex-1 truncate font-medium text-slate-600">{d.label}</span>
-              <span className="font-bold tabular-nums text-slate-900">{d.value}</span>
-              <span className="w-9 text-right text-[10px] tabular-nums text-slate-400">({pct(d.value)}%)</span>
+              <span className="min-w-0 flex-1 truncate text-slate-600">{d.label}</span>
+              <span className="font-semibold tabular-nums text-slate-900">{d.value}</span>
+              <span className="w-10 text-right text-xs tabular-nums text-slate-400">{pct(d.value)}%</span>
             </>
           );
-          const cls = `flex items-center gap-1.5 rounded-lg px-1 py-0.5 transition-opacity ${d.value === 0 ? 'opacity-50' : ''} ${hover && hover !== d.key ? 'opacity-30' : ''}`;
+          const cls = `flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition ${d.value === 0 ? 'opacity-50' : ''} ${hover && hover !== d.key ? 'opacity-40' : ''}`;
           return (
             <li key={d.key} onMouseEnter={() => setHover(d.key)} onMouseLeave={() => setHover(null)}>
               {d.to && d.value > 0 ? (
-                <Link to={d.to} className={`${cls} hover:bg-slate-50`}>
+                <Link
+                  to={d.to}
+                  onFocus={() => setHover(d.key)}
+                  onBlur={() => setHover(null)}
+                  className={`${cls} hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500`}
+                >
                   {body}
                 </Link>
               ) : (
@@ -274,8 +287,8 @@ export const Donut: React.FC<{ data: ChartDatum[]; centerLabel: string; unit?: s
 // ---------------------------------------------------------------------------
 
 /**
- * Horizontal bars like the Department distribution chart: right-aligned name, a 20px track, the blue gradient bar
- * (or the category's own colour), the count at the end and a floating tooltip with the share.
+ * Horizontal bars with the name and value on a line above a thin bar, so long names (departments, projects) are never
+ * squeezed. A row with a destination is a link; hover lifts the row.
  */
 export const BarChartList: React.FC<{ data: ChartDatum[]; unit?: string; max?: number; scaleMax?: number; suffix?: string; showShare?: boolean }> = ({
   data,
@@ -285,45 +298,55 @@ export const BarChartList: React.FC<{ data: ChartDatum[]; unit?: string; max?: n
   suffix = '',
   showShare = true,
 }) => {
-  const navigate = useNavigate();
-  const [hover, setHover] = useState<number | null>(null);
+  const ready = useMounted();
   const items = data.slice(0, max);
   const peak = scaleMax ?? Math.max(1, ...items.map((d) => d.value));
   const total = data.reduce((s, d) => s + d.value, 0);
   if (items.length === 0 || (total === 0 && !scaleMax)) return <EmptyLine />;
 
   return (
-    <div className="space-y-1.5 py-1">
-      {items.map((d, i) => (
-        <div
-          key={d.key}
-          onMouseEnter={() => setHover(i)}
-          onMouseLeave={() => setHover(null)}
-          onClick={() => d.to && navigate(d.to)}
-          className={`group relative flex items-center gap-2 rounded-lg px-1 py-0.5 transition-colors hover:bg-slate-50/80 ${d.to ? 'cursor-pointer' : ''}`}
-        >
-          {hover === i && (
-            <div className="pointer-events-none absolute -top-7 right-2 z-30 flex items-center gap-2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] text-white shadow-lg">
-              <span className="font-semibold">{d.label}:</span>
-              <span className="font-bold text-blue-300">{d.value}{suffix} {unit}</span>
-              {showShare && <span className="text-slate-300">({total ? Math.round((d.value / total) * 100) : 0}%)</span>}
+    <ul className="space-y-1">
+      {items.map((d) => {
+        const share = total ? Math.round((d.value / total) * 100) : 0;
+        const width = d.value > 0 ? Math.max(2, (d.value / peak) * 100) : 0;
+        const row = (
+          <>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-[13px] font-medium text-slate-700 transition-colors group-hover:text-slate-900">{d.label}</span>
+              <span className="shrink-0 text-[13px] font-semibold tabular-nums text-slate-900">
+                {d.value}
+                {suffix}
+                {showShare && <span className="ml-1.5 text-xs font-normal text-slate-400">{share}%</span>}
+              </span>
             </div>
-          )}
-          <div className="w-28 shrink-0 truncate text-right text-[11.5px] font-semibold text-slate-700 transition-colors group-hover:text-blue-600 sm:w-36" title={d.label}>
-            {d.label}
-          </div>
-          <div className="relative flex h-5 flex-1 items-center overflow-hidden rounded-md bg-slate-100">
-            {d.value > 0 && (
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
               <div
-                style={{ width: `${Math.max(4, (d.value / peak) * 100)}%`, ...(d.color ? { backgroundColor: d.color } : {}) }}
-                className={`h-full rounded-md transition-all duration-300 ${d.color ? '' : 'bg-gradient-to-r from-blue-500 to-indigo-600 group-hover:from-blue-600 group-hover:to-indigo-700'}`}
+                className={`h-full rounded-full transition-[width] duration-1000 ease-out ${d.color ? '' : 'bg-gradient-to-r from-blue-500 to-indigo-500'}`}
+                style={{ width: `${ready ? width : 0}%`, ...(d.color ? { backgroundColor: d.color } : {}) }}
               />
+            </div>
+          </>
+        );
+        const tip = `${d.label}: ${d.value}${suffix} ${unit}${showShare ? ` (${share}%)` : ''}`;
+        return (
+          <li key={d.key}>
+            {d.to ? (
+              <Link
+                to={d.to}
+                title={tip}
+                className="group -mx-2 block rounded-lg px-2 py-1.5 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {row}
+              </Link>
+            ) : (
+              <div title={tip} className="group -mx-2 px-2 py-1.5">
+                {row}
+              </div>
             )}
-          </div>
-          <div className={`shrink-0 text-left text-xs font-bold text-slate-800 ${suffix ? 'w-10' : 'w-7'}`}>{d.value}{suffix}</div>
-        </div>
-      ))}
-    </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 };
 
@@ -340,8 +363,8 @@ export interface MonthlyDatum {
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * Two columns per month (for example candidates added and candidates who joined). The legend names both series and
- * every column carries a tooltip with its month and value, so colour is never the only way to read it.
+ * Two columns per month (for example candidates added and candidates who joined) on a light grid with a y scale.
+ * Hover or tap a month: it is highlighted, its values are labelled and the readout beside the legend names them.
  */
 export const MonthlyColumns: React.FC<{ data: MonthlyDatum[]; aLabel: string; bLabel?: string; aColor?: string; bColor?: string }> = ({
   data,
@@ -351,44 +374,111 @@ export const MonthlyColumns: React.FC<{ data: MonthlyDatum[]; aLabel: string; bL
   bColor = '#22c55e',
 }) => {
   const [hover, setHover] = useState<string | null>(null);
-  const peak = Math.max(1, ...data.flatMap((d) => [d.a, d.b]));
   if (data.length === 0 || data.every((d) => d.a === 0 && d.b === 0)) return <EmptyLine text="No movement in the last six months" />;
+
+  const peak = Math.max(1, ...data.flatMap((d) => [d.a, d.b]));
+  const step = Math.max(1, Math.ceil(peak / 3));
+  const top = step * 3;
+  const ticks = [0, step, step * 2, top];
   const W = 360;
-  const H = 150;
-  const padTop = 16;
-  const padBottom = 22;
+  const H = 180;
+  const padL = 24;
+  const padTop = 14;
+  const padBottom = 24;
   const innerH = H - padTop - padBottom;
-  const slot = W / data.length;
-  const barW = Math.min(18, slot / 3);
-  const y = (v: number) => padTop + innerH - (v / peak) * innerH;
+  const base = padTop + innerH;
+  const slot = (W - padL) / data.length;
+  const barW = Math.min(16, slot / (bLabel ? 3 : 2));
+  const y = (v: number) => base - (v / top) * innerH;
   const monthName = (m: string) => MONTH_SHORT[Number(m.slice(5, 7)) - 1] ?? m;
+  const active = data.find((d) => d.month === hover);
+
+  /** A column with a 4px rounded top, square on the baseline. */
+  const column = (x: number, v: number) => {
+    const t = y(v);
+    const r = Math.min(4, barW / 2, base - t);
+    return `M${x},${base} V${t + r} Q${x},${t} ${x + r},${t} H${x + barW - r} Q${x + barW},${t} ${x + barW},${t + r} V${base} Z`;
+  };
 
   return (
     <div>
-      <div className="mb-2 flex items-center gap-4 text-[11px] font-semibold text-slate-600">
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: aColor }} /> {aLabel}</span>
-        {bLabel && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: bColor }} /> {bLabel}</span>}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+        <div className="flex items-center gap-4 font-medium text-slate-600">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: aColor }} /> {aLabel}
+          </span>
+          {bLabel && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: bColor }} /> {bLabel}
+            </span>
+          )}
+        </div>
+        <span className="tabular-nums text-slate-500" aria-live="polite">
+          {active ? (
+            <>
+              <span className="font-semibold text-slate-800">
+                {monthName(active.month)} {active.month.slice(0, 4)}
+              </span>{' '}
+              · {active.a} {aLabel.toLowerCase()}
+              {bLabel && (
+                <>
+                  {' '}
+                  · {active.b} {bLabel.toLowerCase()}
+                </>
+              )}
+            </>
+          ) : (
+            <span className="text-slate-400">Hover a month for details</span>
+          )}
+        </span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={bLabel ? `${aLabel} and ${bLabel} per month` : `${aLabel} per month`}>
-        <line x1={0} x2={W} y1={padTop + innerH} y2={padTop + innerH} stroke="#e2e8f0" />
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={padL} x2={W} y1={y(t)} y2={y(t)} stroke={t === 0 ? '#cbd5e1' : '#eef2f6'} strokeDasharray={t === 0 ? undefined : '3 4'} />
+            <text x={padL - 6} y={y(t) + 3} textAnchor="end" fontSize={9} fill="#94a3b8">
+              {t}
+            </text>
+          </g>
+        ))}
         {data.map((d, i) => {
-          const cx = slot * i + slot / 2;
-          const active = hover === d.month;
+          const x0 = padL + slot * i;
+          const cx = x0 + slot / 2;
+          const isActive = hover === d.month;
+          // 2px surface gap between the pair
+          const bars = bLabel
+            ? [
+                { v: d.a, c: aColor, x: cx - barW - 1 },
+                { v: d.b, c: bColor, x: cx + 1 },
+              ]
+            : [{ v: d.a, c: aColor, x: cx - barW / 2 }];
           return (
-            <g key={d.month} onMouseEnter={() => setHover(d.month)} onMouseLeave={() => setHover(null)} opacity={hover && !active ? 0.45 : 1}>
-              <title>{bLabel ? `${monthName(d.month)} ${d.month.slice(0, 4)}: ${d.a} ${aLabel.toLowerCase()}, ${d.b} ${bLabel.toLowerCase()}` : `${monthName(d.month)} ${d.month.slice(0, 4)}: ${d.a} ${aLabel.toLowerCase()}`}</title>
-              <rect x={slot * i} y={0} width={slot} height={H} fill="transparent" />
-              {(bLabel ? [{ v: d.a, c: aColor, x: cx - barW - 1 }, { v: d.b, c: bColor, x: cx + 1 }] : [{ v: d.a, c: aColor, x: cx - barW / 2 }]).map((bar, k) => (
-                <g key={k}>
-                  <rect x={bar.x} y={y(bar.v)} width={barW} height={Math.max(padTop + innerH - y(bar.v), bar.v > 0 ? 2 : 0)} rx={3} fill={bar.c} />
+            <g
+              key={d.month}
+              onMouseEnter={() => setHover(d.month)}
+              onMouseLeave={() => setHover(null)}
+              onClick={() => setHover((h) => (h === d.month ? null : d.month))}
+              className="cursor-pointer"
+            >
+              <title>
+                {bLabel
+                  ? `${monthName(d.month)} ${d.month.slice(0, 4)}: ${d.a} ${aLabel.toLowerCase()}, ${d.b} ${bLabel.toLowerCase()}`
+                  : `${monthName(d.month)} ${d.month.slice(0, 4)}: ${d.a} ${aLabel.toLowerCase()}`}
+              </title>
+              <rect x={x0 + 2} y={padTop - 6} width={slot - 4} height={innerH + 6} rx={6} fill={isActive ? '#f1f5f9' : 'transparent'} />
+              {bars.map((bar, k) => (
+                <g key={k} opacity={hover && !isActive ? 0.4 : 1}>
                   {bar.v > 0 && (
+                    <path d={column(bar.x, bar.v)} fill={bar.c} className="motion-safe:animate-grow-y" style={{ transformBox: 'view-box', transformOrigin: `0 ${base}px`, animationDelay: `${i * 70}ms` }} />
+                  )}
+                  {isActive && (
                     <text x={bar.x + barW / 2} y={y(bar.v) - 4} textAnchor="middle" fontSize={10} fontWeight={700} fill="#0f172a">
                       {bar.v}
                     </text>
                   )}
                 </g>
               ))}
-              <text x={cx} y={H - 6} textAnchor="middle" fontSize={10} fontWeight={active ? 700 : 500} fill="#475569">
+              <text x={cx} y={H - 7} textAnchor="middle" fontSize={10} fontWeight={isActive ? 700 : 500} fill={isActive ? '#0f172a' : '#64748b'}>
                 {monthName(d.month)}
               </text>
             </g>

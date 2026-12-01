@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { useNavigate, Link, useSearchParams, useLocation } from 'react-router-dom';
+import { rememberCompaniesListUrl, rememberCompaniesNav } from '../utils/companies-list-url';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   useSalesCompanyControllerList,
+  useSalesCompanyControllerMasters,
   useSalesCompanyControllerRemove,
   
 } from '@vernoxy-pulse/api-client';
@@ -39,8 +41,12 @@ import type {
   SalesCompanyListItem,
   SalesCompanyLeadFilter,
   SalesCompanyControllerListParams,
+  SalesMastersResponse,
 } from '../types/sales.types';
 import { usePersistentState } from '../hooks/usePersistentState';
+
+const SORT_OPTIONS = ['created_at-desc', 'created_at-asc', 'name-asc', 'name-desc', 'city-asc', 'city-desc'];
+const LEAD_FILTERS: SalesCompanyLeadFilter[] = ['all', 'not_a_lead', 'open', 'client', 'lost'];
 
 export interface CompaniesListPageProps {
   /** Start on this filter (the Clients menu opens the list on "client"). */
@@ -58,22 +64,67 @@ export const CompaniesListPage: React.FC<CompaniesListPageProps> = ({
   const queryClient = useQueryClient();
   const { canImport, canExport } = useSalesRights();
 
+  // Page, tab, search and sort live in the URL (?page=3&lead=open&q=acme&sort=name-asc),
+  // so a refresh or coming Back from a company keeps the person where they were.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const updateUrl = useCallback(
+    (changes: Record<string, string | number | undefined>) => {
+      // One call per handler: two setSearchParams calls in the same tick would drop the first.
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          Object.entries(changes).forEach(([key, value]) => {
+            if (value === undefined || value === '') next.delete(key);
+            else next.set(key, String(value));
+          });
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  // Back from a company returns to this exact page (see CompanyDetailPage)
+  const location = useLocation();
+  useEffect(() => {
+    if (location.pathname.startsWith('/sales/companies')) rememberCompaniesListUrl(location.pathname + location.search);
+  }, [location.pathname, location.search]);
+
   // Search and debounce
-  const [searchInput, setSearchInput] = useState('');
+  const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '');
   const debouncedSearch = useDebounce(searchInput, 300);
+  const urlSearch = searchParams.get('q') ?? '';
+  useEffect(() => {
+    // A new search starts again from page 1
+    if (debouncedSearch.trim() !== urlSearch) updateUrl({ q: debouncedSearch.trim() || undefined, page: undefined });
+  }, [debouncedSearch, urlSearch, updateUrl]);
 
   // Pagination & Sort
-  const [page, setPage] = useState(1);
+  const page = Math.max(1, Math.floor(Number(searchParams.get('page'))) || 1);
+  const setPage = (newPage: number) => updateUrl({ page: newPage > 1 ? newPage : undefined });
   const pageSize = 10;
-  const [sortBy, setSortBy] = useState<'name' | 'created_at' | 'city'>('created_at');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const sortParam = searchParams.get('sort') ?? '';
+  const [sortBy, sortOrder] = (
+    SORT_OPTIONS.includes(sortParam) ? sortParam.split('-') : ['created_at', 'desc']
+  ) as ['name' | 'created_at' | 'city', 'asc' | 'desc'];
 
   // Lead status filter (from counters or drawer)
-  const [leadStatusFilter, setLeadStatusFilter] = useState<SalesCompanyLeadFilter>(initialLead);
+  const leadParam = searchParams.get('lead') as SalesCompanyLeadFilter | null;
+  const leadStatusFilter: SalesCompanyLeadFilter =
+    leadParam && LEAD_FILTERS.includes(leadParam) ? leadParam : initialLead;
+  // The page's own starting tab is left out of the URL to keep it short
+  const leadUrlValue = (lead: SalesCompanyLeadFilter) => (lead === initialLead ? undefined : lead);
 
   // Filter drawer state
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [filters, setFilters] = usePersistentState<SalesCompanyControllerListParams>(`companies:${initialLead}:filters`, {});
+
+  // "Created by" quick filter: the people who have added companies
+  const { data: mastersRaw } = useSalesCompanyControllerMasters();
+  const creators =
+    ((mastersRaw as unknown as { data?: SalesMastersResponse })?.data ?? (mastersRaw as unknown as SalesMastersResponse | undefined))
+      ?.created_by_users ?? [];
 
   // Selection for bulk export
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -144,6 +195,27 @@ export const CompaniesListPage: React.FC<CompaniesListPageProps> = ({
   };
   const totalItems = listData.total || 0;
   const totalPages = Math.max(1, listData.total_pages || Math.ceil(totalItems / pageSize));
+
+  // A remembered page that no longer exists (rows were deleted) goes to the last real page
+  useEffect(() => {
+    if (rawData && !isFetching && page > totalPages) updateUrl({ page: totalPages > 1 ? totalPages : undefined });
+  }, [rawData, isFetching, page, totalPages, updateUrl]);
+
+  // The order seen here, so a company page can step to the previous / next company (across pages too)
+  const pageIdsKey = companies.map((c) => c.company_id).join(',');
+  useEffect(() => {
+    if (!rawData || isFetching) return;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { page: _page, ...params } = queryParams as Record<string, unknown>;
+    rememberCompaniesNav({
+      params,
+      ids: pageIdsKey ? pageIdsKey.split(',').map(Number) : [],
+      page,
+      totalPages,
+      limit: pageSize,
+      total: totalItems,
+    });
+  }, [rawData, isFetching, pageIdsKey, queryParams, page, totalPages, totalItems]);
 
   // Count active drawer filters
   const activeDrawerFiltersCount = useMemo(
@@ -253,27 +325,16 @@ export const CompaniesListPage: React.FC<CompaniesListPageProps> = ({
       <CompanyCounters
         counters={counters}
         selectedFilter={leadStatusFilter}
-        onSelectFilter={(selected) => {
-          setLeadStatusFilter(selected);
-          setPage(1);
-        }}
+        onSelectFilter={(selected) => updateUrl({ lead: leadUrlValue(selected), page: undefined })}
       />
 
       <CompanyToolbar
         search={searchInput}
-        onSearch={(v) => {
-          setSearchInput(v);
-          setPage(1);
-        }}
+        onSearch={(v) => setSearchInput(v)}
         filterCount={activeDrawerFiltersCount}
         onOpenFilters={() => setIsFilterOpen(true)}
         sort={`${sortBy}-${sortOrder}`}
-        onSort={(value) => {
-          const [field, order] = value.split('-') as ['name' | 'created_at' | 'city', 'asc' | 'desc'];
-          setSortBy(field);
-          setSortOrder(order);
-          setPage(1);
-        }}
+        onSort={(value) => updateUrl({ sort: value === 'created_at-desc' ? undefined : value, page: undefined })}
         onRefresh={() => refetch()}
         refreshing={isFetching}
         selectedCount={selectedIds.length}
@@ -282,6 +343,17 @@ export const CompaniesListPage: React.FC<CompaniesListPageProps> = ({
         canExport={canExport}
         view={view}
         onViewChange={setView}
+        createdBy={typeof filters.added_by === 'number' ? filters.added_by : undefined}
+        creators={creators}
+        onCreatedBy={(empId) => {
+          setFilters((prev) => {
+            const next = { ...prev } as SalesCompanyControllerListParams;
+            if (empId) next.added_by = empId;
+            else delete next.added_by;
+            return next;
+          });
+          setPage(1);
+        }}
       />
 
       {/* Main Content Area */}
@@ -325,9 +397,8 @@ export const CompaniesListPage: React.FC<CompaniesListPageProps> = ({
             searchInput || activeDrawerFiltersCount > 0 || leadStatusFilter !== 'all'
               ? () => {
                   setSearchInput('');
-                  setLeadStatusFilter('all');
                   setFilters({});
-                  setPage(1);
+                  updateUrl({ q: undefined, lead: leadUrlValue('all'), page: undefined });
                 }
               : () => navigate('/sales/companies/new')
           }
@@ -448,13 +519,11 @@ export const CompaniesListPage: React.FC<CompaniesListPageProps> = ({
           // The lead status is the page's own tab; the rest are drawer filters
           const { lead, ...rest } = newFilters;
           setFilters(rest);
-          setLeadStatusFilter((lead as SalesCompanyLeadFilter | undefined) ?? 'all');
-          setPage(1);
+          updateUrl({ lead: leadUrlValue((lead as SalesCompanyLeadFilter | undefined) ?? 'all'), page: undefined });
         }}
         onReset={() => {
           setFilters({});
-          setLeadStatusFilter('all');
-          setPage(1);
+          updateUrl({ lead: leadUrlValue('all'), page: undefined });
         }}
       />
 

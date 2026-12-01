@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowUpRight, Ban, Building2, CalendarClock, CheckCircle2, Mail, MapPin, MessageSquare, Phone, RotateCcw, User, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Ban, Building2, CalendarClock, CheckCircle2, Mail, MapPin, MessageSquare, Phone, RotateCcw, User, UserRoundCog, Users, XCircle } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../common/ActionMenu';
 import { FollowUpFlagBadge } from '../common/FollowUpFlagBadge';
 import { formatDateTimeIST } from '../../utils/date';
@@ -15,6 +15,8 @@ export interface FollowUpRowProps {
   onToggleSelect: (id: number) => void;
   onComplete: (item: SalesFollowUpItem) => void;
   onReschedule: (item: SalesFollowUpItem) => void;
+  /** Hand the follow-up to another Sales user or Admin. */
+  onReassign?: (item: SalesFollowUpItem) => void;
   onCancel: (item: SalesFollowUpItem) => void;
 }
 
@@ -26,7 +28,7 @@ const CHANNELS: Record<string, { Icon: typeof Phone; tile: string }> = {
   'site visit': { Icon: MapPin, tile: 'bg-rose-50 text-rose-600' },
 };
 
-export const FollowUpRow: React.FC<FollowUpRowProps> = ({ variant = 'table', item, isSelected, onToggleSelect, onComplete, onReschedule, onCancel }) => {
+export const FollowUpRow: React.FC<FollowUpRowProps> = ({ variant = 'table', item, isSelected, onToggleSelect, onComplete, onReschedule, onReassign, onCancel }) => {
   const navigate = useNavigate();
   const companyName = item.company?.name || 'Company';
   const channel = CHANNELS[item.type?.toLowerCase()] ?? CHANNELS.call;
@@ -63,6 +65,7 @@ export const FollowUpRow: React.FC<FollowUpRowProps> = ({ variant = 'table', ite
   const menu: ActionMenuItem[] = [
     ...(can('complete') ? [{ key: 'complete', label: 'Complete follow-up', icon: CheckCircle2, onSelect: () => onComplete(forModal) }] : []),
     ...(can('reschedule') ? [{ key: 'reschedule', label: 'Reschedule', icon: RotateCcw, onSelect: () => onReschedule(forModal) }] : []),
+    ...(can('edit') && onReassign ? [{ key: 'reassign', label: 'Reassign to…', icon: UserRoundCog, onSelect: () => onReassign(forModal) }] : []),
     { key: 'open', label: item.related_to.lead_id ? 'Open lead' : 'Open company', icon: ArrowUpRight, onSelect: () => navigate(openTarget) },
     ...(can('cancel') ? [{ key: 'cancel', label: 'Cancel follow-up', icon: XCircle, onSelect: () => onCancel(forModal), danger: true }] : []),
   ];

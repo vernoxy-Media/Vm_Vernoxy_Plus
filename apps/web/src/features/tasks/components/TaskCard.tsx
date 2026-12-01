@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Send,
   UserCheck,
+  FlaskConical,
   X,
 } from 'lucide-react';
 import { TaskBoardCardDto } from '@vernoxy-pulse/api-client';
@@ -70,6 +71,8 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   const { user } = useAuth();
   const stage = (task.stage as TaskStage) || 'assigned';
   const isCompleted = stage === 'completed';
+  // The API also sends 'in_qa' (waiting for the tester), which the generated stage type does not list yet
+  const inQa = String(task.stage) === 'in_qa';
   const overBy = minutesOverEstimate(task.allocated_minutes, task.actual_minutes);
   const isAssignee = task.assignees?.some((a) => a.employee_id === user?.emp_id);
   const isApproverMove = isAdmin && stage === 'requested';
@@ -116,6 +119,15 @@ export const TaskCard: React.FC<TaskCardProps> = ({
               : 'cursor-pointer hover:bg-[#F4F5F7]'
       }`}
     >
+      {/* You only test this task: it is here so you can plan; the developer moves it until it reaches QA */}
+      {task.as_tester && (
+        <p
+          className="mb-1.5 inline-flex items-center gap-1 rounded-[3px] bg-[#EAE6FF] px-1.5 py-px text-[11px] font-semibold text-[#403294]"
+          title={inQa ? 'Ready for you to test' : 'You will test this task once development is done'}
+        >
+          <FlaskConical className="h-3 w-3" /> {inQa ? 'Ready to test' : 'You test this'}
+        </p>
+      )}
       {/* Where the work belongs: its project, or a quick task of your own */}
       {(task.project_name || task.source === 'quick') && (
         <p className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#5E6C84]">

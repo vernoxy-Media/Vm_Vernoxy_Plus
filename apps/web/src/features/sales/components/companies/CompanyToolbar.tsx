@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, LayoutGrid, List, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Download, LayoutGrid, List, RefreshCw, Search, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { SortMenu } from '../leads/SortMenu';
 
 export interface CompanyToolbarProps {
@@ -17,6 +17,10 @@ export interface CompanyToolbarProps {
   canExport: boolean;
   view: 'table' | 'cards';
   onViewChange: (view: 'table' | 'cards') => void;
+  /** "Created by" quick filter: who added the company (empty = anyone). */
+  createdBy?: number;
+  onCreatedBy?: (empId: number | undefined) => void;
+  creators?: Array<{ emp_id: number; name: string }>;
 }
 
 const SORTS = [
@@ -49,6 +53,31 @@ export const CompanyToolbar: React.FC<CompanyToolbarProps> = (p) => (
       </div>
 
       <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+        {p.onCreatedBy && (
+          <label
+            className={`relative inline-flex h-10 min-w-0 flex-1 items-center rounded-xl border transition sm:w-48 sm:flex-none ${
+              p.createdBy ? 'border-primary/30 bg-primary/5 text-primary' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+            }`}
+            title="Show only the companies added by this person"
+          >
+            <UserRound className="pointer-events-none absolute left-3 h-4 w-4 opacity-70" />
+            <select
+              aria-label="Created by"
+              value={p.createdBy ? String(p.createdBy) : ''}
+              onChange={(e) => p.onCreatedBy?.(e.target.value ? Number(e.target.value) : undefined)}
+              className="h-full w-full cursor-pointer appearance-none truncate rounded-xl bg-transparent pl-9 pr-7 text-sm font-medium outline-hidden focus:ring-4 focus:ring-primary/10"
+            >
+              <option value="">Created by: Anyone</option>
+              {(p.creators ?? []).map((c) => (
+                <option key={c.emp_id} value={c.emp_id}>
+                  Created by: {c.name}
+                </option>
+              ))}
+            </select>
+            <span className="pointer-events-none absolute right-3 text-xs opacity-60">▾</span>
+          </label>
+        )}
+
         <button
           type="button"
           onClick={p.onOpenFilters}

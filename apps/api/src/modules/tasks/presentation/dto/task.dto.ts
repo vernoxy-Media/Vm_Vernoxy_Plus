@@ -161,6 +161,9 @@ export class TaskBoardCardDto {
   @ApiProperty({ type: Date })
   created_at!: Date;
 
+  @ApiPropertyOptional({ description: 'The viewer only tests this task (not working on it); shown so they can plan the testing' })
+  as_tester?: boolean;
+
   @ApiProperty({ type: [TaskAssigneeSummaryDto] })
   assignees!: TaskAssigneeSummaryDto[];
 }

@@ -92,8 +92,13 @@ export interface CalendarCandidate {
 export interface SalesFollowUpRepositoryPort {
   get(id: number): Promise<FollowUpRecord | null>;
   list(params: FollowUpListParams): Promise<FollowUpList>;
-  /** Every follow-up of a lead, open ones first (the Follow-ups tab of Lead Details). */
-  listForLead(leadId: number): Promise<FollowUpRecord[]>;
+  /**
+   * Every follow-up of a lead, open ones first (the Follow-ups tab of Lead Details).
+   * With `companyId`, also the ones planned on that company before it became a lead.
+   */
+  listForLead(leadId: number, companyId?: number): Promise<FollowUpRecord[]>;
+  /** Every follow-up of a company (with or without a lead), open ones first (Company Details). */
+  listForCompany(companyId: number): Promise<FollowUpRecord[]>;
   create(data: CreateFollowUpData, tx?: unknown): Promise<{ follow_up_id: number }>;
   updateDetails(id: number, patch: { purpose?: string | null; contact_id?: number; assigned_to?: number }, actorEmpId: number, tx?: unknown): Promise<void>;
   /** Back to Pending with a new date; the old date goes to History. Throws InvalidTransitionError if it is no longer open. */
@@ -101,7 +106,8 @@ export interface SalesFollowUpRepositoryPort {
   cancel(id: number, reason: string, actorEmpId: number, tx?: unknown): Promise<void>;
   complete(
     id: number,
-    data: { done_on: Date; outcome: string; what_happened: string; communication_id: number },
+    /** `lead_id`: a follow-up planned before the company became a lead is moved onto that lead. */
+    data: { done_on: Date; outcome: string; what_happened: string; communication_id: number; lead_id?: number | null },
     actorEmpId: number,
     tx?: unknown,
   ): Promise<void>;

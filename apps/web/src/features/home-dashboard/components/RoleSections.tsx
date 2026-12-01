@@ -86,6 +86,8 @@ export const StatTile: React.FC<{ label: string; value: React.ReactNode; tone: k
 
 const TWO_COL ='grid grid-cols-1 gap-4 lg:grid-cols-2';
 const THREE_COL = 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3';
+/** Four charts: 2 × 2 up to a wide screen, then one row of four, so no chart is left alone on a row. */
+const FOUR_COL = 'grid grid-cols-1 gap-4 md:grid-cols-2 min-[1700px]:grid-cols-4';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // ---------------------------------------------------------------------------
@@ -97,7 +99,7 @@ export const AdminOverview: React.FC<{ admin: AdminSection }> = ({ admin: a }) =
   return (
     <div className="space-y-5">
       <section aria-label="Organisation KPIs" className="space-y-3">
-        <SectionTitle title="KPI Cards" hint="All modules · Admin access" />
+        <SectionTitle title="Key Metrics" hint="All modules · Admin access" />
         <div className={kpiGrid(9)}>
           <KpiLink to="/admin/employees" label="Total Employees" value={a.employees.total} icon={Users} tone="blue"
             hint={`${a.employees.active} active · ${a.employees.inactive} inactive · ${a.employees.onboarding} onboarding`} />
@@ -122,7 +124,7 @@ export const AdminOverview: React.FC<{ admin: AdminSection }> = ({ admin: a }) =
 
       <section aria-label="Organisation Overview" className="space-y-3">
         <SectionTitle title="Organisation Overview" hint="Employees and recruitment" />
-        <div className={THREE_COL}>
+        <div className={FOUR_COL}>
           <ChartCard
             title="Department-wise Employees"
             subtitle="Active employees by department"
@@ -188,7 +190,7 @@ export const AdminOverview: React.FC<{ admin: AdminSection }> = ({ admin: a }) =
 
       <section aria-label="Project & Task Overview" className="space-y-3">
         <SectionTitle title="Project & Task Overview" hint="Portfolio and work in flight" />
-        <div className={THREE_COL}>
+        <div className={FOUR_COL}>
           <ChartCard
             title="Project Status Overview"
             subtitle="Portfolio distribution by status"

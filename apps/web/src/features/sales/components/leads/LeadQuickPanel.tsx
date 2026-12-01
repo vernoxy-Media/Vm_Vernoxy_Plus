@@ -33,6 +33,7 @@ import {
   Youtube,
   FolderKanban,
   MessagesSquare,
+  UserRoundCog,
 } from 'lucide-react';
 import { CallDurationInput, EMPTY_DURATION, durationError, durationSeconds, type DurationValue } from '../common/CallDurationInput';
 import {
@@ -54,6 +55,7 @@ import { ScheduleFollowUpModal } from '../follow-ups/ScheduleFollowUpModal';
 import { CompleteFollowUpModal } from '../follow-ups/CompleteFollowUpModal';
 import { RescheduleFollowUpModal } from '../follow-ups/RescheduleFollowUpModal';
 import { CancelFollowUpModal } from '../follow-ups/CancelFollowUpModal';
+import { ReassignFollowUpModal } from '../follow-ups/ReassignFollowUpModal';
 import { formatDateIST, formatDateTimeIST, istInputToIso, timeAgo, toInputDateIST } from '../../utils/date';
 import { parseApiError } from '../../utils/error';
 import { unwrapList } from '../../utils/response';
@@ -161,6 +163,7 @@ const PanelBody: React.FC<LeadQuickPanelProps & { showHeader: boolean }> = ({ le
   const [completeTarget, setCompleteTarget] = useState<SalesFollowUpItem | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<SalesFollowUpItem | null>(null);
   const [cancelTarget, setCancelTarget] = useState<SalesFollowUpItem | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<SalesFollowUpItem | null>(null);
   const { data: leadRaw, isLoading } = useSalesLeadControllerGet(leadId);
   const lead = ((leadRaw as unknown as { data?: LeadDetailResponse })?.data ?? (leadRaw as unknown as LeadDetailResponse | undefined)) ?? null;
   const companyId = lead?.company?.company_id ?? 0;
@@ -484,6 +487,11 @@ const PanelBody: React.FC<LeadQuickPanelProps & { showHeader: boolean }> = ({ le
                                 Reschedule
                               </button>
                             )}
+                            {f.actions.includes('edit') && (
+                              <button type="button" onClick={() => setReassignTarget(toModalItem(f))} title="Give this follow-up to a colleague" aria-label="Reassign follow-up" className="flex h-10 w-10 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 transition hover:bg-gray-50">
+                                <UserRoundCog className="h-4 w-4" />
+                              </button>
+                            )}
                             {f.actions.includes('cancel') && (
                               <button type="button" onClick={() => setCancelTarget(toModalItem(f))} title="Cancel follow-up" aria-label="Cancel follow-up" className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100">
                                 <XCircle className="h-4 w-4" />
@@ -528,6 +536,7 @@ const PanelBody: React.FC<LeadQuickPanelProps & { showHeader: boolean }> = ({ le
       {/* Complete / reschedule / cancel straight from the panel */}
       <CompleteFollowUpModal isOpen={Boolean(completeTarget)} onClose={() => setCompleteTarget(null)} followUp={completeTarget} onSuccess={refreshFollowUps} />
       <RescheduleFollowUpModal isOpen={Boolean(rescheduleTarget)} onClose={() => setRescheduleTarget(null)} followUp={rescheduleTarget} onSuccess={refreshFollowUps} />
+      <ReassignFollowUpModal isOpen={Boolean(reassignTarget)} onClose={() => setReassignTarget(null)} followUp={reassignTarget} onSuccess={refreshFollowUps} />
       <CancelFollowUpModal isOpen={Boolean(cancelTarget)} onClose={() => setCancelTarget(null)} followUp={cancelTarget} onSuccess={refreshFollowUps} />
 
       {/* Actions for this lead's stage */}

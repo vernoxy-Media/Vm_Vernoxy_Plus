@@ -93,11 +93,12 @@ export function canWorkOnLead(lead: { lead_by_id: number | null }, actor: { emp_
 }
 
 /**
- * Who a new follow-up is assigned to. It starts as the person adding it. Only the Admin can give it to someone else;
- * for everyone else it is always themselves, whatever the request says.
+ * Who a new follow-up is assigned to. It starts as the person adding it, who may give it to another person.
+ * Every caller then checks the person is an active Sales user or Admin (isEligibleAssignee), so it can only
+ * ever go to someone who can work it.
  */
 export function resolveAssignee(requested: number | null | undefined, actor: { emp_id: number; is_admin: boolean }): number {
-  return actor.is_admin && requested ? requested : actor.emp_id;
+  return requested && Number.isInteger(requested) && requested > 0 ? requested : actor.emp_id;
 }
 
 export const LOST_REASON_OTHER = 'other';

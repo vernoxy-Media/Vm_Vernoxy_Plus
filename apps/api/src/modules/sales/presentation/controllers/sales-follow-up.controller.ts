@@ -92,6 +92,12 @@ export class SalesFollowUpController {
     return run(() => this.followUps.forLead(id, actor));
   }
 
+  @Get('companies/:id/follow-ups')
+  @ApiOperation({ summary: 'Follow-ups section of Company Details: every follow-up of the company (with or without a lead), open ones first, with remarks' })
+  forCompany(@Param('id', ParseIntPipe) id: number, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.followUps.forCompany(id, actor));
+  }
+
   @Post('leads/:id/follow-ups')
   @ApiOperation({ summary: 'Quick log "Follow-up" on Lead Details: date, time and type, saved as a Pending follow-up' })
   scheduleOnLead(@Param('id', ParseIntPipe) id: number, @Body() body: ScheduleOnLeadBodyDto, @CurrentSalesActor() actor: SalesActor) {

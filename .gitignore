@@ -101,3 +101,7 @@ scratch/
 *.tmp
 *.bak
 *.dump
+
+# Local environment variants (one per database)
+.env.qa
+.env.dev

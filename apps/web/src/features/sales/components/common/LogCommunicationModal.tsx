@@ -107,8 +107,8 @@ export const LogCommunicationModal: React.FC<Props> = ({ isOpen, onClose, title 
   const validate = (): Record<string, string> => {
     const e: Record<string, string> = {};
     if (!contactId) e.contact_id = 'Please choose who this was with.';
-    // A call that was not received has no call time to write down: it is saved as now
-    if (!when && !notReceived) e.communication_date = isCall ? 'Please enter when the call was made.' : 'Please enter the date and time.';
+    // When it happened: asked for every entry, also a call attempt that was not received
+    if (!when && (!isCall || callStatus)) e.communication_date = isCall ? 'Please enter when the call was made.' : 'Please enter the date and time.';
     if (isCall && callStatus === 'Received') {
       const de = durationError(duration);
       if (de) e.call_duration_seconds = de;
@@ -130,7 +130,7 @@ export const LogCommunicationModal: React.FC<Props> = ({ isOpen, onClose, title 
     const payload: LogCommunicationPayload = {
       type,
       contact_id: Number(contactId),
-      communication_date: notReceived ? new Date().toISOString() : istInputToIso(when),
+      communication_date: istInputToIso(when),
       ...(isCall && callStatus === 'Received' ? { call_duration_seconds: durationSeconds(duration) as number } : {}),
       ...(isCall ? { call_status: callStatus as 'Received' | 'Not received' } : {}),
       ...(notReceived
@@ -234,8 +234,8 @@ export const LogCommunicationModal: React.FC<Props> = ({ isOpen, onClose, title 
           {err('contact_id')}
         </div>
 
-        {/* When: not asked for a call that was not received */}
-        {(!isCall || callStatus === 'Received') && (
+        {/* When: for every entry, also a call that was not received (once Received / Not received is picked) */}
+        {(!isCall || Boolean(callStatus)) && (
           <div>
             <label className="mb-1 block text-xs font-semibold text-gray-700">
               {isCall ? 'Call date & time' : 'Date & time'} (IST) <span className="text-red-500">*</span>

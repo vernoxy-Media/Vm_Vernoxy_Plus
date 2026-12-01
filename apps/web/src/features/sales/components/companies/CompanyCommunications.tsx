@@ -1,3 +1,4 @@
+import { companyFollowUpsKey } from '../leads/LeadFollowUpsList';
 import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
@@ -52,6 +53,8 @@ export const CompanyCommunications: React.FC<Props> = ({ companyId, contacts, lo
     });
     queryClient.invalidateQueries({ queryKey: key });
     queryClient.invalidateQueries({ queryKey: [`/api/v1/sales/companies/${companyId}`] });
+    // A next follow-up set while logging shows in the Follow-ups section and the Next follow-up button
+    queryClient.invalidateQueries({ queryKey: companyFollowUpsKey(companyId) });
     queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/leads'] });
   };
 

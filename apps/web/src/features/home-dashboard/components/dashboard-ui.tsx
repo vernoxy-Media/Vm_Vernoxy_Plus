@@ -1,7 +1,11 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
-import { DASH_CARD, KpiTone } from '@/shared/ui/dashboard/DashboardShell';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import type { KpiTone } from '@/shared/ui/dashboard/DashboardShell';
+
+/** The card surface of this page: white, a hairline ring and a soft shadow that lifts on hover. */
+export const CARD =
+  'rounded-2xl bg-white ring-1 ring-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_1px_3px_rgba(15,23,42,0.03)]';
 
 /**
  * Small building blocks of the Main User Dashboard. KPI cards reuse the shared KpiStat so this page looks like the
@@ -133,22 +137,25 @@ export const Panel: React.FC<{
   bodyClassName?: string;
   children: React.ReactNode;
 }> = ({ title, icon: Icon, subtitle, to, linkLabel = 'View all', className = '', bodyClassName = '', children }) => (
-  <section className={`${DASH_CARD} flex min-w-0 flex-col p-4 sm:p-5 ${className}`} aria-label={title}>
-    <header className="mb-3 flex items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2">
+  <section className={`${CARD} flex min-w-0 flex-col p-4 transition-shadow hover:shadow-md sm:p-5 ${className}`} aria-label={title}>
+    <header className="mb-4 flex items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         {Icon && (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-            <Icon className="h-3.5 w-3.5" />
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-100">
+            <Icon className="h-4 w-4" />
           </span>
         )}
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-bold leading-5 text-slate-900">{title}</h3>
+          <h3 className="truncate text-[15px] font-semibold leading-5 tracking-tight text-slate-900">{title}</h3>
           {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}
         </div>
       </div>
       {to && (
-        <Link to={to} className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800">
-          {linkLabel} <ArrowRight className="h-3 w-3" />
+        <Link
+          to={to}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 transition hover:bg-blue-50 hover:text-blue-700"
+        >
+          {linkLabel} <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       )}
     </header>
@@ -156,18 +163,38 @@ export const Panel: React.FC<{
   </section>
 );
 
-const KPI_TONE: Record<KpiTone, { accent: string; chip: string }> = {
-  emerald: { accent: 'bg-emerald-500', chip: 'bg-emerald-50 text-emerald-600' },
-  rose: { accent: 'bg-rose-500', chip: 'bg-rose-50 text-rose-600' },
-  amber: { accent: 'bg-amber-500', chip: 'bg-amber-50 text-amber-600' },
-  blue: { accent: 'bg-blue-500', chip: 'bg-blue-50 text-blue-600' },
-  purple: { accent: 'bg-purple-500', chip: 'bg-purple-50 text-purple-600' },
-  slate: { accent: 'bg-slate-400', chip: 'bg-slate-100 text-slate-600' },
+const KPI_TONE: Record<KpiTone, { chip: string; tint: string; bar: string }> = {
+  blue: { chip: 'from-blue-500 to-indigo-600 shadow-blue-500/30', tint: 'to-blue-50/70', bar: 'from-blue-500 to-indigo-500' },
+  emerald: { chip: 'from-emerald-400 to-teal-600 shadow-emerald-500/30', tint: 'to-emerald-50/70', bar: 'from-emerald-400 to-teal-500' },
+  rose: { chip: 'from-rose-400 to-pink-600 shadow-rose-500/30', tint: 'to-rose-50/70', bar: 'from-rose-400 to-pink-500' },
+  amber: { chip: 'from-amber-400 to-orange-500 shadow-amber-500/30', tint: 'to-amber-50/70', bar: 'from-amber-400 to-orange-400' },
+  purple: { chip: 'from-purple-500 to-fuchsia-600 shadow-purple-500/30', tint: 'to-purple-50/70', bar: 'from-purple-500 to-fuchsia-500' },
+  slate: { chip: 'from-slate-500 to-slate-700 shadow-slate-500/30', tint: 'to-slate-100/70', bar: 'from-slate-400 to-slate-600' },
+};
+
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** Counts up from 0 to the value with an ease-out (shows the value at once when the person prefers reduced motion). */
+export const AnimatedNumber: React.FC<{ value: number; ms?: number }> = ({ value, ms = 900 }) => {
+  const [n, setN] = React.useState(() => (reducedMotion() ? value : 0));
+  React.useEffect(() => {
+    if (reducedMotion()) return setN(value);
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / ms);
+      setN(Math.round(value * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, ms]);
+  return <>{n.toLocaleString('en-IN')}</>;
 };
 
 /**
- * A KPI card that opens the matching listing (VM-004 rule 5). Same look as the shared KpiStat, but the label may
- * wrap to two lines so long names ("Pending Expense Claims") stay readable on a phone.
+ * A KPI card that opens the matching listing (VM-004 rule 5): gradient icon badge, label, a value that counts up and a
+ * two-line hint pinned to the bottom, so every card in a row lines up. A colour bar slides in under it on hover.
  */
 export const KpiLink: React.FC<{
   to: string;
@@ -182,43 +209,60 @@ export const KpiLink: React.FC<{
     <Link
       to={to}
       aria-label={`${label}: ${typeof value === 'number' || typeof value === 'string' ? value : ''}. Open listing`}
-      className="group relative block h-full overflow-hidden min-w-0 min-[1600px]:p-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:p-4"
+      className={`${CARD} group relative flex h-full min-w-0 flex-col overflow-hidden bg-gradient-to-br from-white via-white ${t.tint} p-4 transition duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-200/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 max-sm:p-3.5 sm:p-5`}
     >
-      <span aria-hidden className={`absolute inset-x-0 top-0 h-0.5 ${t.accent}`} />
-      <div className="flex items-start justify-between gap-2">
-        <span className="line-clamp-2 min-h-[28px] text-[11px] font-bold uppercase leading-[14px] tracking-wider text-slate-500">{label}</span>
-        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl min-[1600px]:max-[1899px]:hidden ${t.chip}`}>
-          <Icon className="h-4 w-4" />
+      {/* On a phone the label drops below the icon, so long names are not cut short */}
+      <div className="relative flex items-center gap-2.5 max-sm:flex-wrap max-sm:justify-between sm:gap-3">
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-3 sm:h-11 sm:w-11 ${t.chip}`}>
+          <Icon className="h-5 w-5" />
+        </span>
+        <p className="line-clamp-2 min-w-0 flex-1 text-xs font-semibold leading-4 text-slate-500 max-sm:order-last max-sm:basis-full sm:text-[13px] sm:leading-5">{label}</p>
+        <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center self-start rounded-full bg-white/80 text-slate-400 ring-1 ring-slate-200 transition group-hover:bg-slate-900 group-hover:text-white group-hover:ring-slate-900">
+          <ArrowUpRight className="h-3.5 w-3.5" />
         </span>
       </div>
-      <div className="mt-1.5 text-2xl font-black tabular-nums tracking-tight text-slate-900 sm:text-[28px]">{value}</div>
-      {/* The hint line is always reserved (two lines), so every card in a row has the same height */}
-      <p className="mt-1.5 line-clamp-2 min-h-8 text-[11px] leading-4 text-slate-400" title={hint}>{hint ?? ' '}</p>
+      <div className="relative mt-3 truncate text-[26px] font-bold leading-8 tracking-tight tabular-nums text-slate-900 sm:mt-4 sm:text-[32px] sm:leading-10">
+        {typeof value === 'number' ? <AnimatedNumber value={value} /> : value}
+      </div>
+      {/* Pinned to the bottom, so the hints of a row line up whatever the label length */}
+      <p className="relative mt-auto line-clamp-2 min-h-[2.25rem] pt-1.5 text-xs leading-[18px] text-slate-500" title={hint}>
+        {hint}
+      </p>
+      <span aria-hidden className={`absolute inset-x-0 bottom-0 h-1 origin-left scale-x-0 bg-gradient-to-r transition-transform duration-500 group-hover:scale-x-100 ${t.bar}`} />
     </Link>
   );
 };
 
 /**
- * KPI rows with every card the same size: two per row on a phone; from tablet up equal columns of at least 180px,
- * so the number per row follows the window; from 1600px the whole row sits on one line in equal columns.
- * The count argument is unused and kept so callers need no change.
+ * KPI rows that always come out even: one card per row on a narrow phone, two from 420px, then a column count that
+ * divides the number of cards (9 → 3 × 3, 8 → 4 × 2, 6 → 3 × 2), so no row is left with a lone card.
+ * Classes are written out in full so Tailwind keeps them.
  */
-export const kpiGrid = (_count?: number) =>
-  'grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(180px,1fr))] sm:gap-3.5 min-[1600px]:grid-flow-col min-[1600px]:auto-cols-fr min-[1600px]:grid-cols-none min-[1600px]:gap-3';
+const KPI_COLUMNS: Record<number, string> = {
+  3: 'md:grid-cols-3',
+  4: 'lg:grid-cols-4',
+  5: 'md:grid-cols-3 xl:grid-cols-5',
+  6: 'md:grid-cols-3 min-[1600px]:grid-cols-6',
+  7: 'md:grid-cols-3 xl:grid-cols-4 min-[1600px]:grid-cols-7',
+  8: 'md:grid-cols-2 lg:grid-cols-4',
+  9: 'md:grid-cols-3',
+};
+export const kpiGrid = (count?: number) =>
+  // Below md (two per row) an odd last card takes the full row instead of sitting alone at half width
+  `grid grid-cols-2 gap-3 sm:gap-4 max-md:[&>*:last-child:nth-child(odd)]:col-span-2 motion-safe:[&>*]:animate-fade-up [&>*:nth-child(2)]:[animation-delay:60ms] [&>*:nth-child(3)]:[animation-delay:120ms] [&>*:nth-child(4)]:[animation-delay:180ms] [&>*:nth-child(5)]:[animation-delay:240ms] [&>*:nth-child(6)]:[animation-delay:300ms] [&>*:nth-child(7)]:[animation-delay:360ms] [&>*:nth-child(8)]:[animation-delay:420ms] [&>*:nth-child(9)]:[animation-delay:480ms] ${
+    (count && KPI_COLUMNS[count]) || 'md:grid-cols-[repeat(auto-fit,minmax(210px,1fr))]'
+  }`;
 
-/** The heading above each group of cards: dark ink with a small accent bar, so the sections are easy to find. */
+/** The heading above each group of cards: a clear title with its scope on the right. */
 export const SectionHeading: React.FC<{ title: string; hint?: string }> = ({ title, hint }) => (
-  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-    <h2 className="flex items-center gap-2.5 text-[13px] font-extrabold uppercase tracking-wider text-slate-800 sm:text-sm">
-      <span aria-hidden className="h-4 w-1 rounded-full bg-blue-600" />
-      {title}
-    </h2>
-    {hint && <p className="text-xs text-slate-500">{hint}</p>}
+  <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 pt-2">
+    <h2 className="text-base font-semibold tracking-tight text-slate-900 sm:text-lg">{title}</h2>
+    {hint && <p className="text-xs font-medium text-slate-500">{hint}</p>}
   </div>
 );
 
 export const EmptyLine: React.FC<{ text?: string }> = ({ text = 'No records available' }) => (
-  <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3 py-6 text-center text-xs font-medium text-slate-500">{text}</p>
+  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-3 py-8 text-center text-xs font-medium text-slate-500">{text}</p>
 );
 
 // ---------------------------------------------------------------------------

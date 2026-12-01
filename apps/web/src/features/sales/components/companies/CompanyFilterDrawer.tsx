@@ -35,7 +35,7 @@ const YES_NO_ANY = [
 const MORE_KEYS = [
   'state', 'country', 'gidc_name', 'gidc_area_phase', 'designation',
   'employees_min', 'employees_max', 'turnover_min', 'turnover_max', 'year_min', 'year_max',
-  'has_website', 'has_brochure', 'added_by', 'added_from', 'added_to',
+  'has_website', 'has_brochure', 'added_from', 'added_to',
 ] as const;
 
 /** A filter value that may hold one or many entries (the API takes a comma separated list). */
@@ -85,6 +85,12 @@ export const CompanyFilterDrawer: React.FC<CompanyFilterDrawerProps> = ({ isOpen
   const leadMasters: SalesLeadMastersResponse =
     (leadRaw as unknown as { data?: SalesLeadMastersResponse })?.data ?? (leadRaw as unknown as SalesLeadMastersResponse) ?? EMPTY_LEAD_MASTERS;
 
+  // "Created by": the people who really added companies; the Sales users as a fallback while that loads
+  const creatorOptions = (masters?.created_by_users?.length ? masters.created_by_users : leadMasters.lead_by_users ?? []).map((u) => ({
+    value: String(u.emp_id),
+    label: u.name,
+  }));
+
   const get = (k: string) => (local as Record<string, unknown>)[k];
   const set = (key: string, value: unknown) =>
     setLocal((p) => {
@@ -129,11 +135,11 @@ export const CompanyFilterDrawer: React.FC<CompanyFilterDrawerProps> = ({ isOpen
   // Counts: a From-To pair is one filter
   const pair = (a: string, b: string) => (isSet(get(a)) || isSet(get(b)) ? 1 : 0);
   const moreCount =
-    ['state', 'country', 'gidc_name', 'gidc_area_phase', 'designation', 'has_website', 'has_brochure', 'added_by'].filter((k) => isSet(get(k))).length +
+    ['state', 'country', 'gidc_name', 'gidc_area_phase', 'designation', 'has_website', 'has_brochure'].filter((k) => isSet(get(k))).length +
     pair('employees_min', 'employees_max') + pair('turnover_min', 'turnover_max') + pair('year_min', 'year_max') + pair('added_from', 'added_to');
   const mainCount =
     (get('lead') && get('lead') !== 'all' ? 1 : 0) +
-    ['city', 'industry_ids', 'nature_of_business', 'is_gidc', 'website_quality'].filter((k) => isSet(get(k))).length;
+    ['added_by', 'city', 'industry_ids', 'nature_of_business', 'is_gidc', 'website_quality'].filter((k) => isSet(get(k))).length;
   const count = mainCount + moreCount;
 
   const apply = () => {
@@ -162,6 +168,16 @@ export const CompanyFilterDrawer: React.FC<CompanyFilterDrawerProps> = ({ isOpen
       {/* ───── Always shown ───── */}
       <FilterSection title="Lead">
         <ChipGroup ariaLabel="Lead" options={LEAD_STATUS} value={(get('lead') as string) ?? 'all'} onChange={(id) => set('lead', id || 'all')} />
+      </FilterSection>
+
+      <FilterSection title="Created by" hint="who added the company">
+        <SelectField
+          ariaLabel="Created by"
+          value={get('added_by') ? String(get('added_by')) : ''}
+          onChange={(v) => set('added_by', v ? Number(v) : undefined)}
+          placeholder="Anyone"
+          options={creatorOptions}
+        />
       </FilterSection>
 
       <FilterSection title="City" hint="pick one or many">
@@ -308,15 +324,8 @@ export const CompanyFilterDrawer: React.FC<CompanyFilterDrawerProps> = ({ isOpen
               </div>
             </FilterSection>
 
-            <FilterSection title="Added by and added on">
+            <FilterSection title="Added on">
               <div className="space-y-2.5">
-                <SelectField
-                  ariaLabel="Added by"
-                  value={get('added_by') ? String(get('added_by')) : ''}
-                  onChange={(v) => set('added_by', v ? Number(v) : undefined)}
-                  placeholder="Anyone"
-                  options={(leadMasters.lead_by_users ?? []).map((u) => ({ value: String(u.emp_id), label: u.name }))}
-                />
                 <div className="grid grid-cols-2 gap-2.5">
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-medium text-slate-400">From</span>

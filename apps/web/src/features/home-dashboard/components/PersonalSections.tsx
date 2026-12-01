@@ -88,6 +88,11 @@ export const MyTasksCard: React.FC<{ data: HomeDashboardData; className?: string
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] font-semibold text-slate-800">{t.title}</p>
                 <p className="truncate text-xs font-medium text-slate-500">
+                  {t.as_tester && (
+                    <span className="mr-1 rounded bg-violet-50 px-1 py-px font-semibold text-violet-700" title="You will test this task">
+                      {t.stage === 'in_qa' ? 'Ready to test' : 'You test this'}
+                    </span>
+                  )}
                   {t.task_code}
                   {t.project_name ? ` · ${t.project_name}` : ''}
                   {t.start_date ? ` · Start ${fmtDate(t.start_date)}` : ''}

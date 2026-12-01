@@ -61,5 +61,12 @@ export interface TaskBoardCardDto {
   /** @nullable */
   completed_at?: string | null;
   created_at: string;
+  /**
+   * The tester (QA assignee) of the task
+   * @nullable
+   */
+  qa_assignee_id?: number | null;
+  /** The viewer only tests this task (not working on it); shown so they can plan the testing */
+  as_tester?: boolean;
   assignees: TaskAssigneeSummaryDto[];
 }

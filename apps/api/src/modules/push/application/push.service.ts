@@ -80,7 +80,18 @@ export class PushService {
     if (ids.length === 0) return;
     try {
       const rows = await this.prisma.$queryRaw<SubscriptionRow[]>`
-        SELECT subscription_id, emp_id, endpoint, p256dh, auth FROM push_subscriptions WHERE emp_id = ANY(${ids}::int[])`;
+        SELECT ps.subscription_id, ps.emp_id, ps.endpoint, ps.p256dh, ps.auth
+        FROM push_subscriptions ps
+        WHERE ps.emp_id = ANY(${ids}::int[])
+          -- Only people who are signed in somewhere: a person with no live session (logged out everywhere,
+          -- or every session expired) gets no desktop notification
+          AND EXISTS (
+            SELECT 1 FROM auth_sessions s
+            WHERE s.emp_id = ps.emp_id
+              AND s.revoked_at IS NULL
+              AND s.deleted_at IS NULL
+              AND s.expires_at > clock_timestamp()
+          )`;
       if (rows.length === 0) return;
       const body = Buffer.from(JSON.stringify(toPayload(payload)), 'utf8');
       const results = await Promise.all(rows.map((row) => this.sendOne(row, body, vapid, opts.urgency)));

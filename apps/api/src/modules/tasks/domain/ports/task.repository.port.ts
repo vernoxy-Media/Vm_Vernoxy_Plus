@@ -39,6 +39,10 @@ export interface TaskBoardCard {
   requested_at: Date | null;
   completed_at: Date | null;
   created_at: Date;
+  /** The tester (QA assignee) of the task, if any. */
+  qa_assignee_id?: number | null;
+  /** The viewer is only this task's tester (not working on it): shown on their board to plan the testing. */
+  as_tester?: boolean;
   assignees: {
     employee_id: number;
     name: string;
