@@ -56,20 +56,22 @@ export class TaskCollaborationController {
   private emitCommentEvent(
     event: string,
     taskId: number,
+    commentId: number,
     projectId: number | null,
-    payload: Record<string, unknown>,
+    viewerEmpIds: number[],
   ): void {
-    const body = {
+    const payload = {
       task_id: taskId,
-      taskId,
+      comment_id: commentId,
       project_id: projectId,
-      projectId,
-      ...payload,
     };
     if (projectId != null) {
-      this.eventsService.emitToProject(projectId, event, body);
+      this.eventsService.emitToProject(projectId, event, payload);
+      return;
     }
-    this.eventsService.emitToBoard(event, body);
+    if (viewerEmpIds.length > 0) {
+      this.eventsService.emitToUsers(viewerEmpIds, event, payload);
+    }
   }
 
   @Get(':id/mentionable')
@@ -124,9 +126,13 @@ export class TaskCollaborationController {
         actor_emp_id: empId,
         is_admin: isAdmin,
       });
-      this.emitCommentEvent('task:comment_added', taskId, result.project_id, {
-        comment: result.comment,
-      });
+      this.emitCommentEvent(
+        'task:comment_added',
+        taskId,
+        result.comment.comment_id,
+        result.project_id,
+        result.viewer_emp_ids,
+      );
       return result.comment;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
@@ -154,9 +160,13 @@ export class TaskCollaborationController {
         actor_emp_id: empId,
         is_admin: isAdmin,
       });
-      this.emitCommentEvent('task:comment_updated', taskId, result.project_id, {
-        comment: result.comment,
-      });
+      this.emitCommentEvent(
+        'task:comment_updated',
+        taskId,
+        result.comment.comment_id,
+        result.project_id,
+        result.viewer_emp_ids,
+      );
       return result.comment;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
@@ -180,9 +190,13 @@ export class TaskCollaborationController {
         empId,
         isAdmin,
       );
-      this.emitCommentEvent('task:comment_deleted', taskId, result.project_id, {
-        comment_id: commentId,
-      });
+      this.emitCommentEvent(
+        'task:comment_deleted',
+        taskId,
+        commentId,
+        result.project_id,
+        result.viewer_emp_ids,
+      );
       return { deleted: true, comment_id: commentId };
     } catch (err) {
       throw mapTaskErrorToHttp(err);
@@ -208,10 +222,13 @@ export class TaskCollaborationController {
         actor_emp_id: empId,
         is_admin: isAdmin,
       });
-      this.emitCommentEvent('task:comment_updated', taskId, result.project_id, {
-        comment_id: commentId,
-        reactions: result.reactions,
-      });
+      this.emitCommentEvent(
+        'task:comment_updated',
+        taskId,
+        commentId,
+        result.project_id,
+        result.viewer_emp_ids,
+      );
       return {
         added: result.added,
         reactions: result.reactions,

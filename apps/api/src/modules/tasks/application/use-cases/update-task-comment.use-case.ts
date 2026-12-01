@@ -10,6 +10,7 @@ import {
   normalizeMentionedEmpIds,
   validateCommentBody,
 } from '../../domain/services/task-comment-rules';
+import { TaskAudienceService } from '../services/task-audience.service';
 import { TaskCommentMutationResult } from './create-task-comment.use-case';
 import { GetTaskDetailUseCase } from './get-task-detail.use-case';
 
@@ -27,6 +28,7 @@ export class UpdateTaskCommentUseCase {
   constructor(
     private readonly getTaskDetail: GetTaskDetailUseCase,
     private readonly commentRepo: TaskCommentRepositoryPort,
+    private readonly taskAudience: TaskAudienceService,
     private readonly notifications: CreateNotificationUseCase,
   ) {}
 
@@ -65,7 +67,7 @@ export class UpdateTaskCommentUseCase {
       (id) => id !== command.actor_emp_id && !previouslyMentioned.has(id),
     );
     if (newlyMentioned.length > 0) {
-      const viewableIds = await this.commentRepo.filterViewableEmployeeIds(
+      const viewableIds = await this.taskAudience.filterViewableEmployeeIds(
         command.taskId,
         newlyMentioned,
       );
@@ -87,9 +89,16 @@ export class UpdateTaskCommentUseCase {
       }
     }
 
+    const projectId = task.project_id ?? null;
+    const viewerIds =
+      projectId == null
+        ? (await this.taskAudience.getTaskProjectAndViewers(command.taskId)).viewer_emp_ids
+        : [];
+
     return {
       comment: updated,
-      project_id: task.project_id ?? null,
+      project_id: projectId,
+      viewer_emp_ids: viewerIds,
     };
   }
 }

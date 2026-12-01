@@ -24,6 +24,12 @@ export interface ToggleCommentReactionResult {
   comments_reactions: TaskCommentEntity['reactions'];
 }
 
+export interface TaskViewerContext {
+  task_id: number;
+  project_id: number | null;
+  participant_ids: number[];
+}
+
 export interface TaskCommentRepositoryPort {
   listByTaskId(taskId: number, currentEmpId: number): Promise<TaskCommentEntity[]>;
 
@@ -36,7 +42,7 @@ export interface TaskCommentRepositoryPort {
     input: UpdateTaskCommentInput,
   ): Promise<TaskCommentEntity>;
 
-  softDeleteComment(commentId: number, actorEmpId: number): Promise<void>;
+  softDeleteComment(commentId: number, actorEmpId: number, cascadeReplies: boolean): Promise<void>;
 
   toggleReaction(
     commentId: number,
@@ -44,12 +50,9 @@ export interface TaskCommentRepositoryPort {
     emoji: string,
   ): Promise<ToggleCommentReactionResult>;
 
-  filterViewableEmployeeIds(
-    taskId: number,
-    candidateEmpIds: number[],
-  ): Promise<number[]>;
+  getTaskViewerContext(taskId: number): Promise<TaskViewerContext | null>;
 
-  getMentionableEmployees(taskId: number): Promise<MentionableEmployee[]>;
+  getActiveEmployeesByIds(empIds: number[]): Promise<MentionableEmployee[]>;
 
   getEmployeeName(empId: number): Promise<string | null>;
 }

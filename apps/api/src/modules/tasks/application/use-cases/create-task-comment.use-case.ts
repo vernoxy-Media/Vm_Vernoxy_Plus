@@ -8,6 +8,7 @@ import {
   validateCommentBody,
   validateReplyParent,
 } from '../../domain/services/task-comment-rules';
+import { TaskAudienceService } from '../services/task-audience.service';
 import { GetTaskDetailUseCase } from './get-task-detail.use-case';
 
 export interface CreateTaskCommentCommand {
@@ -23,12 +24,14 @@ export interface CreateTaskCommentCommand {
 export interface TaskCommentMutationResult {
   comment: TaskCommentEntity;
   project_id: number | null;
+  viewer_emp_ids: number[];
 }
 
 export class CreateTaskCommentUseCase {
   constructor(
     private readonly getTaskDetail: GetTaskDetailUseCase,
     private readonly commentRepo: TaskCommentRepositoryPort,
+    private readonly taskAudience: TaskAudienceService,
     private readonly notifications: CreateNotificationUseCase,
   ) {}
 
@@ -77,7 +80,7 @@ export class CreateTaskCommentUseCase {
     const allCandidates = [...targets.mentionRecipientIds, ...targets.commentRecipientIds];
     if (allCandidates.length > 0) {
       const viewableSet = new Set(
-        await this.commentRepo.filterViewableEmployeeIds(command.taskId, allCandidates),
+        await this.taskAudience.filterViewableEmployeeIds(command.taskId, allCandidates),
       );
       const actorName = (await this.commentRepo.getEmployeeName(command.actor_emp_id)) || 'Someone';
       const preview = body.trim().replace(/\s+/g, ' ').slice(0, 140);
@@ -112,9 +115,16 @@ export class CreateTaskCommentUseCase {
       }
     }
 
+    const projectId = task.project_id ?? null;
+    const viewerIds =
+      projectId == null
+        ? (await this.taskAudience.getTaskProjectAndViewers(command.taskId)).viewer_emp_ids
+        : [];
+
     return {
       comment,
-      project_id: task.project_id ?? null,
+      project_id: projectId,
+      viewer_emp_ids: viewerIds,
     };
   }
 }

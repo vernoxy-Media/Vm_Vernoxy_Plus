@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../core/prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
+import { ACCESS_POLICY_TOKEN, AccessPolicy } from '../auth/public-api';
 import { NotificationsModule, CreateNotificationUseCase } from '../notifications/public-api';
 import { StorageModule } from '../storage/public-api';
+import { TaskAudienceService } from './application/services/task-audience.service';
 import { ApproverResolverPort } from './domain/ports/approver-resolver.port';
 import { TaskClockPort } from './domain/ports/clock.port';
 import { EmployeeDirectoryPort } from './domain/ports/employee-directory.port';
@@ -164,6 +166,15 @@ import { TaskAdminGuard } from './presentation/guards/task-admin.guard';
       inject: [TASK_TOKENS.EmployeeDirectory],
     },
     {
+      provide: TaskAudienceService,
+      useFactory: (
+        repo: TaskCommentRepositoryPort,
+        approverResolver: ApproverResolverPort,
+        accessPolicy: AccessPolicy,
+      ) => new TaskAudienceService(repo, approverResolver, accessPolicy),
+      inject: [TASK_TOKENS.TaskCommentRepository, TASK_TOKENS.ApproverResolver, ACCESS_POLICY_TOKEN],
+    },
+    {
       provide: GetTaskCommentsUseCase,
       useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskCommentRepositoryPort) =>
         new GetTaskCommentsUseCase(getDetail, repo),
@@ -171,39 +182,57 @@ import { TaskAdminGuard } from './presentation/guards/task-admin.guard';
     },
     {
       provide: GetTaskMentionableUseCase,
-      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskCommentRepositoryPort) =>
-        new GetTaskMentionableUseCase(getDetail, repo),
-      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository],
+      useFactory: (getDetail: GetTaskDetailUseCase, audience: TaskAudienceService) =>
+        new GetTaskMentionableUseCase(getDetail, audience),
+      inject: [GetTaskDetailUseCase, TaskAudienceService],
     },
     {
       provide: CreateTaskCommentUseCase,
       useFactory: (
         getDetail: GetTaskDetailUseCase,
         repo: TaskCommentRepositoryPort,
+        audience: TaskAudienceService,
         notif: CreateNotificationUseCase,
-      ) => new CreateTaskCommentUseCase(getDetail, repo, notif),
-      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository, CreateNotificationUseCase],
+      ) => new CreateTaskCommentUseCase(getDetail, repo, audience, notif),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.TaskCommentRepository,
+        TaskAudienceService,
+        CreateNotificationUseCase,
+      ],
     },
     {
       provide: UpdateTaskCommentUseCase,
       useFactory: (
         getDetail: GetTaskDetailUseCase,
         repo: TaskCommentRepositoryPort,
+        audience: TaskAudienceService,
         notif: CreateNotificationUseCase,
-      ) => new UpdateTaskCommentUseCase(getDetail, repo, notif),
-      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository, CreateNotificationUseCase],
+      ) => new UpdateTaskCommentUseCase(getDetail, repo, audience, notif),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.TaskCommentRepository,
+        TaskAudienceService,
+        CreateNotificationUseCase,
+      ],
     },
     {
       provide: DeleteTaskCommentUseCase,
-      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskCommentRepositoryPort) =>
-        new DeleteTaskCommentUseCase(getDetail, repo),
-      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository],
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskCommentRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new DeleteTaskCommentUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository, TaskAudienceService],
     },
     {
       provide: ToggleCommentReactionUseCase,
-      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskCommentRepositoryPort) =>
-        new ToggleCommentReactionUseCase(getDetail, repo),
-      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository],
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskCommentRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new ToggleCommentReactionUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskCommentRepository, TaskAudienceService],
     },
   ],
   exports: [

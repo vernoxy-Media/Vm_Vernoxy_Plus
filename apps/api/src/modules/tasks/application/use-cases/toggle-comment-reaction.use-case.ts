@@ -2,6 +2,7 @@ import { TaskCommentReactionSummary } from '../../domain/entities/task-comment.e
 import { TaskCommentNotFoundError } from '../../domain/errors/task.errors';
 import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
 import { validateReactionEmoji } from '../../domain/services/task-comment-rules';
+import { TaskAudienceService } from '../services/task-audience.service';
 import { GetTaskDetailUseCase } from './get-task-detail.use-case';
 
 export interface ToggleCommentReactionCommand {
@@ -16,6 +17,7 @@ export interface ToggleCommentReactionOutput {
   comment_id: number;
   task_id: number;
   project_id: number | null;
+  viewer_emp_ids: number[];
   added: boolean;
   reactions: TaskCommentReactionSummary[];
 }
@@ -24,6 +26,7 @@ export class ToggleCommentReactionUseCase {
   constructor(
     private readonly getTaskDetail: GetTaskDetailUseCase,
     private readonly commentRepo: TaskCommentRepositoryPort,
+    private readonly taskAudience: TaskAudienceService,
   ) {}
 
   async execute(command: ToggleCommentReactionCommand): Promise<ToggleCommentReactionOutput> {
@@ -45,10 +48,17 @@ export class ToggleCommentReactionUseCase {
       emoji,
     );
 
+    const projectId = task.project_id ?? null;
+    const viewerIds =
+      projectId == null
+        ? (await this.taskAudience.getTaskProjectAndViewers(command.taskId)).viewer_emp_ids
+        : [];
+
     return {
       comment_id: command.commentId,
       task_id: command.taskId,
-      project_id: task.project_id ?? null,
+      project_id: projectId,
+      viewer_emp_ids: viewerIds,
       added: result.added,
       reactions: result.comments_reactions,
     };

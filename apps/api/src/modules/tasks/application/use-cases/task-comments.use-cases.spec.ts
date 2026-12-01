@@ -1,6 +1,7 @@
 import { TaskPermissionDeniedError } from '../../domain/errors/task.errors';
 import { TaskCommentEntity } from '../../domain/entities/task-comment.entity';
 import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
+import { TaskAudienceService } from '../services/task-audience.service';
 import { CreateTaskCommentUseCase } from './create-task-comment.use-case';
 import { DeleteTaskCommentUseCase } from './delete-task-comment.use-case';
 import { GetTaskDetailUseCase } from './get-task-detail.use-case';
@@ -40,9 +41,11 @@ describe('TaskComments use cases', () => {
     };
   }
 
-  function makeMocks() {
+  function makeMocks(taskOverride: Record<string, unknown> = {}) {
     const getTaskDetail = {
-      execute: jest.fn().mockResolvedValue({ task: completedTask, history: [] }),
+      execute: jest
+        .fn()
+        .mockResolvedValue({ task: { ...completedTask, ...taskOverride }, history: [] }),
     } as unknown as GetTaskDetailUseCase;
 
     const repo: jest.Mocked<TaskCommentRepositoryPort> = {
@@ -58,28 +61,45 @@ describe('TaskComments use cases', () => {
         }),
       ),
       updateComment: jest.fn().mockImplementation(async (_id, input) =>
-        makeComment({ body: input.body, mentioned_emp_ids: input.mentioned_emp_ids, is_edited: true }),
+        makeComment({
+          body: input.body,
+          mentioned_emp_ids: input.mentioned_emp_ids,
+          is_edited: true,
+        }),
       ),
       softDeleteComment: jest.fn().mockResolvedValue(undefined),
       toggleReaction: jest.fn().mockResolvedValue({ added: true, comments_reactions: [] }),
-      filterViewableEmployeeIds: jest.fn().mockImplementation(async (_tid, ids: number[]) =>
-        ids.filter((id) => id !== 99),
-      ),
-      getMentionableEmployees: jest.fn().mockResolvedValue([]),
+      getTaskViewerContext: jest.fn().mockResolvedValue({
+        task_id: 42,
+        project_id: 7,
+        participant_ids: [10, 11, 12],
+      }),
+      getActiveEmployeesByIds: jest.fn().mockResolvedValue([]),
       getEmployeeName: jest.fn().mockResolvedValue('Dev'),
     };
+
+    const taskAudience = {
+      filterViewableEmployeeIds: jest
+        .fn()
+        .mockImplementation(async (_tid: number, ids: number[]) => ids.filter((id) => id !== 99)),
+      getTaskProjectAndViewers: jest.fn().mockResolvedValue({
+        project_id: (taskOverride.project_id as number | null | undefined) ?? 7,
+        viewer_emp_ids: [10, 11, 12],
+      }),
+      getMentionableEmployees: jest.fn().mockResolvedValue([]),
+    } as unknown as jest.Mocked<TaskAudienceService>;
 
     const notifications = {
       execute: jest.fn(),
       executeMany: jest.fn().mockResolvedValue([]),
     } as any;
 
-    return { getTaskDetail, repo, notifications };
+    return { getTaskDetail, repo, taskAudience, notifications };
   }
 
   it('allows commenting on a completed task, skips unviewable recipients, and deduplicates notifications', async () => {
-    const { getTaskDetail, repo, notifications } = makeMocks();
-    const uc = new CreateTaskCommentUseCase(getTaskDetail, repo, notifications);
+    const { getTaskDetail, repo, taskAudience, notifications } = makeMocks();
+    const uc = new CreateTaskCommentUseCase(getTaskDetail, repo, taskAudience, notifications);
 
     const res = await uc.execute({
       taskId: 42,
@@ -92,7 +112,6 @@ describe('TaskComments use cases', () => {
     expect(res.comment.comment_id).toBe(101);
     expect(res.project_id).toBe(7);
     expect(getTaskDetail.execute).toHaveBeenCalledWith(42, 12, false);
-    // 10 gets mention only (not also comment_added); 99 filtered out as unviewable; 11 gets comment_added; actor 12 skipped
     expect(notifications.executeMany).toHaveBeenCalledTimes(1);
     const sent = notifications.executeMany.mock.calls[0][0];
     expect(sent.map((n: any) => [n.recipient_id, n.kind])).toEqual([
@@ -101,9 +120,24 @@ describe('TaskComments use cases', () => {
     ]);
   });
 
+  it('resolves viewer_emp_ids for personal/quick tasks so socket notifications target viewers only', async () => {
+    const { getTaskDetail, repo, taskAudience, notifications } = makeMocks({ project_id: null });
+    const uc = new CreateTaskCommentUseCase(getTaskDetail, repo, taskAudience, notifications);
+
+    const res = await uc.execute({
+      taskId: 42,
+      body: 'Private quick task update',
+      actor_emp_id: 12,
+      is_admin: false,
+    });
+
+    expect(res.project_id).toBeNull();
+    expect(res.viewer_emp_ids).toEqual([10, 11, 12]);
+  });
+
   it('rejects editing another user comment even if admin', async () => {
-    const { getTaskDetail, repo, notifications } = makeMocks();
-    const uc = new UpdateTaskCommentUseCase(getTaskDetail, repo, notifications);
+    const { getTaskDetail, repo, taskAudience, notifications } = makeMocks();
+    const uc = new UpdateTaskCommentUseCase(getTaskDetail, repo, taskAudience, notifications);
 
     await expect(
       uc.execute({
@@ -116,15 +150,26 @@ describe('TaskComments use cases', () => {
     ).rejects.toThrow(TaskPermissionDeniedError);
   });
 
-  it('allows an admin to delete another user comment, but rejects non-author non-admin', async () => {
-    const { getTaskDetail, repo } = makeMocks();
-    const uc = new DeleteTaskCommentUseCase(getTaskDetail, repo);
+  it('author delete preserves replies (cascade=false), while admin delete may cascade', async () => {
+    const { getTaskDetail, repo, taskAudience } = makeMocks();
+    const uc = new DeleteTaskCommentUseCase(getTaskDetail, repo, taskAudience);
 
     await expect(uc.execute(42, 1, 99, false)).rejects.toThrow(TaskPermissionDeniedError);
+
+    await expect(uc.execute(42, 1, 12, false)).resolves.toEqual({
+      comment_id: 1,
+      task_id: 42,
+      project_id: 7,
+      viewer_emp_ids: [],
+    });
+    expect(repo.softDeleteComment).toHaveBeenLastCalledWith(1, 12, false);
+
     await expect(uc.execute(42, 1, 99, true)).resolves.toEqual({
       comment_id: 1,
       task_id: 42,
       project_id: 7,
+      viewer_emp_ids: [],
     });
+    expect(repo.softDeleteComment).toHaveBeenLastCalledWith(1, 99, true);
   });
 });

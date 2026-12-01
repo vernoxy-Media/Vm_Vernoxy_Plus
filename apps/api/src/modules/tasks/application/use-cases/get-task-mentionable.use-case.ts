@@ -1,11 +1,11 @@
 import { MentionableEmployee } from '../../domain/entities/task-comment.entity';
-import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
+import { TaskAudienceService } from '../services/task-audience.service';
 import { GetTaskDetailUseCase } from './get-task-detail.use-case';
 
 export class GetTaskMentionableUseCase {
   constructor(
     private readonly getTaskDetail: GetTaskDetailUseCase,
-    private readonly commentRepo: TaskCommentRepositoryPort,
+    private readonly taskAudience: TaskAudienceService,
   ) {}
 
   async execute(
@@ -14,6 +14,6 @@ export class GetTaskMentionableUseCase {
     isAdmin: boolean,
   ): Promise<MentionableEmployee[]> {
     await this.getTaskDetail.execute(taskId, actorEmpId, isAdmin);
-    return this.commentRepo.getMentionableEmployees(taskId);
+    return this.taskAudience.getMentionableEmployees(taskId);
   }
 }
