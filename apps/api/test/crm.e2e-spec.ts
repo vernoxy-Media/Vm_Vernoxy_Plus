@@ -154,13 +154,8 @@ describe('CRM Companies & Persons API (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: adminEmail, password: TEST_PASSWORD })
       .expect(200);
-    const adminChallengeId = adminLoginRes.body.challenge_id;
-    const adminOtp = mailAdapter.getLatestEmailFor(adminEmail)!.code;
-    const verifyAdminRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: adminChallengeId, code: adminOtp })
-      .expect(200);
-    adminToken = verifyAdminRes.body.access_token;
+    // Direct login (no OTP) since commit 01cb18f
+    adminToken = adminLoginRes.body.access_token;
 
     // Login non-admin with 2FA
     mailAdapter.clear();
@@ -168,13 +163,8 @@ describe('CRM Companies & Persons API (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: nonAdminEmail, password: TEST_PASSWORD })
       .expect(200);
-    const staffChallengeId = nonAdminLoginRes.body.challenge_id;
-    const staffOtp = mailAdapter.getLatestEmailFor(nonAdminEmail)!.code;
-    const verifyStaffRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: staffChallengeId, code: staffOtp })
-      .expect(200);
-    nonAdminToken = verifyStaffRes.body.access_token;
+    // Direct login (no OTP) since commit 01cb18f
+    nonAdminToken = nonAdminLoginRes.body.access_token;
 
     // Ensure active test master data
     let ind = await prisma.industries.findFirst({
@@ -231,10 +221,12 @@ describe('CRM Companies & Persons API (e2e)', () => {
     }
   });
 
+  // Shared with the person-lookup test below, which must search for the email created here.
+  const specialistEmail = `specialist_${Date.now()}@crm-test.com`;
+
   describe('Company creation, atomic rollback, and contact sharing', () => {
     let existingPersonId: number;
     let createdCompanyId: number;
-    const specialistEmail = `specialist_${Date.now()}@crm-test.com`;
 
     beforeAll(async () => {
       const p = await prisma.persons.create({
@@ -471,7 +463,7 @@ describe('CRM Companies & Persons API (e2e)', () => {
 
     it('person lookup matches by email or mobile', async () => {
       const lookupRes = await request(app.getHttpServer())
-        .get('/api/v1/persons/lookup?email=specialist@crm-test.com')
+        .get(`/api/v1/persons/lookup?email=${encodeURIComponent(specialistEmail)}`)
         .set('Authorization', `Bearer ${adminToken}`);
 
       expect(lookupRes.status).toBe(200);

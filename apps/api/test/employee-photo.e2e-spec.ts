@@ -180,13 +180,8 @@ describe('Employee Photo Management API (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: adminEmp.email, password: TEST_PASSWORD })
       .expect(200);
-    const adminChallengeId = adminLoginRes.body.challenge_id;
-    const adminOtp = mailAdapter.getLatestEmailFor(adminEmp.email)!.code;
-    const adminVerifyRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: adminChallengeId, code: adminOtp })
-      .expect(200);
-    adminToken = adminVerifyRes.body.access_token;
+    // Direct login (no OTP) since commit 01cb18f
+    adminToken = adminLoginRes.body.access_token;
 
     // Login non-admin
     mailAdapter.clear();
@@ -194,13 +189,8 @@ describe('Employee Photo Management API (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: nonAdminEmp.email, password: TEST_PASSWORD })
       .expect(200);
-    const nonAdminChallengeId = nonAdminLoginRes.body.challenge_id;
-    const nonAdminOtp = mailAdapter.getLatestEmailFor(nonAdminEmp.email)!.code;
-    const nonAdminVerifyRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: nonAdminChallengeId, code: nonAdminOtp })
-      .expect(200);
-    nonAdminToken = nonAdminVerifyRes.body.access_token;
+    // Direct login (no OTP) since commit 01cb18f
+    nonAdminToken = nonAdminLoginRes.body.access_token;
   });
 
   afterAll(async () => {

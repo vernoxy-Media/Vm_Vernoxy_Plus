@@ -27,6 +27,7 @@ describe('Attendance API (e2e)', () => {
   let adminToken: string;
   let adminEmpId: number;
   let staffToken: string;
+  let autoPunchedDays: Array<{ emp_id: number; check_in_at: Date | null }> = [];
   let staffEmpId: number;
 
   beforeAll(async () => {
@@ -154,13 +155,8 @@ describe('Attendance API (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: adminEmail, password: TEST_PASSWORD })
       .expect(200);
-    const adminChallengeId = adminLoginRes.body.challenge_id;
-    const adminOtp = mailAdapter.getLatestEmailFor(adminEmail)!.code;
-    const verifyAdminRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: adminChallengeId, code: adminOtp })
-      .expect(200);
-    adminToken = verifyAdminRes.body.access_token;
+    // Direct login (no OTP) since commit 01cb18f
+    adminToken = adminLoginRes.body.access_token;
 
     // 5. Login Staff
     mailAdapter.clear();
@@ -168,13 +164,28 @@ describe('Attendance API (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: staffEmail, password: TEST_PASSWORD })
       .expect(200);
-    const staffChallengeId = staffLoginRes.body.challenge_id;
-    const staffOtp = mailAdapter.getLatestEmailFor(staffEmail)!.code;
-    const verifyStaffRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: staffChallengeId, code: staffOtp })
-      .expect(200);
-    staffToken = verifyStaffRes.body.access_token;
+    // Direct login (no OTP) since commit 01cb18f
+    staffToken = staffLoginRes.body.access_token;
+
+    // Signing in punches the employee in automatically (AuthController.tryAutoPunchIn, commit db85056).
+    // Remember that day for the auto punch-in test, then soft-delete it so the manual
+    // check-in lifecycle below starts from a clean "not_started" state.
+    autoPunchedDays = await prisma.attendance_days.findMany({
+      where: { emp_id: { in: [adminEmpId, staffEmpId] }, deleted_at: null },
+      select: { emp_id: true, check_in_at: true },
+    });
+    await prisma.attendance_days.updateMany({
+      where: { emp_id: { in: [adminEmpId, staffEmpId] }, deleted_at: null },
+      data: { deleted_at: new Date() },
+    });
+  });
+
+  it('0. signing in punches the employee in automatically', () => {
+    const empIds = autoPunchedDays.map((d) => d.emp_id).sort();
+    expect(empIds).toEqual([adminEmpId, staffEmpId].sort());
+    for (const d of autoPunchedDays) {
+      expect(d.check_in_at).not.toBeNull();
+    }
   });
 
   afterAll(async () => {

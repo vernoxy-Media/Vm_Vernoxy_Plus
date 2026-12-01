@@ -151,13 +151,8 @@ describe('Master Data API (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: adminEmail, password: TEST_PASSWORD })
       .expect(200);
-    const adminChallengeId = adminLoginRes.body.challenge_id;
-    const adminOtp = mailAdapter.getLatestEmailFor(adminEmail)!.code;
-    const verifyAdminRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: adminChallengeId, code: adminOtp })
-      .expect(200);
-    adminToken = verifyAdminRes.body.access_token;
+    // Direct login (no OTP) since commit 01cb18f
+    adminToken = adminLoginRes.body.access_token;
 
     // Login non-admin with 2FA
     mailAdapter.clear();
@@ -165,13 +160,8 @@ describe('Master Data API (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: nonAdminEmail, password: TEST_PASSWORD })
       .expect(200);
-    const staffChallengeId = nonAdminLoginRes.body.challenge_id;
-    const staffOtp = mailAdapter.getLatestEmailFor(nonAdminEmail)!.code;
-    const verifyStaffRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: staffChallengeId, code: staffOtp })
-      .expect(200);
-    nonAdminToken = verifyStaffRes.body.access_token;
+    // Direct login (no OTP) since commit 01cb18f
+    nonAdminToken = nonAdminLoginRes.body.access_token;
   });
 
   afterAll(async () => {
@@ -186,8 +176,22 @@ describe('Master Data API (e2e)', () => {
       { method: 'get', url: '/api/v1/customer-types' },
       { method: 'get', url: '/api/v1/customer-types/options' },
       { method: 'post', url: '/api/v1/customer-types' },
-      { method: 'get', url: '/api/v1/lookups/options?type=person_department' },
     ];
+
+    // Lookup options feed the dropdowns of every form, so any signed-in employee may read them
+    // (LookupController.getOptions has no admin guard by design); only sign-in is required.
+    it('returns 401 for unauthenticated GET /api/v1/lookups/options', async () => {
+      const res = await request(app.getHttpServer()).get('/api/v1/lookups/options?type=person_department');
+      expect(res.status).toBe(401);
+    });
+
+    it('lets a non-admin read GET /api/v1/lookups/options (dropdown data)', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/lookups/options?type=person_department')
+        .set('Authorization', `Bearer ${nonAdminToken}`);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+    });
 
     for (const r of routes) {
       it(`returns 401 for unauthenticated ${r.method.toUpperCase()} ${r.url}`, async () => {

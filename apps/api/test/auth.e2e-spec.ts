@@ -52,6 +52,7 @@ describe('Auth System API (e2e)', () => {
   let userEmpId: number;
   let inactiveEmpId: number;
   let mustChangeEmpId: number;
+  let adminRoleName: string;
 
   const adminEmail = `admin_e2e_${Date.now()}@vernoxy.com`;
   const userEmail = `user_e2e_${Date.now()}@vernoxy.com`;
@@ -123,14 +124,29 @@ describe('Auth System API (e2e)', () => {
 
     prisma = app.get(PrismaService);
 
-    // Get an existing department and roles
-    const dep = await prisma.departments.findFirst({ where: { deleted_at: null } });
-    const adminRole = await prisma.roles.findFirst({ where: { role_name: 'Admin', deleted_at: null } });
-    const salesRole = await prisma.roles.findFirst({ where: { role_name: { not: 'Admin' }, deleted_at: null } });
+    // Roles belong to a department (fk_employees_role_in_department), so pick a department
+    // together with an admin role and a non-admin role of that same department, creating them if missing.
+    let dep = await prisma.departments.findFirst({ where: { deleted_at: null, is_active: true } });
+    if (!dep) {
+      dep = await prisma.departments.create({ data: { name: `Auth_E2E_${Date.now()}`, is_active: true } });
+    }
+    let adminRole = await prisma.roles.findFirst({ where: { dep_id: dep.dep_id, is_admin: true, deleted_at: null } });
+    if (!adminRole) {
+      adminRole = await prisma.roles.create({
+        data: { role_name: 'Admin', dep_id: dep.dep_id, is_admin: true, is_active: true },
+      });
+    }
+    let staffRole = await prisma.roles.findFirst({ where: { dep_id: dep.dep_id, is_admin: false, deleted_at: null } });
+    if (!staffRole) {
+      staffRole = await prisma.roles.create({
+        data: { role_name: `Staff_${Date.now()}`, dep_id: dep.dep_id, is_admin: false, is_active: true },
+      });
+    }
 
-    const depId = dep?.dep_id || 1;
-    const adminRoleId = adminRole?.role_id || 1;
-    const userRoleId = salesRole?.role_id || 2;
+    const depId = dep.dep_id;
+    const adminRoleId = adminRole.role_id;
+    adminRoleName = adminRole.role_name;
+    const userRoleId = staffRole.role_id;
 
     const randomMob = () => '9' + Math.floor(100000000 + Math.random() * 900000000).toString();
 
@@ -238,65 +254,50 @@ describe('Auth System API (e2e)', () => {
     }
   });
 
+  // Login is direct (email + password -> tokens) since commit 01cb18f ("direct login without OTP/lockout").
+  // These helpers keep every test on that real flow.
+  async function login(email: string, password: string = TEST_PASSWORD) {
+    return request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password })
+      .expect(200);
+  }
+
   // 1. Happy-path full login flow
-  it('1. full login (password -> OTP -> tokens -> /me)', async () => {
+  it('1. full login (password -> tokens -> /me), with no OTP email sent', async () => {
     mailAdapter.clear();
 
-    // Step 1: Login with credentials
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: adminEmail, password: TEST_PASSWORD })
-      .expect(200);
+    const loginRes = await login(adminEmail);
 
-    expect(loginRes.body).toHaveProperty('challenge_id');
-    expect(loginRes.body).toHaveProperty('masked_email');
-    expect(loginRes.body.expires_in_seconds).toBe(600);
-    expect(loginRes.body.resend_available_in_seconds).toBe(60);
+    expect(loginRes.body).not.toHaveProperty('challenge_id');
+    expect(loginRes.body).toHaveProperty('access_token');
+    expect(loginRes.body.token_type).toBe('Bearer');
+    expect(loginRes.body.expires_in).toBe(900);
+    expect(loginRes.body.must_change_password).toBe(false);
+    expect(loginRes.body.user.email).toBe(adminEmail);
 
-    const challengeId = loginRes.body.challenge_id;
-
-    // Check email received
-    const sentEmail = mailAdapter.getLatestEmailFor(adminEmail);
-    expect(sentEmail).toBeDefined();
-    expect(sentEmail?.purpose).toBe('login_2fa');
-    const otpCode = sentEmail!.code;
-    expect(otpCode).toMatch(/^[0-9]{6}$/);
-
-    // Step 2: Verify OTP
-    const verifyRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: challengeId, code: otpCode })
-      .expect(200);
-
-    expect(verifyRes.body).toHaveProperty('access_token');
-    expect(verifyRes.body.token_type).toBe('Bearer');
-    expect(verifyRes.body.expires_in).toBe(900);
-    expect(verifyRes.body.must_change_password).toBe(false);
-    expect(verifyRes.body.user.email).toBe(adminEmail);
+    // Direct login must not email a login code
+    expect(mailAdapter.getLatestEmailFor(adminEmail)).toBeUndefined();
 
     // Check refresh cookie
-    const rtCookie = getCookie(verifyRes, 'pulse_rt');
+    const rtCookie = getCookie(loginRes, 'pulse_rt');
     expect(rtCookie).toBeTruthy();
     expect(rtCookie).toContain('HttpOnly');
     expect(rtCookie).toContain('SameSite=Strict');
 
-    const accessToken = verifyRes.body.access_token;
-
-    // Step 3: Access /auth/me
     const meRes = await request(app.getHttpServer())
       .get('/api/v1/auth/me')
-      .set('Authorization', `Bearer ${accessToken}`)
+      .set('Authorization', `Bearer ${loginRes.body.access_token}`)
       .expect(200);
 
     expect(meRes.body.email).toBe(adminEmail);
     expect(meRes.body.name).toBe('E2E Admin');
-    expect(meRes.body.role.role_name).toBe('Admin');
+    expect(meRes.body.role.role_name).toBe(adminRoleName);
     expect(meRes.body.department).toBeDefined();
   });
 
   // 2. Wrong password increments failed_attempts
   it('2. wrong password returns 401 and failed_attempts increments', async () => {
-    // Check initial failed attempts
     const initialCreds: any[] = await prisma.$queryRaw`
       SELECT failed_attempts FROM employee_credentials WHERE emp_id = ${userEmpId} AND deleted_at IS NULL;
     `;
@@ -315,218 +316,76 @@ describe('Auth System API (e2e)', () => {
     expect(updatedCreds[0].failed_attempts).toBe(initialAttempts + 1);
   });
 
-  // 3. Fifth failure locks account
-  it('3. fifth consecutive failure locks the account for 15 minutes', async () => {
-    // Reset attempts to 4
+  // 3. Account lockout was removed on purpose (commit 01cb18f); a correct password still signs in
+  it('3. repeated wrong passwords do not lock the account (lockout disabled by design)', async () => {
     await prisma.$executeRaw`
       UPDATE employee_credentials SET failed_attempts = 4, locked_until = NULL WHERE emp_id = ${userEmpId};
     `;
 
-    // 5th failure
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: userEmail, password: 'WrongPassword999!' })
       .expect(401);
-
     expect(res.body.detail).toBe('Invalid email or password');
 
     const creds: any[] = await prisma.$queryRaw`
       SELECT failed_attempts, locked_until FROM employee_credentials WHERE emp_id = ${userEmpId};
     `;
     expect(creds[0].failed_attempts).toBe(5);
-    expect(creds[0].locked_until).not.toBeNull();
-    const lockedUntil = new Date(creds[0].locked_until);
-    expect(lockedUntil.getTime()).toBeGreaterThan(Date.now() + 10 * 60 * 1000);
+    expect(creds[0].locked_until).toBeNull();
+
+    // The right password works and clears the counter
+    await login(userEmail);
+    const after: any[] = await prisma.$queryRaw`
+      SELECT failed_attempts FROM employee_credentials WHERE emp_id = ${userEmpId};
+    `;
+    expect(after[0].failed_attempts).toBe(0);
   });
 
-  // 4. Equalized responses for locked, unknown, and inactive accounts
-  it('4. locked, unknown, and inactive accounts return an identical response body', async () => {
-    // A: Locked account
-    const lockedRes = await request(app.getHttpServer())
+  // 4. Equalized responses for wrong-password, unknown, and inactive accounts
+  it('4. wrong-password, unknown, and inactive accounts return an identical response body', async () => {
+    const wrongRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: userEmail, password: TEST_PASSWORD })
+      .send({ email: userEmail, password: 'WrongPassword999!' })
       .expect(401);
 
-    // B: Unknown account
     const unknownRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: 'unknown_ghost_user@vernoxy.com', password: TEST_PASSWORD })
       .expect(401);
 
-    // C: Inactive account
     const inactiveRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: inactiveEmail, password: TEST_PASSWORD })
       .expect(401);
 
-    expect(lockedRes.body.detail).toBe('Invalid email or password');
-    expect(unknownRes.body.detail).toBe('Invalid email or password');
-    expect(inactiveRes.body.detail).toBe('Invalid email or password');
+    for (const r of [wrongRes, unknownRes, inactiveRes]) {
+      expect(r.body.detail).toBe('Invalid email or password');
+      expect(r.body.status).toBe(401);
+    }
+    expect(wrongRes.body.title).toBe(unknownRes.body.title);
+    expect(wrongRes.body.title).toBe(inactiveRes.body.title);
 
-    expect(lockedRes.body.status).toBe(401);
-    expect(unknownRes.body.status).toBe(401);
-    expect(inactiveRes.body.status).toBe(401);
-
-    expect(lockedRes.body.title).toBe(unknownRes.body.title);
-    expect(lockedRes.body.title).toBe(inactiveRes.body.title);
-  });
-
-  // 5. Wrong OTP increments attempts and fifth voids
-  it('5. wrong OTP increments attempts and the fifth voids the code', async () => {
-    // Reset lockout on user
     await prisma.$executeRaw`
       UPDATE employee_credentials SET failed_attempts = 0, locked_until = NULL WHERE emp_id = ${userEmpId};
     `;
-
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: userEmail, password: TEST_PASSWORD })
-      .expect(200);
-
-    const challengeId = loginRes.body.challenge_id;
-    const realCode = mailAdapter.getLatestEmailFor(userEmail)!.code;
-
-    // Fail 4 times
-    for (let i = 1; i <= 4; i++) {
-      const errRes = await request(app.getHttpServer())
-        .post('/api/v1/auth/login/verify')
-        .send({ challenge_id: challengeId, code: '000000' })
-        .expect(401);
-
-      expect(errRes.body.detail).toBe('Invalid or expired code');
-
-      const otpRows: any[] = await prisma.$queryRaw`
-        SELECT attempts, voided_at FROM otp_codes WHERE otp_id = ${challengeId}::uuid;
-      `;
-      expect(otpRows[0].attempts).toBe(i);
-      expect(otpRows[0].voided_at).toBeNull();
-    }
-
-    // 5th failure voids
-    await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: challengeId, code: '000000' })
-      .expect(401);
-
-    const voidedRows: any[] = await prisma.$queryRaw`
-      SELECT attempts, voided_at FROM otp_codes WHERE otp_id = ${challengeId}::uuid;
-    `;
-    expect(voidedRows[0].attempts).toBe(5);
-    expect(voidedRows[0].voided_at).not.toBeNull();
-
-    // Now even correct code fails
-    const retryRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: challengeId, code: realCode })
-      .expect(401);
-
-    expect(retryRes.body.detail).toBe('Invalid or expired code');
   });
 
-  // 6. Used code cannot be reused
-  it('6. used code cannot be reused', async () => {
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: adminEmail, password: TEST_PASSWORD })
-      .expect(200);
-
-    const challengeId = loginRes.body.challenge_id;
-    const realCode = mailAdapter.getLatestEmailFor(adminEmail)!.code;
-
-    // First use succeeds
-    await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: challengeId, code: realCode })
-      .expect(200);
-
-    // Second use rejected
-    const reuseRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: challengeId, code: realCode })
-      .expect(401);
-
-    expect(reuseRes.body.detail).toBe('Invalid or expired code');
-  });
-
-  // 7. Expired code rejected
-  it('7. expired code rejected', async () => {
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: adminEmail, password: TEST_PASSWORD })
-      .expect(200);
-
-    const challengeId = loginRes.body.challenge_id;
-    const realCode = mailAdapter.getLatestEmailFor(adminEmail)!.code;
-
-    // Advance clock past 10 minutes expiry (11 minutes)
-    testClock.advance(11 * 60 * 1000);
-
+  // 5-8 (login OTP attempts, reuse, expiry, resend) were removed with the login OTP itself (commit 01cb18f).
+  // The OTP rules stay covered by the auth unit tests; /login/verify must still refuse codes it never issued.
+  it('5. /login/verify rejects a challenge that was never issued', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: challengeId, code: realCode })
+      .send({ challenge_id: crypto.randomUUID(), code: '123456' })
       .expect(401);
-
     expect(res.body.detail).toBe('Invalid or expired code');
-  });
-
-  // 8. Resend cooldown 429 and only one open code after resend
-  it('8. resend cooldown 429 and only one open code after resend', async () => {
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: adminEmail, password: TEST_PASSWORD })
-      .expect(200);
-
-    const challengeId = loginRes.body.challenge_id;
-
-    // Immediate resend triggers 429
-    const cooldownRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/resend')
-      .send({ challenge_id: challengeId })
-      .expect(429);
-
-    expect(cooldownRes.body.detail).toContain('wait');
-
-    // Advance clock past 60s cooldown (65 seconds)
-    testClock.advance(65 * 1000);
-
-    // Resend now succeeds
-    const resendRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/resend')
-      .send({ challenge_id: challengeId })
-      .expect(200);
-
-    const newChallengeId = resendRes.body.challenge_id;
-    expect(newChallengeId).not.toBe(challengeId);
-
-    // Verify only ONE open code exists
-    const openCount: any[] = await prisma.$queryRaw`
-      SELECT count(*)::int as count FROM otp_codes
-      WHERE emp_id = ${adminEmpId} AND purpose = 'login_2fa'::otp_purpose
-        AND consumed_at IS NULL AND voided_at IS NULL AND deleted_at IS NULL;
-    `;
-    expect(openCount[0].count).toBe(1);
   });
 
   // 9. Refresh rotates and old token fails
   it('9. refresh rotates and the old token fails', async () => {
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: adminEmail, password: TEST_PASSWORD })
-      .expect(200);
+    const loginRes = await login(adminEmail);
+    const oldCookie = getCookie(loginRes, 'pulse_rt');
 
-    const verifyRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: loginRes.body.challenge_id, code: mailAdapter.getLatestEmailFor(adminEmail)!.code })
-      .expect(200);
-
-    const oldCookie = getCookie(verifyRes, 'pulse_rt');
-
-    // Refresh with old cookie
     const refreshRes = await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .set('Cookie', oldCookie)
@@ -537,7 +396,6 @@ describe('Auth System API (e2e)', () => {
     const newCookie = getCookie(refreshRes, 'pulse_rt');
     expect(newCookie).not.toBe(oldCookie);
 
-    // Using old cookie again fails with 401
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .set('Cookie', oldCookie)
@@ -547,20 +405,9 @@ describe('Auth System API (e2e)', () => {
 
   // 10. Reuse of old token revokes session
   it('10. reuse of old token revokes the session after grace period', async () => {
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: adminEmail, password: TEST_PASSWORD })
-      .expect(200);
+    const loginRes = await login(adminEmail);
+    const firstCookie = getCookie(loginRes, 'pulse_rt');
 
-    const verifyRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: loginRes.body.challenge_id, code: mailAdapter.getLatestEmailFor(adminEmail)!.code })
-      .expect(200);
-
-    const firstCookie = getCookie(verifyRes, 'pulse_rt');
-
-    // Rotate once
     const refreshRes = await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .set('Cookie', firstCookie)
@@ -572,14 +419,12 @@ describe('Auth System API (e2e)', () => {
     // Advance clock by 15 seconds to exceed 10s grace window
     testClock.advance(15 * 1000);
 
-    // Attacker tries using firstCookie
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .set('Cookie', firstCookie)
       .set('X-Requested-With', 'pulse-web')
       .expect(401);
 
-    // Session must now be revoked with token_reuse_detected
     const revokedCheck: any[] = await prisma.$queryRaw`
       SELECT revoked_at, revoked_reason FROM auth_sessions
       WHERE emp_id = ${adminEmpId}
@@ -587,7 +432,6 @@ describe('Auth System API (e2e)', () => {
     `;
     expect(revokedCheck[0].revoked_reason).toBe('token_reuse_detected');
 
-    // Legitimate user with secondCookie is also now locked out (revoked)
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .set('Cookie', secondCookie)
@@ -595,35 +439,22 @@ describe('Auth System API (e2e)', () => {
       .expect(401);
   });
 
-  // 11. Logout and logout-all revoke immediately
+  // 11. Logout revokes immediately
   it('11. logout and logout-all revoke immediately', async () => {
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: adminEmail, password: TEST_PASSWORD })
-      .expect(200);
+    const loginRes = await login(adminEmail);
+    const token = loginRes.body.access_token;
+    const cookie = getCookie(loginRes, 'pulse_rt');
 
-    const verifyRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: loginRes.body.challenge_id, code: mailAdapter.getLatestEmailFor(adminEmail)!.code })
-      .expect(200);
-
-    const token = verifyRes.body.access_token;
-    const cookie = getCookie(verifyRes, 'pulse_rt');
-
-    // Access works
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
-    // Logout
     await request(app.getHttpServer())
       .post('/api/v1/auth/logout')
       .set('Cookie', cookie)
       .expect(204);
 
-    // Access token stops working immediately
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token}`)
@@ -632,37 +463,23 @@ describe('Auth System API (e2e)', () => {
 
   // 12. Deactivating employee kills sessions via DB trigger
   it('12. deactivating an employee kills their sessions', async () => {
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: userEmail, password: TEST_PASSWORD })
-      .expect(200);
+    const loginRes = await login(userEmail);
+    const token = loginRes.body.access_token;
 
-    const verifyRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: loginRes.body.challenge_id, code: mailAdapter.getLatestEmailFor(userEmail)!.code })
-      .expect(200);
-
-    const token = verifyRes.body.access_token;
-
-    // Verify token works
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
-    // Deactivate employee in DB
     await prisma.$executeRaw`
       UPDATE employees SET status = 'Inactive' WHERE emp_id = ${userEmpId};
     `;
 
-    // Access token stops working immediately
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(401);
 
-    // Restore to Active for further tests
     await prisma.$executeRaw`
       UPDATE employees SET status = 'Active' WHERE emp_id = ${userEmpId};
     `;
@@ -670,41 +487,28 @@ describe('Auth System API (e2e)', () => {
 
   // 13. Change password revokes other sessions
   it('13. change password revokes other sessions', async () => {
-    mailAdapter.clear();
-
-    // Session 1
-    const l1 = await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: userEmail, password: TEST_PASSWORD });
-    const v1 = await request(app.getHttpServer()).post('/api/v1/auth/login/verify').send({ challenge_id: l1.body.challenge_id, code: mailAdapter.getLatestEmailFor(userEmail)!.code });
-    const token1 = v1.body.access_token;
-
-    // Advance time slightly and make Session 2
+    const token1 = (await login(userEmail)).body.access_token;
     await new Promise((r) => setTimeout(r, 100));
-    const l2 = await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: userEmail, password: TEST_PASSWORD });
-    const v2 = await request(app.getHttpServer()).post('/api/v1/auth/login/verify').send({ challenge_id: l2.body.challenge_id, code: mailAdapter.getLatestEmailFor(userEmail)!.code });
-    const token2 = v2.body.access_token;
+    const token2 = (await login(userEmail)).body.access_token;
 
     const newPass = 'BrandNewP@ssw0rd2026!';
 
-    // Session 1 changes password
     await request(app.getHttpServer())
       .post('/api/v1/auth/password/change')
       .set('Authorization', `Bearer ${token1}`)
       .send({ current_password: TEST_PASSWORD, new_password: newPass })
       .expect(204);
 
-    // Session 1 continues working
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token1}`)
       .expect(200);
 
-    // Session 2 is revoked
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token2}`)
       .expect(401);
 
-    // Reset password back for other tests
     await prisma.$executeRaw`
       UPDATE employee_credentials SET password_hash = ${passwordHash} WHERE emp_id = ${userEmpId};
     `;
@@ -712,7 +516,6 @@ describe('Auth System API (e2e)', () => {
 
   // 14. Forgot always returns 202
   it('14. forgot always returns 202', async () => {
-    // Existing email
     const res1 = await request(app.getHttpServer())
       .post('/api/v1/auth/password/forgot')
       .send({ email: userEmail })
@@ -720,7 +523,6 @@ describe('Auth System API (e2e)', () => {
 
     expect(res1.body.message).toContain('password reset code has been sent');
 
-    // Unknown email
     const res2 = await request(app.getHttpServer())
       .post('/api/v1/auth/password/forgot')
       .send({ email: 'nonexistent_test@vernoxy.com' })
@@ -733,6 +535,8 @@ describe('Auth System API (e2e)', () => {
 
   // 15. Reset works and revokes all sessions
   it('15. reset works and revokes all sessions', async () => {
+    const before = (await login(adminEmail)).body.access_token;
+
     mailAdapter.clear();
     await request(app.getHttpServer())
       .post('/api/v1/auth/password/forgot')
@@ -742,53 +546,41 @@ describe('Auth System API (e2e)', () => {
     const resetEmail = mailAdapter.getLatestEmailFor(adminEmail);
     expect(resetEmail).toBeDefined();
     expect(resetEmail?.purpose).toBe('password_reset');
-    const resetCode = resetEmail!.code;
 
     const newPass = 'UpdatedAdminP@ssw0rd!';
-
     await request(app.getHttpServer())
       .post('/api/v1/auth/password/reset')
-      .send({
-        email: adminEmail,
-        code: resetCode,
-        new_password: newPass,
-      })
+      .send({ email: adminEmail, code: resetEmail!.code, new_password: newPass })
       .expect(204);
 
-    // Login with new password succeeds
-    mailAdapter.clear();
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: adminEmail, password: newPass })
-      .expect(200);
+    // The session from before the reset is revoked
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${before}`)
+      .expect(401);
 
-    expect(loginRes.body).toHaveProperty('challenge_id');
+    // Login with the new password succeeds and returns tokens directly
+    const loginRes = await login(adminEmail, newPass);
+    expect(loginRes.body).toHaveProperty('access_token');
+
+    await prisma.$executeRaw`
+      UPDATE employee_credentials SET password_hash = ${passwordHash} WHERE emp_id = ${adminEmpId};
+    `;
   });
 
   // 16. must_change_password blocks other endpoints
   it('16. must_change_password blocks other endpoints', async () => {
-    mailAdapter.clear();
-    const l = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: mustChangeEmail, password: TEST_PASSWORD })
-      .expect(200);
+    const l = await login(mustChangeEmail);
 
-    const v = await request(app.getHttpServer())
-      .post('/api/v1/auth/login/verify')
-      .send({ challenge_id: l.body.challenge_id, code: mailAdapter.getLatestEmailFor(mustChangeEmail)!.code })
-      .expect(200);
+    expect(l.body.must_change_password).toBe(true);
+    const token = l.body.access_token;
 
-    expect(v.body.must_change_password).toBe(true);
-    const token = v.body.access_token;
-
-    // Allowed: GET /auth/me
     const meRes = await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(meRes.body.must_change_password).toBe(true);
 
-    // Allowed: POST /auth/password/change
     const newPass = 'FreshPasswordForUser2026!';
     await request(app.getHttpServer())
       .post('/api/v1/auth/password/change')
@@ -802,7 +594,6 @@ describe('Auth System API (e2e)', () => {
     const fullLog = capturedLogs.join('\n');
     expect(fullLog).not.toContain(passwordHash);
     expect(fullLog).not.toContain('$argon2id$');
-    // Ensure 6-digit OTP codes are not exposed as plaintext secrets in logs
     expect(fullLog).not.toMatch(/code:\s*['"]\d{6}['"]/);
   });
 
@@ -817,13 +608,8 @@ describe('Auth System API (e2e)', () => {
     expect(jwk.kty).toBe('RSA');
     expect(jwk.alg).toBe('RS256');
 
-    // Issue a token
-    mailAdapter.clear();
-    const l = await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: userEmail, password: TEST_PASSWORD });
-    const v = await request(app.getHttpServer()).post('/api/v1/auth/login/verify').send({ challenge_id: l.body.challenge_id, code: mailAdapter.getLatestEmailFor(userEmail)!.code });
-    const token = v.body.access_token;
+    const token = (await login(userEmail)).body.access_token;
 
-    // Verify token using imported JWK from endpoint
     const publicKey = await jose.importJWK(jwk, 'RS256');
     const verifyResult = await jose.jwtVerify(token, publicKey, {
       issuer: 'pulse-api',
