@@ -33,3 +33,24 @@ export const JiraAvatar: React.FC<JiraAvatarProps> = ({ name, id = 0, src, size 
     </span>
   );
 };
+
+interface JiraPersonProps {
+  name?: string | null;
+  id?: number;
+  src?: string | null;
+  size?: number;
+  className?: string;
+}
+
+/**
+ * Avatar + name for narrow Details panels. Long names stay on one line and end
+ * in "…"; hovering shows the full name.
+ */
+export const JiraPerson: React.FC<JiraPersonProps> = ({ name, id, src, size = 24, className = '' }) => (
+  <span className={`flex min-w-0 max-w-full items-center gap-2 ${className}`}>
+    <JiraAvatar name={name} id={id} src={src} size={size} />
+    <span className="min-w-0 truncate" title={name ?? undefined}>
+      {name}
+    </span>
+  </span>
+);
