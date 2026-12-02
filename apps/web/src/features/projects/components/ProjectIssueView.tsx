@@ -20,7 +20,7 @@ import type { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
 import type { TaskStage } from '@/features/tasks/types';
-import { JiraAvatar } from '@/shared/ui/JiraAvatar';
+import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { useContainerWidth } from '@/shared/ui/useContainerWidth';
 import { DUE_TONE_CLASS, dueLabel, dueStatus, isPastDate } from '@/shared/utils/schedule.utils';
 import { ProjectComments } from './ProjectComments';
@@ -721,23 +721,22 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                 {task.assignees?.length ? (
                   <ul className="space-y-1.5">
                     {task.assignees.map((a) => (
-                      <li key={a.employee_id} className="flex items-center gap-2">
-                        <JiraAvatar name={a.name} id={a.employee_id} src={a.avatar_url} size={24} />
-                        <span className="truncate">{a.name}</span>
+                      <li key={a.employee_id}>
+                        <JiraPerson name={a.name} id={a.employee_id} src={a.avatar_url} />
                       </li>
                     ))}
                   </ul>
                 ) : <span className="text-[#7A869A]">Unassigned</span>}
               </Row>
-              {task.lead_employee_name && <Row label="Lead"><span>{task.lead_employee_name}</span></Row>}
+              {task.lead_employee_name && <Row label="Lead"><span className="block truncate" title={task.lead_employee_name}>{task.lead_employee_name}</span></Row>}
               {qa.qa_assignee_name && (
                 <Row label="QA">
-                  <span className="flex items-center gap-2"><JiraAvatar name={qa.qa_assignee_name} id={qa.qa_assignee_id ?? 0} size={24} /><span className="truncate">{qa.qa_assignee_name}</span></span>
+                  <JiraPerson name={qa.qa_assignee_name} id={qa.qa_assignee_id ?? 0} />
                 </Row>
               )}
               <Row label="Reporter">
                 {task.created_by_name ? (
-                  <span className="flex items-center gap-2"><JiraAvatar name={task.created_by_name} id={task.created_by ?? 0} size={24} /><span className="truncate">{task.created_by_name}</span></span>
+                  <JiraPerson name={task.created_by_name} id={task.created_by ?? 0} />
                 ) : <span className="text-[#7A869A]">—</span>}
               </Row>
               <Row label="Priority"><PriorityBadge priority={task.priority as string} /></Row>
