@@ -160,7 +160,17 @@ export const ApplyLeaveModal: React.FC<Props> = ({
   }, [preview]);
   const errorFor = (field: string) => submitErrors[field] || previewErrors[field];
 
-  const durationOptions = (lookups?.leave_duration || []).filter(
+  // The choices normally come from master data (Settings > Leave). If that list is empty (rows deleted or not seeded) the
+  // field must not vanish, so the three fixed durations are used instead.
+  const baseDurationOptions =
+    lookups?.leave_duration && lookups.leave_duration.length > 0
+      ? lookups.leave_duration
+      : [
+          { value: 'FULL_DAY', label: 'Full Day', code: 'full_day' },
+          { value: 'FIRST_HALF', label: 'Half Day: First Half', code: 'first_half' },
+          { value: 'SECOND_HALF', label: 'Half Day: Second Half', code: 'second_half' },
+        ];
+  const durationOptions = baseDurationOptions.filter(
     (o) => o.value === 'FULL_DAY' || selectedType?.half_day_allowed !== false,
   );
 
@@ -337,26 +347,18 @@ export const ApplyLeaveModal: React.FC<Props> = ({
           {/* 3 Duration */}
           <div>
             {label('Duration', 3)}
-            <div className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-slate-100 p-1" role="radiogroup" aria-label="Duration">
+            <select
+              value={duration}
+              onChange={(e) => setDuration(e.target.value as LeaveDuration)}
+              className={`${inputCls(errorFor('duration'))} select-chevron cursor-pointer`}
+              aria-label="Duration"
+            >
               {durationOptions.map((o) => (
-                <label
-                  key={o.value}
-                  className={`relative inline-flex cursor-pointer items-center rounded-xl px-3.5 py-1.5 text-[13px] font-semibold transition-colors focus-within:ring-2 focus-within:ring-blue-300 ${
-                    duration === o.value ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="leave-duration"
-                    value={o.value}
-                    checked={duration === o.value}
-                    onChange={() => setDuration(o.value as LeaveDuration)}
-                    className="sr-only"
-                  />
+                <option key={o.value} value={o.value}>
                   {o.label}
-                </label>
+                </option>
               ))}
-            </div>
+            </select>
             <FieldError message={errorFor('duration')} />
           </div>
 
