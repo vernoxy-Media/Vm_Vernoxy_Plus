@@ -23,6 +23,8 @@ export interface MasterDataPageProps<T> {
   searchPlaceholder?: string;
   searchValue: string;
   onSearchChange: (val: string) => void;
+  /** A short list needs no search box */
+  hideSearch?: boolean;
   statusFilter?: boolean;
   onStatusFilterChange?: (val: boolean | undefined) => void;
   extraFilters?: React.ReactNode;
@@ -59,6 +61,7 @@ export function MasterDataPage<T>({
   searchPlaceholder = 'Search...',
   searchValue,
   onSearchChange,
+  hideSearch = false,
   statusFilter,
   onStatusFilterChange,
   extraFilters,
@@ -131,8 +134,10 @@ export function MasterDataPage<T>({
       </div>
 
       {/* Toolbar */}
+      {(!hideSearch || onStatusFilterChange || extraFilters) && (
       <div className="flex flex-col items-stretch gap-3 md:flex-row md:items-center">
         <div className="flex flex-1 flex-col items-stretch gap-2.5 sm:flex-row sm:items-center">
+          {!hideSearch && (
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -143,6 +148,7 @@ export function MasterDataPage<T>({
               className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 text-sm text-slate-800 placeholder:text-slate-400 transition focus:border-blue-500 focus:bg-white focus:outline-hidden focus:ring-4 focus:ring-blue-500/10"
             />
           </div>
+          )}
           {extraFilters}
         </div>
 
@@ -161,6 +167,7 @@ export function MasterDataPage<T>({
           </div>
         )}
       </div>
+      )}
 
       {/* Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">

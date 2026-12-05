@@ -1145,8 +1145,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return this.groupCardsByStage(cards);
   }
 
-  async getSummary(): Promise<TaskSummaryResult> {
-    return this.querySummary(undefined);
+  async getSummary(projectManagerId?: number | null): Promise<TaskSummaryResult> {
+    return this.querySummary(undefined, projectManagerId);
   }
 
   async getAdminSummary(): Promise<TaskSummaryResult> {
@@ -1157,7 +1157,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return this.querySummary(empId);
   }
 
-  async getPendingReviewCount(): Promise<number> {
+  async getPendingReviewCount(projectManagerId?: number | null): Promise<number> {
+    if (projectManagerId) return (await this.querySummary(undefined, projectManagerId)).requested;
     return this.prisma.tasks.count({
       where: {
         stage: 'requested',
@@ -1289,6 +1290,11 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
     if (filters?.overdue_only) {
       whereClause += ` AND t.stage <> 'completed' AND t.due_date IS NOT NULL AND t.due_date < CURRENT_DATE`;
+    }
+
+    if (filters?.project_manager_id) {
+      whereClause += ` AND ${this.managedByClause(pIdx++)}`;
+      params.push(filters.project_manager_id);
     }
 
     const sql = `
@@ -1444,7 +1450,17 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     };
   }
 
-  private async querySummary(forEmpId?: number): Promise<TaskSummaryResult> {
+  /** True when the task (a subtask takes its parent's project) is in a project this employee manages. */
+  private managedByClause(paramIndex: number): string {
+    return `EXISTS (
+      SELECT 1 FROM projects p_scope
+      WHERE p_scope.project_id = COALESCE(t.project_id, (SELECT pt.project_id FROM tasks pt WHERE pt.task_id = t.parent_task_id))
+        AND p_scope.project_manager_id = $${paramIndex}
+        AND p_scope.deleted_at IS NULL
+    )`;
+  }
+
+  private async querySummary(forEmpId?: number, projectManagerId?: number | null): Promise<TaskSummaryResult> {
     const params: any[] = [];
     let pIdx = 1;
     let whereClause = 't.deleted_at IS NULL';
@@ -1474,6 +1490,11 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       params.push(forEmpId);
     } else {
       whereClause += ' AND t.parent_task_id IS NULL';
+    }
+
+    if (projectManagerId) {
+      whereClause += ` AND ${this.managedByClause(params.length + 1)}`;
+      params.push(projectManagerId);
     }
 
     const sql = `
