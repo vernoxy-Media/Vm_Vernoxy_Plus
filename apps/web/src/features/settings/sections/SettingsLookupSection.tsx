@@ -26,6 +26,8 @@ interface SettingsLookupSectionProps {
   fixedList?: boolean;
   /** Extra help shown under the Code field */
   codeHelp?: string;
+  /** Ask only for the name: the code is made from it and the row goes to the end of the list (both are hidden in the table too) */
+  nameOnly?: boolean;
 }
 
 export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
@@ -38,6 +40,7 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
   parent,
   fixedList = false,
   codeHelp,
+  nameOnly = false,
 }) => {
   const [search, setSearch] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -132,22 +135,26 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
       required: true,
       placeholder: 'e.g. Bug Fix, Meeting, Internal',
     },
-    {
-      name: 'code',
-      label: 'Code (optional)',
-      type: 'text',
-      placeholder: 'Auto-generated from name if left blank',
-      // A fixed list's code is saved on every task, so it can never change
-      readOnlyOnEdit: fixedList,
-      helpText: codeHelp ?? 'Unique identifier used in API and exports. Use lowercase_snake_case.',
-    },
-    {
-      name: 'sort_order',
-      label: 'Sort Order',
-      type: 'text',
-      placeholder: 'e.g. 10, 20, 30',
-      helpText: 'Items are ordered numerically (lower = first).',
-    },
+    ...(nameOnly
+      ? []
+      : [
+          {
+            name: 'code',
+            label: 'Code (optional)',
+            type: 'text' as const,
+            placeholder: 'Auto-generated from name if left blank',
+            // A fixed list's code is saved on every task, so it can never change
+            readOnlyOnEdit: fixedList,
+            helpText: codeHelp ?? 'Unique identifier used in API and exports. Use lowercase_snake_case.',
+          },
+          {
+            name: 'sort_order',
+            label: 'Sort Order',
+            type: 'text' as const,
+            placeholder: 'e.g. 10, 20, 30',
+            helpText: 'Items are ordered numerically (lower = first).',
+          },
+        ]),
     ...(editingItem
       ? [
           {
@@ -187,22 +194,26 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
           },
         ]
       : []),
-    {
-      key: 'code',
-      header: 'Code',
-      render: (item) => (
-        <span className="font-mono text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-          {item.code}
-        </span>
-      ),
-    },
-    {
-      key: 'sort_order',
-      header: 'Order',
-      render: (item) => (
-        <span className="text-slate-500 text-sm">{item.sort_order}</span>
-      ),
-    },
+    ...(nameOnly
+      ? []
+      : [
+          {
+            key: 'code',
+            header: 'Code',
+            render: (item: MasterLookupItemDto) => (
+              <span className="font-mono text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                {item.code}
+              </span>
+            ),
+          },
+          {
+            key: 'sort_order',
+            header: 'Order',
+            render: (item: MasterLookupItemDto) => (
+              <span className="text-slate-500 text-sm">{item.sort_order}</span>
+            ),
+          },
+        ]),
     {
       key: 'status',
       header: 'Status',

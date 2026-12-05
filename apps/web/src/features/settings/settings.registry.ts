@@ -37,6 +37,7 @@ import {
   Trash2,
   Building,
   Palette,
+  Wallet,
   LucideIcon,
   Code,
   Server,
@@ -138,6 +139,9 @@ const SettingsLeaveAppliesToSection = React.lazy(() =>
 );
 const SettingsLeaveColoursSection = React.lazy(() =>
   import('./sections/SettingsLeaveColoursSection').then((m) => ({ default: m.SettingsLeaveColoursSection }))
+);
+const SettingsExpensePaymentModesSection = React.lazy(() =>
+  import('./sections/SettingsExpensePaymentModesSection').then((m) => ({ default: m.SettingsExpensePaymentModesSection }))
 );
 const SettingsJobPortalsSection = React.lazy(() =>
   import('./sections/SettingsJobPortalsSection').then((m) => ({ default: m.SettingsJobPortalsSection }))
@@ -580,6 +584,15 @@ export const SETTINGS_SECTIONS: SettingsSectionConfig[] = [
     path: '/admin/settings/expense-settings',
     icon: Receipt,
     component: SettingsExpenseSettingsSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'HR',
+  },
+  {
+    id: 'expense-payment-modes',
+    label: 'Expense Payment Modes',
+    path: '/admin/settings/expense-payment-modes',
+    icon: Wallet,
+    component: SettingsExpensePaymentModesSection,
     isVisible: (user) => Boolean(user?.access?.can_manage_organization),
     group: 'HR',
   },
