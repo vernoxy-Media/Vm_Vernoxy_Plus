@@ -40,4 +40,16 @@ export class HealthController {
       database: 'connected',
     };
   }
+
+  /**
+   * Liveness only: answers without touching the database.
+   * The keep-warm pinger (keep-warm.service.ts) and any external uptime monitor call this,
+   * so a ping never wakes the database on its own.
+   */
+  @Get('live')
+  @ApiOperation({ summary: 'Liveness probe (no database call)' })
+  @ApiResponse({ status: 200, schema: { example: { status: 'ok', timestamp: '2026-10-09T10:00:00.000Z' } } })
+  getLive() {
+    return { status: 'ok', timestamp: new Date().toISOString() };
+  }
 }

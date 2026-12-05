@@ -25,6 +25,31 @@ import type {
   SalesFollowUpItem,
 } from '../../types/sales.types';
 
+/** How the server's field names read in the error box. */
+const FIELD_LABELS: Record<string, string> = {
+  call_status: 'Was the call received',
+  not_received_reason: 'Reason',
+  call_duration_seconds: 'Call length',
+  outcome: 'Outcome Status',
+  what_happened: 'Discussion Summary',
+  what_discussed: 'Discussion Summary',
+  done_on: 'Done on',
+  communication_date: 'Done on',
+  contact_id: 'Contact',
+  'next_step.action': 'Next Pipeline Action',
+  follow_up_on: 'Next date and time',
+  assigned_to: 'Assigned to',
+  type: 'Type',
+  purpose: 'Purpose',
+  reason: 'Hold reason',
+  lost_reason: 'Lost reason',
+  note: 'Note',
+  service_fit: 'Service Fit',
+};
+
+const InlineError: React.FC<{ message: string | null }> = ({ message }) =>
+  message ? <p className="mt-1 text-xs font-medium text-red-600">{message}</p> : null;
+
 export interface CompleteFollowUpModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -32,7 +57,7 @@ export interface CompleteFollowUpModalProps {
   onSuccess?: () => void;
 }
 
-export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
+const CompleteFollowUpForm: React.FC<CompleteFollowUpModalProps> = ({
   isOpen,
   onClose,
   followUp,
@@ -71,6 +96,9 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
   const [lostNote, setLostNote] = useState('');
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** Field problems sent back by the server, by field name (e.g. "outcome", "next_step.action"). */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const fieldError = (...names: string[]) => names.map((n) => fieldErrors[n]).find(Boolean) ?? null;
 
   const completeMutation = useSalesFollowUpControllerComplete();
 
@@ -89,6 +117,7 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setFieldErrors({});
 
     if (isCall && !callStatus) {
       setErrorMessage('Was the call received or not?');
@@ -188,7 +217,14 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
       onClose();
     } catch (err: unknown) {
       const parsed = parseApiError(err);
-      setErrorMessage(parsed.message || 'Failed to complete follow-up');
+      setFieldErrors(parsed.fieldErrors);
+      const problems = Object.entries(parsed.fieldErrors);
+      // Name each field and its problem, so it is clear what to fix (not just "correct the highlighted fields").
+      setErrorMessage(
+        problems.length > 0
+          ? problems.map(([field, msg]) => `${FIELD_LABELS[field] ?? FIELD_LABELS[field.split('.').pop() ?? ''] ?? field}: ${msg}`).join('\n')
+          : parsed.message || 'Failed to complete follow-up',
+      );
     }
   };
 
@@ -206,7 +242,7 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
             <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
             <div>
               <p className="font-semibold">Unable to complete</p>
-              <p className="mt-0.5">{errorMessage}</p>
+              <p className="mt-0.5 whitespace-pre-line">{errorMessage}</p>
             </div>
           </div>
         )}
@@ -241,7 +277,9 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
         )}
 
         {/* A received call: how long it lasted */}
-        {isCall && callStatus === 'Received' && <CallDurationInput value={duration} onChange={setDuration} />}
+        {isCall && callStatus === 'Received' && (
+          <CallDurationInput value={duration} onChange={setDuration} error={fieldError('call_duration_seconds')} />
+        )}
 
         {/* Not received: the reason */}
         {notReceived && (
@@ -281,6 +319,7 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
               </option>
             ))}
           </select>
+          <InlineError message={fieldError('outcome')} />
         </div>
 
         {/* What Happened (Saved as conversation) */}
@@ -295,6 +334,7 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
             placeholder="Summarize key points discussed, client feedback, and any agreed next steps. (Saved as a conversation record)"
             className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
           />
+          <InlineError message={fieldError('what_happened', 'what_discussed')} />
         </div>
 
         {/* Next Step Selector */}
@@ -322,6 +362,7 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
               </button>
             ))}
           </div>
+          <InlineError message={fieldError('next_step.action', 'service_fit')} />
 
           {/* Next Step Config Panels */}
           {nextAction === 'schedule' && (
@@ -442,3 +483,8 @@ export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = ({
     </Modal>
   );
 };
+
+/** A fresh form for every follow-up, so nothing typed for one (or its errors) shows up on the next. */
+export const CompleteFollowUpModal: React.FC<CompleteFollowUpModalProps> = (props) => (
+  <CompleteFollowUpForm key={props.followUp?.id ?? 'none'} {...props} />
+);

@@ -10,6 +10,7 @@ import {
   MeResponseDto,
   VerifyLoginResponseDto,
 } from '@vernoxy-pulse/api-client';
+import { detachPushOnLogout } from '@/features/notifications/push-client';
 
 interface AuthContextType {
   user: MeResponseDto | null;
@@ -83,6 +84,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    // Stop desktop notifications to this browser first, while the token still works
+    await detachPushOnLogout();
     try {
       await customFetch<void>('/api/v1/auth/logout', { method: 'POST' });
     } catch {
@@ -96,6 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logoutAll = async () => {
+    await detachPushOnLogout();
     try {
       await customFetch<void>('/api/v1/auth/logout-all', { method: 'POST' });
     } catch {

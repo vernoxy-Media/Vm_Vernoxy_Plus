@@ -150,6 +150,8 @@ export interface SalesMasters {
   state_country_map: Record<string, string>;
   /** City name -> the state it belongs to. A city that is not here is offered for every state. */
   city_state_map: Record<string, string>;
+  /** Everyone who has added at least one company (the "Created by" filter), by name. */
+  created_by_users: Array<{ emp_id: number; name: string }>;
 }
 
 export interface SalesCompanyRepositoryPort {

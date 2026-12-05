@@ -566,7 +566,14 @@ export class PrismaSalesCompanyRepository implements SalesCompanyRepositoryPort 
       for (const row of rows) if (row.parent) out[row.label] = row.parent.label;
       return out;
     };
-    const [stateCountryMap, cityStateMap] = await Promise.all([linkRows('state'), linkRows('city')]);
+    // "Created by" filter: the people who really added companies (not only today's Sales users)
+    const creators = async (): Promise<Array<{ emp_id: number; name: string }>> =>
+      this.prisma.employees.findMany({
+        where: { companies_companies_created_byToemployees: { some: { deleted_at: null } } },
+        orderBy: { name: 'asc' },
+        select: { emp_id: true, name: true },
+      });
+    const [stateCountryMap, cityStateMap, createdByUsers] = await Promise.all([linkRows('state'), linkRows('city'), creators()]);
 
     const gidcAreas = areaRows.map((r) => r.label).filter((label, i, all) => all.indexOf(label) === i);
     const gidcAreaMap: Record<string, string[]> = {};
@@ -595,6 +602,7 @@ export class PrismaSalesCompanyRepository implements SalesCompanyRepositoryPort 
       cities,
       state_country_map: stateCountryMap,
       city_state_map: cityStateMap,
+      created_by_users: createdByUsers,
     };
   }
 

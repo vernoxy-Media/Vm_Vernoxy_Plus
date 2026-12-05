@@ -1239,12 +1239,17 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         ))
         OR (t.source = 'quick' AND t.created_by = $${pIdx})
         OR (t.qa_assignee_id = $${pIdx} AND t.stage IN ('in_qa', 'requested', 'completed'))
+        -- The tester also sees the task while it is still in development, to plan the testing.
+        -- Only the main task: its sub tasks carry the same tester and would show it twice.
+        OR (t.qa_assignee_id = $${pIdx} AND t.parent_task_id IS NULL)
       )`;
       params.push(forEmpId);
       pIdx++;
     } else {
       whereClause += ' AND t.parent_task_id IS NULL';
     }
+    // $1 is the viewer (when there is one): used below to mark the tasks they only test
+    const viewerParam = forEmpId !== undefined ? '$1' : 'NULL::int';
 
     if (filters?.assignee_id) {
       whereClause += ` AND EXISTS (
@@ -1335,6 +1340,11 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         t.requested_at,
         t.completed_at,
         t.created_at,
+        t.qa_assignee_id,
+        (t.qa_assignee_id = ${viewerParam} AND t.lead_employee_id IS DISTINCT FROM ${viewerParam} AND NOT EXISTS (
+          SELECT 1 FROM task_assignees ta_me
+          WHERE ta_me.task_id = t.task_id AND ta_me.employee_id = ${viewerParam} AND ta_me.deleted_at IS NULL
+        )) AS as_tester,
         (
           SELECT COUNT(*)::int
           FROM tasks st
@@ -1399,6 +1409,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       requested_at: r.requested_at ? new Date(r.requested_at) : null,
       completed_at: r.completed_at ? new Date(r.completed_at) : null,
       created_at: new Date(r.created_at),
+      qa_assignee_id: r.qa_assignee_id ?? null,
+      as_tester: Boolean(r.as_tester),
       assignees: (r.assignees || []).map((a: any) => ({
         employee_id: a.employee_id,
         name: a.name,

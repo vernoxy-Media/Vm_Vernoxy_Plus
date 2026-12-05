@@ -3,7 +3,7 @@ import { useBugMeta } from '../bug-meta';
 import { Bug, CalendarDays, CheckCircle2, Loader2, Play, RotateCcw, X } from 'lucide-react';
 import type { BugStatus, ProjectBugItem } from '../types';
 import { useAuth } from '@/features/auth/context/AuthContext';
-import { JiraAvatar } from '@/shared/ui/JiraAvatar';
+import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { fetchProjectBugDetail, updateProjectBugStatus, addProjectBugComment, updateBugDates } from '../api/projects.api';
 
 interface BugDetailsModalProps {
@@ -47,7 +47,7 @@ const when = (d?: string | null) => (d ? new Date(d).toLocaleString('en-GB', { d
 const day = (d?: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'None');
 
 const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="grid grid-cols-[110px_1fr] items-center gap-2 py-1.5 text-[14px]">
+  <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-2 py-1.5 text-[14px]">
     <dt className="text-[12px] font-semibold text-[#5E6C84]">{label}</dt>
     <dd className="min-w-0 text-[#172B4D]">{children}</dd>
   </div>
@@ -55,9 +55,7 @@ const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, ch
 
 const Person: React.FC<{ id?: number | null; name?: string | null; empty: string }> = ({ id, name, empty }) =>
   id ? (
-    <span className="inline-flex items-center gap-2">
-      <JiraAvatar name={name} id={id} size={24} /> <span className="truncate">{name}</span>
-    </span>
+    <JiraPerson name={name} id={id} />
   ) : (
     <span className="text-[#7A869A]">{empty}</span>
   );

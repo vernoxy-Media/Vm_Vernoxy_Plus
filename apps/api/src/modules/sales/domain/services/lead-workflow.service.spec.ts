@@ -188,8 +188,14 @@ describe('who a follow-up is assigned to', () => {
     expect(resolveAssignee(null, admin)).toBe(1);
   });
 
-  it('only the Admin can give it to someone else', () => {
+  it('can be given to another person by the Admin or a Sales user (who that may be is checked by the caller)', () => {
     expect(resolveAssignee(9, admin)).toBe(9);
-    expect(resolveAssignee(9, sales)).toBe(5); // a Sales User cannot hand it to anyone, whatever is sent
+    expect(resolveAssignee(9, sales)).toBe(9);
+  });
+
+  it('ignores an assignee that is not a real id', () => {
+    expect(resolveAssignee(0, sales)).toBe(5);
+    expect(resolveAssignee(-3, sales)).toBe(5);
+    expect(resolveAssignee(1.5, sales)).toBe(5);
   });
 });

@@ -164,8 +164,15 @@ export class FollowUpUseCases {
   }
 
   async forLead(leadId: number, actor: SalesActor, now = new Date()): Promise<FollowUpView[]> {
-    if (!(await this.work.getLeadForWork(leadId))) throw new NotFoundSalesError('Lead not found', 'LEAD_NOT_FOUND', 'id');
-    return (await this.repo.listForLead(leadId)).map((r) => this.view(r, actor, now));
+    const lead = await this.work.getLeadForWork(leadId);
+    if (!lead) throw new NotFoundSalesError('Lead not found', 'LEAD_NOT_FOUND', 'id');
+    return (await this.repo.listForLead(leadId, lead.company_id)).map((r) => this.view(r, actor, now));
+  }
+
+  /** Follow-ups section of Company Details: all of the company's follow-ups, with their remarks. */
+  async forCompany(companyId: number, actor: SalesActor, now = new Date()): Promise<FollowUpView[]> {
+    if (!(await this.work.getCompanyForLog(companyId))) throw new NotFoundSalesError('Company not found', 'COMPANY_NOT_FOUND', 'id');
+    return (await this.repo.listForCompany(companyId)).map((r) => this.view(r, actor, now));
   }
 
   async get(id: number, actor: SalesActor, now = new Date()): Promise<FollowUpView & { suggest_lost_on_outcomes: readonly string[] }> {
@@ -368,7 +375,10 @@ export class FollowUpUseCases {
       errors.push({ field: 'call_duration_seconds', message: 'The call length is only for a call.' });
     }
 
-    if (rec.lead === null && (action === 'qualify' || action === 'hold' || action === 'lost')) {
+    // A follow-up planned on the company before it became a lead belongs to the company's open lead now:
+    // the conversation, the next follow-up and Qualify / Hold / Lost all go to that lead.
+    const leadId = rec.lead?.lead_id ?? (await this.work.getCompanyForLog(rec.company.company_id))?.open_lead?.lead_id ?? null;
+    if (leadId === null && (action === 'qualify' || action === 'hold' || action === 'lost')) {
       errors.push({ field: 'next_step.action', message: 'This step is only available for a lead. Convert the company to a lead first.' });
     }
     // Conversation contact: the one on the follow-up, else the company's primary contact.
@@ -397,7 +407,7 @@ export class FollowUpUseCases {
       const conversation = await this.activity.logForFollowUp(
         {
           company_id: rec.company.company_id,
-          lead_id: rec.lead?.lead_id ?? null,
+          lead_id: leadId,
           contact_id: contactId as number,
           type: rec.type,
           communication_date: fields.done_on,
@@ -413,7 +423,7 @@ export class FollowUpUseCases {
       );
       await this.repo.complete(
         id,
-        { done_on: fields.done_on, outcome: fields.outcome as string, what_happened: fields.what_happened as string, communication_id: conversation.communication_id },
+        { done_on: fields.done_on, outcome: fields.outcome as string, what_happened: fields.what_happened as string, communication_id: conversation.communication_id, lead_id: leadId },
         actor.emp_id,
         tx,
       );
@@ -425,7 +435,7 @@ export class FollowUpUseCases {
           await this.repo.create(
             {
               company_id: rec.company.company_id,
-              lead_id: rec.lead?.lead_id ?? null,
+              lead_id: leadId,
               contact_id: contactId as number,
               follow_up_on: next.follow_up_on as Date,
               type: cleanText(next.type) ?? rec.type,
@@ -437,17 +447,17 @@ export class FollowUpUseCases {
           )
         ).follow_up_id;
       } else if (action === 'qualify') {
-        transition = await this.status.qualify(rec.lead!.lead_id, { service_fit: next.service_fit }, actor, tx);
+        transition = await this.status.qualify(leadId as number, { service_fit: next.service_fit }, actor, tx);
       } else if (action === 'hold') {
         transition = await this.status.putOnHold(
-          rec.lead!.lead_id,
+          leadId as number,
           { follow_up_on: next.follow_up_on, type: next.type, assigned_to: next.assigned_to, purpose: next.purpose, reason: next.reason },
           actor,
           now,
           tx,
         );
       } else if (action === 'lost') {
-        transition = await this.status.markLost(rec.lead!.lead_id, { reason: next.lost_reason, note: next.note }, actor, tx);
+        transition = await this.status.markLost(leadId as number, { reason: next.lost_reason, note: next.note }, actor, tx);
       }
       return { conversation, nextFollowUpId, transition };
     });

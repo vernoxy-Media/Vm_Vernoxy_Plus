@@ -97,8 +97,22 @@ export class PrismaSalesFollowUpRepository implements SalesFollowUpRepositoryPor
     };
   }
 
-  async listForLead(leadId: number): Promise<FollowUpRecord[]> {
-    const rows = await this.prisma.crm_follow_ups.findMany({ where: { lead_id: leadId, deleted_at: null }, include: INCLUDE });
+  async listForLead(leadId: number, companyId?: number): Promise<FollowUpRecord[]> {
+    // The lead's own follow-ups, plus the ones planned on its company before it became a lead (they have no lead_id).
+    const where: Prisma.crm_follow_upsWhereInput =
+      companyId === undefined
+        ? { lead_id: leadId, deleted_at: null }
+        : { deleted_at: null, OR: [{ lead_id: leadId }, { lead_id: null, company_id: companyId }] };
+    return this.sortedForTab(await this.prisma.crm_follow_ups.findMany({ where, include: INCLUDE }));
+  }
+
+  async listForCompany(companyId: number): Promise<FollowUpRecord[]> {
+    // Every follow-up of the company, whether or not it was made on one of its leads.
+    return this.sortedForTab(await this.prisma.crm_follow_ups.findMany({ where: { company_id: companyId, deleted_at: null }, include: INCLUDE }));
+  }
+
+  /** Open ones first (soonest first), then the finished ones (latest first). */
+  private sortedForTab(rows: Row[]): FollowUpRecord[] {
     const open = (r: Row) => (OPEN.includes(r.status) ? 0 : 1);
     return rows
       .sort((a, b) => open(a) - open(b) || (open(a) === 0 ? a.follow_up_on.getTime() - b.follow_up_on.getTime() : b.follow_up_on.getTime() - a.follow_up_on.getTime()))
@@ -266,12 +280,20 @@ export class PrismaSalesFollowUpRepository implements SalesFollowUpRepositoryPor
     });
   }
 
-  async complete(id: number, d: { done_on: Date; outcome: string; what_happened: string; communication_id: number }, actor: number, outer?: unknown): Promise<void> {
+  async complete(
+    id: number,
+    d: { done_on: Date; outcome: string; what_happened: string; communication_id: number; lead_id?: number | null },
+    actor: number,
+    outer?: unknown,
+  ): Promise<void> {
     await this.inTx(outer, async (tx) => {
       const before = await tx.crm_follow_ups.findFirstOrThrow({ where: { follow_up_id: id, deleted_at: null } });
+      // Only a follow-up without a lead is moved onto one; an existing link is never changed.
+      const attach = before.lead_id === null && d.lead_id ? { lead_id: d.lead_id } : {};
       const res = await tx.crm_follow_ups.updateMany({
         where: { follow_up_id: id, status: { in: OPEN } },
         data: {
+          ...attach,
           status: 'Completed',
           done_on: d.done_on,
           outcome: d.outcome,
@@ -281,7 +303,7 @@ export class PrismaSalesFollowUpRepository implements SalesFollowUpRepositoryPor
         },
       });
       if (res.count !== 1) throw new InvalidTransitionError('This follow-up is no longer open, so it cannot be completed.');
-      await this.log(tx, before.lead_id, before.company_id as number, 'FOLLOW_UP_COMPLETED', `${before.type} follow-up completed`, actor, {
+      await this.log(tx, before.lead_id ?? d.lead_id ?? null, before.company_id as number, 'FOLLOW_UP_COMPLETED', `${before.type} follow-up completed`, actor, {
         follow_up_id: id, outcome: d.outcome, communication_id: d.communication_id,
       });
     });

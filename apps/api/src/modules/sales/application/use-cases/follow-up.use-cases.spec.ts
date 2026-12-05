@@ -137,15 +137,33 @@ describe('FollowUpUseCases.schedule', () => {
     expect(calendar.create).toHaveBeenCalledTimes(1);
   });
 
-  it('lets only the Admin give it to someone else, and tells that person', async () => {
-    const a = setup();
+  it('lets a Sales user or the Admin give it to someone else, and tells that person', async () => {
+    const a = setup(record({ assigned_to: { emp_id: 9, name: 'Kunal' } }));
     await a.uc.schedule({ ...input, assigned_to: 9 }, owner, NOW);
-    expect(a.repo.create.mock.calls[0][0].assigned_to).toBe(7); // a Sales user cannot hand it over
+    expect(a.repo.create.mock.calls[0][0].assigned_to).toBe(9);
+    expect(a.notifier.send).toHaveBeenCalledTimes(1);
 
     const b = setup(record({ assigned_to: { emp_id: 9, name: 'Kunal' } }));
     await b.uc.schedule({ ...input, assigned_to: 9 }, admin, NOW);
     expect(b.repo.create.mock.calls[0][0].assigned_to).toBe(9);
     expect(b.notifier.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('never gives it to someone who is not an active Sales user or Admin', async () => {
+    const { uc, work, repo } = setup();
+    work.isEligibleAssignee.mockResolvedValue(false);
+    const err = await uc.schedule({ ...input, assigned_to: 42 }, owner, NOW).catch((e) => e);
+    expect(err.errors.map((e: { field: string }) => e.field)).toContain('assigned_to');
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+
+  it('lets the person working a follow-up hand it to a colleague, and tells the colleague', async () => {
+    const { uc, repo, notifier } = setup();
+    // Before: assigned to the owner (7); after the change: to the colleague (9)
+    repo.get.mockResolvedValueOnce(record()).mockResolvedValue(record({ assigned_to: { emp_id: 9, name: 'Kunal' } }));
+    await uc.edit(100, { assigned_to: 9 }, owner, NOW);
+    expect(repo.updateDetails.mock.calls[0][1]).toMatchObject({ assigned_to: 9 });
+    expect(notifier.send).toHaveBeenCalled();
   });
 
   it('does not message the person who gave themselves the follow-up', async () => {
@@ -392,6 +410,22 @@ describe('FollowUpUseCases.complete', () => {
     expect(err.errors.map((e: { field: string }) => e.field)).toContain('next_step.action');
   });
 
+  it('moves a follow-up planned before the company became a lead onto that lead, so Qualify works', async () => {
+    const { uc, work, repo, activity, status } = setup(record({ type: 'Call', lead: null }));
+    work.getCompanyForLog.mockResolvedValue({ company_id: 3, open_lead: leadCtx({ lead_id: 14 }) });
+    await uc.complete(100, { ...done, next_step: { action: 'qualify' } }, owner, NOW);
+    expect(activity.logForFollowUp.mock.calls[0][0].lead_id).toBe(14);
+    expect(repo.complete.mock.calls[0][1].lead_id).toBe(14);
+    expect(status.qualify.mock.calls[0][0]).toBe(14);
+  });
+
+  it('gives the next follow-up of such a follow-up to the lead too, instead of keeping it on the company', async () => {
+    const { uc, work, repo } = setup(record({ type: 'Call', lead: null }));
+    work.getCompanyForLog.mockResolvedValue({ company_id: 3, open_lead: leadCtx({ lead_id: 14 }) });
+    await uc.complete(100, { ...done, next_step: { action: 'schedule', follow_up_on: IN_2_DAYS, type: 'Call' } }, owner, NOW);
+    expect(repo.create.mock.calls[0][0].lead_id).toBe(14);
+  });
+
   it('falls back to the primary contact, and asks to add one when there is none', async () => {
     const a = setup(record({ type: 'Call', contact: null }));
     await a.uc.complete(100, done, owner, NOW);
@@ -426,5 +460,22 @@ describe('FollowUpUseCases.get and forLead', () => {
     expect(await uc.forLead(10, owner, NOW)).toHaveLength(1);
     work.getLeadForWork.mockResolvedValue(null);
     await expect(uc.forLead(10, owner, NOW)).rejects.toBeInstanceOf(NotFoundSalesError);
+  });
+
+  it("also lists the follow-ups planned on the lead's company before it became a lead", async () => {
+    const { uc, repo } = setup();
+    await uc.forLead(10, owner, NOW);
+    expect(repo.listForLead).toHaveBeenCalledWith(10, 3);
+  });
+
+  it('lists every follow-up of a company with its remarks, or says the company is not found', async () => {
+    const done = record({ status: 'Completed', outcome: 'Interested', what_happened: 'Asked for a demo next week' } as never);
+    const { uc, repo, work } = setup();
+    (repo as unknown as { listForCompany: jest.Mock }).listForCompany = jest.fn().mockResolvedValue([done]);
+    const out = await uc.forCompany(3, owner, NOW);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ status: 'Completed', outcome: 'Interested', what_happened: 'Asked for a demo next week' });
+    work.getCompanyForLog.mockResolvedValue(null);
+    await expect(uc.forCompany(3, owner, NOW)).rejects.toBeInstanceOf(NotFoundSalesError);
   });
 });

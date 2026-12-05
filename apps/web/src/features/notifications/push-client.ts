@@ -121,6 +121,32 @@ export async function disablePush(): Promise<PushState> {
   return 'off';
 }
 
+/**
+ * On sign-out: removes this browser from the person's notification list on the server, so a signed-out browser gets
+ * nothing. Must run before the sign-out request, while the access token is still valid. The browser keeps its
+ * permission, so the next sign-in registers it again quietly (syncPushSilently). Never throws; gives up after 3s.
+ */
+export async function detachPushOnLogout(): Promise<void> {
+  if (!pushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    await fetch('/api/v1/push/subscriptions', {
+      method: 'DELETE',
+      headers: authHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ endpoint: sub.endpoint }),
+      signal: ctrl.signal,
+    }).catch(() => undefined);
+    clearTimeout(timer);
+  } catch {
+    /* nothing to remove */
+  }
+}
+
 /** On every sign-in: if the person already allowed notifications, quietly keep this browser registered (and tied to them). */
 export async function syncPushSilently(): Promise<void> {
   if (!pushSupported() || Notification.permission !== 'granted') return;

@@ -711,7 +711,13 @@ export class ImportUseCases {
 
   private async loadRows(job: DataTransferJob): Promise<ParsedFile> {
     if (!job.fileKey) throw new NotFoundSalesError('The uploaded file is missing.', 'IMPORT_FILE_MISSING', 'job_id');
-    const buffer = await streamToBuffer(await this.storage.openReadStream(job.fileKey, 'imports'));
+    let buffer: Buffer;
+    try {
+      buffer = await streamToBuffer(await this.storage.openReadStream(job.fileKey, 'imports'));
+    } catch {
+      // Storage could not give the file back: say so plainly instead of a server error
+      throw new NotFoundSalesError('The uploaded file could not be read. Please upload it again.', 'IMPORT_FILE_MISSING', 'job_id');
+    }
     return this.parse(buffer, job.format);
   }
 

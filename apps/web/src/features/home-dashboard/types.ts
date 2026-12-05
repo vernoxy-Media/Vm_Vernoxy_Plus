@@ -44,6 +44,8 @@ export interface DashboardTaskItem {
   start_date: string | null;
   allocated_minutes: number | null;
   bucket: 'today' | 'overdue' | 'upcoming' | 'no_date';
+  /** You are only this task's tester: shown so you can plan the testing. */
+  as_tester?: boolean;
 }
 
 export interface DashboardProjectItem {

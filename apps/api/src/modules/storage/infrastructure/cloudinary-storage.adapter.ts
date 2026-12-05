@@ -7,6 +7,10 @@ import { FileStoragePort } from '../application/ports/file-storage.port';
 import { StorageNamespace } from '../domain/storage.validator';
 import { LocalDiskStorageAdapter } from './local-disk-storage.adapter';
 
+type CloudinaryResourceType = 'image' | 'raw' | 'video';
+/** Image first: profile photos (the most common read) are found on the first try. */
+const RESOURCE_TYPES: CloudinaryResourceType[] = ['image', 'raw', 'video'];
+
 @Injectable()
 export class CloudinaryStorageAdapter implements FileStoragePort {
   private readonly logger = new Logger(CloudinaryStorageAdapter.name);
@@ -69,15 +73,7 @@ export class CloudinaryStorageAdapter implements FileStoragePort {
     }
 
     const publicId = `pulse/${namespace}/${key.replace(/\.[^/.]+$/, '')}`;
-    try {
-      await cloudinary.api.resource(publicId);
-      return true;
-    } catch (err: any) {
-      if (err?.error?.http_code === 404 || err?.http_code === 404) {
-        return false;
-      }
-      throw err;
-    }
+    return (await this.resourceTypeOf(publicId)) !== null;
   }
 
   async openReadStream(key: string, namespace: StorageNamespace = 'profile-photos'): Promise<NodeJS.ReadableStream> {
@@ -86,18 +82,18 @@ export class CloudinaryStorageAdapter implements FileStoragePort {
     }
 
     const publicId = `pulse/${namespace}/${key.replace(/\.[^/.]+$/, '')}`;
-    const url = cloudinary.url(publicId, { secure: true });
-
-    return new Promise((resolve, reject) => {
-      const client = url.startsWith('https') ? https : http;
-      client.get(url, (res) => {
-        if (res.statusCode && res.statusCode >= 400) {
-          reject(new Error(`Failed to stream from Cloudinary: HTTP ${res.statusCode}`));
-        } else {
-          resolve(res);
-        }
-      }).on('error', reject);
-    });
+    // Files go up with resource_type "auto": a photo is stored as an image, but a spreadsheet, CSV or PDF as "raw"
+    // (and a clip as "video"). Each lives under its own URL, so the image URL alone 404s for an import file.
+    let lastStatus = 0;
+    for (const resourceType of RESOURCE_TYPES) {
+      const url = cloudinary.url(publicId, { secure: true, resource_type: resourceType });
+      const res = await this.get(url);
+      if (res.statusCode && res.statusCode < 400) return res;
+      lastStatus = res.statusCode ?? 0;
+      res.resume(); // drop the error body so the socket is freed
+      if (res.statusCode !== 404) break; // a real problem (not "wrong type"): no use trying the others
+    }
+    throw new Error(`Failed to stream from Cloudinary: HTTP ${lastStatus}`);
   }
 
   async archive(key: string, namespace: StorageNamespace = 'profile-photos'): Promise<void> {
@@ -109,10 +105,32 @@ export class CloudinaryStorageAdapter implements FileStoragePort {
     const toPublicId = `pulse/archive/${namespace}/${key.replace(/\.[^/.]+$/, '')}`;
 
     try {
-      await cloudinary.uploader.rename(fromPublicId, toPublicId, { overwrite: true });
+      const resourceType = (await this.resourceTypeOf(fromPublicId)) ?? 'image';
+      await cloudinary.uploader.rename(fromPublicId, toPublicId, { overwrite: true, resource_type: resourceType });
     } catch (err: any) {
       this.logger.warn(`Cloudinary archive rename failed: ${err.message}`);
     }
+  }
+
+  /** Which kind of Cloudinary resource the file was stored as, or null when it is not there at all. */
+  private async resourceTypeOf(publicId: string): Promise<CloudinaryResourceType | null> {
+    for (const resourceType of RESOURCE_TYPES) {
+      try {
+        await cloudinary.api.resource(publicId, { resource_type: resourceType });
+        return resourceType;
+      } catch (err: any) {
+        if (err?.error?.http_code === 404 || err?.http_code === 404) continue;
+        throw err;
+      }
+    }
+    return null;
+  }
+
+  private get(url: string): Promise<http.IncomingMessage> {
+    return new Promise((resolve, reject) => {
+      const client = url.startsWith('https') ? https : http;
+      client.get(url, resolve).on('error', reject);
+    });
   }
 
   getSignedUrlIfExists(key: string, ttlSeconds: number = 3600): string | null {

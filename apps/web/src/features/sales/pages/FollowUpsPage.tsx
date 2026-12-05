@@ -19,6 +19,7 @@ import { FollowUpRow } from '../components/follow-ups/FollowUpRow';
 import { FollowUpFilterDrawer, FollowUpFilterState } from '../components/follow-ups/FollowUpFilterDrawer';
 import { CompleteFollowUpModal } from '../components/follow-ups/CompleteFollowUpModal';
 import { RescheduleFollowUpModal } from '../components/follow-ups/RescheduleFollowUpModal';
+import { ReassignFollowUpModal } from '../components/follow-ups/ReassignFollowUpModal';
 import { CancelFollowUpModal } from '../components/follow-ups/CancelFollowUpModal';
 import { ScheduleFollowUpModal } from '../components/follow-ups/ScheduleFollowUpModal';
 import { ExportModal } from '../components/export/ExportModal';
@@ -80,6 +81,7 @@ export const FollowUpsPage: React.FC = () => {
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [completeTarget, setCompleteTarget] = useState<SalesFollowUpItem | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<SalesFollowUpItem | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<SalesFollowUpItem | null>(null);
   const [cancelTarget, setCancelTarget] = useState<SalesFollowUpItem | null>(null);
 
   // Query parameters
@@ -322,6 +324,7 @@ export const FollowUpsPage: React.FC = () => {
                     onToggleSelect={handleToggleSelect}
                     onComplete={(f) => setCompleteTarget(f)}
                     onReschedule={(f) => setRescheduleTarget(f)}
+                    onReassign={(f) => setReassignTarget(f)}
                     onCancel={(f) => setCancelTarget(f)}
                   />
                 ))}
@@ -339,6 +342,7 @@ export const FollowUpsPage: React.FC = () => {
                 onToggleSelect={handleToggleSelect}
                 onComplete={(f) => setCompleteTarget(f)}
                 onReschedule={(f) => setRescheduleTarget(f)}
+                onReassign={(f) => setReassignTarget(f)}
                 onCancel={(f) => setCancelTarget(f)}
               />
             ))}
@@ -408,6 +412,13 @@ export const FollowUpsPage: React.FC = () => {
         isOpen={Boolean(rescheduleTarget)}
         onClose={() => setRescheduleTarget(null)}
         followUp={rescheduleTarget}
+        onSuccess={() => refetch()}
+      />
+
+      <ReassignFollowUpModal
+        isOpen={Boolean(reassignTarget)}
+        onClose={() => setReassignTarget(null)}
+        followUp={reassignTarget}
         onSuccess={() => refetch()}
       />
 

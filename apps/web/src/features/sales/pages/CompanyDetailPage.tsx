@@ -31,6 +31,10 @@ import {
 
 import { ContactsManager } from '../components/companies/ContactsManager';
 import { CompanyCommunications } from '../components/companies/CompanyCommunications';
+import { companiesListUrl } from '../utils/companies-list-url';
+import { NextFollowUpButton } from '../components/follow-ups/NextFollowUpButton';
+import { CompanyPrevNext } from '../components/companies/CompanyPrevNext';
+import { LeadFollowUpsList, companyFollowUpsKey } from '../components/leads/LeadFollowUpsList';
 import { ConvertToLeadModal } from '../components/companies/ConvertToLeadModal';
 import { ScheduleFollowUpModal } from '../components/follow-ups/ScheduleFollowUpModal';
 import { WebsiteQualityBadge } from '../components/common/WebsiteQualityBadge';
@@ -108,7 +112,7 @@ export const CompanyDetailPage: React.FC = () => {
       onSuccess: () => {
         setDeleteConfirmOpen(false);
         queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/companies'] });
-        navigate('/sales/companies');
+        navigate(companiesListUrl());
       },
       onError: (err: unknown) => {
         const parsed = parseApiError(err);
@@ -142,7 +146,7 @@ export const CompanyDetailPage: React.FC = () => {
         </p>
         <button
           type="button"
-          onClick={() => navigate('/sales/companies')}
+          onClick={() => navigate(companiesListUrl())}
           className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-gray-900 text-white hover:bg-gray-800 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -165,7 +169,7 @@ export const CompanyDetailPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <Link
-              to="/sales/companies"
+              to={companiesListUrl()}
               className="p-2 rounded-lg border border-gray-200 bg-white text-gray-600 hover:text-gray-900 hover:bg-gray-50 shadow-2xs transition-colors shrink-0 mt-0.5"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -206,8 +210,9 @@ export const CompanyDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Lead / Client Status Tag */}
-          <div className="shrink-0 self-start sm:self-auto">
+          {/* Previous / next company in the list, and the Lead / Client status tag */}
+          <div className="flex shrink-0 flex-wrap items-center gap-3 self-start sm:self-auto">
+            <CompanyPrevNext companyId={companyId} />
             {company.lead.kind === 'client' ? (
               <Link
                 to={company.lead.client_id ? `/sales/clients/${company.lead.client_id}` : '#'}
@@ -276,6 +281,9 @@ export const CompanyDetailPage: React.FC = () => {
               <Calendar className="w-4 h-4 text-gray-500" />
               <span>Schedule Follow-up</span>
             </button>
+
+            {/* Jump to the next open follow-up in the Follow-ups section below */}
+            <NextFollowUpButton companyId={companyId} />
 
             {/* Edit Button */}
             <Link
@@ -499,6 +507,9 @@ export const CompanyDetailPage: React.FC = () => {
             logOpen={logCommunicationOpen}
             onLogOpenChange={setLogCommunicationOpen}
           />
+
+          {/* Follow-ups: open ones and finished ones with their remarks */}
+          <LeadFollowUpsList companyId={companyId} companyName={f.name} contacts={company.contacts || []} />
         </div>
 
         {/* Right 1 Col: Digital Presence & Activity History */}
@@ -665,6 +676,7 @@ export const CompanyDetailPage: React.FC = () => {
         contacts={company.contacts || []}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: [`/api/v1/sales/companies/${companyId}`] });
+          queryClient.invalidateQueries({ queryKey: companyFollowUpsKey(companyId) });
         }}
       />
 

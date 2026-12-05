@@ -14,19 +14,52 @@ import {
   
   Loader2,
   AlertTriangle,
+  UserRoundCog,
 } from 'lucide-react';
-import { useSalesFollowUpControllerForLead } from '@vernoxy-pulse/api-client';
+import { customFetch, useSalesFollowUpControllerForLead } from '@vernoxy-pulse/api-client';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 
 import { FollowUpFlagBadge } from '../common/FollowUpFlagBadge';
 import { ScheduleFollowUpModal } from '../follow-ups/ScheduleFollowUpModal';
 import { CompleteFollowUpModal } from '../follow-ups/CompleteFollowUpModal';
 import { RescheduleFollowUpModal } from '../follow-ups/RescheduleFollowUpModal';
 import { CancelFollowUpModal } from '../follow-ups/CancelFollowUpModal';
+import { ReassignFollowUpModal } from '../follow-ups/ReassignFollowUpModal';
 import { formatDateTimeIST } from '../../utils/date';
 import type { FollowUpItem, SalesFollowUpItem, SalesContactItem } from '../../types/sales.types';
 
+/** On Company Details: which lead a follow-up was made on (links to it), if any. */
+const RelatedLead: React.FC<{ item: FollowUpItem }> = ({ item }) =>
+  item.related_to.kind === 'lead' && item.related_to.lead_id ? (
+    <Link to={`/sales/leads/${item.related_to.lead_id}`} className="text-2xs font-medium text-primary hover:underline">
+      {item.related_to.lead_code || `Lead #${item.related_to.lead_id}`}
+    </Link>
+  ) : null;
+
+/** Cache key of a company's follow-ups, so other parts of the page can refresh the list. */
+export const companyFollowUpsKey = (companyId: number) => [`/api/v1/sales/companies/${companyId}/follow-ups`];
+
+/** The page anchors of the Follow-ups section and of one follow-up in it (used by "Next follow-up"). */
+export const FOLLOW_UPS_SECTION_ID = 'follow-ups-section';
+export const followUpAnchorId = (followUpId: number) => `follow-up-${followUpId}`;
+
+/** A company's follow-ups. The list and the "Next follow-up" button share this one request. */
+export function useCompanyFollowUps(companyId: number | undefined, enabled = true) {
+  const query = useQuery({
+    queryKey: companyFollowUpsKey(companyId ?? 0),
+    queryFn: () => customFetch<unknown>(`/api/v1/sales/companies/${companyId}/follow-ups`),
+    enabled: enabled && Boolean(companyId),
+  });
+  const items: FollowUpItem[] =
+    (query.data as unknown as { data?: FollowUpItem[] })?.data ?? (query.data as unknown as FollowUpItem[]) ?? [];
+  return { ...query, items };
+}
+
+/** Give `leadId` for Lead Details, or `companyId` for Company Details (every follow-up of the company). */
 export interface LeadFollowUpsListProps {
-  leadId: number;
+  leadId?: number;
+  companyId?: number;
   leadCode?: string;
   companyName?: string;
   contacts?: SalesContactItem[];
@@ -34,15 +67,19 @@ export interface LeadFollowUpsListProps {
 
 export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
   leadId,
+  companyId,
   leadCode,
   companyName,
   contacts = [],
 }) => {
-  const { data: rawData, isLoading, refetch } = useSalesFollowUpControllerForLead(leadId, {
+  const forCompany = !leadId && Boolean(companyId);
+  const leadQuery = useSalesFollowUpControllerForLead(leadId ?? 0, {
     query: {
       enabled: Boolean(leadId),
     },
   });
+  const companyQuery = useCompanyFollowUps(companyId, forCompany);
+  const { data: rawData, isLoading, refetch } = forCompany ? companyQuery : leadQuery;
 
   const followUps: FollowUpItem[] = (
     (rawData as unknown as { data?: FollowUpItem[] })?.data ??
@@ -73,6 +110,7 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
   const [completeTarget, setCompleteTarget] = useState<SalesFollowUpItem | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<SalesFollowUpItem | null>(null);
   const [cancelTarget, setCancelTarget] = useState<SalesFollowUpItem | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<SalesFollowUpItem | null>(null);
 
   const getChannelIcon = (type: string) => {
     switch (type?.toLowerCase()) {
@@ -99,7 +137,7 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
   );
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-6">
+    <div id={FOLLOW_UPS_SECTION_ID} className="scroll-mt-24 bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-gray-100">
         <div>
@@ -153,6 +191,7 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
                 {pendingList.map((item) => (
                   <div
                     key={item.follow_up_id}
+                    id={followUpAnchorId(item.follow_up_id)}
                     className="p-4 rounded-xl border border-gray-200 bg-white hover:border-gray-300 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                   >
                     <div className="flex items-start gap-3">
@@ -178,6 +217,7 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-3 text-2xs text-gray-500">
+                          {forCompany && <RelatedLead item={item} />}
                           <span>Due: {formatDateTimeIST(item.follow_up_on)}</span>
                           {item.contact && <span>With: {item.contact.name}</span>}
                           {item.assigned_to && <span>Assigned: {item.assigned_to.name}</span>}
@@ -205,6 +245,18 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
                         <span>Reschedule</span>
                       </button>
 
+                      {item.actions.includes('edit') && (
+                        <button
+                          type="button"
+                          onClick={() => setReassignTarget(toModalItem(item))}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 shadow-2xs transition-colors"
+                          title="Give this follow-up to a colleague"
+                        >
+                          <UserRoundCog className="w-3.5 h-3.5 text-gray-500" />
+                          <span>Reassign</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => setCancelTarget(toModalItem(item))}
@@ -227,18 +279,20 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
               <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
                 Completed & Past ({completedList.length})
               </h4>
-              <div className="space-y-2 opacity-80">
-                {completedList.map((item) => (
-                  <div
-                    key={item.follow_up_id}
-                    className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/60 flex items-center justify-between text-xs"
-                  >
-                    <div className="flex items-center gap-3">
+              <div className="space-y-2">
+                {completedList.map((item) => {
+                  // Completed: the outcome and what was discussed. Cancelled: why.
+                  const remark = item.status === 'Completed' ? item.what_happened : item.reason;
+                  return (
+                    <div
+                      key={item.follow_up_id}
+                      className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/60 flex items-start gap-3 text-xs"
+                    >
                       <div className="p-1.5 rounded-lg bg-white border border-gray-200 shrink-0">
                         {getChannelIcon(item.type)}
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-gray-800">{item.purpose || item.type}</span>
                           <span
                             className={`px-2 py-0.5 rounded text-2xs font-semibold ${
@@ -249,14 +303,30 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
                           >
                             {item.status}
                           </span>
+                          {item.status === 'Completed' && item.outcome && (
+                            <span className="px-2 py-0.5 rounded text-2xs font-medium bg-blue-50 text-blue-700 border border-blue-100">
+                              {item.outcome}
+                            </span>
+                          )}
+                          {forCompany && <RelatedLead item={item} />}
                         </div>
-                        <span className="text-2xs text-gray-400">
-                          {formatDateTimeIST(item.done_on || item.follow_up_on)}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-3 text-2xs text-gray-500">
+                          <span>{formatDateTimeIST(item.done_on || item.follow_up_on)}</span>
+                          {item.contact && <span>With: {item.contact.name}</span>}
+                          {item.assigned_to && <span>By: {item.assigned_to.name}</span>}
+                        </div>
+                        {remark && (
+                          <p className="whitespace-pre-line break-words rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-700">
+                            <span className="font-semibold text-gray-500">
+                              {item.status === 'Completed' ? 'Remarks: ' : 'Reason: '}
+                            </span>
+                            {remark}
+                          </p>
+                        )}
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -268,10 +338,11 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
         isOpen={scheduleModalOpen}
         onClose={() => setScheduleModalOpen(false)}
         leadId={leadId}
+        companyId={forCompany ? companyId : undefined}
         leadCode={leadCode}
         companyName={companyName}
         contacts={contacts}
-        addContactHref={`/sales/leads/${leadId}?tab=contacts`}
+        addContactHref={leadId ? `/sales/leads/${leadId}?tab=contacts` : undefined}
         onSuccess={() => refetch()}
       />
 
@@ -288,6 +359,14 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
         isOpen={Boolean(rescheduleTarget)}
         onClose={() => setRescheduleTarget(null)}
         followUp={rescheduleTarget}
+        onSuccess={() => refetch()}
+      />
+
+      {/* Reassign Modal */}
+      <ReassignFollowUpModal
+        isOpen={Boolean(reassignTarget)}
+        onClose={() => setReassignTarget(null)}
+        followUp={reassignTarget}
         onSuccess={() => refetch()}
       />
 

@@ -1577,32 +1577,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       },
     });
 
-    // Notifications (Section 3.7)
-    if (newStatus === 'ready_for_dev') {
-      await this.prisma.notifications.create({
-        data: {
-          recipient_id: bug.assigned_to,
-          kind: 'bug_assigned',
-          title: 'Bug Assigned to You',
-          body: `Bug "${bug.title}" (${bug.bug_code}) is ready for dev.`,
-          entity_type: 'bug',
-          entity_id: bugId,
-          created_by: actorEmpId,
-        },
-      });
-    } else if (newStatus === 'ready_for_qa') {
-      await this.prisma.notifications.create({
-        data: {
-          recipient_id: bug.reported_by,
-          kind: 'bug_ready_for_qa',
-          title: 'Bug Resolved - Ready for QA',
-          body: `Bug "${bug.title}" (${bug.bug_code}) is resolved and ready for QA testing.`,
-          entity_type: 'bug',
-          entity_id: bugId,
-          created_by: actorEmpId,
-        },
-      });
-    }
+    // Notifications (Section 3.7) are sent by the controller through the notifications module,
+    // so they also arrive live in the app and as a browser notification.
 
     // Log in activity_logs
     await this.prisma.activity_logs.create({

@@ -117,6 +117,21 @@ export class ProjectsController {
 
   private readonly logger = new Logger(ProjectsController.name);
 
+  /**
+   * A bug notification: saved in the bell, sent live to the open app and shown as a browser notification.
+   * Nobody is told about their own action. Best effort: a failed message never undoes the bug change.
+   */
+  private async notifyBug(
+    recipientId: number | null | undefined,
+    actorId: number,
+    n: { kind: 'bug_assigned' | 'bug_ready_for_qa'; title: string; body: string; bugId: number },
+  ) {
+    if (!recipientId || recipientId === actorId) return;
+    await this.createNotificationUseCase
+      .execute({ recipient_id: recipientId, kind: n.kind, title: n.title, body: n.body, entity_type: 'bug', entity_id: n.bugId, created_by: actorId })
+      .catch((err) => this.logger.warn(`Bug notification failed: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
   /** BFD 2.8: employees receive an in-app notification when they are added to a project. */
   private async notifyAdded(projectId: number, projectName: string, empIds: number[], actorId: number) {
     const ids = Array.from(new Set(empIds)).filter((id) => id && id !== actorId);
@@ -644,6 +659,12 @@ export class ProjectsController {
     this.eventsService.emitToProject(id, 'bug:created', bug);
     if (dto.assigned_to) {
       this.eventsService.emitToUser(dto.assigned_to, 'bug:assigned', bug);
+      await this.notifyBug(Number(dto.assigned_to), user.emp_id, {
+        kind: 'bug_assigned',
+        title: `New bug assigned: ${bug.bug_code}`,
+        body: `${user.name || 'A team member'} assigned you "${bug.title}" (${bug.bug_code}), priority ${bug.priority ?? dto.priority ?? 'low'}.`,
+        bugId: bug.bug_id,
+      });
     }
     return bug;
   }
@@ -715,6 +736,22 @@ export class ProjectsController {
     }
     const updated = await this.projectRepo.updateBugStatus(bugId, user.emp_id, dto.status, dto.note);
     this.eventsService.emitToProject(id, 'bug:status_changed', { bugId, status: dto.status, updated });
+    // Section 3.7: the developer hears when a bug is ready to fix, the reporter when it is ready to test
+    if (dto.status === 'ready_for_dev') {
+      await this.notifyBug(bugRef.assigned_to, user.emp_id, {
+        kind: 'bug_assigned',
+        title: `Bug ready for you to fix: ${updated.bug_code}`,
+        body: `"${updated.title}" (${updated.bug_code}) is ready for development.`,
+        bugId,
+      });
+    } else if (dto.status === 'ready_for_qa') {
+      await this.notifyBug(bugRef.reported_by, user.emp_id, {
+        kind: 'bug_ready_for_qa',
+        title: `Bug ready for QA: ${updated.bug_code}`,
+        body: `"${updated.title}" (${updated.bug_code}) is fixed and ready for you to test.`,
+        bugId,
+      });
+    }
     return updated;
   }
 

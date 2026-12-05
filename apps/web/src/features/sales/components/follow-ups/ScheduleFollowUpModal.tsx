@@ -6,7 +6,6 @@ import { customFetch, useSalesContactControllerList, useSalesFollowUpControllerS
 
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { Modal } from '../common/Modal';
-import { useSalesRights } from '../../hooks/useSalesRights';
 import { useDebounce } from '../../hooks/useDebounce';
 import { istInputToIso, toInputDateTimeIST } from '../../utils/date';
 import { parseApiError } from '../../utils/error';
@@ -73,9 +72,8 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
   // Who will do it: the Sales users and Admins
   const { data: mastersRaw } = useSalesLeadControllerMasters({ query: { enabled: isOpen } });
   const people = (((mastersRaw as unknown as { data?: SalesLeadMastersResponse })?.data ?? (mastersRaw as unknown as SalesLeadMastersResponse | undefined))?.lead_by_users ?? []);
-  // Only the Admin chooses who it is for; it starts as themselves. Everyone else assigns it to themselves.
+  // It starts as the person adding it, who may give it to another Sales user or Admin (that person is told).
   const { user } = useAuth();
-  const { isAdmin } = useSalesRights();
   const [assignedTo, setAssignedTo] = useState<number | ''>(user?.emp_id ?? '');
 
   // Tomorrow at 11:00 AM IST by default
@@ -155,7 +153,7 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
           contact_id: Number(contactId),
           follow_up_on: isoTime,
           type,
-          assigned_to: isAdmin && assignedTo ? Number(assignedTo) : undefined,
+          assigned_to: assignedTo ? Number(assignedTo) : undefined,
           purpose: purpose.trim() || undefined,
         },
       });
@@ -330,8 +328,8 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
           </div>
         )}
 
-        {/* Assigned to: the Admin only; it starts as themselves */}
-        {isAdmin && (
+        {/* Assigned to: starts as yourself; pick a colleague to hand it to them */}
+        {people.length > 0 && (
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1">Assigned to</label>
             <select value={assignedTo} onChange={(e) => setAssignedTo(e.target.value ? Number(e.target.value) : '')} className={field}>
