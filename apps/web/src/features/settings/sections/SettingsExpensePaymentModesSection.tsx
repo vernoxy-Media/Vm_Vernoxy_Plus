@@ -11,5 +11,6 @@ export const SettingsExpensePaymentModesSection: React.FC = () => (
     searchPlaceholder="Search payment modes..."
     icon={Wallet}
     nameOnly
+    hideSearch
   />
 );

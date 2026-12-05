@@ -28,6 +28,8 @@ interface SettingsLookupSectionProps {
   codeHelp?: string;
   /** Ask only for the name: the code is made from it and the row goes to the end of the list (both are hidden in the table too) */
   nameOnly?: boolean;
+  /** A short list needs no search box */
+  hideSearch?: boolean;
 }
 
 export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
@@ -41,6 +43,7 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
   fixedList = false,
   codeHelp,
   nameOnly = false,
+  hideSearch = false,
 }) => {
   const [search, setSearch] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -241,6 +244,7 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
         searchPlaceholder={searchPlaceholder || `Search ${title.toLowerCase()}...`}
         searchValue={search}
         onSearchChange={setSearch}
+        hideSearch={hideSearch}
         columns={columns}
         items={filtered}
         getItemKey={(item) => item.id}
