@@ -173,16 +173,23 @@ describe('Task Comments Collaboration API (e2e)', () => {
       data: {
         task_code: `TSK-E2E-DONE-${ts}`,
         title: 'Completed locked task for comments e2e',
-        stage: 'completed',
+        stage: 'assigned',
         priority: 'high',
         task_type_id: taskType.lookup_id,
         allocated_minutes: 60,
-        completed_at: new Date(),
         created_by: adminEmpId,
         task_assignees: {
           create: [{ employee_id: staff1EmpId, created_by: adminEmpId }],
         },
       },
+    });
+    // The DB stage machine only allows assigned -> in_progress -> requested -> completed,
+    // and assignees cannot be added once a task is completed, so walk the real flow.
+    await prisma.tasks.update({ where: { task_id: doneTask.task_id }, data: { stage: 'in_progress', updated_by: staff1EmpId } });
+    await prisma.tasks.update({ where: { task_id: doneTask.task_id }, data: { stage: 'requested', updated_by: staff1EmpId } });
+    await prisma.tasks.update({
+      where: { task_id: doneTask.task_id },
+      data: { stage: 'completed', completed_at: new Date(), completed_by: adminEmpId, updated_by: adminEmpId },
     });
     completedTaskId = doneTask.task_id;
   });
