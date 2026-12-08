@@ -53,6 +53,7 @@ import {
   canShowTaskLabels,
 } from '@/features/tasks/utils/task-labels';
 import { mergeTaskActivity } from '@/features/tasks/utils/task-activity';
+import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
 /* ───────────────────────────── Jira vocabulary ───────────────────────────── */
@@ -585,9 +586,12 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           </>
         )}
         <span className="inline-flex items-center gap-1 font-medium text-[#172B4D]"><IssueType sub={Boolean(task.parent_task_id)} />{keyPrefix}</span>
-        <button type="button" onClick={onClose} aria-label="Close issue" title="Back to board" className="ml-auto flex h-7 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
-          <X className="h-4 w-4" />
-        </button>
+        <div className="ml-auto flex items-center gap-1">
+          <TaskWatchersPopover taskId={task.task_id} onChanged={onLabelsUpdated} />
+          <button type="button" onClick={onClose} aria-label="Close issue" title="Back to board" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </nav>
 
       <div className={`grid gap-x-8 gap-y-6 ${twoColumns ? 'grid-cols-[minmax(0,1fr)_320px]' : 'grid-cols-1'}`}>

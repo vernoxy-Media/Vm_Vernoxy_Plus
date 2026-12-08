@@ -28,6 +28,7 @@ import { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import type { TaskStage, TaskPriority } from '../types';
 import { Avatar } from '@/shared/ui/Avatar';
 import { TaskHistoryTimeline } from './TaskHistoryTimeline';
+import { TaskWatchersPopover } from './TaskWatchersPopover';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
 export interface TaskDrawerProps {
@@ -356,6 +357,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
+              <TaskWatchersPopover taskId={task.task_id} />
               {isAdmin && task.stage !== 'completed' && onEdit && (
                 <button
                   type="button"

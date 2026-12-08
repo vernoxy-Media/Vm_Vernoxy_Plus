@@ -38,6 +38,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
   onTaskClosed,
 }) => {
   const [filters, setFilters] = useState<TaskBoardQueryDto>({});
+  const [scopeTab, setScopeTab] = useState<'assigned' | 'watching'>('assigned');
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(initialTaskId);
 
@@ -52,9 +53,19 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
 
   // A typed search waits for a pause, and the board that is already on screen stays (dimmed) while the new one loads
   const queryFilters = useDebouncedSearch(filters);
-  const { data: rawBoard, refetch: refetchBoard, isError: isBoardError, isFetching: isBoardFetching } = useMyTasksControllerGetBoard(queryFilters, {
-    query: { placeholderData: keepPreviousData },
-  });
+  const boardParams = React.useMemo(
+    () => ({
+      ...queryFilters,
+      ...(scopeTab === 'watching' ? { watching: true } : {}),
+    }),
+    [queryFilters, scopeTab],
+  );
+  const { data: rawBoard, refetch: refetchBoard, isError: isBoardError, isFetching: isBoardFetching } = useMyTasksControllerGetBoard(
+    boardParams as TaskBoardQueryDto,
+    {
+      query: { placeholderData: keepPreviousData },
+    },
+  );
   const board: TaskBoardResultDto | undefined =
     (rawBoard?.data as TaskBoardResultDto | undefined) ?? (rawBoard as unknown as TaskBoardResultDto | undefined);
 
@@ -99,6 +110,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
     socket.on('task:assigned', handleTaskEvent);
     socket.on('task:labels_updated', handleLabelEvent);
     socket.on('project:labels_updated', handleLabelEvent);
+    socket.on('task:watchers-changed', handleTaskEvent);
 
     return () => {
       socket.off('task:created', handleTaskEvent);
@@ -107,6 +119,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
       socket.off('task:assigned', handleTaskEvent);
       socket.off('task:labels_updated', handleLabelEvent);
       socket.off('project:labels_updated', handleLabelEvent);
+      socket.off('task:watchers-changed', handleTaskEvent);
     };
   }, [socket, selectedTaskId, refetchBoard, refetchSummary, refetchDetail, queryClient]);
 
@@ -186,6 +199,39 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
       </TaskPageHeader>
 
       <TaskStatStrip items={statItems} />
+
+      <div
+        role="tablist"
+        aria-label="My tasks scope"
+        className="flex items-center gap-1 border-b border-[#DFE1E6]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scopeTab === 'assigned'}
+          onClick={() => setScopeTab('assigned')}
+          className={`cursor-pointer border-b-2 px-3 py-2 text-[13px] font-medium transition ${
+            scopeTab === 'assigned'
+              ? 'border-[#0052CC] text-[#0052CC]'
+              : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
+          }`}
+        >
+          Assigned to me
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scopeTab === 'watching'}
+          onClick={() => setScopeTab('watching')}
+          className={`cursor-pointer border-b-2 px-3 py-2 text-[13px] font-medium transition ${
+            scopeTab === 'watching'
+              ? 'border-[#0052CC] text-[#0052CC]'
+              : 'border-transparent text-[#5E6C84] hover:text-[#172B4D]'
+          }`}
+        >
+          Watching
+        </button>
+      </div>
 
       {/* Filter Bar */}
       <TaskFiltersBar
