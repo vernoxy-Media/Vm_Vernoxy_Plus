@@ -31,6 +31,7 @@ import { formatBlockerWarning } from '../utils/task-links';
 import { useTaskLabels } from '../hooks/use-task-labels';
 import type { TaskLabel } from '../api/task-labels.api';
 import { BlockedBadge } from './BlockedBadge';
+import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
 
 /** Moves the employee can make from the Stage dropdown (Task BFD 3.3). */
@@ -227,6 +228,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                             isBlocked={(task as { is_blocked?: boolean }).is_blocked}
                             blockedByCodes={(task as { blocked_by_codes?: string[] }).blocked_by_codes}
                           />
+                          <StoryPointsBadge points={(task as { story_points?: number | null }).story_points} />
                           {task.has_sub_tasks && (
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 border border-sky-200 whitespace-nowrap">
                               <GitBranch className="w-2.5 h-2.5" />
@@ -460,7 +462,12 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                                             {st.task_code}
                                           </button>
                                         </td>
-                                        <td className="py-2 px-2 font-medium text-slate-800">{st.title}</td>
+                                        <td className="py-2 px-2 font-medium text-slate-800">
+                                          <div className="flex items-center gap-1.5">
+                                            <span>{st.title}</span>
+                                            <StoryPointsBadge points={(st as { story_points?: number | null }).story_points} />
+                                          </div>
+                                        </td>
                                         <td className="py-2 px-2">
                                           <div className="flex items-center gap-1.5">
                                             {st.assignees[0] && (

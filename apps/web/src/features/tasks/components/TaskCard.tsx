@@ -26,6 +26,7 @@ import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import type { TaskPriority, TaskStage } from '../types';
 import type { TaskLabel } from '../api/task-labels.api';
 import { BlockedBadge } from './BlockedBadge';
+import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
 import { formatMinutesToHuman } from './DurationField';
 import { formatDisplayDate } from '@/shared/utils/date.utils';
@@ -216,6 +217,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           {isCompleted && <Lock className="h-3 w-3 shrink-0 text-[#36B37E]" aria-label="Done, locked" />}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <StoryPointsBadge points={(task as { story_points?: number | null }).story_points} />
           <BlockedBadge
             isBlocked={(task as { is_blocked?: boolean }).is_blocked}
             blockedByCodes={(task as { blocked_by_codes?: string[] }).blocked_by_codes}

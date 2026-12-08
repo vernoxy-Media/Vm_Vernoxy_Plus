@@ -19,6 +19,7 @@ import {
   updateProject,
   updateProjectStatus,
   fetchProjectSprints,
+  fetchProjectBacklogSummary,
   createSprint,
   fetchSprintTasks,
   updateSprint,
@@ -44,6 +45,7 @@ import type {
   CreateSprintPayload,
   DeliveryReadiness,
   ProjectActivityLogItem,
+  ProjectBacklogSummary,
   ProjectBugItem,
   ProjectDiscussionItem,
   ProjectItem,
@@ -116,6 +118,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const isManagerOrAdmin = isAdmin || isProjectManager;
 
   const [sprints, setSprints] = useState<SprintItem[]>([]);
+  const [backlogSummary, setBacklogSummary] = useState<ProjectBacklogSummary | null>(null);
   const [tasks, setTasks] = useState<ProjectTaskItem[]>([]);
   const [bugs, setBugs] = useState<ProjectBugItem[]>([]);
   const [projectLabels, setProjectLabels] = useState<TaskLabel[]>([]);
@@ -165,9 +168,10 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     try {
       setIsLoading(true);
       setError(null);
-      const [pData, sData, tData, dData, aData, bData, empData, mentionData, labelsData] = await Promise.all([
+      const [pData, sData, bSumData, tData, dData, aData, bData, empData, mentionData, labelsData] = await Promise.all([
         fetchProjectDetail(projectId),
         fetchProjectSprints(projectId),
+        fetchProjectBacklogSummary(projectId).catch(() => null),
         fetchSprintTasks(projectId),
         fetchProjectDiscussions(projectId),
         fetchProjectActivityLogs(projectId),
@@ -182,6 +186,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       );
       setProject(pData);
       setSprints(sData);
+      setBacklogSummary(bSumData);
       setTasks(tData);
       setDiscussions(dData);
       setActivityLogs(aData);
@@ -215,11 +220,14 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     const handleTaskChange = (payload: any) => {
       if (!isForThisProject(payload)) return;
       fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+      fetchProjectSprints(projectId).then(setSprints).catch(() => {});
+      fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {});
       fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
     };
     const handleSprintChange = (payload: any) => {
       if (!isForThisProject(payload)) return;
       fetchProjectSprints(projectId).then(setSprints).catch(() => {});
+      fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {});
       fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
     };
     const handleDiscussionAdded = (payload: any) => {
@@ -523,8 +531,13 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
 
   const refreshPlanning = async () => {
     if (!projectId) return;
-    const [freshSprints, freshTasks] = await Promise.all([fetchProjectSprints(projectId), fetchSprintTasks(projectId)]);
+    const [freshSprints, freshBacklog, freshTasks] = await Promise.all([
+      fetchProjectSprints(projectId),
+      fetchProjectBacklogSummary(projectId).catch(() => null),
+      fetchSprintTasks(projectId),
+    ]);
     setSprints(freshSprints);
+    if (freshBacklog) setBacklogSummary(freshBacklog);
     setTasks(freshTasks);
   };
 
@@ -750,6 +763,10 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                         onChangeDate={changeDate}
                         onMoveStage={moveStageStrict}
                         onTrackWorkSession={trackSessionStrict}
+                        onStoryPointsUpdated={() => {
+                          void refreshPlanning();
+                          if (selectedDrawerTaskId) void reloadTaskDetail(selectedDrawerTaskId);
+                        }}
                         onLabelsUpdated={() => {
                           if (!projectId) return;
                           fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {});
@@ -779,6 +796,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                             projectId={project.project_id}
                             tasks={tasks}
                             sprints={sprints}
+                            backlogSummary={backlogSummary}
                             members={project.members ?? []}
                             projectLabels={projectLabels}
                             canManageLabels={isManagerOrAdmin}

@@ -55,6 +55,7 @@ import {
 import { mergeTaskActivity } from '@/features/tasks/utils/task-activity';
 import { formatBlockerWarning } from '@/features/tasks/utils/task-links';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
+import { StoryPointsField } from '@/features/tasks/components/StoryPointsField';
 import { TaskLinksSection } from '@/features/tasks/components/TaskLinksSection';
 import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
@@ -181,6 +182,7 @@ export interface ProjectIssueViewProps {
   canEditDates?: boolean;
   onChangeDate?: (taskId: number, field: 'start_date' | 'due_date', date: string | null) => Promise<void>;
   onLabelsUpdated?: () => void;
+  onStoryPointsUpdated?: () => void;
 }
 
 export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
@@ -204,6 +206,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   canEditDates = false,
   onChangeDate,
   onLabelsUpdated,
+  onStoryPointsUpdated,
 }) => {
   const { socket } = useSocket();
   const [box, boxWidth] = useContainerWidth<HTMLDivElement>();
@@ -1107,6 +1110,17 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   />
                 </Row>
               )}
+              <Row label="Story points">
+                <StoryPointsField
+                  taskId={task.task_id}
+                  value={(task as TaskDetailDto & { story_points?: number | null }).story_points}
+                  canEdit={(isAdmin || canApprove || canManage) && stage !== 'completed'}
+                  onUpdated={() => {
+                    if (onStoryPointsUpdated) onStoryPointsUpdated();
+                    else onLabelsUpdated?.();
+                  }}
+                />
+              </Row>
               {sprintName !== undefined && <Row label="Sprint"><span className={sprintName ? '' : 'text-[#7A869A]'}>{sprintName || 'Backlog'}</span></Row>}
               <Row label="Start date">
                 <DueDateRow

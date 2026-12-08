@@ -6,6 +6,12 @@ import type { TaskPriority } from '../types';
 import { DurationField, formatMinutesToHuman } from './DurationField';
 import { MultiEmployeeSelect, AssignableEmployee } from '@/shared/ui/MultiEmployeeSelect';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
+import {
+  STORY_POINTS_MAX,
+  STORY_POINTS_MIN,
+  STORY_POINT_SUGGESTIONS,
+  parseStoryPointsInput,
+} from '../utils/story-points';
 
 /**
  * Create / Edit Task (Task BFD 2.3, 2.4, 3.5; Project BFD 2.7).
@@ -35,6 +41,7 @@ interface SubTaskDraft {
   title: string;
   description: string;
   allocatedMinutes: number | null;
+  storyPoints: string;
   startDate: string;
   dueDate: string;
   assigneeIds: number[];
@@ -91,6 +98,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [taskTitle, setTaskTitle] = useState('');
   const [description, setDescription] = useState('');
   const [allocatedMinutes, setAllocatedMinutes] = useState<number | null>(null);
+  const [storyPoints, setStoryPoints] = useState('');
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [sprintId, setSprintId] = useState<number | undefined>(undefined);
@@ -115,6 +123,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setTaskTitle(d?.title || '');
     setDescription(d?.description || '');
     setAllocatedMinutes(d?.allocated_minutes || null);
+    setStoryPoints(d?.story_points != null ? String(d.story_points) : '');
     setStartDate(d?.start_date ? String(d.start_date).slice(0, 10) : '');
     setDueDate(d?.due_date ? String(d.due_date).slice(0, 10) : '');
     setSprintId(d?.sprint_id || keepSprint || defaultSprintId || undefined);
@@ -162,6 +171,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         title: '',
         description: '',
         allocatedMinutes: null,
+        storyPoints: '',
         startDate,
         dueDate,
         assigneeIds: [],
@@ -176,6 +186,10 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     if (!taskTitle.trim()) e.title = 'Please enter the Task Name.';
     else if (taskTitle.trim().length > 150) e.title = 'Task Name cannot be longer than 150 characters.';
     if (!allocatedMinutes || allocatedMinutes <= 0) e.allocated = 'Allocated Time is mandatory and must be greater than zero.';
+    if (!isQuick) {
+      const parsedSp = parseStoryPointsInput(storyPoints);
+      if (!parsedSp.valid && parsedSp.error) e.storyPoints = parsedSp.error;
+    }
     if (startDate && dueDate && startDate > dueDate) e.dates = 'Start date cannot be after the Due Date.';
     if (projectOptions && !isEdit && !projectId) e.project = 'Please select the Project.';
     if (!isQuick) {
@@ -199,6 +213,10 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         else if (!st.allocatedMinutes || st.allocatedMinutes <= 0) e.subTasks = `Please enter the time of sub task ${i + 1}.`;
         else if (allocatedMinutes && st.allocatedMinutes > allocatedMinutes) e.subTasks = `Sub task ${i + 1} cannot be longer than the main task.`;
         else if (isOther(st.taskTypeId) && !st.otherTaskType.trim()) e.subTasks = `Please enter the Other Task Type of sub task ${i + 1}.`;
+        else if (!isQuick) {
+          const stSp = parseStoryPointsInput(st.storyPoints);
+          if (!stSp.valid && stSp.error) e.subTasks = `Sub task ${i + 1}: ${stSp.error}`;
+        }
       });
       subTasks.forEach((st, i) => {
         if (!e.subTasks && st.startDate && st.dueDate && st.startDate > st.dueDate) e.subTasks = `Sub task ${i + 1}: start date cannot be after its due date.`;
@@ -218,10 +236,12 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     if (!validate()) return;
     setIsSubmitting(true);
     try {
+      const sp = !isQuick ? parseStoryPointsInput(storyPoints).value : undefined;
       const payload: any = {
         title: taskTitle.trim(),
         description: description.trim() || undefined,
         allocated_minutes: allocatedMinutes || undefined,
+        ...(isQuick ? {} : isEdit ? { story_points: sp } : sp !== null ? { story_points: sp } : {}),
         // Editing may clear the date, so an empty field is sent as null there
         start_date: startDate || (isEdit ? null : undefined),
         due_date: dueDate || (isEdit ? null : undefined),
@@ -240,17 +260,21 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         payload.has_sub_tasks = hasSubTasks;
         if (hasSubTasks) {
           if (!isQuick) payload.lead_employee_id = leadId;
-          payload.sub_tasks = subTasks.map((st) => ({
-            title: st.title.trim(),
-            description: st.description.trim() || undefined,
-            allocated_minutes: st.allocatedMinutes || undefined,
-            start_date: st.startDate || undefined,
-            due_date: st.dueDate || undefined,
-            assignee_ids: isQuick ? [] : st.assigneeIds,
-            priority: st.priority,
-            task_type_id: st.taskTypeId,
-            other_task_type: isOther(st.taskTypeId) ? st.otherTaskType.trim() : undefined,
-          }));
+          payload.sub_tasks = subTasks.map((st) => {
+            const subSp = !isQuick ? parseStoryPointsInput(st.storyPoints).value : null;
+            return {
+              title: st.title.trim(),
+              description: st.description.trim() || undefined,
+              allocated_minutes: st.allocatedMinutes || undefined,
+              ...(subSp !== null ? { story_points: subSp } : {}),
+              start_date: st.startDate || undefined,
+              due_date: st.dueDate || undefined,
+              assignee_ids: isQuick ? [] : st.assigneeIds,
+              priority: st.priority,
+              task_type_id: st.taskTypeId,
+              other_task_type: isOther(st.taskTypeId) ? st.otherTaskType.trim() : undefined,
+            };
+          });
         }
       }
       await onSubmit(payload as CreateTaskDto);
@@ -513,6 +537,42 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         </div>
       )}
 
+      {!isQuick && (
+        <div>
+          <label className={LABEL} htmlFor="task-story-points">Story Points</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id="task-story-points"
+              type="number"
+              step="0.5"
+              min={STORY_POINTS_MIN}
+              max={STORY_POINTS_MAX}
+              value={storyPoints}
+              onChange={(e) => setStoryPoints(e.target.value)}
+              placeholder="Optional (e.g. 3)"
+              className={`${INPUT} w-36`}
+            />
+            <div className="flex flex-wrap items-center gap-1">
+              {STORY_POINT_SUGGESTIONS.map((pt) => (
+                <button
+                  key={pt}
+                  type="button"
+                  onClick={() => setStoryPoints(String(pt))}
+                  className={`h-6 min-w-[26px] cursor-pointer rounded-full px-2 text-[11px] font-semibold tabular-nums transition ${
+                    storyPoints === String(pt)
+                      ? 'bg-[color:var(--ac-main,#0052CC)] text-white'
+                      : 'bg-[#F4F5F7] text-[#42526E] hover:bg-[#DFE1E6]'
+                  }`}
+                >
+                  {pt}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Err text={errors.storyPoints} />
+        </div>
+      )}
+
       {hasSubTasks && !isEdit && (
         <div className="space-y-3 rounded-[3px] bg-[#F4F5F7] p-3">
           <div className="flex items-center justify-between">
@@ -544,6 +604,37 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                   <DueHint due={st.dueDate} projectDeadline={projectDeadline} />
                 </div>
               </div>
+              {!isQuick && (
+                <div>
+                  <label className={LABEL}>Story Points</label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={STORY_POINTS_MIN}
+                      max={STORY_POINTS_MAX}
+                      value={st.storyPoints}
+                      onChange={(e) => patchSub(st.key, { storyPoints: e.target.value })}
+                      placeholder="Optional"
+                      className={`${INPUT} w-28`}
+                    />
+                    {STORY_POINT_SUGGESTIONS.map((pt) => (
+                      <button
+                        key={pt}
+                        type="button"
+                        onClick={() => patchSub(st.key, { storyPoints: String(pt) })}
+                        className={`h-6 min-w-[24px] cursor-pointer rounded-full px-1.5 text-[11px] font-semibold tabular-nums transition ${
+                          st.storyPoints === String(pt)
+                            ? 'bg-[color:var(--ac-main,#0052CC)] text-white'
+                            : 'bg-[#F4F5F7] text-[#42526E] hover:bg-[#DFE1E6]'
+                        }`}
+                      >
+                        {pt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {!isQuick && (
                 <MultiEmployeeSelect
                   employees={mainEmployees}

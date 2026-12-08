@@ -28,6 +28,7 @@ import { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import type { TaskStage, TaskPriority } from '../types';
 import { Avatar } from '@/shared/ui/Avatar';
 import { BlockedBadge } from './BlockedBadge';
+import { StoryPointsField } from './StoryPointsField';
 import { TaskHistoryTimeline } from './TaskHistoryTimeline';
 import { TaskLinksSection } from './TaskLinksSection';
 import { TaskWatchersPopover } from './TaskWatchersPopover';
@@ -451,6 +452,24 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* Story Points */}
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                STORY POINTS
+              </span>
+              <StoryPointsField
+                taskId={task.task_id}
+                value={(task as TaskDetailDto & { story_points?: number | null }).story_points}
+                canEdit={
+                  (isAdmin ||
+                    Boolean(canApprove) ||
+                    (task as { project_manager_id?: number | null }).project_manager_id ===
+                      user?.emp_id) &&
+                  stage !== 'completed'
+                }
+              />
             </div>
 
             {/* TIME PRECISION ENGINE CARD */}
