@@ -504,6 +504,11 @@ model employees {
   task_label_assignments_task_label_assignments_created_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_created_byToemployees")
   task_label_assignments_task_label_assignments_deleted_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_deleted_byToemployees")
   task_label_assignments_task_label_assignments_updated_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_updated_byToemployees")
+  task_watchers_task_watchers_added_byToemployees                                            task_watchers[]                   @relation("task_watchers_added_byToemployees")
+  task_watchers_task_watchers_created_byToemployees                                          task_watchers[]                   @relation("task_watchers_created_byToemployees")
+  task_watchers_task_watchers_deleted_byToemployees                                          task_watchers[]                   @relation("task_watchers_deleted_byToemployees")
+  task_watchers_task_watchers_employee_idToemployees                                         task_watchers[]                   @relation("task_watchers_employee_idToemployees")
+  task_watchers_task_watchers_updated_byToemployees                                          task_watchers[]                   @relation("task_watchers_updated_byToemployees")
   tasks_tasks_completed_byToemployees                                                        tasks[]                           @relation("tasks_completed_byToemployees")
   tasks_tasks_created_byToemployees                                                          tasks[]                           @relation("tasks_created_byToemployees")
   tasks_tasks_deleted_byToemployees                                                          tasks[]                           @relation("tasks_deleted_byToemployees")
@@ -1089,6 +1094,7 @@ model tasks {
   task_assignees                              task_assignees[]
   task_comments                               task_comments[]
   task_label_assignments                      task_label_assignments[]
+  task_watchers                               task_watchers[]
   employees_tasks_completed_byToemployees     employees?        @relation("tasks_completed_byToemployees", fields: [completed_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_completed_by")
   employees_tasks_created_byToemployees       employees?        @relation("tasks_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_created_by")
   employees_tasks_deleted_byToemployees       employees?        @relation("tasks_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_deleted_by")
@@ -3187,6 +3193,26 @@ model task_label_assignments {
   project_labels                                         project_labels @relation(fields: [label_id], references: [label_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_label_assignments_label_id")
   tasks                                                  tasks          @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_label_assignments_task_id")
   employees_task_label_assignments_updated_byToemployees employees?     @relation("task_label_assignments_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_label_assignments_updated_by")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_watchers {
+  task_watcher_id                                Int        @id(map: "pk_task_watchers") @default(autoincrement())
+  task_id                                        Int
+  employee_id                                    Int
+  added_by                                       Int?
+  created_at                                     DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                     Int?
+  updated_at                                     DateTime?  @db.Timestamptz(6)
+  updated_by                                     Int?
+  deleted_at                                     DateTime?  @db.Timestamptz(6)
+  deleted_by                                     Int?
+  employees_task_watchers_added_byToemployees    employees? @relation("task_watchers_added_byToemployees", fields: [added_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_watchers_added_by")
+  employees_task_watchers_created_byToemployees  employees? @relation("task_watchers_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_watchers_created_by")
+  employees_task_watchers_deleted_byToemployees  employees? @relation("task_watchers_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_watchers_deleted_by")
+  employees_task_watchers_employee_idToemployees employees  @relation("task_watchers_employee_idToemployees", fields: [employee_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_watchers_employee_id")
+  tasks                                          tasks      @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_watchers_task_id")
+  employees_task_watchers_updated_byToemployees  employees? @relation("task_watchers_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_watchers_updated_by")
 }
 
 enum channel_type {
