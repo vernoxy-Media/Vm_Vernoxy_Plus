@@ -1094,6 +1094,7 @@ model tasks {
   work_logs                                   Json              @default("[]")
   sprint_id                                   Int?
   qa_assignee_id                              Int?
+  story_points                                Decimal?          @db.Decimal(5, 1)
   calendar_events                             calendar_events[]
   project_bugs                                project_bugs[]
   task_assignees                              task_assignees[]
