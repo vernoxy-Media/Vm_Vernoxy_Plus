@@ -789,24 +789,24 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     const todoText = formatStoryPoints(summary.todo) || '0';
     const doingText = formatStoryPoints(summary.in_progress) || '0';
     const doneText = formatStoryPoints(summary.done) || '0';
+    const totalText = formatStoryPoints(summary.total) || '0';
+    // Jira: three lozenges, no caption; the tooltip says "To Do: 5 of 13 story points"
     return (
       <span
         data-testid="story-points-summary"
         className="flex shrink-0 items-center gap-1"
-        title={`Story points (parent tasks): ${todoText} to do · ${doingText} in progress · ${doneText} done`}
-        aria-label={`${todoText} story points to do, ${doingText} story points in progress, ${doneText} story points done`}
+        aria-label={`Story points: ${todoText} to do, ${doingText} in progress, ${doneText} done, of ${totalText}`}
       >
-        <span className="text-[11px] font-medium text-[#5E6C84]">SP</span>
-        <span title={`Story points to do: ${todoText}`} className={`${pill} bg-[#DFE1E6] text-[#42526E]`}>
+        <span title={`To Do: ${todoText} of ${totalText} story points`} className={`${pill} bg-[#DFE1E6] text-[#42526E]`}>
           {todoText}
         </span>
         <span
-          title={`Story points in progress: ${doingText}`}
+          title={`In Progress: ${doingText} of ${totalText} story points`}
           className={`${pill} bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]`}
         >
           {doingText}
         </span>
-        <span title={`Story points done: ${doneText}`} className={`${pill} bg-[#E3FCEF] text-[#006644]`}>
+        <span title={`Done: ${doneText} of ${totalText} story points`} className={`${pill} bg-[#E3FCEF] text-[#006644]`}>
           {doneText}
         </span>
       </span>

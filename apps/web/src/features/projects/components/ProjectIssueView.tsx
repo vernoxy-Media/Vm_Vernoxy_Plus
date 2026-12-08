@@ -1110,7 +1110,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   />
                 </Row>
               )}
-              <Row label="Story points">
+              <Row label="Story point estimate">
                 <StoryPointsField
                   taskId={task.task_id}
                   value={(task as TaskDetailDto & { story_points?: number | null }).story_points}

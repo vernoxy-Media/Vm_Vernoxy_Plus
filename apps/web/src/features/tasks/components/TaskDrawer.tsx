@@ -457,7 +457,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
             {/* Story Points */}
             <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                STORY POINTS
+                STORY POINT ESTIMATE
               </span>
               <StoryPointsField
                 taskId={task.task_id}

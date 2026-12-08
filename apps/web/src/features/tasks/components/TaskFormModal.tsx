@@ -539,7 +539,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
 
       {!isQuick && (
         <div>
-          <label className={LABEL} htmlFor="task-story-points">Story Points</label>
+          <label className={LABEL} htmlFor="task-story-points">Story point estimate</label>
           <div className="flex flex-wrap items-center gap-2">
             <input
               id="task-story-points"
@@ -606,7 +606,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               </div>
               {!isQuick && (
                 <div>
-                  <label className={LABEL}>Story Points</label>
+                  <label className={LABEL}>Story point estimate</label>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <input
                       type="number"
