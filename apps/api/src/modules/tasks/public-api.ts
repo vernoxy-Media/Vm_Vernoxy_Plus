@@ -22,6 +22,8 @@ export {
   TaskWatcherValidationError,
 } from './domain/errors/task.errors';
 export { canEditIssueCollaborationFields } from './domain/services/issue-collaboration-policy';
+export { computeStoryPointsSummary } from './domain/services/story-points';
+export type { StoryPointsSummary } from './domain/services/story-points';
 export type { IssueCollaborationContext } from './domain/services/issue-collaboration-policy';
 export {
   TaskLabelNotFoundError,

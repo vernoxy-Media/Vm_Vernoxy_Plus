@@ -8,6 +8,7 @@ import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.por
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange } from '../../domain/services/task-rules';
+import { formatStoryPointsHistory, parseStoryPoints } from '../../domain/services/story-points';
 import { resolveWatcherNotificationRecipients } from '../../domain/services/task-watcher-rules';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
 import { TaskAudienceService } from '../services/task-audience.service';
@@ -21,6 +22,7 @@ export interface UpdateTaskCommand {
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
+  story_points?: number | null;
   assignee_ids?: number[];
   lead_employee_id?: number | null;
   other_task_type?: string | null;
@@ -129,6 +131,12 @@ export class UpdateTaskUseCase {
       }
     }
 
+    const nextStoryPoints = parseStoryPoints(command.story_points);
+    const storyPointsHistoryNote =
+      nextStoryPoints !== undefined
+        ? formatStoryPointsHistory(existing.story_points, nextStoryPoints)
+        : null;
+
     const updated = await this.taskRepo.updateTask(command.taskId, {
       title: command.title?.trim(),
       description: command.description !== undefined ? command.description?.trim() || null : undefined,
@@ -137,6 +145,8 @@ export class UpdateTaskUseCase {
       start_date: command.start_date === undefined ? undefined : parseDueDate(command.start_date),
       due_date: command.due_date === undefined ? undefined : parseDueDate(command.due_date),
       allocated_minutes: command.allocated_minutes,
+      ...(nextStoryPoints !== undefined ? { story_points: nextStoryPoints } : {}),
+      ...(storyPointsHistoryNote ? { story_points_history_note: storyPointsHistoryNote } : {}),
       assignee_ids: cleanAssigneeIds,
       ...(leadId !== undefined ? { lead_employee_id: leadId } : {}),
       ...(otherText !== undefined ? { other_task_type: otherText } : {}),

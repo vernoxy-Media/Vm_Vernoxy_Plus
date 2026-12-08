@@ -60,6 +60,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           due_date: input.due_date ? new Date(input.due_date) : null,
           start_date: input.start_date ? new Date(input.start_date) : null,
           allocated_minutes: input.allocated_minutes ?? null,
+          story_points: input.story_points ?? null,
           created_by: input.created_by,
           source: input.source || 'personal',
           parent_task_id: input.parent_task_id ?? null,
@@ -133,6 +134,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
               task_type_id: st.task_type_id ?? input.task_type_id ?? null,
               other_task_type: st.task_type_id ? (st.other_task_type ?? null) : (input.other_task_type ?? null),
               allocated_minutes: st.allocated_minutes ?? null,
+              story_points: st.story_points ?? null,
               due_date: st.due_date ? new Date(st.due_date) : null,
               start_date: st.start_date ? new Date(st.start_date) : null,
               created_by: input.created_by,
@@ -222,6 +224,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           task_type_id: input.task_type_id ?? parent.task_type_id,
           other_task_type: input.task_type_id ? (input.other_task_type ?? null) : parent.other_task_type,
           allocated_minutes: input.allocated_minutes ?? null,
+          story_points: input.story_points ?? null,
           due_date: input.due_date ? new Date(input.due_date) : null,
           start_date: input.start_date ? new Date(input.start_date) : null,
           created_by: input.actor_emp_id,
@@ -408,6 +411,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       if (input.lead_employee_id !== undefined) data.lead_employee_id = input.lead_employee_id;
       if (input.other_task_type !== undefined) data.other_task_type = input.other_task_type;
       if (input.qa_assignee_id !== undefined) data.qa_assignee_id = input.qa_assignee_id;
+      if (input.story_points !== undefined) data.story_points = input.story_points;
 
       await tx.tasks.update({
         where: { task_id: taskId },
@@ -470,16 +474,44 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         );
       }
 
-      await tx.activity_logs.create({
-        data: {
-          entity_type: 'TASK',
-          entity_id: taskId,
-          event: 'edited',
-          summary: 'Task details updated',
-          details: { note: 'Task details updated' },
-          performed_by: input.updated_by,
-        },
-      });
+      const hasOtherChanges =
+        input.title !== undefined ||
+        input.description !== undefined ||
+        input.priority !== undefined ||
+        input.task_type_id !== undefined ||
+        input.due_date !== undefined ||
+        input.start_date !== undefined ||
+        input.allocated_minutes !== undefined ||
+        input.lead_employee_id !== undefined ||
+        input.other_task_type !== undefined ||
+        input.qa_assignee_id !== undefined ||
+        input.assignee_ids !== undefined;
+
+      if (hasOtherChanges || !input.story_points_history_note) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: 'Task details updated',
+            details: { note: 'Task details updated' },
+            performed_by: input.updated_by,
+          },
+        });
+      }
+
+      if (input.story_points_history_note) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: input.story_points_history_note,
+            details: { note: input.story_points_history_note },
+            performed_by: input.updated_by,
+          },
+        });
+      }
 
       // Keep calendar event in sync with updated task details & assignees
       const updatedTask = await tx.tasks.findUnique({
@@ -1448,6 +1480,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         t.completed_at,
         t.created_at,
         t.qa_assignee_id,
+        t.story_points,
         (t.qa_assignee_id = ${viewerParam} AND t.lead_employee_id IS DISTINCT FROM ${viewerParam} AND NOT EXISTS (
           SELECT 1 FROM task_assignees ta_me
           WHERE ta_me.task_id = t.task_id AND ta_me.employee_id = ${viewerParam} AND ta_me.deleted_at IS NULL
@@ -1554,6 +1587,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         completed_at: r.completed_at ? new Date(r.completed_at) : null,
         created_at: new Date(r.created_at),
         qa_assignee_id: r.qa_assignee_id ?? null,
+        story_points: r.story_points != null ? Number(r.story_points) : null,
         as_tester: Boolean(r.as_tester),
         assignees: (r.assignees || []).map((a: any) => ({
           employee_id: a.employee_id,
@@ -1787,6 +1821,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           allocated_minutes: cr.allocated_minutes,
           stage: cr.stage,
           qa_assignee_id: cr.qa_assignee_id ?? null,
+          story_points: cr.story_points != null ? Number(cr.story_points) : null,
           review_note: cr.review_note,
           hold_reason: cr.hold_reason,
           source: (cr.source as TaskSource) || 'personal',
@@ -1890,6 +1925,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       lead_employee_name: row.employees_tasks_lead_employee_idToemployees?.name ?? null,
       qa_assignee_id: row.qa_assignee_id ?? null,
       qa_assignee_name: qaAssignee?.name ?? null,
+      story_points: row.story_points != null ? Number(row.story_points) : null,
       has_sub_tasks: Boolean(row.has_sub_tasks),
       other_task_type: row.other_task_type,
       sub_tasks_count: subTasksCount,

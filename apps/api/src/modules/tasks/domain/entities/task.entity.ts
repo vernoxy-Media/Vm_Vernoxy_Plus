@@ -67,6 +67,7 @@ export interface TaskEntity {
   /** The tester a project task goes to after the developer finishes it; null when the task has no QA step. */
   qa_assignee_id?: number | null;
   qa_assignee_name?: string | null;
+  story_points?: number | null;
   has_sub_tasks: boolean;
   other_task_type: string | null;
   sub_tasks_count?: number;

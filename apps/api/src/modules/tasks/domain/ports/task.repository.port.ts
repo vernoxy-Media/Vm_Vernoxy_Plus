@@ -42,6 +42,7 @@ export interface TaskBoardCard {
   created_at: Date;
   /** The tester (QA assignee) of the task, if any. */
   qa_assignee_id?: number | null;
+  story_points?: number | null;
   /** The viewer is only this task's tester (not working on it): shown on their board to plan the testing. */
   as_tester?: boolean;
   assignees: {
@@ -112,6 +113,7 @@ export interface CreateSubTaskRepoInput {
   task_type_id?: number | null;
   other_task_type?: string | null;
   allocated_minutes?: number | null;
+  story_points?: number | null;
   assignee_ids: number[];
   due_date?: string | null;
   start_date?: string | null;
@@ -130,6 +132,7 @@ export interface CreateTaskRepoInput {
   due_date?: string | null;
   start_date?: string | null;
   allocated_minutes?: number | null;
+  story_points?: number | null;
   assignee_ids: number[];
   created_by: number;
   source?: TaskSource;
@@ -158,6 +161,8 @@ export interface UpdateTaskRepoInput {
   lead_employee_id?: number | null;
   other_task_type?: string | null;
   qa_assignee_id?: number | null;
+  story_points?: number | null;
+  story_points_history_note?: string | null;
 }
 
 export interface MoveStageRepoInput {

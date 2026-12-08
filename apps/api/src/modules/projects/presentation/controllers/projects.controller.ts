@@ -31,6 +31,7 @@ import { GetProjectDetailUseCase } from '../../application/use-cases/get-project
 import { UpdateProjectStatusUseCase } from '../../application/use-cases/update-project-status.use-case';
 import { GetAssignableEmployeesUseCase } from '../../application/use-cases/get-assignable-employees.use-case';
 import { CreateSprintUseCase } from '../../application/use-cases/create-sprint.use-case';
+import { GetProjectBacklogSummaryUseCase } from '../../application/use-cases/get-project-backlog-summary.use-case';
 import { GetProjectSprintsUseCase } from '../../application/use-cases/get-project-sprints.use-case';
 import { UpdateSprintUseCase } from '../../application/use-cases/update-sprint.use-case';
 import { CreateProjectTaskUseCase } from '../../application/use-cases/create-project-task.use-case';
@@ -130,6 +131,7 @@ export class ProjectsController {
     private readonly createProjectLabelUseCase: CreateProjectLabelUseCase,
     private readonly updateProjectLabelUseCase: UpdateProjectLabelUseCase,
     private readonly deleteProjectLabelUseCase: DeleteProjectLabelUseCase,
+    private readonly getProjectBacklogSummaryUseCase?: GetProjectBacklogSummaryUseCase,
   ) {}
 
   private readonly logger = new Logger(ProjectsController.name);
@@ -344,6 +346,16 @@ export class ProjectsController {
     return this.getProjectSprintsUseCase.execute(id);
   }
 
+  @Get(':id/backlog/summary')
+  @ApiOperation({ summary: 'Get backlog task count and parent story points summary for a project' })
+  async getProjectBacklogSummary(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    return this.getProjectBacklogSummaryUseCase!.execute(id);
+  }
+
   @Post(':id/sprints')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new sprint for a project (Admin and PM)' })
@@ -448,6 +460,7 @@ export class ProjectsController {
         task_type_id: dto.task_type_id,
         other_task_type: dto.other_task_type,
         allocated_minutes: dto.allocated_minutes,
+        story_points: dto.story_points,
         assignee_ids: dto.assignee_ids || [],
         due_date: dto.due_date,
         actor_emp_id: user.emp_id,
