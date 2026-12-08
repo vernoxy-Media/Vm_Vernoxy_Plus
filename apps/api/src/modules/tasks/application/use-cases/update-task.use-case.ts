@@ -6,8 +6,11 @@ import {
 } from '../../domain/errors/task.errors';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
+import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange } from '../../domain/services/task-rules';
+import { resolveWatcherNotificationRecipients } from '../../domain/services/task-watcher-rules';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
+import { TaskAudienceService } from '../services/task-audience.service';
 
 export interface UpdateTaskCommand {
   taskId: number;
@@ -19,6 +22,7 @@ export interface UpdateTaskCommand {
   due_date?: string | null;
   allocated_minutes?: number | null;
   assignee_ids?: number[];
+  lead_employee_id?: number | null;
   other_task_type?: string | null;
   /** undefined = unchanged, null = remove the QA step. */
   qa_assignee_id?: number | null;
@@ -30,6 +34,8 @@ export class UpdateTaskUseCase {
     private readonly taskRepo: TaskRepositoryPort,
     private readonly employeeDirectory: EmployeeDirectoryPort,
     private readonly createNotificationUseCase: CreateNotificationUseCase,
+    private readonly watcherRepo?: TaskWatcherRepositoryPort,
+    private readonly taskAudience?: TaskAudienceService,
   ) {}
 
   async execute(command: UpdateTaskCommand): Promise<TaskEntity> {
@@ -109,6 +115,20 @@ export class UpdateTaskUseCase {
       }
     }
 
+    let leadId: number | null | undefined;
+    if (command.lead_employee_id !== undefined) {
+      leadId = command.lead_employee_id ? Number(command.lead_employee_id) : null;
+      if (leadId !== null) {
+        const nextAssignees = cleanAssigneeIds ?? existing.assignees.map((a) => a.employee_id);
+        if (!nextAssignees.includes(leadId)) {
+          throw new AssigneeValidationError('The Lead must be one of the employees in Assigned To.');
+        }
+        if (!(await this.employeeDirectory.validateActiveEmployees([leadId]))) {
+          throw new AssigneeValidationError('Lead must be an Active employee.');
+        }
+      }
+    }
+
     const updated = await this.taskRepo.updateTask(command.taskId, {
       title: command.title?.trim(),
       description: command.description !== undefined ? command.description?.trim() || null : undefined,
@@ -118,16 +138,22 @@ export class UpdateTaskUseCase {
       due_date: command.due_date === undefined ? undefined : parseDueDate(command.due_date),
       allocated_minutes: command.allocated_minutes,
       assignee_ids: cleanAssigneeIds,
+      ...(leadId !== undefined ? { lead_employee_id: leadId } : {}),
       ...(otherText !== undefined ? { other_task_type: otherText } : {}),
       ...(qaId !== undefined ? { qa_assignee_id: qaId } : {}),
       updated_by: command.actor_emp_id,
     });
 
+    const notifiedIds = new Set<number>([command.actor_emp_id]);
+
     // Notify newly added assignees
     if (cleanAssigneeIds) {
       const existingAssigneeIds = new Set(existing.assignees.map((a) => a.employee_id));
-      const newlyAdded = cleanAssigneeIds.filter((id) => !existingAssigneeIds.has(id));
+      const newlyAdded = cleanAssigneeIds.filter(
+        (id) => !existingAssigneeIds.has(id) && id !== command.actor_emp_id,
+      );
       if (newlyAdded.length > 0) {
+        newlyAdded.forEach((id) => notifiedIds.add(id));
         const notifications = newlyAdded.map((id) => ({
           recipient_id: id,
           kind: 'task_assigned',
@@ -141,7 +167,8 @@ export class UpdateTaskUseCase {
       }
     }
 
-    if (qaId && qaId !== existing.qa_assignee_id && qaId !== command.actor_emp_id) {
+    if (qaId && qaId !== existing.qa_assignee_id && !notifiedIds.has(qaId)) {
+      notifiedIds.add(qaId);
       await this.createNotificationUseCase
         .execute({
           recipient_id: qaId,
@@ -153,6 +180,54 @@ export class UpdateTaskUseCase {
           created_by: command.actor_emp_id,
         })
         .catch(() => {});
+    }
+
+    // Notify watchers on assignee / QA / lead / due-date changes (deduplicated, actor excluded)
+    const changedParts: string[] = [];
+    if (cleanAssigneeIds) {
+      const prevSet = new Set(existing.assignees.map((a) => a.employee_id));
+      const nextSet = new Set(cleanAssigneeIds);
+      const changed =
+        prevSet.size !== nextSet.size || cleanAssigneeIds.some((id) => !prevSet.has(id));
+      if (changed) changedParts.push('assignees');
+    }
+    if (qaId !== undefined && qaId !== (existing.qa_assignee_id ?? null)) {
+      changedParts.push('QA assignee');
+    }
+    if (leadId !== undefined && leadId !== (existing.lead_employee_id ?? null)) {
+      changedParts.push('lead');
+    }
+    if (command.due_date !== undefined && parseDueDate(command.due_date) !== existing.due_date) {
+      changedParts.push('due date');
+    }
+
+    if (changedParts.length > 0 && this.watcherRepo) {
+      const watcherIds = await this.watcherRepo.listWatcherIds(command.taskId);
+      const candidates = resolveWatcherNotificationRecipients({
+        actorEmpId: command.actor_emp_id,
+        watcherIds,
+        alreadyNotifiedIds: notifiedIds,
+      });
+      const viewable =
+        candidates.length > 0 && this.taskAudience
+          ? await this.taskAudience.filterViewableEmployeeIds(command.taskId, candidates)
+          : candidates;
+      if (viewable.length > 0) {
+        const actorName = (await this.watcherRepo.getEmployeeName(command.actor_emp_id)) || 'Someone';
+        await this.createNotificationUseCase
+          .executeMany(
+            viewable.map((recipientId) => ({
+              recipient_id: recipientId,
+              kind: 'task_updated',
+              title: `Task updated: ${updated.task_code}`,
+              body: `${actorName} updated ${changedParts.join(', ')} on "${updated.title}"`,
+              entity_type: 'task',
+              entity_id: updated.task_id,
+              created_by: command.actor_emp_id,
+            })),
+          )
+          .catch(() => {});
+      }
     }
 
     return updated;

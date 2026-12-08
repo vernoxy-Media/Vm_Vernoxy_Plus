@@ -706,6 +706,12 @@ export class TaskBoardQueryDto {
   @IsString()
   @MaxLength(40)
   label?: string;
+
+  @ApiPropertyOptional({ type: Boolean, description: 'When true on My Tasks, return tasks watched by the user (and not assigned to them)' })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  watching?: boolean;
 }
 
 export class PendingReviewCountDto {

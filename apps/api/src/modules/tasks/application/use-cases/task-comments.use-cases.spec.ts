@@ -1,6 +1,7 @@
 import { TaskPermissionDeniedError } from '../../domain/errors/task.errors';
 import { TaskCommentEntity } from '../../domain/entities/task-comment.entity';
 import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
+import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import { TaskAudienceService } from '../services/task-audience.service';
 import { CreateTaskCommentUseCase } from './create-task-comment.use-case';
 import { DeleteTaskCommentUseCase } from './delete-task-comment.use-case';
@@ -94,7 +95,20 @@ describe('TaskComments use cases', () => {
       executeMany: jest.fn().mockResolvedValue([]),
     } as any;
 
-    return { getTaskDetail, repo, taskAudience, notifications };
+    const watcherRepo: jest.Mocked<TaskWatcherRepositoryPort> = {
+      listByTaskId: jest.fn().mockResolvedValue([]),
+      listWatcherIds: jest.fn().mockResolvedValue([10, 11, 12, 25]),
+      isWatching: jest.fn().mockResolvedValue(false),
+      addWatcher: jest.fn().mockResolvedValue({ added: true, watchers: [] }),
+      addWatchersBulk: jest.fn().mockResolvedValue(undefined),
+      removeWatcher: jest.fn().mockResolvedValue({ removed: true, watchers: [] }),
+      listProjectEligibleWatcherCandidates: jest.fn().mockResolvedValue([]),
+      isActiveEmployee: jest.fn().mockResolvedValue(true),
+      isEmployeeInProject: jest.fn().mockResolvedValue(true),
+      getEmployeeName: jest.fn().mockResolvedValue('Dev'),
+    };
+
+    return { getTaskDetail, repo, taskAudience, notifications, watcherRepo };
   }
 
   it('allows commenting on a completed task, skips unviewable recipients, and deduplicates notifications', async () => {
@@ -171,5 +185,49 @@ describe('TaskComments use cases', () => {
       viewer_emp_ids: [10, 11, 12],
     });
     expect(repo.softDeleteComment).toHaveBeenLastCalledWith(1, 99, true);
+  });
+
+  it('deduplicates when one person is assignee + watcher + mentioned (gets ONE mention notification) and never notifies actor', async () => {
+    const { getTaskDetail, repo, taskAudience, notifications, watcherRepo } = makeMocks();
+    // emp 12 is assignee (actor), watcher, AND mentioned in the same comment -> must get 0 notifications
+    // emp 10 is lead, watcher, AND mentioned -> must get exactly ONE notification (task_comment_mention)
+    // emp 11 is QA & watcher -> gets ONE task_comment_added
+    // emp 25 is watcher only -> gets ONE task_comment_added
+    watcherRepo.listWatcherIds.mockResolvedValue([10, 11, 12, 25]);
+    const uc = new CreateTaskCommentUseCase(
+      getTaskDetail,
+      repo,
+      taskAudience,
+      notifications,
+      watcherRepo,
+    );
+
+    await uc.execute({
+      taskId: 42,
+      body: 'Checking @Lead and @Self',
+      mentioned_emp_ids: [10, 12, 99],
+      actor_emp_id: 12,
+      is_admin: false,
+    });
+
+    expect(notifications.executeMany).toHaveBeenCalledTimes(1);
+    const sent = notifications.executeMany.mock.calls[0][0] as Array<{
+      recipient_id: number;
+      kind: string;
+    }>;
+    expect(sent.find((n) => n.recipient_id === 12)).toBeUndefined();
+    expect(sent.filter((n) => n.recipient_id === 10)).toEqual([
+      expect.objectContaining({ recipient_id: 10, kind: 'task_comment_mention' }),
+    ]);
+    expect(sent.map((n) => [n.recipient_id, n.kind])).toEqual([
+      [10, 'task_comment_mention'],
+      [11, 'task_comment_added'],
+      [25, 'task_comment_added'],
+    ]);
+    expect(watcherRepo.addWatchersBulk).toHaveBeenCalledWith({
+      taskId: 42,
+      employeeIds: [12, 10],
+      addedBy: 12,
+    });
   });
 });

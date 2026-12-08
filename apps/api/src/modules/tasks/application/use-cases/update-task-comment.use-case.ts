@@ -4,6 +4,7 @@ import {
   TaskPermissionDeniedError,
 } from '../../domain/errors/task.errors';
 import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
+import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import {
   canEditComment,
   normalizeAttachmentIds,
@@ -30,6 +31,7 @@ export class UpdateTaskCommentUseCase {
     private readonly commentRepo: TaskCommentRepositoryPort,
     private readonly taskAudience: TaskAudienceService,
     private readonly notifications: CreateNotificationUseCase,
+    private readonly watcherRepo?: TaskWatcherRepositoryPort,
   ) {}
 
   async execute(command: UpdateTaskCommentCommand): Promise<TaskCommentMutationResult> {
@@ -86,6 +88,15 @@ export class UpdateTaskCommentUseCase {
             created_by: command.actor_emp_id,
           })),
         );
+        if (this.watcherRepo) {
+          await this.watcherRepo
+            .addWatchersBulk({
+              taskId: command.taskId,
+              employeeIds: viewableIds,
+              addedBy: command.actor_emp_id,
+            })
+            .catch(() => {});
+        }
       }
     }
 

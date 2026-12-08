@@ -22,6 +22,14 @@ import {
 } from '../../../auth/public-api';
 import { EventsService } from '../../../websockets/public-api';
 import { AttachTaskLabelUseCase, DetachTaskLabelUseCase, ListVisibleLabelNamesUseCase } from '../../application/use-cases/manage-task-labels.use-case';
+import {
+  AddTaskWatcherUseCase,
+  ListTaskWatchersUseCase,
+  ListWatcherCandidatesUseCase,
+  RemoveTaskWatcherUseCase,
+  UnwatchTaskSelfUseCase,
+  WatchTaskSelfUseCase,
+} from '../../application/use-cases/manage-task-watchers.use-case';
 import { CreateTaskCommentUseCase } from '../../application/use-cases/create-task-comment.use-case';
 import { DeleteTaskCommentUseCase } from '../../application/use-cases/delete-task-comment.use-case';
 import { GetTaskCommentsUseCase } from '../../application/use-cases/get-task-comments.use-case';
@@ -36,6 +44,7 @@ import {
   UpdateTaskCommentDto,
 } from '../dto/task-comment.dto';
 import { AttachTaskLabelDto, TaskLabelDto } from '../dto/task-label.dto';
+import { AddTaskWatcherDto, TaskWatcherListResponseDto } from '../dto/task-watcher.dto';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -56,6 +65,12 @@ export class TaskCollaborationController {
     private readonly attachTaskLabelUseCase: AttachTaskLabelUseCase,
     private readonly detachTaskLabelUseCase: DetachTaskLabelUseCase,
     private readonly listVisibleLabelNamesUseCase: ListVisibleLabelNamesUseCase,
+    private readonly listTaskWatchersUseCase?: ListTaskWatchersUseCase,
+    private readonly listWatcherCandidatesUseCase?: ListWatcherCandidatesUseCase,
+    private readonly watchTaskSelfUseCase?: WatchTaskSelfUseCase,
+    private readonly unwatchTaskSelfUseCase?: UnwatchTaskSelfUseCase,
+    private readonly addTaskWatcherUseCase?: AddTaskWatcherUseCase,
+    private readonly removeTaskWatcherUseCase?: RemoveTaskWatcherUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -90,6 +105,130 @@ export class TaskCollaborationController {
     this.eventsService.emitToProject(projectId, 'task:labels_updated', payload);
     if (viewerEmpIds.length > 0) {
       this.eventsService.emitToUsers(viewerEmpIds, 'task:labels_updated', payload);
+    }
+  }
+
+  private emitWatcherEvent(
+    taskId: number,
+    projectId: number | null,
+    viewerEmpIds: number[],
+  ): void {
+    const payload = {
+      task_id: taskId,
+      project_id: projectId,
+    };
+    if (projectId != null) {
+      this.eventsService.emitToProject(projectId, 'task:watchers-changed', payload);
+    }
+    if (viewerEmpIds.length > 0) {
+      this.eventsService.emitToUsers(viewerEmpIds, 'task:watchers-changed', payload);
+    }
+  }
+
+  @Get(':id/watchers')
+  @ApiOperation({ summary: 'List watchers on a task and whether the current user is watching' })
+  @ApiResponse({ status: 200, type: TaskWatcherListResponseDto })
+  async getWatchers(@Param('id', ParseIntPipe) taskId: number, @Req() req: Request) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      return await this.listTaskWatchersUseCase!.execute(taskId, empId, isAdmin);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get(':id/watchers/candidates')
+  @ApiOperation({ summary: 'List employees eligible to be added as watchers (PM/Admin only)' })
+  @ApiResponse({ status: 200, type: [TaskMentionableEmployeeDto] })
+  async getWatcherCandidates(@Param('id', ParseIntPipe) taskId: number, @Req() req: Request) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      return await this.listWatcherCandidatesUseCase!.execute(taskId, empId, isAdmin);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/watchers/me')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Watch a task (idempotent)' })
+  @ApiResponse({ status: 200, type: TaskWatcherListResponseDto })
+  async watchSelf(@Param('id', ParseIntPipe) taskId: number, @Req() req: Request) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.watchTaskSelfUseCase!.execute(taskId, empId, isAdmin);
+      this.emitWatcherEvent(taskId, res.project_id, res.viewer_emp_ids);
+      return { watchers: res.watchers, is_watching: res.is_watching, can_manage: res.can_manage };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Delete(':id/watchers/me')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop watching a task (idempotent)' })
+  @ApiResponse({ status: 200, type: TaskWatcherListResponseDto })
+  async unwatchSelf(@Param('id', ParseIntPipe) taskId: number, @Req() req: Request) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.unwatchTaskSelfUseCase!.execute(taskId, empId, isAdmin);
+      this.emitWatcherEvent(taskId, res.project_id, res.viewer_emp_ids);
+      return { watchers: res.watchers, is_watching: res.is_watching, can_manage: res.can_manage };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/watchers')
+  @ApiOperation({ summary: 'Add another employee as a watcher (PM or Admin only)' })
+  @ApiResponse({ status: 201, type: TaskWatcherListResponseDto })
+  async addWatcher(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: AddTaskWatcherDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.addTaskWatcherUseCase!.execute({
+        taskId,
+        employeeId: dto.employee_id,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.emitWatcherEvent(taskId, res.project_id, res.viewer_emp_ids);
+      return { watchers: res.watchers, is_watching: res.is_watching, can_manage: res.can_manage };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Delete(':id/watchers/:employeeId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remove a watcher from a task (PM or Admin only)' })
+  @ApiResponse({ status: 200, type: TaskWatcherListResponseDto })
+  async removeWatcher(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Param('employeeId', ParseIntPipe) employeeId: number,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.removeTaskWatcherUseCase!.execute({
+        taskId,
+        employeeId,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.emitWatcherEvent(taskId, res.project_id, res.viewer_emp_ids);
+      return { watchers: res.watchers, is_watching: res.is_watching, can_manage: res.can_manage };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
     }
   }
 

@@ -14,6 +14,13 @@ export {
   DeleteProjectLabelUseCase,
 } from './application/use-cases/manage-project-labels.use-case';
 export type { TaskLabelEntity } from './domain/entities/task-label.entity';
+export type {
+  TaskWatcherEntity,
+  TaskWatcherListResult,
+} from './domain/entities/task-watcher.entity';
+export {
+  TaskWatcherValidationError,
+} from './domain/errors/task.errors';
 export { canEditIssueCollaborationFields } from './domain/services/issue-collaboration-policy';
 export type { IssueCollaborationContext } from './domain/services/issue-collaboration-policy';
 export {

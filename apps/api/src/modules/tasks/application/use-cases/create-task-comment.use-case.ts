@@ -1,6 +1,7 @@
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
 import { TaskCommentEntity } from '../../domain/entities/task-comment.entity';
 import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
+import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import {
   normalizeAttachmentIds,
   normalizeMentionedEmpIds,
@@ -33,6 +34,7 @@ export class CreateTaskCommentUseCase {
     private readonly commentRepo: TaskCommentRepositoryPort,
     private readonly taskAudience: TaskAudienceService,
     private readonly notifications: CreateNotificationUseCase,
+    private readonly watcherRepo?: TaskWatcherRepositoryPort,
   ) {}
 
   async execute(command: CreateTaskCommentCommand): Promise<TaskCommentMutationResult> {
@@ -70,25 +72,29 @@ export class CreateTaskCommentUseCase {
       ...(task.lead_employee_id ? [task.lead_employee_id] : []),
       ...(task.qa_assignee_id ? [task.qa_assignee_id] : []),
     ];
+    const watcherIds = this.watcherRepo
+      ? await this.watcherRepo.listWatcherIds(command.taskId)
+      : [];
 
     const targets = resolveCommentNotificationTargets({
       actorEmpId: command.actor_emp_id,
       mentionedEmpIds,
       taskParticipantIds: participantIds,
+      watcherIds,
     });
 
     const allCandidates = [...targets.mentionRecipientIds, ...targets.commentRecipientIds];
+    let viewableMentionIds: number[] = [];
     if (allCandidates.length > 0) {
       const viewableSet = new Set(
         await this.taskAudience.filterViewableEmployeeIds(command.taskId, allCandidates),
       );
+      viewableMentionIds = targets.mentionRecipientIds.filter((id) => viewableSet.has(id));
       const actorName = (await this.commentRepo.getEmployeeName(command.actor_emp_id)) || 'Someone';
       const preview = body.trim().replace(/\s+/g, ' ').slice(0, 140);
 
       const notifInputs = [
-        ...targets.mentionRecipientIds
-          .filter((id) => viewableSet.has(id))
-          .map((recipientId) => ({
+        ...viewableMentionIds.map((recipientId) => ({
             recipient_id: recipientId,
             kind: 'task_comment_mention',
             title: `${actorName} mentioned you on ${task.task_code}`.slice(0, 150),
@@ -113,6 +119,17 @@ export class CreateTaskCommentUseCase {
       if (notifInputs.length > 0) {
         await this.notifications.executeMany(notifInputs);
       }
+    }
+
+    // Auto-watch the commenter and any viewable @mentioned employees.
+    if (this.watcherRepo) {
+      await this.watcherRepo
+        .addWatchersBulk({
+          taskId: command.taskId,
+          employeeIds: [command.actor_emp_id, ...viewableMentionIds],
+          addedBy: command.actor_emp_id,
+        })
+        .catch(() => {});
     }
 
     const projectId = task.project_id ?? null;

@@ -10,10 +10,11 @@ import {
   ParseIntPipe,
   HttpCode,
   HttpStatus,
+  Inject,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { JwtAuthGuard } from '../../../auth/public-api';
+import { ACCESS_POLICY_TOKEN, AccessPolicy, JwtAuthGuard } from '../../../auth/public-api';
 import { CreateTaskUseCase } from '../../application/use-cases/create-task.use-case';
 import { GetMyBoardUseCase } from '../../application/use-cases/get-my-board.use-case';
 import { GetMySummaryUseCase } from '../../application/use-cases/get-my-summary.use-case';
@@ -41,6 +42,8 @@ import { EventsService } from '../../../websockets/public-api';
 @Controller('my-tasks')
 export class MyTasksController {
   constructor(
+    @Inject(ACCESS_POLICY_TOKEN)
+    private readonly accessPolicy: AccessPolicy,
     private readonly eventsService: EventsService,
     private readonly getMyBoardUseCase: GetMyBoardUseCase,
     private readonly getMySummaryUseCase: GetMySummaryUseCase,
@@ -61,7 +64,8 @@ export class MyTasksController {
   ): Promise<TaskBoardResultDto> {
     try {
       const empId = req.user!.emp_id;
-      return await this.getMyBoardUseCase.execute(empId, query);
+      const isAdmin = query.watching ? await this.accessPolicy.canManageTasks(empId) : false;
+      return await this.getMyBoardUseCase.execute(empId, { ...query, is_admin: isAdmin });
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }
@@ -122,7 +126,8 @@ export class MyTasksController {
   ): Promise<TaskDetailDto> {
     try {
       const empId = req.user!.emp_id;
-      const res = await this.getTaskDetailUseCase.execute(id, empId, false);
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.getTaskDetailUseCase.execute(id, empId, isAdmin);
       return { ...res.task, history: res.history } as any;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
@@ -135,7 +140,9 @@ export class MyTasksController {
   async getSubTasks(@Req() req: Request, @Param('id', ParseIntPipe) id: number): Promise<any> {
     try {
       // Only someone who may open the parent task sees its sub-tasks, and an employee sees just their own.
-      const res = await this.getTaskDetailUseCase.execute(id, req.user!.emp_id, false);
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.getTaskDetailUseCase.execute(id, empId, isAdmin);
       return res.task.sub_tasks ?? [];
     } catch (err) {
       throw mapTaskErrorToHttp(err);

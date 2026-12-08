@@ -74,3 +74,10 @@ export class TaskLabelConflictError extends TaskDomainError {
     this.name = 'TaskLabelConflictError';
   }
 }
+
+export class TaskWatcherValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_WATCHER_VALIDATION_ERROR');
+    this.name = 'TaskWatcherValidationError';
+  }
+}

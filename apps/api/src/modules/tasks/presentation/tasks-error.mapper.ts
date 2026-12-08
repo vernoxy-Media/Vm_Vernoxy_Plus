@@ -17,6 +17,7 @@ import {
   TaskLabelValidationError,
   TaskNotFoundError,
   TaskPermissionDeniedError,
+  TaskWatcherValidationError,
 } from '../domain/errors/task.errors';
 
 export function mapTaskErrorToHttp(err: unknown): HttpException {
@@ -31,7 +32,8 @@ export function mapTaskErrorToHttp(err: unknown): HttpException {
     err instanceof InvalidStageTransitionError ||
     err instanceof AssigneeValidationError ||
     err instanceof TaskCommentValidationError ||
-    err instanceof TaskLabelValidationError
+    err instanceof TaskLabelValidationError ||
+    err instanceof TaskWatcherValidationError
   ) {
     return new BadRequestException(err.message);
   }

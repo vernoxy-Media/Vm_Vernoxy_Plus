@@ -8,6 +8,7 @@ import {
   TaskStage,
 } from '../../domain/entities/task.entity';
 import { TaskNotFoundError } from '../../domain/errors/task.errors';
+import { collectAutoWatcherIds } from '../../domain/services/task-watcher-rules';
 import { minutesAfter, phaseOf, stoppedNote, timerRunner } from '../../domain/services/work-time';
 import {
   AddSubTaskRepoInput,
@@ -79,6 +80,18 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         })),
       });
 
+      await this.autoWatchTx(
+        tx,
+        created.task_id,
+        collectAutoWatcherIds({
+          createdBy: input.created_by,
+          assigneeIds: input.assignee_ids,
+          leadEmployeeId: input.lead_employee_id,
+          qaAssigneeId: input.qa_assignee_id,
+        }),
+        input.created_by,
+      );
+
       await tx.activity_logs.create({
         data: {
           entity_type: 'TASK',
@@ -139,6 +152,17 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
               created_by: input.created_by,
             })),
           });
+
+          await this.autoWatchTx(
+            tx,
+            subTask.task_id,
+            collectAutoWatcherIds({
+              createdBy: input.created_by,
+              assigneeIds: st.assignee_ids,
+              qaAssigneeId: input.qa_assignee_id,
+            }),
+            input.created_by,
+          );
 
           await tx.activity_logs.create({
             data: {
@@ -213,6 +237,16 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       await tx.task_assignees.createMany({
         data: input.assignee_ids.map((empId) => ({ task_id: sub.task_id, employee_id: empId, created_by: input.actor_emp_id })),
       });
+      await this.autoWatchTx(
+        tx,
+        sub.task_id,
+        collectAutoWatcherIds({
+          createdBy: input.actor_emp_id,
+          assigneeIds: input.assignee_ids,
+          qaAssigneeId: parent.qa_assignee_id,
+        }),
+        input.actor_emp_id,
+      );
       await tx.activity_logs.create({
         data: {
           entity_type: 'TASK',
@@ -241,6 +275,15 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       }
       const parentTeam = [...have, ...missing];
       const lead = parent.lead_employee_id ?? parentAssignees[0]?.employee_id ?? input.assignee_ids[0] ?? null;
+      await this.autoWatchTx(
+        tx,
+        parentTaskId,
+        collectAutoWatcherIds({
+          assigneeIds: missing,
+          leadEmployeeId: lead,
+        }),
+        input.actor_emp_id,
+      );
       const total = liveMinutes + (input.allocated_minutes ?? 0);
 
       await tx.tasks.update({
@@ -404,6 +447,27 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             })),
           });
         }
+
+        await this.autoWatchTx(
+          tx,
+          taskId,
+          collectAutoWatcherIds({
+            assigneeIds: toAdd,
+            leadEmployeeId: input.lead_employee_id,
+            qaAssigneeId: input.qa_assignee_id,
+          }),
+          input.updated_by,
+        );
+      } else if (input.lead_employee_id !== undefined || input.qa_assignee_id !== undefined) {
+        await this.autoWatchTx(
+          tx,
+          taskId,
+          collectAutoWatcherIds({
+            leadEmployeeId: input.lead_employee_id,
+            qaAssigneeId: input.qa_assignee_id,
+          }),
+          input.updated_by,
+        );
       }
 
       await tx.activity_logs.create({
@@ -1217,7 +1281,38 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
     let whereClause = 't.deleted_at IS NULL';
 
-    if (forEmpId !== undefined) {
+    if (forEmpId !== undefined && filters?.watching) {
+      whereClause += ` AND EXISTS (
+        SELECT 1 FROM task_watchers tw_me
+        WHERE tw_me.task_id = t.task_id
+          AND tw_me.employee_id = $${pIdx}
+          AND tw_me.deleted_at IS NULL
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM task_assignees ta_me
+        WHERE ta_me.task_id = t.task_id
+          AND ta_me.employee_id = $${pIdx}
+          AND ta_me.deleted_at IS NULL
+      )
+      AND t.lead_employee_id IS DISTINCT FROM $${pIdx}
+      AND (COALESCE(t.project_id, t_p.project_id) IS NULL OR proj.project_id IS NOT NULL)`;
+
+      if (!filters.is_admin) {
+        whereClause += ` AND (
+          proj.project_manager_id = $${pIdx}
+          OR t.qa_assignee_id = $${pIdx}
+          OR EXISTS (
+            SELECT 1 FROM tasks st_v
+            JOIN task_assignees ta_v ON ta_v.task_id = st_v.task_id AND ta_v.deleted_at IS NULL
+            WHERE st_v.parent_task_id = t.task_id
+              AND st_v.deleted_at IS NULL
+              AND ta_v.employee_id = $${pIdx}
+          )
+        )`;
+      }
+      params.push(forEmpId);
+      pIdx++;
+    } else if (forEmpId !== undefined) {
       // BFD Section 3.6: For a task with sub tasks, each employee sees their own sub task.
       whereClause += ` AND (
         (t.parent_task_id IS NOT NULL AND EXISTS (
@@ -1928,6 +2023,28 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         });
       }
     }
+  }
+
+  private async autoWatchTx(
+    tx: any,
+    taskId: number,
+    employeeIds: number[],
+    addedBy: number | null,
+  ): Promise<void> {
+    const cleanIds = Array.from(
+      new Set(employeeIds.filter((id) => Number.isInteger(id) && id > 0)),
+    );
+    if (cleanIds.length === 0) return;
+
+    await tx.$executeRaw`
+      INSERT INTO task_watchers (task_id, employee_id, added_by, created_by)
+      SELECT ${taskId}, e.emp_id, ${addedBy}, ${addedBy}
+      FROM employees e
+      WHERE e.emp_id = ANY(${cleanIds}::int[])
+        AND e.deleted_at IS NULL
+        AND e.status = 'Active'
+      ON CONFLICT (task_id, employee_id) WHERE deleted_at IS NULL DO NOTHING;
+    `;
   }
 }
 

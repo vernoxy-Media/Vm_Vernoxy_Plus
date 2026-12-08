@@ -56,6 +56,46 @@ describe('TaskCollaborationController socket privacy', () => {
       }),
     } as any;
 
+    const watchSelf = {
+      execute: jest.fn().mockResolvedValue({
+        watchers: [],
+        is_watching: true,
+        can_manage: false,
+        project_id: projectId,
+        viewer_emp_ids: viewerEmpIds,
+      }),
+    } as any;
+
+    const unwatchSelf = {
+      execute: jest.fn().mockResolvedValue({
+        watchers: [],
+        is_watching: false,
+        can_manage: false,
+        project_id: projectId,
+        viewer_emp_ids: viewerEmpIds,
+      }),
+    } as any;
+
+    const addWatcher = {
+      execute: jest.fn().mockResolvedValue({
+        watchers: [],
+        is_watching: false,
+        can_manage: true,
+        project_id: projectId,
+        viewer_emp_ids: viewerEmpIds,
+      }),
+    } as any;
+
+    const removeWatcher = {
+      execute: jest.fn().mockResolvedValue({
+        watchers: [],
+        is_watching: false,
+        can_manage: true,
+        project_id: projectId,
+        viewer_emp_ids: viewerEmpIds,
+      }),
+    } as any;
+
     const controller = new TaskCollaborationController(
       accessPolicy,
       eventsService,
@@ -68,6 +108,12 @@ describe('TaskCollaborationController socket privacy', () => {
       attachTaskLabel,
       detachTaskLabel,
       {} as any,
+      {} as any,
+      {} as any,
+      watchSelf,
+      unwatchSelf,
+      addWatcher,
+      removeWatcher,
     );
 
     return { controller, eventsService };
@@ -135,6 +181,51 @@ describe('TaskCollaborationController socket privacy', () => {
       project_id: 15,
     });
     expect(eventsService.emitToUsers).toHaveBeenCalledWith([1, 5], 'task:labels_updated', {
+      task_id: 10,
+      project_id: 15,
+    });
+  });
+
+  it('emits only { task_id, project_id } on task:watchers-changed to project and viewer user rooms and never to tasks:board', async () => {
+    const { controller, eventsService } = setup(15, [1, 5]);
+
+    await controller.watchSelf(10, { user: { emp_id: 5 } } as any);
+    expect(eventsService.emitToBoard).not.toHaveBeenCalled();
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:watchers-changed', {
+      task_id: 10,
+      project_id: 15,
+    });
+    expect(eventsService.emitToUsers).toHaveBeenCalledWith([1, 5], 'task:watchers-changed', {
+      task_id: 10,
+      project_id: 15,
+    });
+
+    eventsService.emitToProject.mockClear();
+    eventsService.emitToUsers.mockClear();
+
+    await controller.unwatchSelf(10, { user: { emp_id: 5 } } as any);
+    expect(eventsService.emitToBoard).not.toHaveBeenCalled();
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:watchers-changed', {
+      task_id: 10,
+      project_id: 15,
+    });
+    expect(eventsService.emitToUsers).toHaveBeenCalledWith([1, 5], 'task:watchers-changed', {
+      task_id: 10,
+      project_id: 15,
+    });
+
+    eventsService.emitToProject.mockClear();
+    eventsService.emitToUsers.mockClear();
+
+    await controller.addWatcher(10, { employee_id: 8 }, { user: { emp_id: 5 } } as any);
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:watchers-changed', {
+      task_id: 10,
+      project_id: 15,
+    });
+
+    eventsService.emitToProject.mockClear();
+    await controller.removeWatcher(10, 8, { user: { emp_id: 5 } } as any);
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:watchers-changed', {
       task_id: 10,
       project_id: 15,
     });

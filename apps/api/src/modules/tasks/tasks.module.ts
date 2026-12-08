@@ -10,6 +10,7 @@ import { TaskClockPort } from './domain/ports/clock.port';
 import { EmployeeDirectoryPort } from './domain/ports/employee-directory.port';
 import { TaskCommentRepositoryPort } from './domain/ports/task-comment.repository.port';
 import { TaskLabelRepositoryPort } from './domain/ports/task-label.repository.port';
+import { TaskWatcherRepositoryPort } from './domain/ports/task-watcher.repository.port';
 import { TaskRepositoryPort } from './domain/ports/task.repository.port';
 import { TASK_TOKENS } from './domain/ports/tokens';
 import { ApproverResolverAdapter } from './infrastructure/adapters/approver-resolver.adapter';
@@ -17,6 +18,7 @@ import { EmployeeDirectoryAdapter } from './infrastructure/adapters/employee-dir
 import { TaskSystemClock } from './infrastructure/adapters/system-clock.adapter';
 import { PrismaTaskCommentRepository } from './infrastructure/repositories/prisma-task-comment.repository';
 import { PrismaTaskLabelRepository } from './infrastructure/repositories/prisma-task-label.repository';
+import { PrismaTaskWatcherRepository } from './infrastructure/repositories/prisma-task-watcher.repository';
 import { PrismaTaskRepository } from './infrastructure/repositories/prisma-task.repository';
 import { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
 import { CreateTaskCommentUseCase } from './application/use-cases/create-task-comment.use-case';
@@ -32,6 +34,14 @@ import {
   DetachTaskLabelUseCase,
   ListVisibleLabelNamesUseCase,
 } from './application/use-cases/manage-task-labels.use-case';
+import {
+  AddTaskWatcherUseCase,
+  ListTaskWatchersUseCase,
+  ListWatcherCandidatesUseCase,
+  RemoveTaskWatcherUseCase,
+  UnwatchTaskSelfUseCase,
+  WatchTaskSelfUseCase,
+} from './application/use-cases/manage-task-watchers.use-case';
 import { AddSubTaskUseCase } from './application/use-cases/add-sub-task.use-case';
 import { GetAdminBoardUseCase } from './application/use-cases/get-admin-board.use-case';
 import { GetAdminSummaryUseCase } from './application/use-cases/get-admin-summary.use-case';
@@ -95,6 +105,10 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       useClass: PrismaTaskLabelRepository,
     },
     {
+      provide: TASK_TOKENS.TaskWatcherRepository,
+      useClass: PrismaTaskWatcherRepository,
+    },
+    {
       provide: CreateTaskUseCase,
       useFactory: (
         repo: TaskRepositoryPort,
@@ -131,11 +145,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         repo: TaskRepositoryPort,
         dir: EmployeeDirectoryPort,
         notif: CreateNotificationUseCase,
-      ) => new UpdateTaskUseCase(repo, dir, notif),
+        watcherRepo: TaskWatcherRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new UpdateTaskUseCase(repo, dir, notif, watcherRepo, audience),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
         CreateNotificationUseCase,
+        TASK_TOKENS.TaskWatcherRepository,
+        TaskAudienceService,
       ],
     },
     {
@@ -144,11 +162,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         repo: TaskRepositoryPort,
         resolver: ApproverResolverPort,
         notif: CreateNotificationUseCase,
-      ) => new MoveTaskStageUseCase(repo, resolver, notif),
+        watcherRepo: TaskWatcherRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new MoveTaskStageUseCase(repo, resolver, notif, watcherRepo, audience),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.ApproverResolver,
         CreateNotificationUseCase,
+        TASK_TOKENS.TaskWatcherRepository,
+        TaskAudienceService,
       ],
     },
     {
@@ -157,11 +179,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         repo: TaskRepositoryPort,
         resolver: ApproverResolverPort,
         notif: CreateNotificationUseCase,
-      ) => new TrackWorkSessionUseCase(repo, resolver, notif),
+        watcherRepo: TaskWatcherRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new TrackWorkSessionUseCase(repo, resolver, notif, watcherRepo, audience),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.ApproverResolver,
         CreateNotificationUseCase,
+        TASK_TOKENS.TaskWatcherRepository,
+        TaskAudienceService,
       ],
     },
     {
@@ -222,12 +248,14 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         repo: TaskCommentRepositoryPort,
         audience: TaskAudienceService,
         notif: CreateNotificationUseCase,
-      ) => new CreateTaskCommentUseCase(getDetail, repo, audience, notif),
+        watcherRepo: TaskWatcherRepositoryPort,
+      ) => new CreateTaskCommentUseCase(getDetail, repo, audience, notif, watcherRepo),
       inject: [
         GetTaskDetailUseCase,
         TASK_TOKENS.TaskCommentRepository,
         TaskAudienceService,
         CreateNotificationUseCase,
+        TASK_TOKENS.TaskWatcherRepository,
       ],
     },
     {
@@ -237,12 +265,14 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         repo: TaskCommentRepositoryPort,
         audience: TaskAudienceService,
         notif: CreateNotificationUseCase,
-      ) => new UpdateTaskCommentUseCase(getDetail, repo, audience, notif),
+        watcherRepo: TaskWatcherRepositoryPort,
+      ) => new UpdateTaskCommentUseCase(getDetail, repo, audience, notif, watcherRepo),
       inject: [
         GetTaskDetailUseCase,
         TASK_TOKENS.TaskCommentRepository,
         TaskAudienceService,
         CreateNotificationUseCase,
+        TASK_TOKENS.TaskWatcherRepository,
       ],
     },
     {
@@ -306,11 +336,63 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       useFactory: (repo: TaskLabelRepositoryPort) => new ListVisibleLabelNamesUseCase(repo),
       inject: [TASK_TOKENS.TaskLabelRepository],
     },
+    {
+      provide: ListTaskWatchersUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskWatcherRepositoryPort) =>
+        new ListTaskWatchersUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWatcherRepository],
+    },
+    {
+      provide: ListWatcherCandidatesUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskWatcherRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new ListWatcherCandidatesUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWatcherRepository, TaskAudienceService],
+    },
+    {
+      provide: WatchTaskSelfUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskWatcherRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new WatchTaskSelfUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWatcherRepository, TaskAudienceService],
+    },
+    {
+      provide: UnwatchTaskSelfUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskWatcherRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new UnwatchTaskSelfUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWatcherRepository, TaskAudienceService],
+    },
+    {
+      provide: AddTaskWatcherUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskWatcherRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new AddTaskWatcherUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWatcherRepository, TaskAudienceService],
+    },
+    {
+      provide: RemoveTaskWatcherUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskWatcherRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new RemoveTaskWatcherUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWatcherRepository, TaskAudienceService],
+    },
   ],
   exports: [
     TASK_TOKENS.TaskRepository,
     TASK_TOKENS.TaskCommentRepository,
     TASK_TOKENS.TaskLabelRepository,
+    TASK_TOKENS.TaskWatcherRepository,
     CreateTaskUseCase,
     AddSubTaskUseCase,
     ListProjectLabelsUseCase,

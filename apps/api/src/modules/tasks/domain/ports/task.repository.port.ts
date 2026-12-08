@@ -96,6 +96,10 @@ export interface TaskBoardFilters {
   label?: string;
   /** Only tasks of projects this Project Manager manages. Set by the server, never taken from the request. */
   project_manager_id?: number | null;
+  /** Return tasks the viewer is watching but not assigned to. */
+  watching?: boolean;
+  /** Set by the server from AccessPolicy when filtering watched tasks. */
+  is_admin?: boolean;
 }
 
 export interface CreateSubTaskRepoInput {

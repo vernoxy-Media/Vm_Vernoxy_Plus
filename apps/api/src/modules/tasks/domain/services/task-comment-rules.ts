@@ -120,6 +120,7 @@ export function resolveCommentNotificationTargets(input: {
   actorEmpId: number;
   mentionedEmpIds: number[];
   taskParticipantIds: number[];
+  watcherIds?: number[];
 }): CommentNotificationTargets {
   const mentionSet = new Set<number>();
   for (const id of input.mentionedEmpIds) {
@@ -129,7 +130,7 @@ export function resolveCommentNotificationTargets(input: {
   }
 
   const commentRecipientSet = new Set<number>();
-  for (const id of input.taskParticipantIds) {
+  for (const id of [...input.taskParticipantIds, ...(input.watcherIds ?? [])]) {
     if (id !== input.actorEmpId && !mentionSet.has(id) && Number.isInteger(id) && id > 0) {
       commentRecipientSet.add(id);
     }
