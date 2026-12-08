@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus, Trash2, Mail, Phone, UserRound } from 'lucide-react';
 import { getAvatarColor, getInitials } from '../../utils/formatters';
+import { SuggestInput } from '@/shared/ui';
 
 export interface ExtraContact {
   /** Only used as a React key. */
@@ -91,19 +92,13 @@ export const ExtraContactsEditor: React.FC<ExtraContactsEditorProps> = ({ value,
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <input type="text" value={c.name} onChange={(e) => patch(i, { name: e.target.value })} placeholder="Name *" aria-label="Contact name" aria-invalid={errors[i] && !c.name.trim() ? true : undefined} className={INPUT} />
-            <input type="text" value={c.designation} onChange={(e) => patch(i, { designation: e.target.value })} placeholder="Designation / role" aria-label="Designation" list="extra-contact-designations" className={INPUT} />
+            <SuggestInput value={c.designation} onChange={(v) => patch(i, { designation: v })} options={designations} placeholder="Designation / role" aria-label="Designation" inputClassName={INPUT} />
             <input type="tel" value={c.mobile} onChange={(e) => patch(i, { mobile: e.target.value })} placeholder="Mobile (10 digits)" aria-label="Mobile" className={INPUT} />
             <input type="email" value={c.email} onChange={(e) => patch(i, { email: e.target.value })} placeholder="Email" aria-label="Email" className={INPUT} />
           </div>
           {errors[i] && <p className="mt-2 text-xs font-medium text-red-600">{errors[i]}</p>}
         </div>
       ))}
-
-      <datalist id="extra-contact-designations">
-        {designations.map((d) => (
-          <option key={d} value={d} />
-        ))}
-      </datalist>
 
       <button
         type="button"

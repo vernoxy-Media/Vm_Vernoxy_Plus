@@ -1,22 +1,25 @@
-import React, { useState, useEffect, } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft,
   Building2,
   MapPin,
-  User,
+  Users,
+  UserRound,
   Briefcase,
   Globe,
   Save,
-  ChevronLeft,
-  ChevronRight,
-  
+  ChevronDown,
   AlertCircle,
   Loader2,
-  
+  X,
+  Phone,
+  Mail,
+  Link2,
+  Factory,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   useSalesCompanyControllerGet,
@@ -33,6 +36,9 @@ import { ExtraContactsEditor, type ExtraContact } from '../components/companies/
 import { useDebounce } from '../hooks/useDebounce';
 import { citiesFor, countryOfState, stateOfCity, statesFor } from '../utils/location-options';
 import { parseApiError } from '../utils/error';
+import { formatCurrencyINR } from '../utils/formatters';
+import { companiesListUrl } from '../utils/companies-list-url';
+import { SuggestInput, SearchSelect, type SearchSelectOption } from '@/shared/ui';
 import type {
   SalesCompanyDetailResponse,
   SalesMastersResponse,
@@ -69,40 +75,186 @@ const FIELD_LABELS: Partial<Record<keyof CompanyFormValues, string>> = {
   google_business_profile_url: 'Google Business Profile',
 };
 
-type SectionId = 'basic' | 'location' | 'contacts' | 'business' | 'online';
-
-const SECTIONS: Array<{ id: SectionId; label: string; hint: string; Icon: typeof Building2 }> = [
-  { id: 'basic', label: 'Basic info', hint: 'Name and size', Icon: Building2 },
-  { id: 'location', label: 'Location', hint: 'Address and GIDC', Icon: MapPin },
-  { id: 'contacts', label: 'Contacts', hint: 'People to talk to', Icon: User },
-  { id: 'business', label: 'Business', hint: 'Industry and offerings', Icon: Briefcase },
-  { id: 'online', label: 'Online', hint: 'Website and social', Icon: Globe },
-];
+type SectionId = 'basic' | 'business' | 'location' | 'contacts' | 'online';
 
 const SECTION_FIELDS: Record<SectionId, string[]> = {
-  basic: ['name', 'year_established', 'estimated_turnover', 'estimated_employees', 'no_of_branches', 'no_of_plants'],
-  location: ['full_address', 'city', 'state', 'pin', 'country', 'google_maps_url', 'is_gidc', 'gidc_name', 'gidc_area_phase'],
-  contacts: ['contact_name', 'contact_designation', 'contact_mobile', 'contact_email'],
-  business: ['industry', 'nature_of_business', 'products_services', 'existing_major_clients'],
+  basic: ['name', 'city', 'state', 'country', 'contact_name', 'contact_designation', 'contact_mobile', 'contact_email'],
+  business: [
+    'year_established',
+    'no_of_branches',
+    'no_of_plants',
+    'estimated_employees',
+    'estimated_turnover',
+    'industry',
+    'nature_of_business',
+    'products_services',
+    'existing_major_clients',
+  ],
+  location: ['full_address', 'pin', 'google_maps_url', 'is_gidc', 'gidc_name', 'gidc_area_phase'],
+  contacts: [],
   online: ['website', 'website_quality', 'developed_by', 'linkedin_url', 'google_business_profile_url', 'instagram_url', 'facebook_url', 'youtube_url'],
 };
 
-const sectionOf = (field: string): SectionId => (SECTIONS.find((sec) => SECTION_FIELDS[sec.id].includes(field))?.id ?? 'basic');
+const SECTION_ORDER: SectionId[] = ['basic', 'business', 'location', 'contacts', 'online'];
+
+const sectionOf = (field: string): SectionId => SECTION_ORDER.find((sid) => SECTION_FIELDS[sid].includes(field)) ?? 'basic';
+
+/** "≈ ₹2.5 Cr" / "≈ ₹18 Lakh" under the raw rupee figure, so a missing zero is easy to spot. */
+const compactINR = (raw: unknown): string | null => {
+  const n = Number(raw);
+  if (raw === null || raw === undefined || raw === '' || !Number.isFinite(n) || n <= 0) return null;
+  const trim = (v: number) => v.toFixed(2).replace(/\.?0+$/, '');
+  if (n >= 1e7) return `≈ ₹${trim(n / 1e7)} Cr`;
+  if (n >= 1e5) return `≈ ₹${trim(n / 1e5)} Lakh`;
+  return formatCurrencyINR(n);
+};
+
+const inputCls = (invalid?: boolean, extra = '') =>
+  `h-11 w-full rounded-lg border bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-2xs transition focus:outline-hidden focus:ring-4 ${
+    invalid
+      ? 'border-red-300 focus:border-red-500 focus:ring-red-100'
+      : 'border-slate-300 hover:border-slate-400 focus:border-primary focus:ring-primary/15'
+  } ${extra}`;
+
+const textareaCls = (invalid?: boolean) => inputCls(invalid, 'h-auto min-h-[76px] py-2.5 resize-y');
+
+const Field: React.FC<{
+  id: string;
+  label: string;
+  required?: boolean;
+  error?: string;
+  hint?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ id, label, required, error, hint, className = '', children }) => (
+  <div className={`min-w-0 ${className}`}>
+    <label htmlFor={id} className="mb-1.5 block text-[13px] font-medium text-slate-700">
+      {label}
+      {required && <span className="ml-0.5 text-red-500">*</span>}
+    </label>
+    {children}
+    {error ? (
+      <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-red-600">
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+        {error}
+      </p>
+    ) : hint ? (
+      <p className="mt-1.5 text-xs text-slate-400">{hint}</p>
+    ) : null}
+  </div>
+);
+
+/** An input with an icon inside its left edge (give the input pl-10). */
+const WithIcon: React.FC<{ Icon: LucideIcon; children: React.ReactNode }> = ({ Icon, children }) => (
+  <div className="relative">
+    <Icon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+    {children}
+  </div>
+);
+
+const SubHeading: React.FC<{ Icon: LucideIcon; title: string; note?: string }> = ({ Icon, title, note }) => (
+  <div className="flex items-center gap-2">
+    <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">{title}</h4>
+    {note && <span className="hidden text-xs text-slate-400 sm:inline">· {note}</span>}
+    <span className="ml-1 h-px flex-1 bg-slate-100" />
+  </div>
+);
+
+const TONES = {
+  primary: 'bg-primary/10 text-primary',
+  violet: 'bg-violet-50 text-violet-600',
+  emerald: 'bg-emerald-50 text-emerald-600',
+  amber: 'bg-amber-50 text-amber-600',
+  sky: 'bg-sky-50 text-sky-600',
+} as const;
+
+const Section: React.FC<{
+  id: SectionId;
+  title: string;
+  description: string;
+  Icon: LucideIcon;
+  tone: keyof typeof TONES;
+  optional?: boolean;
+  open: boolean;
+  onToggle: () => void;
+  filled: number;
+  hasError: boolean;
+  children: React.ReactNode;
+}> = ({ id, title, description, Icon, tone, optional, open, onToggle, filled, hasError, children }) => (
+  <section
+    id={`company-section-${id}`}
+    className={`scroll-mt-4 overflow-hidden rounded-2xl border bg-white transition-shadow ${
+      hasError ? 'border-red-200 ring-1 ring-red-100' : open ? 'border-slate-200 shadow-sm' : 'border-slate-200 shadow-2xs hover:border-slate-300'
+    }`}
+  >
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-controls={`company-section-${id}-body`}
+      className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-slate-50/60 sm:gap-4 sm:px-5 sm:py-4"
+    >
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${TONES[tone]}`}>
+        <Icon className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-[15px] font-semibold text-slate-900 sm:text-base">{title}</span>
+          {optional ? (
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">Optional</span>
+          ) : (
+            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">Required</span>
+          )}
+          {hasError ? (
+            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-600">Needs attention</span>
+          ) : filled > 0 ? (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">{filled} filled</span>
+          ) : null}
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-slate-500 sm:text-[13px]">{description}</span>
+      </span>
+      <ChevronDown className={`h-5 w-5 shrink-0 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+    </button>
+    <div id={`company-section-${id}-body`} hidden={!open} className="space-y-5 border-t border-slate-100 px-4 pb-5 pt-4 sm:px-5">
+      {children}
+    </div>
+  </section>
+);
 
 export const CompanyFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const isEditMode = Boolean(id);
   const companyId = id ? Number(id) : null;
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
 
   const [formError, setFormError] = useState<string | null>(null);
   const [duplicateMatches, setDuplicateMatches] = useState<DuplicateMatchItem[]>([]);
   const [confirmDuplicate, setConfirmDuplicate] = useState(false);
-  const [section, setSection] = useState<SectionId>('basic');
+  const [openSections, setOpenSections] = useState<Set<SectionId>>(() => new Set<SectionId>(['basic', 'business']));
   const [extraContacts, setExtraContacts] = useState<ExtraContact[]>([]);
   const [extraErrors, setExtraErrors] = useState<Record<number, string>>({});
   const [savedCompanyId, setSavedCompanyId] = useState<number | null>(null);
+
+  const toggleSection = (sid: SectionId) =>
+    setOpenSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(sid)) next.delete(sid);
+      else next.add(sid);
+      return next;
+    });
+
+  /** Opens a section and (optionally) scrolls to it, e.g. the first one with an error. */
+  const reveal = useCallback((sid: SectionId, scroll = true) => {
+    setOpenSections((prev) => (prev.has(sid) ? prev : new Set(prev).add(sid)));
+    if (scroll) {
+      requestAnimationFrame(() =>
+        document.getElementById(`company-section-${sid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      );
+    }
+  }, []);
 
   // Fetch masters
   const { data: mastersRaw } = useSalesCompanyControllerMasters();
@@ -149,7 +301,7 @@ export const CompanyFormPage: React.FC = () => {
     reset,
     setError,
     setValue,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<CompanyFormValues>({
     resolver: zodResolver(companyFormSchema),
     defaultValues: {
@@ -239,11 +391,12 @@ export const CompanyFormPage: React.FC = () => {
   // Contacts the company has besides the one shown in the primary fields (edit mode)
   const shownContact = existingCompany?.contacts?.find((c) => c.is_primary) || existingCompany?.contacts?.[0];
   const otherContacts = (existingCompany?.contacts ?? []).filter((c) => c !== shownContact);
-  const sectionIndex = SECTIONS.findIndex((sec) => sec.id === section);
   const watchMobile = watch('contact_mobile');
   const watchEmail = watch('contact_email');
   const watchIsGidc = watch('is_gidc');
   const watchGidcName = watch('gidc_name');
+  const watchTurnover = watch('estimated_turnover');
+  const allValues = watch();
   // The areas of the chosen GIDC, plus the ones that apply to every GIDC. With no GIDC named yet, every area.
   const areaOptions = React.useMemo(() => {
     const map = masters.gidc_area_map ?? {};
@@ -261,8 +414,6 @@ export const CompanyFormPage: React.FC = () => {
     const current = (watchCountry ?? '').trim();
     return current && !list.includes(current) ? [current, ...list] : list;
   }, [masters, watchCountry]);
-  const LOCATION_SELECT =
-    'w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]';
   const onCountryChange = (country: string) => {
     // A state or city that does not belong to the new country is cleared
     if (watchState && !statesFor(masters, country).includes(watchState)) {
@@ -326,6 +477,35 @@ export const CompanyFormPage: React.FC = () => {
     }
   }, [duplicateCheckData]);
 
+  // ── Drawer behaviour ──────────────────────────────────────────────
+  const hasUnsaved = isDirty || extraContacts.length > 0;
+
+  /** Back to where the drawer was opened from (the list or the company page). */
+  const close = useCallback(
+    (force = false) => {
+      if (!force && hasUnsaved && !isSubmitting && !window.confirm('Discard the changes you made to this company?')) return;
+      if (location.key !== 'default') navigate(-1);
+      else navigate(isEditMode && companyId ? `/sales/companies/${companyId}` : companiesListUrl(), { replace: true });
+    },
+    [hasUnsaved, isSubmitting, location.key, navigate, isEditMode, companyId],
+  );
+
+  // Escape closes; the page behind does not scroll while the drawer is open
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [close]);
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
   // Mutations
   const createMutation = useSalesCompanyControllerCreate();
   const updateMutation = useSalesCompanyControllerUpdate();
@@ -354,7 +534,7 @@ export const CompanyFormPage: React.FC = () => {
     // Keep only the ones that failed, so nothing is added twice
     const failed = extraContacts.filter((_, i) => errs[i]);
     setExtraContacts(failed);
-    setSection('contacts');
+    reveal('contacts');
     setExtraErrors(Object.fromEntries(Object.values(errs).map((m, n) => [n, m])));
     return false;
   };
@@ -370,14 +550,14 @@ export const CompanyFormPage: React.FC = () => {
     });
     if (Object.keys(missing).length > 0) {
       setExtraErrors(missing);
-      setSection('contacts');
+      reveal('contacts');
       setFormError('Please fix the fields marked in red.');
       return;
     }
 
     // The company was already created and only some contacts failed: retry just those, never create it twice
     if (!isEditMode && savedCompanyId) {
-      if (await saveExtraContacts(savedCompanyId)) navigate(`/sales/companies/${savedCompanyId}`);
+      if (await saveExtraContacts(savedCompanyId)) navigate(`/sales/companies/${savedCompanyId}`, { replace: true });
       else setFormError('Some contacts still could not be added. Fix them, or open the company.');
       return;
     }
@@ -440,7 +620,7 @@ export const CompanyFormPage: React.FC = () => {
           setFormError('The company is saved, but some contacts could not be added. Fix them below, or open the company.');
           return;
         }
-        navigate(`/sales/companies/${companyId}`);
+        navigate(`/sales/companies/${companyId}`, { replace: true });
       } else {
         const response = await createMutation.mutateAsync({
           data: {
@@ -460,9 +640,9 @@ export const CompanyFormPage: React.FC = () => {
           }
         }
         if (createdId) {
-          navigate(`/sales/companies/${createdId}`);
+          navigate(`/sales/companies/${createdId}`, { replace: true });
         } else {
-          navigate('/sales/companies');
+          navigate(companiesListUrl(), { replace: true });
         }
       }
     } catch (err: unknown) {
@@ -470,17 +650,18 @@ export const CompanyFormPage: React.FC = () => {
       if (parsed.code === 'DUPLICATE_COMPANY' && parsed.matches && parsed.matches.length > 0) {
         setDuplicateMatches(parsed.matches);
         setFormError(parsed.message || 'Potential duplicate company detected.');
+        document.getElementById('company-form-body')?.scrollTo({ top: 0, behavior: 'smooth' });
       } else if (parsed.errors && parsed.errors.length > 0) {
         const formField = (field: string): keyof CompanyFormValues => {
           const key = field.startsWith('contact.') ? `contact_${field.slice('contact.'.length)}` : field;
-          return (key === 'contact_designation' ? 'contact_designation' : key) as keyof CompanyFormValues;
+          return key as keyof CompanyFormValues;
         };
         const seen = new Set<string>();
         const lines: string[] = [];
         parsed.errors.forEach((errItem) => {
           if (!errItem.field) return;
           const key = formField(errItem.field);
-          if (seen.size === 0) setSection(sectionOf(key));
+          reveal(sectionOf(key), seen.size === 0);
           setError(key, { message: errItem.message }, { shouldFocus: seen.size === 0 });
           seen.add(key);
           lines.push(`${FIELD_LABELS[key] ?? errItem.field}: ${errItem.message}`);
@@ -497,753 +678,526 @@ export const CompanyFormPage: React.FC = () => {
     handleSubmit(onSubmit)();
   };
 
-  if (isEditMode && isLoadingCompany) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="flex flex-col items-center gap-2">
-          <Loader2 className="w-8 h-8 text-primary animate-spin" />
-          <p className="text-sm text-gray-500">Loading company details...</p>
-        </div>
-      </div>
-    );
-  }
+  // ── Per-section state for the accordion headers ───────────────────
+  const errorKeys = Object.keys(errors);
+  const sectionHasError = (sid: SectionId) =>
+    errorKeys.some((k) => sectionOf(k) === sid) || (sid === 'contacts' && Object.keys(extraErrors).length > 0);
+  const filledIn = (sid: SectionId) => {
+    if (sid === 'contacts') return extraContacts.length + otherContacts.length;
+    const vals = allValues as unknown as Record<string, unknown>;
+    return SECTION_FIELDS[sid].filter((f) => {
+      if (f === 'country') return false; // always defaulted
+      const v = vals[f];
+      if (typeof v === 'boolean') return v;
+      return v !== null && v !== undefined && String(v).trim() !== '';
+    }).length;
+  };
+  const sectionProps = (sid: SectionId) => ({
+    id: sid,
+    open: openSections.has(sid),
+    onToggle: () => toggleSection(sid),
+    filled: filledIn(sid),
+    hasError: sectionHasError(sid),
+  });
 
-  return (
-    <form onSubmit={handleSubmit(onSubmit, (invalid) => {
-        const first = Object.keys(invalid)[0];
-        if (first) setSection(sectionOf(first));
-        setFormError('Please fix the fields marked in red.');
-      })} className="space-y-6 pb-24 max-w-6xl mx-auto" noValidate>
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Link
-            to={isEditMode && companyId ? `/sales/companies/${companyId}` : '/sales/companies'}
-            className="p-2 rounded-lg border border-gray-200 bg-white text-gray-600 hover:text-gray-900 hover:bg-gray-50 shadow-2xs transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
-              {isEditMode ? 'Edit Company' : 'Add New Company'}
-            </h1>
-            <p className="text-sm text-gray-500 mt-0.5">
-              {isEditMode
-                ? 'Update company profile, contact details, address, and online presence.'
-                : 'Create a new prospect company for Sales. Only the company name is required.'}
-            </p>
-          </div>
-        </div>
-
-        {/* Desktop Save Controls */}
-        <div className="hidden sm:flex items-center gap-3">
-          <Link
-            to={isEditMode && companyId ? `/sales/companies/${companyId}` : '/sales/companies'}
-            className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
-          >
-            Cancel
-          </Link>
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm transition-colors disabled:opacity-50"
-          >
-            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            <span>{isEditMode ? 'Update Company' : 'Save Company'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Global Form Error */}
-      {formError && (
-        <div className="p-4 rounded-xl border border-red-200 bg-red-50/70 text-sm text-red-800 flex items-start gap-3 animate-in fade-in duration-200">
-          <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">{savedCompanyId ? 'Company saved, contacts need attention' : 'Unable to save company'}</p>
-            <p className="mt-0.5 whitespace-pre-line text-xs text-red-700">{formError}</p>
-            {savedCompanyId && (
-              <Link to={`/sales/companies/${savedCompanyId}`} className="mt-2 inline-block text-xs font-semibold text-red-800 underline">
-                Open the company
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Duplicate Warning Card */}
-      {duplicateMatches.length > 0 && (
-        <DuplicateWarningCard
-          matches={duplicateMatches}
-          onConfirmAnyway={handleConfirmAnyway}
-          isSubmitting={isSubmitting}
+  /** A styled dropdown with search, bound to the form. */
+  const selectField = (
+    name: 'city' | 'state' | 'country' | 'industry' | 'nature_of_business' | 'website_quality',
+    options: SearchSelectOption[],
+    placeholder: string,
+    searchPlaceholder: string,
+    { onPick, clearable = true }: { onPick?: (v: string) => void; clearable?: boolean } = {},
+  ) => (
+    <Controller
+      name={name}
+      control={control}
+      render={({ field }) => (
+        <SearchSelect
+          id={`company-${name}`}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={(v) => {
+            field.onChange(v);
+            onPick?.(v);
+          }}
+          onBlur={field.onBlur}
+          options={options}
+          placeholder={placeholder}
+          searchPlaceholder={searchPlaceholder}
+          clearable={clearable}
+          invalid={Boolean(errors[name])}
+          buttonClassName={inputCls(Boolean(errors[name]))}
         />
       )}
+    />
+  );
 
-      <div className="space-y-6">
-        <nav aria-label="Form sections" className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto border-b border-slate-200 px-4 sm:mx-0 sm:px-0">
-          {SECTIONS.map((sec, i) => {
-            const on = section === sec.id;
-            const bad = Object.keys(errors).some((k) => sectionOf(k) === sec.id) || (sec.id === 'contacts' && Object.keys(extraErrors).length > 0);
-            return (
-              <button
-                key={sec.id}
-                type="button"
-                onClick={() => setSection(sec.id)}
-                aria-current={on ? 'step' : undefined}
-                className={`relative -mb-px flex shrink-0 items-center gap-2.5 whitespace-nowrap border-b-[3px] px-4 pb-3.5 pt-2.5 text-[15px] font-semibold transition-colors sm:px-5 ${
-                  on ? 'border-primary text-primary' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'
-                }`}
-              >
-                <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${on ? 'bg-primary text-primary-foreground' : 'bg-slate-100 text-slate-500'}`}>{i + 1}</span>
-                <span className="hidden items-center gap-2 sm:flex">
-                  <sec.Icon className="h-[18px] w-[18px]" />
-                </span>
-                {sec.label}
-                {bad && <span className="h-2.5 w-2.5 rounded-full bg-red-500" aria-label="Has errors" />}
-              </button>
-            );
-          })}
-        </nav>
+  /** A dropdown when Master Data has options, otherwise free text (keeps the old behaviour). */
+  const locationInput = (
+    name: 'city' | 'state' | 'country',
+    options: string[],
+    onPick: (v: string) => void,
+    placeholder: string,
+    emptyLabel?: string,
+  ) =>
+    options.length > 0 ? (
+      selectField(name, options, emptyLabel ?? placeholder, `Search ${name}…`, { onPick, clearable: name !== 'country' })
+    ) : (
+      <input
+        id={`company-${name}`}
+        type="text"
+        {...register(name)}
+        aria-invalid={errors[name] ? true : undefined}
+        placeholder={placeholder}
+        className={inputCls(Boolean(errors[name]))}
+      />
+    );
 
-        <div className="min-w-0 space-y-6">
-      {/* Section 1: Basic Information */}
-      <div className={`rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-8 space-y-6 [&_h2]:text-xl [&_h2]:font-bold [&_h2+p]:text-sm [&_h2+p]:text-slate-500 [&_label]:mb-1.5 [&_label]:text-sm [&_label]:font-semibold [&_label]:text-slate-700 [&_input]:min-h-[48px] [&_select]:min-h-[48px] [&_input]:rounded-xl [&_select]:rounded-xl [&_textarea]:rounded-xl [&_input]:px-4 [&_select]:px-4 [&_textarea]:px-4 [&_textarea]:py-3 [&_input]:text-[15px] [&_select]:text-[15px] [&_textarea]:text-[15px] [&_.grid]:gap-5 lg:min-h-[26rem] ${section === 'basic' ? '' : 'hidden'}`}>
-        <div className="flex items-center gap-2.5 pb-3 border-b border-gray-100">
-          <div className="p-2 rounded-lg bg-blue-50 text-blue-600">
-            <Building2 className="w-5 h-5" />
+  const numberField = (
+    name: 'year_established' | 'no_of_branches' | 'no_of_plants' | 'estimated_employees',
+    label: string,
+    placeholder: string,
+    extra: React.InputHTMLAttributes<HTMLInputElement> = {},
+  ) => (
+    <Field id={`company-${name}`} label={label} error={errors[name]?.message}>
+      <input
+        id={`company-${name}`}
+        type="number"
+        inputMode="numeric"
+        min={0}
+        {...extra}
+        {...register(name)}
+        aria-invalid={errors[name] ? true : undefined}
+        placeholder={placeholder}
+        className={inputCls(Boolean(errors[name]))}
+      />
+    </Field>
+  );
+
+  const urlField = (
+    name: 'website' | 'linkedin_url' | 'google_business_profile_url' | 'instagram_url' | 'facebook_url' | 'youtube_url' | 'google_maps_url',
+    label: string,
+    placeholder: string,
+    className = '',
+  ) => (
+    <Field id={`company-${name}`} label={label} error={errors[name]?.message} className={className}>
+      <WithIcon Icon={Link2}>
+        <input
+          id={`company-${name}`}
+          type="url"
+          inputMode="url"
+          {...register(name)}
+          aria-invalid={errors[name] ? true : undefined}
+          placeholder={placeholder}
+          className={inputCls(Boolean(errors[name]), 'pl-10')}
+        />
+      </WithIcon>
+    </Field>
+  );
+
+  const turnoverHint = compactINR(watchTurnover);
+  const busy = isEditMode && isLoadingCompany;
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-labelledby="company-form-title">
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px] animate-in fade-in duration-200"
+        onClick={() => close()}
+        aria-hidden
+      />
+
+      <form
+        onSubmit={handleSubmit(onSubmit, (invalid) => {
+          const keys = Object.keys(invalid);
+          keys.forEach((k, i) => reveal(sectionOf(k), i === 0));
+          setFormError('Please fix the fields marked in red.');
+        })}
+        noValidate
+        className="relative flex h-full w-full flex-col bg-white shadow-2xl animate-in slide-in-from-right duration-300 sm:max-w-2xl sm:rounded-l-2xl sm:border-l sm:border-slate-200"
+      >
+        {/* Header */}
+        <header className="flex items-start gap-3 border-b border-slate-200 px-4 py-4 sm:gap-4 sm:px-6 sm:py-5">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary sm:h-12 sm:w-12">
+            <Building2 className="h-5 w-5 sm:h-6 sm:w-6" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="company-form-title" className="truncate text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+              {isEditMode ? 'Edit Company' : 'Add New Company'}
+            </h2>
+            <p className="mt-0.5 truncate text-[13px] text-slate-500 sm:text-sm">
+              {isEditMode ? existingCompany?.fields?.name || 'Update the company profile' : 'Create a new prospect company'}
+            </p>
           </div>
-          <div>
-            <h2 className="text-base font-semibold text-gray-900">Basic Information</h2>
-            <p className="text-xs text-gray-500">Company name and size.</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {/* Company Name (Required) */}
-          <div className="sm:col-span-2 lg:col-span-3">
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Company Name <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              {...register('name')}
-              aria-invalid={errors.name ? true : undefined}
-              placeholder="e.g. Acme Industrial Technologies Pvt Ltd"
-              className={`w-full px-3.5 py-2 text-sm rounded-lg border bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 transition-all min-h-[44px] ${
-                errors.name
-                  ? 'border-red-300 focus:ring-red-200 focus:border-red-500'
-                  : 'border-gray-300 focus:ring-primary/20 focus:border-primary'
-              }`}
-            />
-            {errors.name && <p className="text-xs text-red-600 mt-1">{errors.name.message}</p>}
-          </div>
-
-          {/* Year Established */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Year Established</label>
-            <input
-              type="number"
-              {...register('year_established')}
-              aria-invalid={errors.year_established ? true : undefined}
-              placeholder="e.g. 2012"
-              min={1800}
-              max={new Date().getFullYear()}
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.year_established && <p className="mt-1 text-xs font-medium text-red-600">{errors.year_established.message}</p>}
-          </div>
-
-          {/* Estimated Annual Turnover (INR) */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Annual Turnover (INR)</label>
-            <input
-              type="number"
-              {...register('estimated_turnover')}
-              aria-invalid={errors.estimated_turnover ? true : undefined}
-              placeholder="e.g. 25000000"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.estimated_turnover && <p className="mt-1 text-xs font-medium text-red-600">{errors.estimated_turnover.message}</p>}
-            <p className="text-2xs text-gray-400 mt-0.5">In Indian Rupees (e.g. 2.5 Cr = 25000000)</p>
-          </div>
-
-          {/* Number of Employees */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Estimated Employees</label>
-            <input
-              type="number"
-              {...register('estimated_employees')}
-              aria-invalid={errors.estimated_employees ? true : undefined}
-              placeholder="e.g. 150"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.estimated_employees && <p className="mt-1 text-xs font-medium text-red-600">{errors.estimated_employees.message}</p>}
-          </div>
-
-          {/* Branches */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Number of Branches</label>
-            <input
-              type="number"
-              {...register('no_of_branches')}
-              aria-invalid={errors.no_of_branches ? true : undefined}
-              placeholder="e.g. 3"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.no_of_branches && <p className="mt-1 text-xs font-medium text-red-600">{errors.no_of_branches.message}</p>}
-          </div>
-
-          {/* Plants */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Number of Plants / Factories</label>
-            <input
-              type="number"
-              {...register('no_of_plants')}
-              aria-invalid={errors.no_of_plants ? true : undefined}
-              placeholder="e.g. 2"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.no_of_plants && <p className="mt-1 text-xs font-medium text-red-600">{errors.no_of_plants.message}</p>}
-          </div>
-        </div>
-      </div>
-
-      {/* Section 2: Address & Location */}
-      <div className={`rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-8 space-y-6 [&_h2]:text-xl [&_h2]:font-bold [&_h2+p]:text-sm [&_h2+p]:text-slate-500 [&_label]:mb-1.5 [&_label]:text-sm [&_label]:font-semibold [&_label]:text-slate-700 [&_input]:min-h-[48px] [&_select]:min-h-[48px] [&_input]:rounded-xl [&_select]:rounded-xl [&_textarea]:rounded-xl [&_input]:px-4 [&_select]:px-4 [&_textarea]:px-4 [&_textarea]:py-3 [&_input]:text-[15px] [&_select]:text-[15px] [&_textarea]:text-[15px] [&_.grid]:gap-5 lg:min-h-[26rem] ${section === 'location' ? '' : 'hidden'}`}>
-        <div className="flex items-center gap-2.5 pb-3 border-b border-gray-100">
-          <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600">
-            <MapPin className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold text-gray-900">Address & Location</h2>
-            <p className="text-xs text-gray-500">Registered office or manufacturing premises.</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {/* Full Address */}
-          <div className="sm:col-span-2 lg:col-span-3">
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Street Address</label>
-            <textarea
-              {...register('full_address')}
-              aria-invalid={errors.full_address ? true : undefined}
-              rows={2}
-              placeholder="Plot No, Street, Landmark, Area..."
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-            />
-            {errors.full_address && <p className="mt-1 text-xs font-medium text-red-600">{errors.full_address.message}</p>}
-          </div>
-
-          {/* City */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">City</label>
-            {cityOptions.length > 0 ? (
-              <select {...register('city', { onChange: (e) => onCityChange(e.target.value) })} aria-invalid={errors.city ? true : undefined} className={LOCATION_SELECT}>
-                <option value="">Select city</option>
-                {cityOptions.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                {...register('city')}
-                aria-invalid={errors.city ? true : undefined}
-                placeholder="e.g. Ahmedabad, Vadodara, Surat"
-                className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-              />
-            )}
-            {errors.city && <p className="mt-1 text-xs font-medium text-red-600">{errors.city.message}</p>}
-          </div>
-
-          {/* State */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">State</label>
-            {stateOptions.length > 0 ? (
-              <select {...register('state', { onChange: (e) => onStateChange(e.target.value) })} aria-invalid={errors.state ? true : undefined} className={LOCATION_SELECT}>
-                <option value="">Select state</option>
-                {stateOptions.map((st) => (
-                  <option key={st} value={st}>{st}</option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                {...register('state')}
-                aria-invalid={errors.state ? true : undefined}
-                placeholder="e.g. Gujarat"
-                className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-              />
-            )}
-            {errors.state && <p className="mt-1 text-xs font-medium text-red-600">{errors.state.message}</p>}
-          </div>
-
-          {/* Pin */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Pincode</label>
-            <input
-              type="text"
-              {...register('pin')}
-              aria-invalid={errors.pin ? true : undefined}
-              placeholder="e.g. 382445"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.pin && <p className="mt-1 text-xs font-medium text-red-600">{errors.pin.message}</p>}
-          </div>
-
-          {/* Country */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Country</label>
-            {countryOptions.length > 0 ? (
-              <select {...register('country', { onChange: (e) => onCountryChange(e.target.value) })} aria-invalid={errors.country ? true : undefined} className={LOCATION_SELECT}>
-                {countryOptions.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                {...register('country')}
-                aria-invalid={errors.country ? true : undefined}
-                defaultValue="India"
-                className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-              />
-            )}
-            {errors.country && <p className="mt-1 text-xs font-medium text-red-600">{errors.country.message}</p>}
-          </div>
-
-          {/* Google Maps URL */}
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Google Maps Link</label>
-            <input
-              type="url"
-              {...register('google_maps_url')}
-              aria-invalid={errors.google_maps_url ? true : undefined}
-              placeholder="https://maps.google.com/?q=..."
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.google_maps_url && <p className="mt-1 text-xs font-medium text-red-600">{errors.google_maps_url.message}</p>}
-          </div>
-        </div>
-
-        {/* GIDC Toggle Section */}
-        <div className="pt-4 border-t border-gray-100">
-          <div className="flex items-center justify-between p-3.5 rounded-lg border border-gray-200 bg-gray-50/50">
-            <div>
-              <p className="text-sm font-semibold text-gray-900">Located in a GIDC Industrial Zone?</p>
-              <p className="text-xs text-gray-500">
-                Gujarat Industrial Development Corporation estate details.
-              </p>
-            </div>
-            <Controller
-              name="is_gidc"
-              control={control}
-              render={({ field }) => (
-                <button
-                  type="button"
-                  onClick={() => field.onChange(!field.value)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden focus:ring-2 focus:ring-primary/20 ${
-                    field.value ? 'bg-primary' : 'bg-gray-200'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                      field.value ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              )}
-            />
-          </div>
-
-          {watchIsGidc && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 p-4 rounded-lg border border-primary/20 bg-primary/5 animate-in fade-in duration-150">
-              <div>
-                <label className="block text-xs font-semibold text-gray-800 mb-1">
-                  GIDC Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  {...register('gidc_name', { onChange: () => setValue('gidc_area_phase', '') })}
-              aria-invalid={errors.gidc_name ? true : undefined}
-                  placeholder="e.g. Vatva, Sanand, Naroda, Makarpura"
-                  list="gidc-names-list"
-                  className={`w-full px-3.5 py-2 text-sm rounded-lg border bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 transition-all min-h-[44px] ${
-                    errors.gidc_name ? 'border-red-300 focus:ring-red-200' : 'border-gray-300 focus:ring-primary/20'
-                  }`}
-                />
-                <datalist id="gidc-names-list">
-                  {masters.gidc_names?.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-                {errors.gidc_name && (
-                  <p className="text-xs text-red-600 mt-1">{errors.gidc_name.message}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-800 mb-1">
-                  GIDC Area / Phase <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  {...register('gidc_area_phase')}
-              aria-invalid={errors.gidc_area_phase ? true : undefined}
-                  placeholder="e.g. Phase IV, Zone 2, Road No 15"
-                  list="gidc-areas-list"
-                  className={`w-full px-3.5 py-2 text-sm rounded-lg border bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 transition-all min-h-[44px] ${
-                    errors.gidc_area_phase ? 'border-red-300 focus:ring-red-200' : 'border-gray-300 focus:ring-primary/20'
-                  }`}
-                />
-                <datalist id="gidc-areas-list">
-                  {areaOptions.map((area) => (
-                    <option key={area} value={area} />
-                  ))}
-                </datalist>
-                {errors.gidc_area_phase && (
-                  <p className="text-xs text-red-600 mt-1">{errors.gidc_area_phase.message}</p>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Section 3: Primary Contact Person */}
-      <div className={`rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-8 space-y-6 [&_h2]:text-xl [&_h2]:font-bold [&_h2+p]:text-sm [&_h2+p]:text-slate-500 [&_label]:mb-1.5 [&_label]:text-sm [&_label]:font-semibold [&_label]:text-slate-700 [&_input]:min-h-[48px] [&_select]:min-h-[48px] [&_input]:rounded-xl [&_select]:rounded-xl [&_textarea]:rounded-xl [&_input]:px-4 [&_select]:px-4 [&_textarea]:px-4 [&_textarea]:py-3 [&_input]:text-[15px] [&_select]:text-[15px] [&_textarea]:text-[15px] [&_.grid]:gap-5 lg:min-h-[26rem] ${section === 'contacts' ? '' : 'hidden'}`}>
-        <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-amber-50 text-amber-600">
-              <User className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-gray-900">Contacts</h2>
-              <p className="text-xs text-gray-500">The main person first, then anyone else you deal with.</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">Primary contact</span>
-          <span className="text-xs text-slate-400">Sales correspondence goes here</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Contact Name */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Contact Name</label>
-            <input
-              type="text"
-              {...register('contact_name')}
-              aria-invalid={errors.contact_name ? true : undefined}
-              placeholder="e.g. Rajesh Shah"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.contact_name && <p className="mt-1 text-xs font-medium text-red-600">{errors.contact_name.message}</p>}
-          </div>
-
-          {/* Designation */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Designation / Role</label>
-            <input
-              type="text"
-              {...register('contact_designation')}
-              aria-invalid={errors.contact_designation ? true : undefined}
-              placeholder="e.g. Managing Director, Purchase Manager"
-              list="contact-designations-list"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.contact_designation && <p className="mt-1 text-xs font-medium text-red-600">{errors.contact_designation.message}</p>}
-            <datalist id="contact-designations-list">
-              {masters.designation?.map((des) => (
-                <option key={des} value={des} />
-              ))}
-            </datalist>
-          </div>
-
-          {/* Mobile */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Mobile Number</label>
-            <input
-              type="tel"
-              {...register('contact_mobile')}
-              aria-invalid={errors.contact_mobile ? true : undefined}
-              placeholder="e.g. 9825041236"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.contact_mobile && <p className="mt-1 text-xs font-medium text-red-600">{errors.contact_mobile.message}</p>}
-            <p className="text-2xs text-gray-400 mt-0.5">10-digit Indian mobile number</p>
-          </div>
-
-          {/* Email */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Email Address</label>
-            <input
-              type="email"
-              {...register('contact_email')}
-              aria-invalid={errors.contact_email ? true : undefined}
-              placeholder="e.g. rajesh@acmeind.com"
-              className={`w-full px-3.5 py-2 text-sm rounded-lg border bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 transition-all min-h-[44px] ${
-                errors.contact_email ? 'border-red-300 focus:ring-red-200' : 'border-gray-300 focus:ring-primary/20'
-              }`}
-            />
-            {errors.contact_email && (
-              <p className="text-xs text-red-600 mt-1">{errors.contact_email.message}</p>
-            )}
-          </div>
-        </div>
-
-        <div className="border-t border-slate-100 pt-5">
-          <ExtraContactsEditor
-            value={extraContacts}
-            onChange={(next) => {
-              setExtraContacts(next);
-              setExtraErrors({});
-            }}
-            designations={masters.designation ?? []}
-            existing={otherContacts}
-            errors={extraErrors}
-          />
-        </div>
-      </div>
-
-      {/* Section 4: Business Profile */}
-      <div className={`rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-8 space-y-6 [&_h2]:text-xl [&_h2]:font-bold [&_h2+p]:text-sm [&_h2+p]:text-slate-500 [&_label]:mb-1.5 [&_label]:text-sm [&_label]:font-semibold [&_label]:text-slate-700 [&_input]:min-h-[48px] [&_select]:min-h-[48px] [&_input]:rounded-xl [&_select]:rounded-xl [&_textarea]:rounded-xl [&_input]:px-4 [&_select]:px-4 [&_textarea]:px-4 [&_textarea]:py-3 [&_input]:text-[15px] [&_select]:text-[15px] [&_textarea]:text-[15px] [&_.grid]:gap-5 lg:min-h-[26rem] ${section === 'business' ? '' : 'hidden'}`}>
-        <div className="flex items-center gap-2.5 pb-3 border-b border-gray-100">
-          <div className="p-2 rounded-lg bg-purple-50 text-purple-600">
-            <Briefcase className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold text-gray-900">Business Profile</h2>
-            <p className="text-xs text-gray-500">Industry domain, business nature, and offerings.</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Industry */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Industry Sector</label>
-            <select
-              {...register('industry')}
-              aria-invalid={errors.industry ? true : undefined}
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            >
-              <option value="">Select industry domain...</option>
-              {masters.industries?.map((ind) => (
-                <option key={ind.id} value={ind.name}>
-                  {ind.name}
-                </option>
-              ))}
-            </select>
-            {errors.industry && <p className="mt-1 text-xs font-medium text-red-600">{errors.industry.message}</p>}
-          </div>
-
-          {/* Nature of Business */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Nature of Business</label>
-            <select
-              {...register('nature_of_business')}
-              aria-invalid={errors.nature_of_business ? true : undefined}
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            >
-              <option value="">Select nature of business...</option>
-              {masters.nature_of_business?.map((nat) => (
-                <option key={nat} value={nat}>
-                  {nat}
-                </option>
-              ))}
-            </select>
-            {errors.nature_of_business && <p className="mt-1 text-xs font-medium text-red-600">{errors.nature_of_business.message}</p>}
-          </div>
-
-          {/* Products / Services */}
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Products & Services Offered</label>
-            <textarea
-              {...register('products_services')}
-              aria-invalid={errors.products_services ? true : undefined}
-              rows={2}
-              placeholder="e.g. CNC precision machined components, automotive shafts, engineering design..."
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-            />
-            {errors.products_services && <p className="mt-1 text-xs font-medium text-red-600">{errors.products_services.message}</p>}
-          </div>
-
-          {/* Existing Major Clients */}
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Customer Segment / Major Clients</label>
-            <input
-              type="text"
-              {...register('existing_major_clients')}
-              aria-invalid={errors.existing_major_clients ? true : undefined}
-              placeholder="e.g. Tata Motors, L&T, Siemens, Export to Germany"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.existing_major_clients && <p className="mt-1 text-xs font-medium text-red-600">{errors.existing_major_clients.message}</p>}
-          </div>
-        </div>
-      </div>
-
-      {/* Section 5: Online & Social Presence */}
-      <div className={`rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-8 space-y-6 [&_h2]:text-xl [&_h2]:font-bold [&_h2+p]:text-sm [&_h2+p]:text-slate-500 [&_label]:mb-1.5 [&_label]:text-sm [&_label]:font-semibold [&_label]:text-slate-700 [&_input]:min-h-[48px] [&_select]:min-h-[48px] [&_input]:rounded-xl [&_select]:rounded-xl [&_textarea]:rounded-xl [&_input]:px-4 [&_select]:px-4 [&_textarea]:px-4 [&_textarea]:py-3 [&_input]:text-[15px] [&_select]:text-[15px] [&_textarea]:text-[15px] [&_.grid]:gap-5 lg:min-h-[26rem] ${section === 'online' ? '' : 'hidden'}`}>
-        <div className="flex items-center gap-2.5 pb-3 border-b border-gray-100">
-          <div className="p-2 rounded-lg bg-sky-50 text-sky-600">
-            <Globe className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold text-gray-900">Online & Digital Presence</h2>
-            <p className="text-xs text-gray-500">Website, its quality, and social media links.</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {/* Website URL */}
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Website URL</label>
-            <input
-              type="url"
-              {...register('website')}
-              aria-invalid={errors.website ? true : undefined}
-              placeholder="https://www.example.com"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.website && <p className="mt-1 text-xs font-medium text-red-600">{errors.website.message}</p>}
-          </div>
-
-          {/* Website Quality */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Website Quality Assessment</label>
-            <select
-              {...register('website_quality')}
-              aria-invalid={errors.website_quality ? true : undefined}
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            >
-              <option value="">Select rating...</option>
-              {masters.website_quality?.map((wq) => (
-                <option key={wq} value={wq}>
-                  {wq}
-                </option>
-              ))}
-            </select>
-            {errors.website_quality && <p className="mt-1 text-xs font-medium text-red-600">{errors.website_quality.message}</p>}
-          </div>
-
-          {/* Developed By */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Website Developed By</label>
-            <input
-              type="text"
-              {...register('developed_by')}
-              aria-invalid={errors.developed_by ? true : undefined}
-              placeholder="Agency or freelancer name"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.developed_by && <p className="mt-1 text-xs font-medium text-red-600">{errors.developed_by.message}</p>}
-          </div>
-
-          {/* LinkedIn URL */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">LinkedIn Company URL</label>
-            <input
-              type="url"
-              {...register('linkedin_url')}
-              aria-invalid={errors.linkedin_url ? true : undefined}
-              placeholder="https://linkedin.com/company/..."
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.linkedin_url && <p className="mt-1 text-xs font-medium text-red-600">{errors.linkedin_url.message}</p>}
-          </div>
-
-          {/* Google Business Profile URL */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Google Business Profile URL</label>
-            <input
-              type="url"
-              {...register('google_business_profile_url')}
-              aria-invalid={errors.google_business_profile_url ? true : undefined}
-              placeholder="https://g.page/..."
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.google_business_profile_url && <p className="mt-1 text-xs font-medium text-red-600">{errors.google_business_profile_url.message}</p>}
-          </div>
-
-          {/* Instagram URL */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Instagram Profile</label>
-            <input
-              type="url"
-              {...register('instagram_url')}
-              aria-invalid={errors.instagram_url ? true : undefined}
-              placeholder="https://instagram.com/..."
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.instagram_url && <p className="mt-1 text-xs font-medium text-red-600">{errors.instagram_url.message}</p>}
-          </div>
-
-          {/* Facebook URL */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Facebook Page</label>
-            <input
-              type="url"
-              {...register('facebook_url')}
-              aria-invalid={errors.facebook_url ? true : undefined}
-              placeholder="https://facebook.com/..."
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.facebook_url && <p className="mt-1 text-xs font-medium text-red-600">{errors.facebook_url.message}</p>}
-          </div>
-
-          {/* YouTube URL */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">YouTube Channel</label>
-            <input
-              type="url"
-              {...register('youtube_url')}
-              aria-invalid={errors.youtube_url ? true : undefined}
-              placeholder="https://youtube.com/@..."
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all min-h-[44px]"
-            />
-            {errors.youtube_url && <p className="mt-1 text-xs font-medium text-red-600">{errors.youtube_url.message}</p>}
-          </div>
-        </div>
-      </div>
-
-        </div>
-      </div>
-
-      {/* Sticky Bottom Bar for Mobile & Desktop */}
-      <div className="fixed bottom-0 left-0 right-0 z-20 bg-white/95 backdrop-blur-md border-t border-gray-200 px-4 py-3 sm:px-6 shadow-lg flex items-center justify-between">
-        <Link
-          to={isEditMode && companyId ? `/sales/companies/${companyId}` : '/sales/companies'}
-          className="px-4 py-2.5 text-sm font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors min-h-[44px] flex items-center"
-        >
-          Cancel
-        </Link>
-
-        <div className="flex items-center gap-2 sm:gap-3">
-          {sectionIndex > 0 && (
-            <button type="button" onClick={() => setSection(SECTIONS[sectionIndex - 1].id)} className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:px-4">
-              <ChevronLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Back</span>
-            </button>
-          )}
-          {sectionIndex < SECTIONS.length - 1 && (
-            <button type="button" onClick={() => setSection(SECTIONS[sectionIndex + 1].id)} className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary hover:bg-primary/10 sm:px-4">
-              Next<span className="hidden sm:inline">: {SECTIONS[sectionIndex + 1].label}</span>
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          )}
           <button
-            type="submit"
-            disabled={isSubmitting}
-            className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 shadow-md transition-all disabled:opacity-50 min-h-[44px]"
+            type="button"
+            onClick={() => close()}
+            aria-label="Close"
+            className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-hidden focus:ring-4 focus:ring-primary/15"
           >
-            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            <span>{isEditMode ? 'Update Company' : 'Save Company'}</span>
+            <X className="h-5 w-5" />
           </button>
+        </header>
+
+        {/* Body */}
+        <div id="company-form-body" className="flex-1 overflow-y-auto overscroll-contain bg-slate-50/70">
+          {busy ? (
+            <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-2">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              <p className="text-sm text-slate-500">Loading company details…</p>
+            </div>
+          ) : (
+            <div className="space-y-4 p-4 sm:p-6">
+              {formError && (
+                <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 animate-in fade-in duration-200">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                  <div className="min-w-0">
+                    <p className="font-semibold">{savedCompanyId ? 'Company saved, contacts need attention' : 'Unable to save company'}</p>
+                    <p className="mt-0.5 whitespace-pre-line text-xs text-red-700">{formError}</p>
+                    {savedCompanyId && (
+                      <Link to={`/sales/companies/${savedCompanyId}`} replace className="mt-2 inline-block text-xs font-semibold text-red-800 underline">
+                        Open the company
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {duplicateMatches.length > 0 && (
+                <DuplicateWarningCard matches={duplicateMatches} onConfirmAnyway={handleConfirmAnyway} isSubmitting={isSubmitting} />
+              )}
+
+              {/* 1. Basic information */}
+              <Section {...sectionProps('basic')} title="Basic Information" description="Company name, where it is, and who to talk to" Icon={Building2} tone="primary">
+                <Field id="company-name" label="Company Name" required error={errors.name?.message}>
+                  <input
+                    id="company-name"
+                    type="text"
+                    autoFocus={!isEditMode}
+                    autoComplete="organization"
+                    {...register('name')}
+                    aria-invalid={errors.name ? true : undefined}
+                    placeholder="e.g. Acme Industrial Technologies Pvt Ltd"
+                    className={inputCls(Boolean(errors.name))}
+                  />
+                </Field>
+
+                <SubHeading Icon={MapPin} title="Primary Location" note="Pick a city and the state fills in" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <Field id="company-city" label="City" error={errors.city?.message}>
+                    {locationInput('city', cityOptions, onCityChange, 'e.g. Ahmedabad', 'Select city')}
+                  </Field>
+                  <Field id="company-state" label="State" error={errors.state?.message}>
+                    {locationInput('state', stateOptions, onStateChange, 'e.g. Gujarat', 'Select state')}
+                  </Field>
+                  <Field id="company-country" label="Country" error={errors.country?.message}>
+                    {locationInput('country', countryOptions, onCountryChange, 'India')}
+                  </Field>
+                </div>
+
+                <SubHeading Icon={UserRound} title="Primary Contact" note="Sales correspondence goes here" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field id="company-contact_name" label="Contact Name" error={errors.contact_name?.message}>
+                    <input
+                      id="company-contact_name"
+                      type="text"
+                      autoComplete="name"
+                      {...register('contact_name')}
+                      aria-invalid={errors.contact_name ? true : undefined}
+                      placeholder="e.g. Rajesh Shah"
+                      className={inputCls(Boolean(errors.contact_name))}
+                    />
+                  </Field>
+                  <Field id="company-contact_designation" label="Designation" error={errors.contact_designation?.message}>
+                    <Controller
+                      name="contact_designation"
+                      control={control}
+                      render={({ field }) => (
+                        <SuggestInput
+                          id="company-contact_designation"
+                          ref={field.ref}
+                          name={field.name}
+                          value={field.value}
+                          onChange={field.onChange}
+                          onBlur={field.onBlur}
+                          options={masters.designation ?? []}
+                          aria-invalid={errors.contact_designation ? true : undefined}
+                          placeholder="e.g. Managing Director"
+                          inputClassName={inputCls(Boolean(errors.contact_designation))}
+                        />
+                      )}
+                    />
+                  </Field>
+                  <Field id="company-contact_mobile" label="Mobile Number" error={errors.contact_mobile?.message} hint="10-digit Indian mobile number">
+                    <WithIcon Icon={Phone}>
+                      <input
+                        id="company-contact_mobile"
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel"
+                        {...register('contact_mobile')}
+                        aria-invalid={errors.contact_mobile ? true : undefined}
+                        placeholder="e.g. 9825041236"
+                        className={inputCls(Boolean(errors.contact_mobile), 'pl-10')}
+                      />
+                    </WithIcon>
+                  </Field>
+                  <Field id="company-contact_email" label="Email Address" error={errors.contact_email?.message}>
+                    <WithIcon Icon={Mail}>
+                      <input
+                        id="company-contact_email"
+                        type="email"
+                        inputMode="email"
+                        autoComplete="email"
+                        {...register('contact_email')}
+                        aria-invalid={errors.contact_email ? true : undefined}
+                        placeholder="e.g. rajesh@acmeind.com"
+                        className={inputCls(Boolean(errors.contact_email), 'pl-10')}
+                      />
+                    </WithIcon>
+                  </Field>
+                </div>
+              </Section>
+
+              {/* 2. Business profile */}
+              <Section {...sectionProps('business')} title="Business Profile" description="Size, scale and what the company does" Icon={Briefcase} tone="violet" optional>
+                <SubHeading Icon={Factory} title="Size & Scale" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {numberField('year_established', 'Year Established', 'e.g. 2012', { min: 1800, max: new Date().getFullYear() })}
+                  {numberField('no_of_branches', 'Number of Branches', 'e.g. 3')}
+                  {numberField('no_of_plants', 'Number of Plants / Factories', 'e.g. 2')}
+                  {numberField('estimated_employees', 'Estimated Employees', 'e.g. 150')}
+                  <Field
+                    id="company-estimated_turnover"
+                    label="Annual Turnover (INR)"
+                    error={errors.estimated_turnover?.message}
+                    hint={turnoverHint ? <span className="font-medium text-emerald-600">{turnoverHint}</span> : 'In rupees, e.g. 2.5 Cr = 25000000'}
+                    className="sm:col-span-2"
+                  >
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400">₹</span>
+                      <input
+                        id="company-estimated_turnover"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        {...register('estimated_turnover')}
+                        aria-invalid={errors.estimated_turnover ? true : undefined}
+                        placeholder="e.g. 25000000"
+                        className={inputCls(Boolean(errors.estimated_turnover), 'pl-8')}
+                      />
+                    </div>
+                  </Field>
+                </div>
+
+                <SubHeading Icon={Briefcase} title="Industry & Offerings" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field id="company-industry" label="Industry Sector" error={errors.industry?.message}>
+                    {selectField('industry', (masters.industries ?? []).map((ind) => ind.name), 'Select industry…', 'Search industry…')}
+                  </Field>
+                  <Field id="company-nature_of_business" label="Nature of Business" error={errors.nature_of_business?.message}>
+                    {selectField('nature_of_business', masters.nature_of_business ?? [], 'Select nature of business…', 'Search…')}
+                  </Field>
+                  <Field id="company-products_services" label="Products & Services Offered" error={errors.products_services?.message} className="sm:col-span-2">
+                    <textarea
+                      id="company-products_services"
+                      rows={2}
+                      {...register('products_services')}
+                      aria-invalid={errors.products_services ? true : undefined}
+                      placeholder="e.g. CNC precision machined components, automotive shafts…"
+                      className={textareaCls(Boolean(errors.products_services))}
+                    />
+                  </Field>
+                  <Field id="company-existing_major_clients" label="Customer Segment / Major Clients" error={errors.existing_major_clients?.message} className="sm:col-span-2">
+                    <input
+                      id="company-existing_major_clients"
+                      type="text"
+                      {...register('existing_major_clients')}
+                      aria-invalid={errors.existing_major_clients ? true : undefined}
+                      placeholder="e.g. Tata Motors, L&T, Siemens, Export to Germany"
+                      className={inputCls(Boolean(errors.existing_major_clients))}
+                    />
+                  </Field>
+                </div>
+              </Section>
+
+              {/* 3. Address */}
+              <Section {...sectionProps('location')} title="Location & Address" description="Full address, map link and GIDC estate" Icon={MapPin} tone="emerald" optional>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field id="company-full_address" label="Street Address" error={errors.full_address?.message} className="sm:col-span-2">
+                    <textarea
+                      id="company-full_address"
+                      rows={2}
+                      autoComplete="street-address"
+                      {...register('full_address')}
+                      aria-invalid={errors.full_address ? true : undefined}
+                      placeholder="Plot no, street, landmark, area…"
+                      className={textareaCls(Boolean(errors.full_address))}
+                    />
+                  </Field>
+                  <Field id="company-pin" label="Pincode" error={errors.pin?.message}>
+                    <input
+                      id="company-pin"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="postal-code"
+                      maxLength={6}
+                      {...register('pin')}
+                      aria-invalid={errors.pin ? true : undefined}
+                      placeholder="e.g. 382445"
+                      className={inputCls(Boolean(errors.pin))}
+                    />
+                  </Field>
+                  {urlField('google_maps_url', 'Google Maps Link', 'https://maps.google.com/?q=…')}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p id="gidc-label" className="text-sm font-semibold text-slate-900">Located in a GIDC industrial estate?</p>
+                      <p className="text-xs text-slate-500">Gujarat Industrial Development Corporation</p>
+                    </div>
+                    <Controller
+                      name="is_gidc"
+                      control={control}
+                      render={({ field }) => (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={Boolean(field.value)}
+                          aria-labelledby="gidc-label"
+                          onClick={() => field.onChange(!field.value)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-hidden focus:ring-4 focus:ring-primary/15 ${
+                            field.value ? 'bg-primary' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition duration-200 ${
+                              field.value ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      )}
+                    />
+                  </div>
+
+                  {watchIsGidc && (
+                    <div className="mt-4 grid grid-cols-1 gap-4 border-t border-slate-200 pt-4 animate-in fade-in duration-150 sm:grid-cols-2">
+                      <Field id="company-gidc_name" label="GIDC Name" required error={errors.gidc_name?.message}>
+                        <Controller
+                          name="gidc_name"
+                          control={control}
+                          render={({ field }) => (
+                            <SuggestInput
+                              id="company-gidc_name"
+                              ref={field.ref}
+                              name={field.name}
+                              value={field.value}
+                              onChange={(v) => {
+                                if (v !== field.value) setValue('gidc_area_phase', '');
+                                field.onChange(v);
+                              }}
+                              onBlur={field.onBlur}
+                              options={masters.gidc_names ?? []}
+                              aria-invalid={errors.gidc_name ? true : undefined}
+                              placeholder="e.g. Vatva, Sanand, Naroda"
+                              inputClassName={inputCls(Boolean(errors.gidc_name))}
+                            />
+                          )}
+                        />
+                      </Field>
+                      <Field id="company-gidc_area_phase" label="GIDC Area / Phase" required error={errors.gidc_area_phase?.message}>
+                        <Controller
+                          name="gidc_area_phase"
+                          control={control}
+                          render={({ field }) => (
+                            <SuggestInput
+                              id="company-gidc_area_phase"
+                              ref={field.ref}
+                              name={field.name}
+                              value={field.value}
+                              onChange={field.onChange}
+                              onBlur={field.onBlur}
+                              options={areaOptions}
+                              aria-invalid={errors.gidc_area_phase ? true : undefined}
+                              placeholder="e.g. Phase IV, Zone 2"
+                              inputClassName={inputCls(Boolean(errors.gidc_area_phase))}
+                            />
+                          )}
+                        />
+                      </Field>
+                    </div>
+                  )}
+                </div>
+              </Section>
+
+              {/* 4. Other contacts */}
+              <Section {...sectionProps('contacts')} title="Other Contacts" description="Anyone else at the company you deal with" Icon={Users} tone="amber" optional>
+                <ExtraContactsEditor
+                  value={extraContacts}
+                  onChange={(next) => {
+                    setExtraContacts(next);
+                    setExtraErrors({});
+                  }}
+                  designations={masters.designation ?? []}
+                  existing={otherContacts}
+                  errors={extraErrors}
+                />
+              </Section>
+
+              {/* 5. Online */}
+              <Section {...sectionProps('online')} title="Online & Digital Presence" description="Website, its quality and social links" Icon={Globe} tone="sky" optional>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {urlField('website', 'Website URL', 'https://www.example.com', 'sm:col-span-2')}
+                  <Field id="company-website_quality" label="Website Quality" error={errors.website_quality?.message}>
+                    {selectField('website_quality', masters.website_quality ?? [], 'Select rating…', 'Search…')}
+                  </Field>
+                  <Field id="company-developed_by" label="Website Developed By" error={errors.developed_by?.message}>
+                    <input
+                      id="company-developed_by"
+                      type="text"
+                      {...register('developed_by')}
+                      aria-invalid={errors.developed_by ? true : undefined}
+                      placeholder="Agency or freelancer name"
+                      className={inputCls(Boolean(errors.developed_by))}
+                    />
+                  </Field>
+                  {urlField('linkedin_url', 'LinkedIn', 'https://linkedin.com/company/…')}
+                  {urlField('google_business_profile_url', 'Google Business Profile', 'https://g.page/…')}
+                  {urlField('instagram_url', 'Instagram', 'https://instagram.com/…')}
+                  {urlField('facebook_url', 'Facebook', 'https://facebook.com/…')}
+                  {urlField('youtube_url', 'YouTube', 'https://youtube.com/@…', 'sm:col-span-2')}
+                </div>
+              </Section>
+            </div>
+          )}
         </div>
-      </div>
-    </form>
+
+        {/* Footer */}
+        <footer className="flex items-center gap-3 border-t border-slate-200 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
+          <p className="hidden flex-1 text-xs text-slate-500 md:block">
+            Only <span className="font-semibold text-slate-700">Company Name</span> is required. Press <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-sans">Esc</kbd> to close.
+          </p>
+          <div className="flex flex-1 items-center gap-3 md:flex-none">
+            <button
+              type="button"
+              onClick={() => close()}
+              className="h-11 flex-1 rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-hidden focus:ring-4 focus:ring-primary/15 md:flex-none"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || busy}
+              className="inline-flex h-11 flex-[2] items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/90 focus:outline-hidden focus:ring-4 focus:ring-primary/25 disabled:opacity-60 md:flex-none"
+            >
+              {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {isEditMode ? 'Update Company' : 'Save Company'}
+            </button>
+          </div>
+        </footer>
+      </form>
+    </div>
   );
 };

@@ -88,7 +88,8 @@ export const CompaniesListPage: React.FC<CompaniesListPageProps> = ({
   // Back from a company returns to this exact page (see CompanyDetailPage)
   const location = useLocation();
   useEffect(() => {
-    if (location.pathname.startsWith('/sales/companies')) rememberCompaniesListUrl(location.pathname + location.search);
+    // Exact match: the list also shows behind the Add Company drawer (/sales/companies/new)
+    if (location.pathname === '/sales/companies') rememberCompaniesListUrl(location.pathname + location.search);
   }, [location.pathname, location.search]);
 
   // Search and debounce

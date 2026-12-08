@@ -781,6 +781,8 @@ export const App: React.FC = () => {
                 element={
                   <SalesRoute>
                     <AppLayout fluid>
+                      {/* The form is a drawer over the list */}
+                      <SalesCompaniesListPage key="companies" />
                       <SalesCompanyFormPage />
                     </AppLayout>
                   </SalesRoute>
@@ -801,6 +803,8 @@ export const App: React.FC = () => {
                 element={
                   <SalesRoute>
                     <AppLayout fluid>
+                      {/* The form is a drawer over the company page */}
+                      <SalesCompanyDetailPage />
                       <SalesCompanyFormPage />
                     </AppLayout>
                   </SalesRoute>
