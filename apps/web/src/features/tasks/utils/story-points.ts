@@ -111,3 +111,23 @@ export function computeStoryPointsSummary(
     total: (todoTenths + inProgressTenths + doneTenths) / 10,
   };
 }
+
+/**
+ * Who may set the story point estimate (mirrors the API policy, Jira-style: the team on the issue estimates it):
+ * Admin, the project's PM, assignees, the lead and the QA assignee. Approved tasks are locked.
+ */
+export function canEditStoryPointsRole(opts: {
+  isAdmin?: boolean;
+  isProjectManager?: boolean;
+  currentEmpId?: number | null;
+  assigneeIds?: number[];
+  leadEmployeeId?: number | null;
+  qaAssigneeId?: number | null;
+  stage?: string | null;
+}): boolean {
+  if (opts.stage === 'completed') return false;
+  if (opts.isAdmin || opts.isProjectManager) return true;
+  const me = opts.currentEmpId;
+  if (me == null) return false;
+  return Boolean(opts.leadEmployeeId === me || opts.qaAssigneeId === me || opts.assigneeIds?.includes(me));
+}

@@ -55,6 +55,8 @@ import {
 import { AttachTaskLabelDto, TaskLabelDto } from '../dto/task-label.dto';
 import { AddTaskWatcherDto, TaskWatcherListResponseDto } from '../dto/task-watcher.dto';
 import { CreateTaskLinkDto, SearchTasksQueryDto, TaskLinkTypeDto } from '../dto/task-link.dto';
+import { UpdateTaskStoryPointsDto } from '../dto/task-story-points.dto';
+import { UpdateTaskStoryPointsUseCase } from '../../application/use-cases/update-task-story-points.use-case';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -86,6 +88,7 @@ export class TaskCollaborationController {
     private readonly listTaskLinksUseCase?: ListTaskLinksUseCase,
     private readonly createTaskLinkUseCase?: CreateTaskLinkUseCase,
     private readonly removeTaskLinkUseCase?: RemoveTaskLinkUseCase,
+    private readonly updateTaskStoryPointsUseCase?: UpdateTaskStoryPointsUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -360,6 +363,34 @@ export class TaskCollaborationController {
       });
       this.emitWatcherEvent(taskId, res.project_id, res.viewer_emp_ids);
       return { watchers: res.watchers, is_watching: res.is_watching, can_manage: res.can_manage };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Patch(':id/story-points')
+  @ApiOperation({
+    summary: 'Set or clear the story point estimate (Admin, project PM, assignees, lead or QA of the task)',
+  })
+  @ApiResponse({ status: 200, description: 'The updated task' })
+  async updateStoryPoints(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: UpdateTaskStoryPointsDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const task = await this.updateTaskStoryPointsUseCase!.execute({
+        taskId,
+        storyPoints: dto.story_points,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      // Same events as editing a task from Task Management, so open boards and sprint totals refresh
+      this.eventsService.emitToBoard('task:updated', task);
+      if (task.project_id) this.eventsService.emitToProject(task.project_id, 'task:updated', task);
+      return task;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

@@ -56,6 +56,7 @@ import { mergeTaskActivity } from '@/features/tasks/utils/task-activity';
 import { formatBlockerWarning } from '@/features/tasks/utils/task-links';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
 import { StoryPointsField } from '@/features/tasks/components/StoryPointsField';
+import { canEditStoryPointsRole } from '@/features/tasks/utils/story-points';
 import { TaskLinksSection } from '@/features/tasks/components/TaskLinksSection';
 import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
@@ -1114,7 +1115,15 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                 <StoryPointsField
                   taskId={task.task_id}
                   value={(task as TaskDetailDto & { story_points?: number | null }).story_points}
-                  canEdit={(isAdmin || canApprove || canManage) && stage !== 'completed'}
+                  canEdit={canEditStoryPointsRole({
+                    isAdmin,
+                    isProjectManager: Boolean(canApprove || canManage),
+                    currentEmpId,
+                    assigneeIds: task.assignees?.map((a) => a.employee_id),
+                    leadEmployeeId: task.lead_employee_id,
+                    qaAssigneeId: qa.qa_assignee_id,
+                    stage,
+                  })}
                   onUpdated={() => {
                     if (onStoryPointsUpdated) onStoryPointsUpdated();
                     else onLabelsUpdated?.();

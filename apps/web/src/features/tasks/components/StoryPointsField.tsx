@@ -18,7 +18,7 @@ export interface StoryPointsFieldProps {
 
 /**
  * Jira-style inline Story Points editor:
- * - Admin & project PM: click to edit, number input + quick chips 1 2 3 5 8 13 21,
+ * - Admin, project PM, assignees, lead and QA: click to edit, number input + quick chips 1 2 3 5 8 13 21,
  *   Enter/blur saves optimistically, Esc cancels.
  * - Everyone else: read-only display.
  */
@@ -71,7 +71,8 @@ export const StoryPointsField: React.FC<StoryPointsFieldProps> = ({
     setDraft(formatStoryPoints(parsed.value));
     setSaving(true);
     try {
-      await customFetch(`/api/v1/admin/tasks/${taskId}`, {
+      // Team endpoint: assignees, lead and QA may estimate too (Jira-style), not only Admin/PM
+      await customFetch(`/api/v1/tasks/${taskId}/story-points`, {
         method: 'PATCH',
         body: JSON.stringify({ story_points: parsed.value }),
         headers: { 'Content-Type': 'application/json' },

@@ -29,6 +29,7 @@ import type { TaskStage, TaskPriority } from '../types';
 import { Avatar } from '@/shared/ui/Avatar';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsField } from './StoryPointsField';
+import { canEditStoryPointsRole } from '../utils/story-points';
 import { TaskHistoryTimeline } from './TaskHistoryTimeline';
 import { TaskLinksSection } from './TaskLinksSection';
 import { TaskWatchersPopover } from './TaskWatchersPopover';
@@ -462,13 +463,17 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               <StoryPointsField
                 taskId={task.task_id}
                 value={(task as TaskDetailDto & { story_points?: number | null }).story_points}
-                canEdit={
-                  (isAdmin ||
+                canEdit={canEditStoryPointsRole({
+                  isAdmin,
+                  isProjectManager:
                     Boolean(canApprove) ||
-                    (task as { project_manager_id?: number | null }).project_manager_id ===
-                      user?.emp_id) &&
-                  stage !== 'completed'
-                }
+                    (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                  currentEmpId: user?.emp_id,
+                  assigneeIds: task.assignees?.map((a) => a.employee_id),
+                  leadEmployeeId: task.lead_employee_id,
+                  qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
+                  stage,
+                })}
               />
             </div>
 

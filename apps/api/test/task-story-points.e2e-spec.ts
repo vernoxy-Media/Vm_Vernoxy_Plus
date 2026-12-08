@@ -500,4 +500,66 @@ describe('Story Points API (e2e)', () => {
       points_total: 9,
     });
   });
+
+  it('lets the team on the issue estimate via PATCH /tasks/:id/story-points (Jira-style)', async () => {
+    // A fresh backlog task, so the sprint totals above stay untouched
+    const created = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set('Authorization', `Bearer ${pmToken}`)
+      .send({
+        title: 'Team estimate task',
+        priority: 'medium',
+        allocated_minutes: 60,
+        assignee_ids: [memberEmpId],
+        task_type_id: taskTypeId,
+      })
+      .expect(201);
+    const taskId: number = created.body.task_id;
+
+    // The assignee (a plain project member, not PM) can now estimate their own task
+    const byAssignee = await request(app.getHttpServer())
+      .patch(`/api/v1/tasks/${taskId}/story-points`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ story_points: 8 })
+      .expect(200);
+    expect(byAssignee.body.story_points).toBe(8);
+
+    // ...and clear it again
+    const cleared = await request(app.getHttpServer())
+      .patch(`/api/v1/tasks/${taskId}/story-points`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ story_points: null })
+      .expect(200);
+    expect(cleared.body.story_points).toBeNull();
+
+    // Someone who is not on the task (PM of another project) cannot
+    await request(app.getHttpServer())
+      .patch(`/api/v1/tasks/${taskId}/story-points`)
+      .set('Authorization', `Bearer ${otherPmToken}`)
+      .send({ story_points: 3 })
+      .expect(403);
+
+    // Validation still applies
+    for (const invalid of [-1, 1000, 1.25, 'abc']) {
+      await request(app.getHttpServer())
+        .patch(`/api/v1/tasks/${taskId}/story-points`)
+        .set('Authorization', `Bearer ${memberToken}`)
+        .send({ story_points: invalid })
+        .expect(400);
+    }
+
+    // History records the member's changes; the task-edit endpoint is still PM/Admin only
+    const history = await prisma.activity_logs.findMany({
+      where: { entity_type: 'TASK', entity_id: taskId },
+      orderBy: { performed_at: 'asc' },
+    });
+    const notes = history.map((h) => h.summary);
+    expect(notes).toEqual(expect.arrayContaining(['Story points: None → 8', 'Story points: 8 → None']));
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/admin/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ story_points: 5 })
+      .expect(403);
+  });
 });

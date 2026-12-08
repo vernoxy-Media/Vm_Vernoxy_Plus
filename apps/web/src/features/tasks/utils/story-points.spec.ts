@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   STORY_POINT_SUGGESTIONS,
+  canEditStoryPointsRole,
   computeStoryPointsSummary,
   formatStoryPoints,
   parseStoryPointsInput,
@@ -54,5 +55,21 @@ describe('story-points utility', () => {
       done: 13,
       total: 32.3,
     });
+  });
+});
+
+describe('canEditStoryPointsRole', () => {
+  const base = { currentEmpId: 7, assigneeIds: [3], leadEmployeeId: 4, qaAssigneeId: 5, stage: 'in_progress' };
+  it('lets the team on the issue estimate it, like Jira', () => {
+    assert.equal(canEditStoryPointsRole({ ...base, isAdmin: true }), true);
+    assert.equal(canEditStoryPointsRole({ ...base, isProjectManager: true }), true);
+    assert.equal(canEditStoryPointsRole({ ...base, currentEmpId: 3 }), true);
+    assert.equal(canEditStoryPointsRole({ ...base, currentEmpId: 4 }), true);
+    assert.equal(canEditStoryPointsRole({ ...base, currentEmpId: 5 }), true);
+  });
+  it('denies everyone else, and locks approved tasks', () => {
+    assert.equal(canEditStoryPointsRole(base), false);
+    assert.equal(canEditStoryPointsRole({ ...base, currentEmpId: null }), false);
+    assert.equal(canEditStoryPointsRole({ ...base, isAdmin: true, stage: 'completed' }), false);
   });
 });
