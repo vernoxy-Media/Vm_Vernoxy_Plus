@@ -13,7 +13,6 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import type { Request } from 'express';
 import { JwtAuthGuard } from '../../../auth/public-api';
 import { CreateTaskUseCase } from '../../application/use-cases/create-task.use-case';
 import { GetAdminBoardUseCase } from '../../application/use-cases/get-admin-board.use-case';
@@ -27,7 +26,7 @@ import { TrackWorkSessionUseCase } from '../../application/use-cases/track-work-
 import { UpdateTaskUseCase } from '../../application/use-cases/update-task.use-case';
 import {
   AssignableEmployeeDto,
-  CreateTaskDto,
+  CreateManagedTaskDto,
   MoveTaskStageDto,
   PendingReviewCountDto,
   TaskBoardQueryDto,
@@ -37,13 +36,15 @@ import {
   TrackWorkSessionDto,
   UpdateTaskDto,
 } from '../dto/task.dto';
-import { TaskAdminGuard } from '../guards/task-admin.guard';
+import { TaskManagementGuard, type TaskManagementRequest } from '../guards/task-management.guard';
+import { ManagerScopeService } from '../../application/services/manager-scope.service';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 import { EventsService } from '../../../websockets/public-api';
 
+/** Task Management. An Admin sees every task; a Project Manager only the tasks of projects they manage. */
 @ApiTags('Admin Tasks')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, TaskAdminGuard)
+@UseGuards(JwtAuthGuard, TaskManagementGuard)
 @Controller('admin/tasks')
 export class TasksController {
   constructor(
@@ -58,14 +59,15 @@ export class TasksController {
     private readonly updateTaskUseCase: UpdateTaskUseCase,
     private readonly moveTaskStageUseCase: MoveTaskStageUseCase,
     private readonly trackWorkSessionUseCase: TrackWorkSessionUseCase,
+    private readonly managerScope: ManagerScopeService,
   ) {}
 
   @Get('board')
   @ApiOperation({ summary: 'Get admin task kanban board' })
   @ApiResponse({ status: 200, type: TaskBoardResultDto })
-  async getBoard(@Query() query: TaskBoardQueryDto): Promise<TaskBoardResultDto> {
+  async getBoard(@Req() req: TaskManagementRequest, @Query() query: TaskBoardQueryDto): Promise<TaskBoardResultDto> {
     try {
-      return await this.getAdminBoardUseCase.execute(query);
+      return await this.getAdminBoardUseCase.execute({ ...query, project_manager_id: req.taskManagerId });
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }
@@ -74,9 +76,9 @@ export class TasksController {
   @Get('summary')
   @ApiOperation({ summary: 'Get admin task summary metrics' })
   @ApiResponse({ status: 200, type: TaskSummaryDto })
-  async getSummary(): Promise<TaskSummaryDto> {
+  async getSummary(@Req() req: TaskManagementRequest): Promise<TaskSummaryDto> {
     try {
-      return await this.getAdminSummaryUseCase.execute();
+      return await this.getAdminSummaryUseCase.execute(req.taskManagerId);
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }
@@ -85,9 +87,9 @@ export class TasksController {
   @Get('requests/count')
   @ApiOperation({ summary: 'Get count of tasks waiting in review' })
   @ApiResponse({ status: 200, type: PendingReviewCountDto })
-  async getRequestsCount(): Promise<PendingReviewCountDto> {
+  async getRequestsCount(@Req() req: TaskManagementRequest): Promise<PendingReviewCountDto> {
     try {
-      const count = await this.getPendingRequestsCountUseCase.execute();
+      const count = await this.getPendingRequestsCountUseCase.execute(req.taskManagerId);
       return { pending_count: count };
     } catch (err) {
       throw mapTaskErrorToHttp(err);
@@ -97,9 +99,13 @@ export class TasksController {
   @Get('assignable-employees')
   @ApiOperation({ summary: 'Get list of active employees assignable to tasks' })
   @ApiResponse({ status: 200, type: [AssignableEmployeeDto] })
-  async getAssignableEmployees(): Promise<AssignableEmployeeDto[]> {
+  async getAssignableEmployees(@Req() req: TaskManagementRequest): Promise<AssignableEmployeeDto[]> {
     try {
-      return await this.getAssignableEmployeesUseCase.execute();
+      const employees = await this.getAssignableEmployeesUseCase.execute();
+      if (!req.taskManagerId) return employees;
+      const projects = await this.managerScope.listManagedProjects(req.taskManagerId);
+      const team = new Set(projects.flatMap((p) => p.member_ids));
+      return employees.filter((e) => team.has(e.emp_id));
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }
@@ -109,13 +115,15 @@ export class TasksController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new task with assignees' })
   @ApiResponse({ status: 201, type: TaskDetailDto })
-  async createTask(@Req() req: Request, @Body() dto: CreateTaskDto): Promise<any> {
+  async createTask(@Req() req: TaskManagementRequest, @Body() dto: CreateManagedTaskDto): Promise<any> {
     try {
       const empId = req.user!.emp_id;
-      // Tasks created in My Tasks are Personal Tasks (BFD 2); Project Tasks come from Project Management.
+      // An Admin's task created here is a Personal Task (BFD 2). A Project Manager's is a Project Task of their project.
+      const projectId = req.taskManagerId ? await this.managerScope.assertCreate(req.taskManagerId, dto) : null;
       const res = await this.createTaskUseCase.execute({
         ...dto,
-        source: 'personal',
+        source: projectId ? 'project' : 'personal',
+        project_id: projectId,
         assignee_ids: dto.assignee_ids || [],
         creator_emp_id: empId,
       });
@@ -136,10 +144,11 @@ export class TasksController {
   @ApiOperation({ summary: 'Get task details by ID with history' })
   @ApiResponse({ status: 200, type: TaskDetailDto })
   async getTaskDetail(
-    @Req() req: Request,
+    @Req() req: TaskManagementRequest,
     @Param('id', ParseIntPipe) id: number,
   ): Promise<TaskDetailDto> {
     try {
+      await this.managerScope.assertTask(req.taskManagerId!, id);
       const empId = req.user!.emp_id;
       const res = await this.getTaskDetailUseCase.execute(id, empId, true);
       return { ...res.task, history: res.history } as any;
@@ -151,8 +160,9 @@ export class TasksController {
   @Get(':id/subtasks')
   @ApiOperation({ summary: 'Get sub tasks for a parent task' })
   @ApiResponse({ status: 200, type: [TaskDetailDto] })
-  async getSubTasks(@Param('id', ParseIntPipe) id: number): Promise<any> {
+  async getSubTasks(@Req() req: TaskManagementRequest, @Param('id', ParseIntPipe) id: number): Promise<any> {
     try {
+      await this.managerScope.assertTask(req.taskManagerId!, id);
       return await this.getSubTasksUseCase.execute(id);
     } catch (err) {
       throw mapTaskErrorToHttp(err);
@@ -163,11 +173,12 @@ export class TasksController {
   @ApiOperation({ summary: 'Update task details or assignees' })
   @ApiResponse({ status: 200, type: TaskDetailDto })
   async updateTask(
-    @Req() req: Request,
+    @Req() req: TaskManagementRequest,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateTaskDto,
   ): Promise<any> {
     try {
+      await this.managerScope.assertUpdate(req.taskManagerId!, id, dto);
       const empId = req.user!.emp_id;
       const res = await this.updateTaskUseCase.execute({
         taskId: id,
@@ -192,18 +203,19 @@ export class TasksController {
   @ApiOperation({ summary: 'Move task stage (admin)' })
   @ApiResponse({ status: 200, type: TaskDetailDto })
   async moveStage(
-    @Req() req: Request,
+    @Req() req: TaskManagementRequest,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: MoveTaskStageDto,
   ): Promise<any> {
     try {
+      await this.managerScope.assertTask(req.taskManagerId!, id);
       const user = req.user!;
       const res = await this.moveTaskStageUseCase.execute({
         taskId: id,
         targetStage: dto.target_stage,
         actorEmpId: user.emp_id,
         actorName: (user as any).name || 'Admin',
-        isAdmin: true,
+        isAdmin: !req.taskManagerId,
         note: dto.note,
         hold_reason: dto.hold_reason,
       });
@@ -222,18 +234,19 @@ export class TasksController {
   @ApiOperation({ summary: 'Track work session (start, pause, finish)' })
   @ApiResponse({ status: 200, type: TaskDetailDto })
   async trackWorkSession(
-    @Req() req: Request,
+    @Req() req: TaskManagementRequest,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: TrackWorkSessionDto,
   ): Promise<any> {
     try {
+      await this.managerScope.assertTask(req.taskManagerId!, id);
       const user = req.user!;
       const res = await this.trackWorkSessionUseCase.execute({
         taskId: id,
         action: dto.action,
         actorEmpId: user.emp_id,
         actorName: (user as any).name || 'Admin',
-        isAdmin: true,
+        isAdmin: !req.taskManagerId,
         note: dto.note,
       });
       this.eventsService.emitToBoard('task:stage_changed', res);

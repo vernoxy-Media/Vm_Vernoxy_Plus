@@ -6,7 +6,7 @@ import {
 export class GetAdminSummaryUseCase {
   constructor(private readonly taskRepo: TaskRepositoryPort) {}
 
-  async execute(): Promise<TaskSummaryResult> {
-    return this.taskRepo.getSummary();
+  async execute(projectManagerId?: number | null): Promise<TaskSummaryResult> {
+    return this.taskRepo.getSummary(projectManagerId);
   }
 }

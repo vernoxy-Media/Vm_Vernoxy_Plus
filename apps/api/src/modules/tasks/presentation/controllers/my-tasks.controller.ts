@@ -23,6 +23,7 @@ import { MoveTaskStageUseCase } from '../../application/use-cases/move-task-stag
 import { TrackWorkSessionUseCase } from '../../application/use-cases/track-work-session.use-case';
 import {
   CreateTaskDto,
+  ManagedProjectDto,
   MoveTaskStageDto,
   TaskBoardQueryDto,
   TaskBoardResultDto,
@@ -30,6 +31,7 @@ import {
   TaskSummaryDto,
   TrackWorkSessionDto,
 } from '../dto/task.dto';
+import { ManagerScopeService } from '../../application/services/manager-scope.service';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 import { EventsService } from '../../../websockets/public-api';
 
@@ -47,6 +49,7 @@ export class MyTasksController {
     private readonly moveTaskStageUseCase: MoveTaskStageUseCase,
     private readonly createTaskUseCase: CreateTaskUseCase,
     private readonly trackWorkSessionUseCase: TrackWorkSessionUseCase,
+    private readonly managerScope: ManagerScopeService,
   ) {}
 
   @Get('board')
@@ -74,6 +77,13 @@ export class MyTasksController {
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }
+  }
+
+  @Get('managed-projects')
+  @ApiOperation({ summary: 'Projects the current employee manages (empty if they are not a Project Manager)' })
+  @ApiResponse({ status: 200, type: [ManagedProjectDto] })
+  async getManagedProjects(@Req() req: Request): Promise<ManagedProjectDto[]> {
+    return this.managerScope.listManagedProjects(req.user!.emp_id);
   }
 
   @Post('quick-task')

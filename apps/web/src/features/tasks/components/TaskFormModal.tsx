@@ -26,6 +26,8 @@ export interface TaskFormModalProps {
   defaultSprintId?: number | null;
   /** Deadline of the project, shown beside the due date so nobody plans past it. */
   projectDeadline?: string | null;
+  /** Project Manager in Task management: Project is mandatory and Assigned To lists that project's team only. */
+  projectOptions?: Array<{ id: number; label: string; memberIds: number[] }>;
 }
 
 interface SubTaskDraft {
@@ -62,7 +64,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
-  employees = [],
+  employees: allEmployees = [],
   taskTypeOptions,
   initialData,
   title,
@@ -70,6 +72,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   sprintOptions = [],
   defaultSprintId,
   projectDeadline,
+  projectOptions,
 }) => {
   const { data: priorityLookups = [] } = useLookupsQuery('task_priority');
   const { data: typeLookups = [] } = useLookupsQuery('task_type');
@@ -91,6 +94,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [sprintId, setSprintId] = useState<number | undefined>(undefined);
+  const [projectId, setProjectId] = useState<number | undefined>(undefined);
   const [assigneeIds, setAssigneeIds] = useState<number[]>([]);
   const [hasSubTasks, setHasSubTasks] = useState(false);
   const [leadId, setLeadId] = useState<number | undefined>(undefined);
@@ -105,7 +109,9 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [createAnother, setCreateAnother] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
 
-  const resetFields = (d: any, keepSprint?: number) => {
+  const resetFields = (d: any, keepSprint?: number, keepProject?: number) => {
+    // With only one project there is nothing to choose, so it is picked already
+    setProjectId(d?.project_id || keepProject || (projectOptions?.length === 1 ? projectOptions[0].id : undefined));
     setTaskTitle(d?.title || '');
     setDescription(d?.description || '');
     setAllocatedMinutes(d?.allocated_minutes || null);
@@ -131,6 +137,14 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setCreateAnother(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialData, defaultSprintId]);
+
+  // The chosen project's team, plus whoever is already on the task being edited
+  const employees = useMemo(() => {
+    if (!projectOptions) return allEmployees;
+    const team = new Set(projectOptions.find((p) => p.id === projectId)?.memberIds ?? []);
+    initialData?.assignees?.forEach((a) => team.add(a.employee_id));
+    return allEmployees.filter((e) => team.has(e.emp_id));
+  }, [allEmployees, projectOptions, projectId, initialData]);
 
   const qaOptions = useMemo(() => employees.filter((e) => !assigneeIds.includes(e.emp_id)), [employees, assigneeIds]);
   const mainEmployees = useMemo(() => employees.filter((e) => assigneeIds.includes(e.emp_id)), [employees, assigneeIds]);
@@ -163,6 +177,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     else if (taskTitle.trim().length > 150) e.title = 'Task Name cannot be longer than 150 characters.';
     if (!allocatedMinutes || allocatedMinutes <= 0) e.allocated = 'Allocated Time is mandatory and must be greater than zero.';
     if (startDate && dueDate && startDate > dueDate) e.dates = 'Start date cannot be after the Due Date.';
+    if (projectOptions && !isEdit && !projectId) e.project = 'Please select the Project.';
     if (!isQuick) {
       if (assigneeIds.length === 0) e.assignees = 'Please select the employee in Assigned To.';
       else if (!hasSubTasks && assigneeIds.length !== 1) e.assignees = 'Only one employee can be selected. Tick "Has Sub Tasks" to share the task.';
@@ -221,6 +236,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         payload.qa_assignee_id = qaId || (isEdit ? null : undefined);
       }
       if (!isEdit) {
+        if (projectOptions) payload.project_id = projectId;
         payload.has_sub_tasks = hasSubTasks;
         if (hasSubTasks) {
           if (!isQuick) payload.lead_employee_id = leadId;
@@ -241,7 +257,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       if (createAnother && !isEdit) {
         // Jira's "Create another": keep the dialog, clear the form, stay in the same sprint
         const name = taskTitle.trim();
-        resetFields(null, sprintId);
+        resetFields(null, sprintId, projectId);
         setCreated(name);
       } else {
         onClose();
@@ -305,6 +321,35 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         <div>
           <label className={LABEL}>Task ID</label>
           <input value={(initialData as any)?.task_code || ''} disabled className={INPUT} />
+        </div>
+      )}
+
+      {projectOptions && !isEdit && (
+        <div>
+          <label className={LABEL} htmlFor="task-project">
+            Project <Req />
+          </label>
+          <select
+            id="task-project"
+            value={projectId ? String(projectId) : ''}
+            onChange={(e) => {
+              setProjectId(e.target.value ? Number(e.target.value) : undefined);
+              // People chosen from another project's team do not carry over
+              setAssigneeIds([]);
+              setLeadId(undefined);
+              setQaId(undefined);
+              setSubTasks((l) => l.map((st) => ({ ...st, assigneeIds: [] })));
+            }}
+            className={INPUT}
+          >
+            <option value="">Select project</option>
+            {projectOptions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          <Err text={errors.project} />
         </div>
       )}
 

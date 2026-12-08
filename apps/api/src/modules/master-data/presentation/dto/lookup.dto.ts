@@ -31,6 +31,7 @@ export const ALLOWED_LOOKUP_TYPES = [
   'leave_type',
   'leave_applies_to',
   'leave_calendar_color',
+  'expense_payment_mode',
   'employment_type',
   'gender',
   'blood_group',

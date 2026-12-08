@@ -1,4 +1,5 @@
 export const TASK_TOKENS = {
+  ProjectScope: Symbol('TaskProjectScope'),
   TaskRepository: Symbol('TaskRepositoryPort'),
   TaskCommentRepository: Symbol('TaskCommentRepositoryPort'),
   TaskLabelRepository: Symbol('TaskLabelRepositoryPort'),
