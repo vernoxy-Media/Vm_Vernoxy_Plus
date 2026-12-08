@@ -157,7 +157,6 @@ export interface SprintItem {
 
 export interface ProjectBacklogSummary {
   total_tasks_count: number;
-  completed_tasks_count: number;
   points_total: number;
   points_todo: number;
   points_in_progress: number;
