@@ -37,8 +37,10 @@ import {
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
+import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
 import { ManageProjectLabelsModal, TaskLabelChips } from '@/features/tasks/components/TaskLabels';
 import { filterTasksByLabelId } from '@/features/tasks/utils/task-labels';
+import { filterBlockedTasks, formatBlockerWarning } from '@/features/tasks/utils/task-links';
 import type { TaskLabel } from '@/features/tasks/api/task-labels.api';
 import type { TaskStage } from '@/features/tasks/types';
 import { DUE_TONE_CLASS, dueStatus } from '@/shared/utils/schedule.utils';
@@ -272,6 +274,7 @@ const BoardCard: React.FC<{
           {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#36B37E]" />}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
           {!draggable && !overlay && !done && lockedReason && (
             <span title={lockedReason} aria-label={lockedReason} className="flex text-[#97A0AF]">
               <Lock className="h-3.5 w-3.5" />
@@ -500,6 +503,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const setView = onViewChange ?? setOwnView;
   const [search, setSearch] = useState('');
   const [labelFilter, setLabelFilter] = useState<string>('all');
+  const [blockedOnly, setBlockedOnly] = useState(false);
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -532,8 +536,9 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
       if (q && !`${t.task_code ?? ''} ${t.title}`.toLowerCase().includes(q)) return false;
       return true;
     });
-    return filterTasksByLabelId(byCore, labelFilter);
-  }, [tasks, sprintFilter, assigneeFilter, labelFilter, search]);
+    const byLabel = filterTasksByLabelId(byCore, labelFilter);
+    return filterBlockedTasks(byLabel, blockedOnly);
+  }, [tasks, sprintFilter, assigneeFilter, labelFilter, blockedOnly, search]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -548,7 +553,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return { topLevel: top, subsOf: subs };
   }, [visible]);
 
-  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || labelFilter !== 'all' || search !== '';
+  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
 
   const sprintInfo = useMemo(() => {
     if (!sprint) return null;
@@ -690,6 +695,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               <TaskLabelChips labels={task.labels} max={2} />
             </div>
           )}
+          <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
           {depth === 0 && <span className="hidden md:block"><SubtaskCount subs={subs} /></span>}
           <span className="hidden md:block"><DueChip task={task} /></span>
           <span className={`hidden shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase tracking-[0.01em] sm:inline-block ${LOZENGE[task.stage ?? 'assigned'] ?? LOZENGE.assigned}`}>
@@ -888,6 +894,18 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               ))}
             </select>
           )}
+          <button
+            type="button"
+            aria-pressed={blockedOnly}
+            onClick={() => setBlockedOnly((v) => !v)}
+            className={`h-9 cursor-pointer rounded-lg px-3 text-[14px] font-medium transition ${
+              blockedOnly
+                ? 'bg-[#DE350B] text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-[#42526E] hover:bg-slate-50'
+            }`}
+          >
+            Blocked
+          </button>
           {(canManageLabels ?? canManage) && projectId != null && (
             <button
               type="button"
@@ -898,7 +916,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             </button>
           )}
           {hasFilters && (
-            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setLabelFilter('all'); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
               Clear filters
             </button>
           )}
@@ -997,6 +1015,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
       <HoldReasonModal
         isOpen={holdTask != null}
         taskTitle={holdTask?.title ?? ''}
+        blockerWarning={formatBlockerWarning(holdTask?.blocked_by_codes)}
         onClose={() => setHoldTaskId(null)}
         onConfirm={(reason) => {
           if (holdTaskId !== null) onMoveStage(holdTaskId, 'hold', undefined, reason);
@@ -1007,6 +1026,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         isOpen={sendBackTask != null}
         title="Send back for rework"
         description={`"${sendBackTask?.title ?? ''}" returns to In Progress. Tell the assignee what needs to change.`}
+        blockerWarning={formatBlockerWarning(sendBackTask?.blocked_by_codes)}
         confirmLabel="Send back"
         requiresNote
         onClose={() => setSendBackTaskId(null)}

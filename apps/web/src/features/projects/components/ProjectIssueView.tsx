@@ -53,6 +53,9 @@ import {
   canShowTaskLabels,
 } from '@/features/tasks/utils/task-labels';
 import { mergeTaskActivity } from '@/features/tasks/utils/task-activity';
+import { formatBlockerWarning } from '@/features/tasks/utils/task-links';
+import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
+import { TaskLinksSection } from '@/features/tasks/components/TaskLinksSection';
 import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
@@ -242,7 +245,14 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
 
   const subs = task.sub_tasks ?? [];
   const stage = task.stage as string;
-  const qa = task as TaskDetailDto & { qa_assignee_id?: number | null; qa_assignee_name?: string | null; review_note?: string | null };
+  const qa = task as TaskDetailDto & {
+    qa_assignee_id?: number | null;
+    qa_assignee_name?: string | null;
+    review_note?: string | null;
+    is_blocked?: boolean;
+    blocked_by_codes?: string[];
+  };
+  const blockerWarning = formatBlockerWarning(qa.blocked_by_codes);
   /** The tester decides a task that is In QA; the admin or project manager may step in. */
   const canDecideQa = stage === 'in_qa' && (qa.qa_assignee_id === currentEmpId || canApprove);
   const isAssignee = task.assignees?.some((a) => a.employee_id === currentEmpId) || task.lead_employee_id === currentEmpId;
@@ -441,17 +451,25 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         onLabelsUpdated?.();
       }
     };
+    const onTaskLinksSocket = (payload: { task_id?: number; taskId?: number }) => {
+      const tid = Number(payload?.task_id ?? payload?.taskId);
+      if (tid === task.task_id) {
+        onLabelsUpdated?.();
+      }
+    };
     socket.on('task:comment_added', onCommentSocket);
     socket.on('task:comment_updated', onCommentSocket);
     socket.on('task:comment_deleted', onCommentSocket);
     socket.on('task:labels_updated', onTaskLabelsSocket);
     socket.on('project:labels_updated', onProjectLabelsSocket);
+    socket.on('task:links-changed', onTaskLinksSocket);
     return () => {
       socket.off('task:comment_added', onCommentSocket);
       socket.off('task:comment_updated', onCommentSocket);
       socket.off('task:comment_deleted', onCommentSocket);
       socket.off('task:labels_updated', onTaskLabelsSocket);
       socket.off('project:labels_updated', onProjectLabelsSocket);
+      socket.off('task:links-changed', onTaskLinksSocket);
     };
   }, [socket, task.task_id, task.project_id, loadComments, loadProjectLabels, onLabelsUpdated]);
 
@@ -586,6 +604,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           </>
         )}
         <span className="inline-flex items-center gap-1 font-medium text-[#172B4D]"><IssueType sub={Boolean(task.parent_task_id)} />{keyPrefix}</span>
+        <BlockedBadge isBlocked={qa.is_blocked} blockedByCodes={qa.blocked_by_codes} compact={false} />
         <div className="ml-auto flex items-center gap-1">
           <TaskWatchersPopover taskId={task.task_id} onChanged={onLabelsUpdated} />
           <button type="button" onClick={onClose} aria-label="Close issue" title="Back to board" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
@@ -775,6 +794,13 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
               )}
             </section>
           )}
+
+          {/* Linked issues */}
+          <TaskLinksSection
+            taskId={task.task_id}
+            onOpenIssue={onOpenIssue}
+            onChanged={onLabelsUpdated}
+          />
 
           {/* Activity */}
           <section aria-label="Activity">
@@ -1172,6 +1198,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
       <HoldReasonModal
         isOpen={holdOpen}
         taskTitle={(mine ?? task).title}
+        blockerWarning={blockerWarning}
         onClose={() => setHoldOpen(false)}
         onConfirm={(reason) => {
           setHoldOpen(false);
@@ -1182,6 +1209,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         isOpen={qaFailFor !== null}
         title="Fail QA"
         description="The issue goes back to In Progress. Tell the developer what failed."
+        blockerWarning={blockerWarning}
         confirmLabel="Send back to developer"
         requiresNote
         onClose={() => setQaFailFor(null)}
@@ -1195,6 +1223,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         isOpen={sendBackFor !== null}
         title="Send back for rework"
         description="The issue returns to In Progress. Tell the assignee what needs to change."
+        blockerWarning={blockerWarning}
         confirmLabel="Send back"
         requiresNote
         onClose={() => setSendBackFor(null)}

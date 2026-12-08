@@ -111,6 +111,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
     socket.on('task:labels_updated', handleLabelEvent);
     socket.on('project:labels_updated', handleLabelEvent);
     socket.on('task:watchers-changed', handleTaskEvent);
+    socket.on('task:links-changed', handleTaskEvent);
 
     return () => {
       socket.off('task:created', handleTaskEvent);
@@ -120,6 +121,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
       socket.off('task:labels_updated', handleLabelEvent);
       socket.off('project:labels_updated', handleLabelEvent);
       socket.off('task:watchers-changed', handleTaskEvent);
+      socket.off('task:links-changed', handleTaskEvent);
     };
   }, [socket, selectedTaskId, refetchBoard, refetchSummary, refetchDetail, queryClient]);
 

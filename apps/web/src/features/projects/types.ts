@@ -198,6 +198,9 @@ export interface ProjectTaskItem {
     created_at?: string;
     updated_at?: string;
   }>;
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
   created_at: string;
 }
 

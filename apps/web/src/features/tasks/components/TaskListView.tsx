@@ -27,8 +27,10 @@ import { StageDecisionDialog } from './StageDecisionDialog';
 import { HoldReasonModal } from './HoldReasonModal';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { STAGE_LOZENGE, STAGE_NAME } from '../utils/stage-labels';
+import { formatBlockerWarning } from '../utils/task-links';
 import { useTaskLabels } from '../hooks/use-task-labels';
 import type { TaskLabel } from '../api/task-labels.api';
+import { BlockedBadge } from './BlockedBadge';
 import { TaskLabelChips } from './TaskLabels';
 
 /** Moves the employee can make from the Stage dropdown (Task BFD 3.3). */
@@ -221,6 +223,10 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                           >
                             {task.title}
                           </button>
+                          <BlockedBadge
+                            isBlocked={(task as { is_blocked?: boolean }).is_blocked}
+                            blockedByCodes={(task as { blocked_by_codes?: string[] }).blocked_by_codes}
+                          />
                           {task.has_sub_tasks && (
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 border border-sky-200 whitespace-nowrap">
                               <GitBranch className="w-2.5 h-2.5" />
@@ -592,6 +598,17 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
         isOpen={rejectDialogTarget !== null}
         title="Request Changes & Return to Progress"
         description="Provide feedback to the assignees explaining what needs improvement before this task can be approved."
+        blockerWarning={
+          rejectDialogTarget
+            ? formatBlockerWarning(
+                (
+                  allTasks.find((t) => t.task_id === rejectDialogTarget.taskId) as
+                    | { blocked_by_codes?: string[] }
+                    | undefined
+                )?.blocked_by_codes,
+              )
+            : null
+        }
         confirmLabel="Return to Progress"
         confirmButtonClass="bg-rose-600 hover:bg-rose-700 text-white"
         requiresNote={true}
@@ -612,6 +629,17 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
       <HoldReasonModal
         isOpen={holdModalTarget !== null}
         taskTitle={activeHoldTitle}
+        blockerWarning={
+          holdModalTarget
+            ? formatBlockerWarning(
+                (
+                  allTasks.find((t) => t.task_id === holdModalTarget.taskId) as
+                    | { blocked_by_codes?: string[] }
+                    | undefined
+                )?.blocked_by_codes,
+              )
+            : null
+        }
         onConfirm={(reason) => {
           if (holdModalTarget !== null) {
             if (holdModalTarget.parentTaskId) {

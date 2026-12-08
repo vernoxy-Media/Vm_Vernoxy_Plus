@@ -251,6 +251,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     socket.on('task:updated', handleTaskChange);
     socket.on('task:stage_changed', handleTaskChange);
     socket.on('task:labels_updated', handleTaskLabelsUpdated);
+    socket.on('task:links-changed', handleTaskLabelsUpdated);
     socket.on('project:labels_updated', handleProjectLabelsChanged);
     socket.on('sprint:created', handleSprintChange);
     socket.on('sprint:updated', handleSprintChange);
@@ -267,6 +268,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       socket.off('task:updated', handleTaskChange);
       socket.off('task:stage_changed', handleTaskChange);
       socket.off('task:labels_updated', handleTaskLabelsUpdated);
+      socket.off('task:links-changed', handleTaskLabelsUpdated);
       socket.off('project:labels_updated', handleProjectLabelsChanged);
       socket.off('sprint:created', handleSprintChange);
       socket.off('sprint:updated', handleSprintChange);

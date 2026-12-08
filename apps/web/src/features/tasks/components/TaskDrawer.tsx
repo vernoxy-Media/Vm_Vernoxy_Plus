@@ -27,8 +27,11 @@ import {
 import { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import type { TaskStage, TaskPriority } from '../types';
 import { Avatar } from '@/shared/ui/Avatar';
+import { BlockedBadge } from './BlockedBadge';
 import { TaskHistoryTimeline } from './TaskHistoryTimeline';
+import { TaskLinksSection } from './TaskLinksSection';
 import { TaskWatchersPopover } from './TaskWatchersPopover';
+import { formatBlockerWarning } from '../utils/task-links';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
 export interface TaskDrawerProps {
@@ -348,6 +351,11 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 TASK DETAILS
               </span>
+              <BlockedBadge
+                isBlocked={(task as { is_blocked?: boolean }).is_blocked}
+                blockedByCodes={(task as { blocked_by_codes?: string[] }).blocked_by_codes}
+                compact={false}
+              />
               {isOverdue && (
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
@@ -1172,6 +1180,20 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   </div>
                 ))}
               </div>
+            </div>
+
+            {formatBlockerWarning((task as { blocked_by_codes?: string[] }).blocked_by_codes) && (
+              <div
+                role="status"
+                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
+              >
+                {formatBlockerWarning((task as { blocked_by_codes?: string[] }).blocked_by_codes)}
+              </div>
+            )}
+
+            {/* Linked issues */}
+            <div className="pt-2 border-t border-slate-100">
+              <TaskLinksSection taskId={task.task_id} />
             </div>
 
             {/* Timeline */}

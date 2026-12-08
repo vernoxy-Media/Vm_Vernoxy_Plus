@@ -110,6 +110,7 @@ export const TaskManagementPage: React.FC<{
     socket.on('task:updated', handleTaskEvent);
     socket.on('task:labels_updated', handleLabelEvent);
     socket.on('project:labels_updated', handleLabelEvent);
+    socket.on('task:links-changed', handleTaskEvent);
 
     return () => {
       socket.off('task:created', handleTaskEvent);
@@ -117,6 +118,7 @@ export const TaskManagementPage: React.FC<{
       socket.off('task:updated', handleTaskEvent);
       socket.off('task:labels_updated', handleLabelEvent);
       socket.off('project:labels_updated', handleLabelEvent);
+      socket.off('task:links-changed', handleTaskEvent);
     };
   }, [socket, selectedTaskId, refetchBoard, refetchSummary, refetchDetail, queryClient]);
 
