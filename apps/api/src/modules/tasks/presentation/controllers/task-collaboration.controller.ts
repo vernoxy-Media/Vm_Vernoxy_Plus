@@ -10,6 +10,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -30,6 +31,14 @@ import {
   UnwatchTaskSelfUseCase,
   WatchTaskSelfUseCase,
 } from '../../application/use-cases/manage-task-watchers.use-case';
+import {
+  CreateTaskLinkUseCase,
+  ListTaskLinksUseCase,
+  ListTaskLinkTypesUseCase,
+  RemoveTaskLinkUseCase,
+  SearchLinkableTasksUseCase,
+  TaskLinkAudienceTarget,
+} from '../../application/use-cases/manage-task-links.use-case';
 import { CreateTaskCommentUseCase } from '../../application/use-cases/create-task-comment.use-case';
 import { DeleteTaskCommentUseCase } from '../../application/use-cases/delete-task-comment.use-case';
 import { GetTaskCommentsUseCase } from '../../application/use-cases/get-task-comments.use-case';
@@ -45,6 +54,7 @@ import {
 } from '../dto/task-comment.dto';
 import { AttachTaskLabelDto, TaskLabelDto } from '../dto/task-label.dto';
 import { AddTaskWatcherDto, TaskWatcherListResponseDto } from '../dto/task-watcher.dto';
+import { CreateTaskLinkDto, SearchTasksQueryDto, TaskLinkTypeDto } from '../dto/task-link.dto';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -71,6 +81,11 @@ export class TaskCollaborationController {
     private readonly unwatchTaskSelfUseCase?: UnwatchTaskSelfUseCase,
     private readonly addTaskWatcherUseCase?: AddTaskWatcherUseCase,
     private readonly removeTaskWatcherUseCase?: RemoveTaskWatcherUseCase,
+    private readonly listTaskLinkTypesUseCase?: ListTaskLinkTypesUseCase,
+    private readonly searchLinkableTasksUseCase?: SearchLinkableTasksUseCase,
+    private readonly listTaskLinksUseCase?: ListTaskLinksUseCase,
+    private readonly createTaskLinkUseCase?: CreateTaskLinkUseCase,
+    private readonly removeTaskLinkUseCase?: RemoveTaskLinkUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -122,6 +137,124 @@ export class TaskCollaborationController {
     }
     if (viewerEmpIds.length > 0) {
       this.eventsService.emitToUsers(viewerEmpIds, 'task:watchers-changed', payload);
+    }
+  }
+
+  private emitLinkEvents(audiences: TaskLinkAudienceTarget[]): void {
+    for (const aud of audiences) {
+      const payload = {
+        task_id: aud.task_id,
+        project_id: aud.project_id,
+      };
+      if (aud.project_id != null) {
+        this.eventsService.emitToProject(aud.project_id, 'task:links-changed', payload);
+      }
+      if (aud.viewer_emp_ids.length > 0) {
+        this.eventsService.emitToUsers(aud.viewer_emp_ids, 'task:links-changed', payload);
+      }
+    }
+  }
+
+  @Get('link-types')
+  @ApiOperation({ summary: 'List active task link types (with outward and inward labels)' })
+  @ApiResponse({ status: 200, type: [TaskLinkTypeDto] })
+  async getLinkTypes() {
+    try {
+      return await this.listTaskLinkTypesUseCase!.execute();
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get('search')
+  @ApiOperation({ summary: 'Search visible issues by key or title (max 20)' })
+  async searchTasks(@Query() query: SearchTasksQueryDto, @Req() req: Request) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      return await this.searchLinkableTasksUseCase!.execute({
+        query: query.q,
+        projectId: query.project_id ?? null,
+        excludeId: query.exclude_id ?? null,
+        actorEmpId: empId,
+        isAdmin,
+      });
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get('labels/options')
+  @ApiOperation({ summary: 'List active label names visible to the signed-in user for cross-project filtering' })
+  @ApiResponse({ status: 200, type: [String] })
+  async getVisibleLabelOptions(@Req() req: Request) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      return await this.listVisibleLabelNamesUseCase.execute(empId, isAdmin);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get(':id/links')
+  @ApiOperation({ summary: 'List issue links on a task grouped by direction label' })
+  async getLinks(@Param('id', ParseIntPipe) taskId: number, @Req() req: Request) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      return await this.listTaskLinksUseCase!.execute(taskId, empId, isAdmin);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/links')
+  @ApiOperation({ summary: 'Create an issue link between two visible tasks (edit access required on source task)' })
+  async createLink(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: CreateTaskLinkDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.createTaskLinkUseCase!.execute({
+        taskId,
+        targetTaskId: dto.target_task_id,
+        linkTypeId: dto.link_type_id,
+        direction: dto.direction ?? 'outward',
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.emitLinkEvents(res.audiences);
+      return { groups: res.groups, can_manage: res.can_manage };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Delete(':id/links/:linkId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Soft-delete an issue link (writes history on both tasks)' })
+  async removeLink(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Param('linkId', ParseIntPipe) linkId: number,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.removeTaskLinkUseCase!.execute({
+        taskId,
+        linkId,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.emitLinkEvents(res.audiences);
+      return { groups: res.groups, can_manage: res.can_manage };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
     }
   }
 
@@ -227,19 +360,6 @@ export class TaskCollaborationController {
       });
       this.emitWatcherEvent(taskId, res.project_id, res.viewer_emp_ids);
       return { watchers: res.watchers, is_watching: res.is_watching, can_manage: res.can_manage };
-    } catch (err) {
-      throw mapTaskErrorToHttp(err);
-    }
-  }
-
-  @Get('labels/options')
-  @ApiOperation({ summary: 'List active label names visible to the signed-in user for cross-project filtering' })
-  @ApiResponse({ status: 200, type: [String] })
-  async getVisibleLabelOptions(@Req() req: Request) {
-    try {
-      const empId = req.user!.emp_id;
-      const isAdmin = await this.accessPolicy.canManageTasks(empId);
-      return await this.listVisibleLabelNamesUseCase.execute(empId, isAdmin);
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

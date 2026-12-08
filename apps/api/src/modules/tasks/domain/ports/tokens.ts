@@ -4,6 +4,7 @@ export const TASK_TOKENS = {
   TaskCommentRepository: Symbol('TaskCommentRepositoryPort'),
   TaskLabelRepository: Symbol('TaskLabelRepositoryPort'),
   TaskWatcherRepository: Symbol('TaskWatcherRepositoryPort'),
+  TaskLinkRepository: Symbol('TaskLinkRepositoryPort'),
   EmployeeDirectory: Symbol('EmployeeDirectoryPort'),
   ApproverResolver: Symbol('ApproverResolverPort'),
   Clock: Symbol('TaskClockPort'),

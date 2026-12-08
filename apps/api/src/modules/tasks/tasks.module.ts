@@ -10,6 +10,7 @@ import { TaskClockPort } from './domain/ports/clock.port';
 import { EmployeeDirectoryPort } from './domain/ports/employee-directory.port';
 import { TaskCommentRepositoryPort } from './domain/ports/task-comment.repository.port';
 import { TaskLabelRepositoryPort } from './domain/ports/task-label.repository.port';
+import { TaskLinkRepositoryPort } from './domain/ports/task-link.repository.port';
 import { TaskWatcherRepositoryPort } from './domain/ports/task-watcher.repository.port';
 import { TaskRepositoryPort } from './domain/ports/task.repository.port';
 import { TASK_TOKENS } from './domain/ports/tokens';
@@ -18,6 +19,7 @@ import { EmployeeDirectoryAdapter } from './infrastructure/adapters/employee-dir
 import { TaskSystemClock } from './infrastructure/adapters/system-clock.adapter';
 import { PrismaTaskCommentRepository } from './infrastructure/repositories/prisma-task-comment.repository';
 import { PrismaTaskLabelRepository } from './infrastructure/repositories/prisma-task-label.repository';
+import { PrismaTaskLinkRepository } from './infrastructure/repositories/prisma-task-link.repository';
 import { PrismaTaskWatcherRepository } from './infrastructure/repositories/prisma-task-watcher.repository';
 import { PrismaTaskRepository } from './infrastructure/repositories/prisma-task.repository';
 import { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
@@ -42,6 +44,13 @@ import {
   UnwatchTaskSelfUseCase,
   WatchTaskSelfUseCase,
 } from './application/use-cases/manage-task-watchers.use-case';
+import {
+  CreateTaskLinkUseCase,
+  ListTaskLinksUseCase,
+  ListTaskLinkTypesUseCase,
+  RemoveTaskLinkUseCase,
+  SearchLinkableTasksUseCase,
+} from './application/use-cases/manage-task-links.use-case';
 import { AddSubTaskUseCase } from './application/use-cases/add-sub-task.use-case';
 import { GetAdminBoardUseCase } from './application/use-cases/get-admin-board.use-case';
 import { GetAdminSummaryUseCase } from './application/use-cases/get-admin-summary.use-case';
@@ -107,6 +116,10 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     {
       provide: TASK_TOKENS.TaskWatcherRepository,
       useClass: PrismaTaskWatcherRepository,
+    },
+    {
+      provide: TASK_TOKENS.TaskLinkRepository,
+      useClass: PrismaTaskLinkRepository,
     },
     {
       provide: CreateTaskUseCase,
@@ -387,12 +400,55 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       ) => new RemoveTaskWatcherUseCase(getDetail, repo, audience),
       inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWatcherRepository, TaskAudienceService],
     },
+    {
+      provide: ListTaskLinkTypesUseCase,
+      useFactory: (repo: TaskLinkRepositoryPort) => new ListTaskLinkTypesUseCase(repo),
+      inject: [TASK_TOKENS.TaskLinkRepository],
+    },
+    {
+      provide: SearchLinkableTasksUseCase,
+      useFactory: (repo: TaskLinkRepositoryPort) => new SearchLinkableTasksUseCase(repo),
+      inject: [TASK_TOKENS.TaskLinkRepository],
+    },
+    {
+      provide: ListTaskLinksUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskLinkRepositoryPort) =>
+        new ListTaskLinksUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskLinkRepository],
+    },
+    {
+      provide: CreateTaskLinkUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskLinkRepositoryPort,
+        audience: TaskAudienceService,
+        notif: CreateNotificationUseCase,
+        watcherRepo: TaskWatcherRepositoryPort,
+      ) => new CreateTaskLinkUseCase(getDetail, repo, audience, notif, watcherRepo),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.TaskLinkRepository,
+        TaskAudienceService,
+        CreateNotificationUseCase,
+        TASK_TOKENS.TaskWatcherRepository,
+      ],
+    },
+    {
+      provide: RemoveTaskLinkUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskLinkRepositoryPort,
+        audience: TaskAudienceService,
+      ) => new RemoveTaskLinkUseCase(getDetail, repo, audience),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskLinkRepository, TaskAudienceService],
+    },
   ],
   exports: [
     TASK_TOKENS.TaskRepository,
     TASK_TOKENS.TaskCommentRepository,
     TASK_TOKENS.TaskLabelRepository,
     TASK_TOKENS.TaskWatcherRepository,
+    TASK_TOKENS.TaskLinkRepository,
     CreateTaskUseCase,
     AddSubTaskUseCase,
     ListProjectLabelsUseCase,

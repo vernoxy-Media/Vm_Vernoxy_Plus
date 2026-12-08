@@ -1489,7 +1489,25 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             WHERE tla.task_id = t.task_id AND tla.deleted_at IS NULL
           ),
           '[]'::json
-        ) AS labels
+        ) AS labels,
+        COALESCE(
+          (
+            SELECT JSON_AGG(blocker.task_code ORDER BY blocker.task_code ASC, blocker.task_id ASC)
+            FROM task_links tl_blk
+            JOIN master_lookup ml_blk
+              ON ml_blk.lookup_id = tl_blk.link_type_id
+              AND ml_blk.lookup_type = 'task_link_type'
+              AND ml_blk.code = 'blocks'
+              AND ml_blk.deleted_at IS NULL
+            JOIN tasks blocker
+              ON blocker.task_id = tl_blk.source_task_id
+              AND blocker.deleted_at IS NULL
+              AND blocker.stage <> 'completed'
+            WHERE tl_blk.target_task_id = t.task_id
+              AND tl_blk.deleted_at IS NULL
+          ),
+          '[]'::json
+        ) AS blocked_by_codes
       FROM tasks t
       LEFT JOIN tasks t_p ON t.parent_task_id = t_p.task_id AND t_p.deleted_at IS NULL
       LEFT JOIN projects proj ON proj.project_id = COALESCE(t.project_id, t_p.project_id) AND proj.deleted_at IS NULL
@@ -1501,48 +1519,54 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
     const rows: any[] = await this.prisma.$queryRawUnsafe(sql, ...params);
 
-    return rows.map((r) => ({
-      task_id: r.task_id,
-      task_code: r.task_code,
-      title: r.title,
-      description: r.description,
-      priority: r.priority,
-      task_type_id: r.task_type_id,
-      task_type_label: r.task_type_label,
-      due_date: r.due_date,
-      allocated_minutes: r.allocated_minutes,
-      stage: r.stage,
-      source: r.source || 'personal',
-      hold_reason: r.hold_reason,
-      has_sub_tasks: Boolean(r.has_sub_tasks),
-      sub_tasks_count: r.sub_tasks_count ?? 0,
-      lead_employee_id: r.lead_employee_id,
-      lead_employee_name: r.lead_employee_name,
-      other_task_type: r.other_task_type,
-      parent_task_id: r.parent_task_id,
-      parent_task_code: r.parent_task_code ?? null,
-      parent_task_title: r.parent_task_title ?? null,
-      project_id: r.project_id ?? null,
-      project_no: r.project_no ?? null,
-      project_name: r.project_name ?? null,
-      is_overdue: Boolean(r.is_overdue),
-      started_at: r.started_at ? new Date(r.started_at) : null,
-      actual_minutes: r.actual_minutes ?? 0,
-      is_timer_running: Boolean(r.is_timer_running),
-      timer_started_at: r.timer_started_at ? new Date(r.timer_started_at) : null,
-      requested_at: r.requested_at ? new Date(r.requested_at) : null,
-      completed_at: r.completed_at ? new Date(r.completed_at) : null,
-      created_at: new Date(r.created_at),
-      qa_assignee_id: r.qa_assignee_id ?? null,
-      as_tester: Boolean(r.as_tester),
-      assignees: (r.assignees || []).map((a: any) => ({
-        employee_id: a.employee_id,
-        name: a.name,
-        email: a.email,
-        avatar_url: this.signPhotoUrl(a.profile_picture_url),
-      })),
-      labels: Array.isArray(r.labels) ? r.labels : [],
-    }));
+    return rows.map((r) => {
+      const blockedCodes: string[] = Array.isArray(r.blocked_by_codes) ? r.blocked_by_codes : [];
+      return {
+        task_id: r.task_id,
+        task_code: r.task_code,
+        title: r.title,
+        description: r.description,
+        priority: r.priority,
+        task_type_id: r.task_type_id,
+        task_type_label: r.task_type_label,
+        due_date: r.due_date,
+        allocated_minutes: r.allocated_minutes,
+        stage: r.stage,
+        source: r.source || 'personal',
+        hold_reason: r.hold_reason,
+        has_sub_tasks: Boolean(r.has_sub_tasks),
+        sub_tasks_count: r.sub_tasks_count ?? 0,
+        lead_employee_id: r.lead_employee_id,
+        lead_employee_name: r.lead_employee_name,
+        other_task_type: r.other_task_type,
+        parent_task_id: r.parent_task_id,
+        parent_task_code: r.parent_task_code ?? null,
+        parent_task_title: r.parent_task_title ?? null,
+        project_id: r.project_id ?? null,
+        project_no: r.project_no ?? null,
+        project_name: r.project_name ?? null,
+        is_overdue: Boolean(r.is_overdue),
+        started_at: r.started_at ? new Date(r.started_at) : null,
+        actual_minutes: r.actual_minutes ?? 0,
+        is_timer_running: Boolean(r.is_timer_running),
+        timer_started_at: r.timer_started_at ? new Date(r.timer_started_at) : null,
+        requested_at: r.requested_at ? new Date(r.requested_at) : null,
+        completed_at: r.completed_at ? new Date(r.completed_at) : null,
+        created_at: new Date(r.created_at),
+        qa_assignee_id: r.qa_assignee_id ?? null,
+        as_tester: Boolean(r.as_tester),
+        assignees: (r.assignees || []).map((a: any) => ({
+          employee_id: a.employee_id,
+          name: a.name,
+          email: a.email,
+          avatar_url: this.signPhotoUrl(a.profile_picture_url),
+        })),
+        labels: Array.isArray(r.labels) ? r.labels : [],
+        is_blocked: blockedCodes.length > 0,
+        blocked_by_count: blockedCodes.length,
+        blocked_by_codes: blockedCodes,
+      };
+    });
   }
 
   private groupCardsByStage(cards: TaskBoardCard[]): TaskBoardResult {
@@ -1657,6 +1681,40 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     };
   }
 
+  private async loadBlockedByCodesMap(tx: any, taskIds: number[]): Promise<Map<number, string[]>> {
+    const map = new Map<number, string[]>();
+    if (!taskIds.length) return map;
+    const blockerRows = await tx.task_links.findMany({
+      where: {
+        target_task_id: { in: taskIds },
+        deleted_at: null,
+        master_lookup: {
+          lookup_type: 'task_link_type',
+          code: 'blocks',
+          deleted_at: null,
+        },
+        tasks_task_links_source_task_idTotasks: {
+          deleted_at: null,
+          stage: { not: 'completed' },
+        },
+      },
+      select: {
+        target_task_id: true,
+        tasks_task_links_source_task_idTotasks: { select: { task_code: true } },
+      },
+    });
+    for (const b of blockerRows) {
+      const list = map.get(b.target_task_id) ?? [];
+      const code = b.tasks_task_links_source_task_idTotasks?.task_code;
+      if (code && !list.includes(code)) list.push(code);
+      map.set(b.target_task_id, list);
+    }
+    for (const list of map.values()) {
+      list.sort();
+    }
+    return map;
+  }
+
   private async fetchTaskEntity(taskId: number, tx: any): Promise<TaskEntity> {
     const row = await tx.tasks.findUnique({
       where: { task_id: taskId },
@@ -1683,8 +1741,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     // Fetch child sub tasks if parent
     let subTasks: TaskEntity[] | undefined = undefined;
     let subTasksCount = 0;
+    let childRows: any[] = [];
     if (row.has_sub_tasks) {
-      const childRows = await tx.tasks.findMany({
+      childRows = await tx.tasks.findMany({
         where: { parent_task_id: taskId, deleted_at: null },
         orderBy: { task_id: 'asc' },
         include: {
@@ -1704,66 +1763,81 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           },
         },
       });
+    }
+
+    const blockedMap = await this.loadBlockedByCodesMap(tx, [
+      taskId,
+      ...childRows.map((c: any) => c.task_id),
+    ]);
+
+    if (row.has_sub_tasks) {
       subTasksCount = childRows.length;
-      subTasks = childRows.map((cr: any) => ({
-        task_id: cr.task_id,
-        task_code: cr.task_code,
-        title: cr.title,
-        description: cr.description,
-        priority: cr.priority,
-        task_type_id: cr.task_type_id,
-        task_type_label: cr.master_lookup?.label ?? null,
-        due_date: cr.due_date ? cr.due_date.toISOString().slice(0, 10) : null,
-        allocated_minutes: cr.allocated_minutes,
-        stage: cr.stage,
-        qa_assignee_id: cr.qa_assignee_id ?? null,
-        review_note: cr.review_note,
-        hold_reason: cr.hold_reason,
-        source: (cr.source as TaskSource) || 'personal',
-        parent_task_id: cr.parent_task_id,
-        parent_task_code: row.task_code,
-        parent_task_title: row.title,
-        lead_employee_id: cr.lead_employee_id,
-        lead_employee_name: cr.employees_tasks_lead_employee_idToemployees?.name ?? null,
-        has_sub_tasks: false,
-        other_task_type: cr.other_task_type,
-        sub_tasks_count: 0,
-        sub_tasks: [],
-        started_at: cr.started_at,
-        actual_minutes: cr.actual_minutes ?? 0,
-        is_timer_running: Boolean(cr.is_timer_running),
-        timer_started_at: cr.timer_started_at,
-        work_logs: (cr.work_logs as any) || [],
-        requested_at: cr.requested_at,
-        completed_at: cr.completed_at,
-        completed_by: cr.completed_by,
-        completed_by_name: cr.employees_tasks_completed_byToemployees?.name ?? null,
-        self_approved: cr.self_approved,
-        row_version: cr.row_version,
-        created_at: cr.created_at,
-        created_by: cr.created_by,
-        created_by_name: cr.employees_tasks_created_byToemployees?.name ?? null,
-        assignees: cr.task_assignees.map((a: any) => ({
-          task_assignee_id: a.task_assignee_id,
-          task_id: a.task_id,
-          employee_id: a.employee_id,
-          name: a.employees_task_assignees_employee_idToemployees?.name ?? '',
-          email: a.employees_task_assignees_employee_idToemployees?.email ?? '',
-          avatar_url: this.signPhotoUrl(
-            a.employees_task_assignees_employee_idToemployees?.profile_picture,
-          ),
-        })),
-        labels: (cr.task_label_assignments || [])
-          .filter((a: any) => a.project_labels && a.project_labels.deleted_at === null)
-          .map((a: any) => ({
-            label_id: a.project_labels.label_id,
-            project_id: a.project_labels.project_id,
-            name: a.project_labels.name,
-            color: a.project_labels.color,
-            description: a.project_labels.description ?? null,
-          }))
-          .sort((x: any, y: any) => x.name.localeCompare(y.name)),
-      }));
+      subTasks = childRows.map((cr: any) => {
+        const subBlocked = blockedMap.get(cr.task_id) ?? [];
+        return {
+          task_id: cr.task_id,
+          task_code: cr.task_code,
+          title: cr.title,
+          description: cr.description,
+          priority: cr.priority,
+          task_type_id: cr.task_type_id,
+          task_type_label: cr.master_lookup?.label ?? null,
+          start_date: cr.start_date ? cr.start_date.toISOString().slice(0, 10) : null,
+          due_date: cr.due_date ? cr.due_date.toISOString().slice(0, 10) : null,
+          allocated_minutes: cr.allocated_minutes,
+          stage: cr.stage,
+          qa_assignee_id: cr.qa_assignee_id ?? null,
+          review_note: cr.review_note,
+          hold_reason: cr.hold_reason,
+          source: (cr.source as TaskSource) || 'personal',
+          parent_task_id: cr.parent_task_id,
+          parent_task_code: row.task_code,
+          parent_task_title: row.title,
+          lead_employee_id: cr.lead_employee_id,
+          lead_employee_name: cr.employees_tasks_lead_employee_idToemployees?.name ?? null,
+          has_sub_tasks: false,
+          other_task_type: cr.other_task_type,
+          sub_tasks_count: 0,
+          sub_tasks: [],
+          started_at: cr.started_at,
+          actual_minutes: cr.actual_minutes ?? 0,
+          is_timer_running: Boolean(cr.is_timer_running),
+          timer_started_at: cr.timer_started_at,
+          work_logs: (cr.work_logs as any) || [],
+          requested_at: cr.requested_at,
+          completed_at: cr.completed_at,
+          completed_by: cr.completed_by,
+          completed_by_name: cr.employees_tasks_completed_byToemployees?.name ?? null,
+          self_approved: cr.self_approved,
+          row_version: cr.row_version,
+          created_at: cr.created_at,
+          created_by: cr.created_by,
+          created_by_name: cr.employees_tasks_created_byToemployees?.name ?? null,
+          assignees: cr.task_assignees.map((a: any) => ({
+            task_assignee_id: a.task_assignee_id,
+            task_id: a.task_id,
+            employee_id: a.employee_id,
+            name: a.employees_task_assignees_employee_idToemployees?.name ?? '',
+            email: a.employees_task_assignees_employee_idToemployees?.email ?? '',
+            avatar_url: this.signPhotoUrl(
+              a.employees_task_assignees_employee_idToemployees?.profile_picture,
+            ),
+          })),
+          labels: (cr.task_label_assignments || [])
+            .filter((a: any) => a.project_labels && a.project_labels.deleted_at === null)
+            .map((a: any) => ({
+              label_id: a.project_labels.label_id,
+              project_id: a.project_labels.project_id,
+              name: a.project_labels.name,
+              color: a.project_labels.color,
+              description: a.project_labels.description ?? null,
+            }))
+            .sort((x: any, y: any) => x.name.localeCompare(y.name)),
+          is_blocked: subBlocked.length > 0,
+          blocked_by_count: subBlocked.length,
+          blocked_by_codes: subBlocked,
+        };
+      });
     }
 
     let parentTaskCode: string | null = null;
@@ -1863,6 +1937,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           description: a.project_labels.description ?? null,
         }))
         .sort((x: any, y: any) => x.name.localeCompare(y.name)),
+      is_blocked: (blockedMap.get(row.task_id)?.length ?? 0) > 0,
+      blocked_by_count: blockedMap.get(row.task_id)?.length ?? 0,
+      blocked_by_codes: blockedMap.get(row.task_id) ?? [],
     };
   }
 

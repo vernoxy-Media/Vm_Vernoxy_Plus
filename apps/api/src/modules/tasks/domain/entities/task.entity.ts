@@ -87,6 +87,9 @@ export interface TaskEntity {
   created_by_name: string | null;
   assignees: TaskAssigneeEntity[];
   labels?: TaskLabelEntity[];
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
 }
 
 export interface TaskHistoryEntity {

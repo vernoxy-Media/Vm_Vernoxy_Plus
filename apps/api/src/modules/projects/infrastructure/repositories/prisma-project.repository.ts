@@ -866,6 +866,41 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         : [],
     );
 
+    const rowIds = rows.map((t) => t.task_id);
+    const blockedByMap = new Map<number, string[]>();
+    if (rowIds.length > 0) {
+      const blockerRows = await this.prisma.task_links.findMany({
+        where: {
+          target_task_id: { in: rowIds },
+          deleted_at: null,
+          master_lookup: {
+            lookup_type: 'task_link_type',
+            code: 'blocks',
+            deleted_at: null,
+          },
+          tasks_task_links_source_task_idTotasks: {
+            deleted_at: null,
+            stage: { not: 'completed' },
+          },
+        },
+        select: {
+          target_task_id: true,
+          tasks_task_links_source_task_idTotasks: {
+            select: { task_code: true },
+          },
+        },
+      });
+      for (const b of blockerRows) {
+        const list = blockedByMap.get(b.target_task_id) ?? [];
+        const code = b.tasks_task_links_source_task_idTotasks?.task_code;
+        if (code && !list.includes(code)) list.push(code);
+        blockedByMap.set(b.target_task_id, list);
+      }
+      for (const list of blockedByMap.values()) {
+        list.sort();
+      }
+    }
+
     return rows.map((t) => ({
       task_id: t.task_id,
       task_code: t.task_code,
@@ -906,6 +941,9 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           description: a.project_labels.description ?? null,
         }))
         .sort((x: any, y: any) => x.name.localeCompare(y.name)),
+      is_blocked: (blockedByMap.get(t.task_id)?.length ?? 0) > 0,
+      blocked_by_count: blockedByMap.get(t.task_id)?.length ?? 0,
+      blocked_by_codes: blockedByMap.get(t.task_id) ?? [],
       created_at: t.created_at.toISOString(),
     }));
   }

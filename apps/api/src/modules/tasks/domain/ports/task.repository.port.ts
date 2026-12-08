@@ -51,6 +51,9 @@ export interface TaskBoardCard {
     avatar_url: string | null;
   }[];
   labels?: TaskLabelEntity[];
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
 }
 
 export interface TaskBoardResult {

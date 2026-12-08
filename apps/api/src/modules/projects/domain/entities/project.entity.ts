@@ -143,5 +143,8 @@ export interface ProjectTaskEntity {
     color: string;
     description: string | null;
   }>;
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
   created_at: string;
 }

@@ -96,6 +96,30 @@ describe('TaskCollaborationController socket privacy', () => {
       }),
     } as any;
 
+    const createLink = {
+      execute: jest.fn().mockResolvedValue({
+        task_link_id: 55,
+        groups: [],
+        can_manage: true,
+        audiences: [
+          { task_id: 10, project_id: projectId, viewer_emp_ids: viewerEmpIds },
+          { task_id: 25, project_id: projectId === null ? null : 22, viewer_emp_ids: [8, 9] },
+        ],
+      }),
+    } as any;
+
+    const removeLink = {
+      execute: jest.fn().mockResolvedValue({
+        task_link_id: 55,
+        groups: [],
+        can_manage: true,
+        audiences: [
+          { task_id: 10, project_id: projectId, viewer_emp_ids: viewerEmpIds },
+          { task_id: 25, project_id: projectId === null ? null : 22, viewer_emp_ids: [8, 9] },
+        ],
+      }),
+    } as any;
+
     const controller = new TaskCollaborationController(
       accessPolicy,
       eventsService,
@@ -114,6 +138,11 @@ describe('TaskCollaborationController socket privacy', () => {
       unwatchSelf,
       addWatcher,
       removeWatcher,
+      {} as any,
+      {} as any,
+      {} as any,
+      createLink,
+      removeLink,
     );
 
     return { controller, eventsService };
@@ -228,6 +257,48 @@ describe('TaskCollaborationController socket privacy', () => {
     expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:watchers-changed', {
       task_id: 10,
       project_id: 15,
+    });
+  });
+
+  it('emits only { task_id, project_id } on task:links-changed to both tasks audiences and never to tasks:board', async () => {
+    const { controller, eventsService } = setup(15, [1, 5]);
+
+    await controller.createLink(
+      10,
+      { link_type_id: 1, target_task_id: 25, direction: 'outward' },
+      { user: { emp_id: 5 } } as any,
+    );
+
+    expect(eventsService.emitToBoard).not.toHaveBeenCalled();
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:links-changed', {
+      task_id: 10,
+      project_id: 15,
+    });
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(22, 'task:links-changed', {
+      task_id: 25,
+      project_id: 22,
+    });
+    expect(eventsService.emitToUsers).toHaveBeenCalledWith([1, 5], 'task:links-changed', {
+      task_id: 10,
+      project_id: 15,
+    });
+    expect(eventsService.emitToUsers).toHaveBeenCalledWith([8, 9], 'task:links-changed', {
+      task_id: 25,
+      project_id: 22,
+    });
+
+    eventsService.emitToProject.mockClear();
+    eventsService.emitToUsers.mockClear();
+
+    await controller.removeLink(10, 55, { user: { emp_id: 5 } } as any);
+    expect(eventsService.emitToBoard).not.toHaveBeenCalled();
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(15, 'task:links-changed', {
+      task_id: 10,
+      project_id: 15,
+    });
+    expect(eventsService.emitToProject).toHaveBeenCalledWith(22, 'task:links-changed', {
+      task_id: 25,
+      project_id: 22,
     });
   });
 });

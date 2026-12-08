@@ -170,6 +170,15 @@ export class TaskBoardCardDto {
 
   @ApiPropertyOptional({ type: () => [TaskLabelDto] })
   labels?: TaskLabelDto[];
+
+  @ApiPropertyOptional({ type: Boolean, example: false })
+  is_blocked?: boolean;
+
+  @ApiPropertyOptional({ type: Number, example: 0 })
+  blocked_by_count?: number;
+
+  @ApiPropertyOptional({ type: [String], example: [] })
+  blocked_by_codes?: string[];
 }
 
 export class TaskBoardColumnsDto {
@@ -410,6 +419,15 @@ export class TaskDetailDto {
 
   @ApiPropertyOptional({ type: () => [TaskLabelDto] })
   labels?: TaskLabelDto[];
+
+  @ApiPropertyOptional({ type: Boolean, example: false })
+  is_blocked?: boolean;
+
+  @ApiPropertyOptional({ type: Number, example: 0 })
+  blocked_by_count?: number;
+
+  @ApiPropertyOptional({ type: [String], example: [] })
+  blocked_by_codes?: string[];
 }
 
 export class CreateSubTaskDto {

@@ -81,3 +81,24 @@ export class TaskWatcherValidationError extends TaskDomainError {
     this.name = 'TaskWatcherValidationError';
   }
 }
+
+export class TaskLinkNotFoundError extends TaskDomainError {
+  constructor(linkId: number) {
+    super(`Task link #${linkId} not found`, 'TASK_LINK_NOT_FOUND');
+    this.name = 'TaskLinkNotFoundError';
+  }
+}
+
+export class TaskLinkValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_LINK_VALIDATION_ERROR');
+    this.name = 'TaskLinkValidationError';
+  }
+}
+
+export class TaskLinkConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_LINK_CONFLICT');
+    this.name = 'TaskLinkConflictError';
+  }
+}

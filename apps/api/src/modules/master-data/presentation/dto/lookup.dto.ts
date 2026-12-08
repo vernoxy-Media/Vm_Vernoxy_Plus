@@ -16,6 +16,7 @@ export const ALLOWED_LOOKUP_TYPES = [
   'task_priority',
   'task_stage',
   'task_source',
+  'task_link_type',
   'bug_type',
   'bug_priority',
   'bug_status',
