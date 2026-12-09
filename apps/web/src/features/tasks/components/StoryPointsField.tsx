@@ -159,6 +159,8 @@ export const StoryPointsField: React.FC<StoryPointsFieldProps> = ({
               void commit(draft);
             } else if (e.key === 'Escape') {
               e.preventDefault();
+              e.stopPropagation();
+              e.nativeEvent.stopPropagation();
               cancelRef.current = true;
               setError(null);
               setDraft(formatStoryPoints(displayValue));
