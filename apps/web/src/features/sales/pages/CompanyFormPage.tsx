@@ -78,7 +78,18 @@ const FIELD_LABELS: Partial<Record<keyof CompanyFormValues, string>> = {
 type SectionId = 'basic' | 'business' | 'location' | 'contacts' | 'online';
 
 const SECTION_FIELDS: Record<SectionId, string[]> = {
-  basic: ['name', 'city', 'state', 'country', 'contact_name', 'contact_designation', 'contact_mobile', 'contact_email'],
+  basic: [
+    'name',
+    'full_address',
+    'city',
+    'state',
+    'country',
+    'pin',
+    'contact_name',
+    'contact_designation',
+    'contact_mobile',
+    'contact_email',
+  ],
   business: [
     'year_established',
     'no_of_branches',
@@ -90,7 +101,7 @@ const SECTION_FIELDS: Record<SectionId, string[]> = {
     'products_services',
     'existing_major_clients',
   ],
-  location: ['full_address', 'pin', 'google_maps_url', 'is_gidc', 'gidc_name', 'gidc_area_phase'],
+  location: ['google_maps_url', 'is_gidc', 'gidc_name', 'gidc_area_phase'],
   contacts: [],
   online: ['website', 'website_quality', 'developed_by', 'linkedin_url', 'google_business_profile_url', 'instagram_url', 'facebook_url', 'youtube_url'],
 };
@@ -884,7 +895,18 @@ export const CompanyFormPage: React.FC = () => {
                 </Field>
 
                 <SubHeading Icon={MapPin} title="Primary Location" note="Pick a city and the state fills in" />
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field id="company-full_address" label="Street Address" error={errors.full_address?.message} className="sm:col-span-2">
+                    <textarea
+                      id="company-full_address"
+                      rows={2}
+                      autoComplete="street-address"
+                      {...register('full_address')}
+                      aria-invalid={errors.full_address ? true : undefined}
+                      placeholder="Plot no, building, street, landmark, area…"
+                      className={textareaCls(Boolean(errors.full_address))}
+                    />
+                  </Field>
                   <Field id="company-city" label="City" error={errors.city?.message}>
                     {locationInput('city', cityOptions, onCityChange, 'e.g. Ahmedabad', 'Select city')}
                   </Field>
@@ -893,6 +915,19 @@ export const CompanyFormPage: React.FC = () => {
                   </Field>
                   <Field id="company-country" label="Country" error={errors.country?.message}>
                     {locationInput('country', countryOptions, onCountryChange, 'India')}
+                  </Field>
+                  <Field id="company-pin" label="Pincode" error={errors.pin?.message} hint="6-digit PIN code">
+                    <input
+                      id="company-pin"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="postal-code"
+                      maxLength={6}
+                      {...register('pin')}
+                      aria-invalid={errors.pin ? true : undefined}
+                      placeholder="e.g. 382445"
+                      className={inputCls(Boolean(errors.pin))}
+                    />
                   </Field>
                 </div>
 
@@ -1022,33 +1057,9 @@ export const CompanyFormPage: React.FC = () => {
                 </div>
               </Section>
 
-              {/* 3. Address */}
-              <Section {...sectionProps('location')} title="Location & Address" description="Full address, map link and GIDC estate" Icon={MapPin} tone="emerald" optional>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field id="company-full_address" label="Street Address" error={errors.full_address?.message} className="sm:col-span-2">
-                    <textarea
-                      id="company-full_address"
-                      rows={2}
-                      autoComplete="street-address"
-                      {...register('full_address')}
-                      aria-invalid={errors.full_address ? true : undefined}
-                      placeholder="Plot no, street, landmark, area…"
-                      className={textareaCls(Boolean(errors.full_address))}
-                    />
-                  </Field>
-                  <Field id="company-pin" label="Pincode" error={errors.pin?.message}>
-                    <input
-                      id="company-pin"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="postal-code"
-                      maxLength={6}
-                      {...register('pin')}
-                      aria-invalid={errors.pin ? true : undefined}
-                      placeholder="e.g. 382445"
-                      className={inputCls(Boolean(errors.pin))}
-                    />
-                  </Field>
+              {/* 3. Map & industrial estate (the address itself is in Basic Information) */}
+              <Section {...sectionProps('location')} title="Map & GIDC" description="Google Maps link and GIDC industrial estate" Icon={MapPin} tone="emerald" optional>
+                <div className="grid grid-cols-1 gap-4">
                   {urlField('google_maps_url', 'Google Maps Link', 'https://maps.google.com/?q=…')}
                 </div>
 
