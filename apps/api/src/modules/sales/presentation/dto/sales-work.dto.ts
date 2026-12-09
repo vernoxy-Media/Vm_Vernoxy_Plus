@@ -54,6 +54,17 @@ export class ContactBodyDto {
   @IsOptional() @IsBoolean() confirm_duplicate?: boolean;
 }
 
+export class AddressBodyDto {
+  @ApiPropertyOptional({ description: 'What the address is: Branch Office, Plant / Factory, Warehouse, Registered Office, Billing Address...' })
+  @IsOptional() @IsString() label?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() full_address?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() state?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() country?: string;
+  @ApiPropertyOptional({ description: '6 digits in India' }) @IsOptional() @IsString() pin?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() google_maps_url?: string;
+}
+
 export class QualifyBodyDto {
   @ApiPropertyOptional({ type: [String], description: 'Corrects the Service Fit in the Qualify popup' })
   @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? [value] : value)) service_fit?: string[];

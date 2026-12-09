@@ -30,6 +30,7 @@ import {
 } from '@vernoxy-pulse/api-client';
 
 import { ContactsManager } from '../components/companies/ContactsManager';
+import { CompanyOtherAddresses } from '../components/companies/CompanyOtherAddresses';
 import { CompanyCommunications } from '../components/companies/CompanyCommunications';
 import { companiesListUrl } from '../utils/companies-list-url';
 import { NextFollowUpButton } from '../components/follow-ups/NextFollowUpButton';
@@ -437,6 +438,8 @@ export const CompanyDetailPage: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              <CompanyOtherAddresses companyId={companyId} />
             </div>
           </div>
 

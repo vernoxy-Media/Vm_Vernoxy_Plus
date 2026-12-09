@@ -33,6 +33,16 @@ import {
 import { companyFormSchema, CompanyFormValues } from '../schemas/company.schema';
 import { DuplicateWarningCard } from '../components/companies/DuplicateWarningCard';
 import { ExtraContactsEditor, type ExtraContact } from '../components/companies/ExtraContactsEditor';
+import { AddressesEditor } from '../components/companies/AddressesEditor';
+import { addressApi, companyAddressesKey, useCompanyAddresses } from '../hooks/useCompanyAddresses';
+import {
+  addressRowError,
+  bodyOf,
+  planAddressChanges,
+  rowFromAddress,
+  type AddressRow,
+  type CompanyAddress,
+} from '../utils/company-addresses';
 import { useDebounce } from '../hooks/useDebounce';
 import { citiesFor, countryOfState, stateOfCity, statesFor } from '../utils/location-options';
 import { parseApiError } from '../utils/error';
@@ -248,6 +258,10 @@ export const CompanyFormPage: React.FC = () => {
   const [extraContacts, setExtraContacts] = useState<ExtraContact[]>([]);
   const [extraErrors, setExtraErrors] = useState<Record<number, string>>({});
   const [savedCompanyId, setSavedCompanyId] = useState<number | null>(null);
+  // Other addresses (branches, plants...): the rows on screen, and what is saved on the server
+  const [addresses, setAddresses] = useState<AddressRow[]>([]);
+  const [savedAddresses, setSavedAddresses] = useState<CompanyAddress[]>([]);
+  const [addressErrors, setAddressErrors] = useState<Record<number, string>>({});
 
   const toggleSection = (sid: SectionId) =>
     setOpenSections((prev) => {
@@ -303,6 +317,18 @@ export const CompanyFormPage: React.FC = () => {
     (companyDetailRaw as unknown as SalesCompanyDetailResponse) ??
     null
   );
+
+  // Edit mode: load the company's other addresses once
+  const { data: loadedAddresses } = useCompanyAddresses(companyId ?? undefined, isEditMode);
+  const addressesLoaded = React.useRef(false);
+  useEffect(() => {
+    if (!loadedAddresses || addressesLoaded.current) return;
+    addressesLoaded.current = true;
+    setSavedAddresses(loadedAddresses);
+    setAddresses(loadedAddresses.map(rowFromAddress));
+  }, [loadedAddresses]);
+  const addressPlan = React.useMemo(() => planAddressChanges(addresses, savedAddresses), [addresses, savedAddresses]);
+  const addressesChanged = addressPlan.create.length + addressPlan.update.length + addressPlan.remove.length > 0;
 
   const {
     register,
@@ -489,7 +515,7 @@ export const CompanyFormPage: React.FC = () => {
   }, [duplicateCheckData]);
 
   // ── Drawer behaviour ──────────────────────────────────────────────
-  const hasUnsaved = isDirty || extraContacts.length > 0;
+  const hasUnsaved = isDirty || extraContacts.length > 0 || addressesChanged;
 
   /** Back to where the drawer was opened from (the list or the company page). */
   const close = useCallback(
@@ -550,26 +576,96 @@ export const CompanyFormPage: React.FC = () => {
     return false;
   };
 
+  /**
+   * Creates, updates and removes the other addresses. Each one that worked is recorded as saved
+   * right away, so a retry after a failure never adds the same address twice.
+   */
+  const saveAddresses = async (targetId: number): Promise<boolean> => {
+    const plan = planAddressChanges(addresses, savedAddresses);
+    const errs: Record<number, string> = {};
+    let saved = [...savedAddresses];
+    let rows = [...addresses];
+    const fail = (key: number, err: unknown, fallback: string) => {
+      errs[key] = parseApiError(err).message || fallback;
+    };
+
+    for (const id of plan.remove) {
+      try {
+        await addressApi.remove(id);
+        saved = saved.filter((a) => a.address_id !== id);
+      } catch (err) {
+        // Put it back on screen so the person sees it was not removed
+        const back = savedAddresses.find((a) => a.address_id === id);
+        if (back) {
+          const row = rowFromAddress(back);
+          rows = [...rows, row];
+          fail(row.key, err, 'Could not remove this address');
+        }
+      }
+    }
+    for (const r of plan.update) {
+      try {
+        const out = await addressApi.update(r.address_id!, bodyOf(r));
+        saved = saved.map((a) => (a.address_id === out.address_id ? out : a));
+      } catch (err) {
+        fail(r.key, err, 'Could not update this address');
+      }
+    }
+    for (const r of plan.create) {
+      try {
+        const out = await addressApi.add(targetId, bodyOf(r));
+        saved = [...saved, out];
+        rows = rows.map((x) => (x.key === r.key ? { ...x, address_id: out.address_id } : x));
+      } catch (err) {
+        fail(r.key, err, 'Could not add this address');
+      }
+    }
+
+    setSavedAddresses(saved);
+    setAddresses(rows);
+    queryClient.invalidateQueries({ queryKey: companyAddressesKey(targetId) });
+    if (Object.keys(errs).length === 0) return true;
+    setAddressErrors(errs);
+    reveal('location');
+    return false;
+  };
+
+  /** Contacts and addresses go after the company itself. Returns false if any of them failed. */
+  const saveExtras = async (targetId: number): Promise<boolean> => {
+    const contactsOk = extraContacts.length === 0 || (await saveExtraContacts(targetId));
+    const addressesOk = !addressesChanged || (await saveAddresses(targetId));
+    return contactsOk && addressesOk;
+  };
+
   const onSubmit = async (values: CompanyFormValues) => {
     setFormError(null);
     setExtraErrors({});
+    setAddressErrors({});
 
     // A contact row needs a name (the rest is optional)
     const missing: Record<number, string> = {};
     extraContacts.forEach((c, i) => {
       if (!c.name.trim()) missing[i] = 'Enter a name for this contact, or remove it.';
     });
-    if (Object.keys(missing).length > 0) {
+    // An address row needs a type and a street address or city
+    const badAddresses: Record<number, string> = {};
+    addresses.forEach((r) => {
+      const msg = addressRowError(r);
+      if (msg) badAddresses[r.key] = msg;
+    });
+    if (Object.keys(missing).length > 0 || Object.keys(badAddresses).length > 0) {
       setExtraErrors(missing);
-      reveal('contacts');
+      setAddressErrors(badAddresses);
+      if (Object.keys(badAddresses).length > 0) reveal('location');
+      if (Object.keys(missing).length > 0) reveal('contacts', Object.keys(badAddresses).length === 0);
       setFormError('Please fix the fields marked in red.');
       return;
     }
 
-    // The company was already created and only some contacts failed: retry just those, never create it twice
+    // The company was already created and only some contacts / addresses failed: retry just those, never create it twice
     if (!isEditMode && savedCompanyId) {
-      if (await saveExtraContacts(savedCompanyId)) navigate(`/sales/companies/${savedCompanyId}`, { replace: true });
-      else setFormError('Some contacts still could not be added. Fix them, or open the company.');
+      if (await saveExtras(savedCompanyId)) navigate(`/sales/companies/${savedCompanyId}`, { replace: true });
+      else setFormError('Some contacts or addresses still could not be saved. Fix them, or open the company.');
       return;
     }
 
@@ -623,12 +719,12 @@ export const CompanyFormPage: React.FC = () => {
             confirm_duplicate: confirmDuplicate,
           },
         });
-        const extrasSaved = await saveExtraContacts(companyId);
+        const extrasSaved = await saveExtras(companyId);
         queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/companies'] });
         queryClient.invalidateQueries({ queryKey: [`/api/v1/sales/companies/${companyId}`] });
         if (!extrasSaved) {
           setSavedCompanyId(companyId);
-          setFormError('The company is saved, but some contacts could not be added. Fix them below, or open the company.');
+          setFormError('The company is saved, but some contacts or addresses could not be saved. Fix them below, or open the company.');
           return;
         }
         navigate(`/sales/companies/${companyId}`, { replace: true });
@@ -642,11 +738,11 @@ export const CompanyFormPage: React.FC = () => {
         });
         queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/companies'] });
         const createdId = (response as unknown as { company_id?: number })?.company_id;
-        if (createdId && extraContacts.length > 0) {
-          const extrasSaved = await saveExtraContacts(createdId);
+        if (createdId && (extraContacts.length > 0 || addressesChanged)) {
+          const extrasSaved = await saveExtras(createdId);
           if (!extrasSaved) {
             setSavedCompanyId(createdId);
-            setFormError('The company is saved, but some contacts could not be added. Fix them below, or open the company.');
+            setFormError('The company is saved, but some contacts or addresses could not be saved. Fix them below, or open the company.');
             return;
           }
         }
@@ -692,11 +788,14 @@ export const CompanyFormPage: React.FC = () => {
   // ── Per-section state for the accordion headers ───────────────────
   const errorKeys = Object.keys(errors);
   const sectionHasError = (sid: SectionId) =>
-    errorKeys.some((k) => sectionOf(k) === sid) || (sid === 'contacts' && Object.keys(extraErrors).length > 0);
+    errorKeys.some((k) => sectionOf(k) === sid) ||
+    (sid === 'contacts' && Object.keys(extraErrors).length > 0) ||
+    (sid === 'location' && Object.keys(addressErrors).length > 0);
   const filledIn = (sid: SectionId) => {
     if (sid === 'contacts') return extraContacts.length + otherContacts.length;
     const vals = allValues as unknown as Record<string, unknown>;
-    return SECTION_FIELDS[sid].filter((f) => {
+    const extra = sid === 'location' ? addresses.length : 0;
+    return extra + SECTION_FIELDS[sid].filter((f) => {
       if (f === 'country') return false; // always defaulted
       const v = vals[f];
       if (typeof v === 'boolean') return v;
@@ -1058,7 +1157,14 @@ export const CompanyFormPage: React.FC = () => {
               </Section>
 
               {/* 3. Map & industrial estate (the address itself is in Basic Information) */}
-              <Section {...sectionProps('location')} title="Map & GIDC" description="Google Maps link and GIDC industrial estate" Icon={MapPin} tone="emerald" optional>
+              <Section
+                {...sectionProps('location')}
+                title="Map, GIDC & Other Addresses"
+                description="Map link, GIDC estate, branches and plants"
+                Icon={MapPin}
+                tone="emerald"
+                optional
+              >
                 <div className="grid grid-cols-1 gap-4">
                   {urlField('google_maps_url', 'Google Maps Link', 'https://maps.google.com/?q=…')}
                 </div>
@@ -1141,6 +1247,22 @@ export const CompanyFormPage: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                <AddressesEditor
+                  value={addresses}
+                  masters={masters}
+                  errors={addressErrors}
+                  onChange={(next) => {
+                    setAddresses(next);
+                    // A row's message goes away once that row is edited or removed
+                    if (Object.keys(addressErrors).length > 0) {
+                      const prevByKey = new Map(addresses.map((r) => [r.key, r]));
+                      setAddressErrors((errs) =>
+                        Object.fromEntries(Object.entries(errs).filter(([k]) => next.some((r) => r.key === Number(k) && r === prevByKey.get(r.key)))),
+                      );
+                    }
+                  }}
+                />
               </Section>
 
               {/* 4. Other contacts */}

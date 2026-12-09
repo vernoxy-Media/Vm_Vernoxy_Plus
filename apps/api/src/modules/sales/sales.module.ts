@@ -44,7 +44,12 @@ import { PrismaSalesAccessPolicyAdapter } from './infrastructure/adapters/prisma
 
 import { SalesCompanyController } from './presentation/controllers/sales-company.controller';
 import { SalesLeadController, SalesConvertToLeadController } from './presentation/controllers/sales-lead.controller';
-import { SalesActivityController, SalesLeadStatusController, SalesContactController } from './presentation/controllers/sales-work.controller';
+import {
+  SalesActivityController,
+  SalesLeadStatusController,
+  SalesContactController,
+  SalesAddressController,
+} from './presentation/controllers/sales-work.controller';
 import { SalesFollowUpController } from './presentation/controllers/sales-follow-up.controller';
 import { SalesJobsController } from './presentation/controllers/sales-jobs.controller';
 import { CronSecretGuard } from './presentation/guards/cron-secret.guard';
@@ -65,6 +70,9 @@ import { GetLeadUseCase, GetLeadMastersUseCase } from './application/use-cases/g
 import { LeadActivityUseCases } from './application/use-cases/lead-activity.use-cases';
 import { LeadStatusUseCases } from './application/use-cases/lead-status.use-cases';
 import { ContactUseCases } from './application/use-cases/contact.use-cases';
+import { AddressUseCases } from './application/use-cases/address.use-cases';
+import { SALES_ADDRESS_REPOSITORY_PORT_TOKEN, SalesAddressRepositoryPort } from './application/ports/sales-address.repository.port';
+import { PrismaSalesAddressRepository } from './infrastructure/persistence/prisma-sales-address.repository';
 import { FollowUpUseCases } from './application/use-cases/follow-up.use-cases';
 import { FollowUpJobs } from './application/use-cases/follow-up-jobs.use-case';
 import { ClientUseCases } from './application/use-cases/client.use-cases';
@@ -118,6 +126,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     SalesActivityController,
     SalesLeadStatusController,
     SalesContactController,
+    SalesAddressController,
     SalesFollowUpController,
     SalesJobsController,
     SalesClientController,
@@ -290,6 +299,12 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
       provide: ContactUseCases,
       inject: [SALES_CONTACT_REPOSITORY_PORT_TOKEN],
       useFactory: (repo: SalesContactRepositoryPort) => new ContactUseCases(repo),
+    },
+    { provide: SALES_ADDRESS_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesAddressRepository },
+    {
+      provide: AddressUseCases,
+      inject: [SALES_ADDRESS_REPOSITORY_PORT_TOKEN],
+      useFactory: (repo: SalesAddressRepositoryPort) => new AddressUseCases(repo),
     },
     {
       provide: ConvertCompanyToLeadUseCase,

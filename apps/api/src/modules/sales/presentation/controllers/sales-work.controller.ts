@@ -5,6 +5,7 @@ import { SalesAccessGuard } from '../guards/sales-access.guard';
 import { CurrentSalesActor } from '../guards/sales-actor.decorator';
 import { mapSalesErrorToHttpException } from '../sales-error.mapper';
 import {
+  AddressBodyDto,
   ChangeLeadByBodyDto,
   ContactBodyDto,
   ConversationBodyDto,
@@ -20,6 +21,7 @@ import { SalesActor } from '../../application/ports/sales-access-policy.port';
 import { LeadActivityUseCases } from '../../application/use-cases/lead-activity.use-cases';
 import { LeadStatusUseCases } from '../../application/use-cases/lead-status.use-cases';
 import { ContactUseCases } from '../../application/use-cases/contact.use-cases';
+import { AddressUseCases } from '../../application/use-cases/address.use-cases';
 import { GetLeadUseCase } from '../../application/use-cases/get-lead.use-case';
 
 const DEFAULT_LIMIT = 20;
@@ -226,5 +228,39 @@ export class SalesContactController {
   @ApiOperation({ summary: 'Delete a contact that is not used anywhere; otherwise mark "Left the company"' })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentSalesActor() actor: SalesActor): Promise<void> {
     await run(() => this.contacts.remove(id, actor.emp_id));
+  }
+}
+
+/** Other addresses of a company besides the primary one: branches, plants, warehouses... */
+@ApiTags('Sales - Addresses')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, SalesAccessGuard)
+@Controller('sales')
+export class SalesAddressController {
+  constructor(private readonly addresses: AddressUseCases) {}
+
+  @Get('companies/:id/addresses')
+  @ApiOperation({ summary: 'Other addresses of the company (the primary one is on the company itself)' })
+  list(@Param('id', ParseIntPipe) id: number) {
+    return run(() => this.addresses.list(id));
+  }
+
+  @Post('companies/:id/addresses')
+  @ApiOperation({ summary: '+ Add Address. Needs a label and a street address or city.' })
+  add(@Param('id', ParseIntPipe) id: number, @Body() body: AddressBodyDto, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.addresses.add(id, body, actor.emp_id));
+  }
+
+  @Patch('addresses/:id')
+  @ApiOperation({ summary: 'Edit an address; fields left out keep their value' })
+  update(@Param('id', ParseIntPipe) id: number, @Body() body: AddressBodyDto, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.addresses.update(id, body, actor.emp_id));
+  }
+
+  @Delete('addresses/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove an address' })
+  async remove(@Param('id', ParseIntPipe) id: number, @CurrentSalesActor() actor: SalesActor): Promise<void> {
+    await run(() => this.addresses.remove(id, actor.emp_id));
   }
 }

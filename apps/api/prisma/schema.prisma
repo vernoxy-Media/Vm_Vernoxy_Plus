@@ -69,6 +69,7 @@ model companies {
   other_companies                                  companies[]          @relation("companiesTocompanies")
   industries_companies_sub_industry_idToindustries industries?          @relation("companies_sub_industry_idToindustries", fields: [sub_industry_id], references: [industry_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_companies_sub_industry_id")
   employees_companies_updated_byToemployees        employees?           @relation("companies_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_companies_updated_by")
+  company_addresses                                company_addresses[]
   company_channels                                 company_channels[]
   company_persons                                  company_persons[]
   crm_communications                               crm_communications[]
@@ -76,6 +77,26 @@ model companies {
   crm_lead_notes                                   crm_lead_notes[]
   kb_feedback                                      kb_feedback[]
   leads                                            leads[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model company_addresses {
+  address_id      Int       @id @default(autoincrement())
+  company_id      Int
+  label           String    @db.VarChar(60)
+  full_address    String?
+  city            String?   @db.VarChar(100)
+  state           String?   @db.VarChar(100)
+  country         String?   @db.VarChar(100)
+  pin             String?   @db.VarChar(20)
+  google_maps_url String?
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  created_by      Int?
+  updated_at      DateTime? @db.Timestamptz(6)
+  updated_by      Int?
+  deleted_at      DateTime? @db.Timestamptz(6)
+  deleted_by      Int?
+  companies       companies @relation(fields: [company_id], references: [company_id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
