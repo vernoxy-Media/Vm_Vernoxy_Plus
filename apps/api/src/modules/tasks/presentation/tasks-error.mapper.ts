@@ -9,19 +9,44 @@ import {
 import {
   AssigneeValidationError,
   InvalidStageTransitionError,
+  TaskCommentNotFoundError,
+  TaskCommentValidationError,
   TaskCompletedLockedError,
+  TaskLabelConflictError,
+  TaskLabelNotFoundError,
+  TaskLabelValidationError,
+  TaskLinkConflictError,
+  TaskLinkNotFoundError,
+  TaskLinkValidationError,
   TaskNotFoundError,
   TaskPermissionDeniedError,
+  TaskWatcherValidationError,
 } from '../domain/errors/task.errors';
 
 export function mapTaskErrorToHttp(err: unknown): HttpException {
-  if (err instanceof TaskNotFoundError) {
+  if (
+    err instanceof TaskNotFoundError ||
+    err instanceof TaskCommentNotFoundError ||
+    err instanceof TaskLabelNotFoundError ||
+    err instanceof TaskLinkNotFoundError
+  ) {
     return new NotFoundException(err.message);
   }
-  if (err instanceof InvalidStageTransitionError || err instanceof AssigneeValidationError) {
+  if (
+    err instanceof InvalidStageTransitionError ||
+    err instanceof AssigneeValidationError ||
+    err instanceof TaskCommentValidationError ||
+    err instanceof TaskLabelValidationError ||
+    err instanceof TaskWatcherValidationError ||
+    err instanceof TaskLinkValidationError
+  ) {
     return new BadRequestException(err.message);
   }
-  if (err instanceof TaskCompletedLockedError) {
+  if (
+    err instanceof TaskCompletedLockedError ||
+    err instanceof TaskLabelConflictError ||
+    err instanceof TaskLinkConflictError
+  ) {
     return new ConflictException(err.message);
   }
   if (err instanceof TaskPermissionDeniedError) {

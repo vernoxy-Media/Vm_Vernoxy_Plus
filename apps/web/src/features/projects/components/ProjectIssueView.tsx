@@ -23,7 +23,42 @@ import type { TaskStage } from '@/features/tasks/types';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { useContainerWidth } from '@/shared/ui/useContainerWidth';
 import { DUE_TONE_CLASS, dueLabel, dueStatus, isPastDate } from '@/shared/utils/schedule.utils';
-import { ProjectComments } from './ProjectComments';
+import { useSocket } from '@/shared/socket/SocketContext';
+import {
+  createTaskComment,
+  deleteTaskComment,
+  fetchTaskComments,
+  fetchTaskMentionable,
+  toggleTaskCommentReaction,
+  updateTaskComment,
+  uploadTaskCommentFile,
+  type TaskComment,
+  type TaskMentionableEmployee,
+} from '@/features/tasks/api/task-comments.api';
+import {
+  SingleCommentItem,
+  TaskComments,
+} from '@/features/tasks/components/TaskComments';
+import {
+  attachTaskLabel,
+  createProjectLabel,
+  detachTaskLabel,
+  fetchProjectLabels,
+  type TaskLabel,
+} from '@/features/tasks/api/task-labels.api';
+import { TaskLabelPicker } from '@/features/tasks/components/TaskLabels';
+import {
+  canEditTaskLabelsRole,
+  canManageProjectLabelsRole,
+  canShowTaskLabels,
+} from '@/features/tasks/utils/task-labels';
+import { mergeTaskActivity } from '@/features/tasks/utils/task-activity';
+import { formatBlockerWarning } from '@/features/tasks/utils/task-links';
+import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
+import { StoryPointsField } from '@/features/tasks/components/StoryPointsField';
+import { canEditStoryPointsRole } from '@/features/tasks/utils/story-points';
+import { TaskLinksSection } from '@/features/tasks/components/TaskLinksSection';
+import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
 /* ───────────────────────────── Jira vocabulary ───────────────────────────── */
@@ -126,9 +161,9 @@ export interface ProjectIssueViewProps {
   currentEmpId?: number;
   /** Admin or project manager: may add child issues. */
   canManage?: boolean;
-  members: ProjectMember[];
-  /** Comments written on this issue, already without the [KEY] prefix. */
-  comments: ProjectDiscussionItem[];
+  members?: ProjectMember[];
+  /** Legacy prop kept optional for backwards compatibility. */
+  comments?: ProjectDiscussionItem[];
   currentUserName?: string;
   currentUserAvatar?: string | null;
   onClose: () => void;
@@ -147,6 +182,8 @@ export interface ProjectIssueViewProps {
   /** Who may change a due date in place (the admin). */
   canEditDates?: boolean;
   onChangeDate?: (taskId: number, field: 'start_date' | 'due_date', date: string | null) => Promise<void>;
+  onLabelsUpdated?: () => void;
+  onStoryPointsUpdated?: () => void;
 }
 
 export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
@@ -157,25 +194,40 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   canApprove,
   currentEmpId,
   canManage = false,
-  members,
-  comments,
+  members = [],
   currentUserName,
   currentUserAvatar,
   onClose,
   onEdit,
   onMoveStage,
   onTrackWorkSession,
-  onComment,
-  onUploadFile,
   onAddChild,
   onOpenIssue,
   projectDeadline,
   canEditDates = false,
   onChangeDate,
+  onLabelsUpdated,
+  onStoryPointsUpdated,
 }) => {
+  const { socket } = useSocket();
   const [box, boxWidth] = useContainerWidth<HTMLDivElement>();
   const twoColumns = boxWidth >= 760;
-  const [tab, setTab] = useState<'comments' | 'worklog' | 'history'>(onComment ? 'comments' : 'worklog');
+  const [tab, setTab] = useState<'all' | 'comments' | 'history' | 'worklog'>('comments');
+  const [taskComments, setTaskComments] = useState<TaskComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(true);
+  const [taskLabels, setTaskLabels] = useState<TaskLabel[]>(() => ((task as TaskDetailDto & { labels?: TaskLabel[] }).labels ?? []));
+  const [projectLabels, setProjectLabels] = useState<TaskLabel[]>([]);
+  const [mentionablePeople, setMentionablePeople] = useState<TaskMentionableEmployee[]>(() =>
+    members.map((m) => ({
+      emp_id: m.employee_id,
+      name: m.name,
+      role_name:
+        (m as { role_name?: string | null; role?: string | null }).role_name ??
+        (m as { role?: string | null }).role ??
+        null,
+      profile_picture: m.profile_picture ?? null,
+    })),
+  );
   const [tick, setNow] = useState(Date.now());
   /* If this computer's clock runs behind the server's, a timer that "started in the future" would show no
      movement. Remember how far behind we are and add it, so the counter always moves from the moment it started. */
@@ -197,10 +249,30 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
 
   const subs = task.sub_tasks ?? [];
   const stage = task.stage as string;
-  const qa = task as TaskDetailDto & { qa_assignee_id?: number | null; qa_assignee_name?: string | null; review_note?: string | null };
+  const qa = task as TaskDetailDto & {
+    qa_assignee_id?: number | null;
+    qa_assignee_name?: string | null;
+    review_note?: string | null;
+    is_blocked?: boolean;
+    blocked_by_codes?: string[];
+  };
+  const blockerWarning = formatBlockerWarning(qa.blocked_by_codes);
   /** The tester decides a task that is In QA; the admin or project manager may step in. */
   const canDecideQa = stage === 'in_qa' && (qa.qa_assignee_id === currentEmpId || canApprove);
   const isAssignee = task.assignees?.some((a) => a.employee_id === currentEmpId) || task.lead_employee_id === currentEmpId;
+  const canEditLabels = canEditTaskLabelsRole({
+    projectId: task.project_id,
+    isAdmin,
+    isProjectManager: canApprove || canManage,
+    currentEmpId,
+    assigneeIds: task.assignees?.map((a) => a.employee_id),
+    leadEmployeeId: task.lead_employee_id,
+    qaAssigneeId: qa.qa_assignee_id,
+  });
+  const canManageProjectLabels = canManageProjectLabelsRole({
+    isAdmin,
+    isProjectManager: canApprove || canManage,
+  });
   const mySub = task.has_sub_tasks || subs.length ? subs.find((s) => s.assignees.some((a) => a.employee_id === currentEmpId)) : null;
   /** The issue this user does the work on: their own sub-task, or the task itself when it has none. */
   const mine = mySub ?? (!task.has_sub_tasks && subs.length === 0 && isAssignee ? task : null);
@@ -321,6 +393,154 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   }, [task, subs]);
   const history = useMemo(() => [...(task.history ?? [])].sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at)), [task.history]);
 
+  const loadComments = React.useCallback(async () => {
+    try {
+      const data = await fetchTaskComments(task.task_id);
+      setTaskComments(data);
+    } catch {
+      // keep existing state on transient error
+    } finally {
+      setCommentsLoading(false);
+    }
+  }, [task.task_id]);
+
+  const loadProjectLabels = React.useCallback(async () => {
+    if (task.project_id == null) {
+      setProjectLabels([]);
+      return;
+    }
+    try {
+      const list = await fetchProjectLabels(task.project_id);
+      setProjectLabels(list);
+    } catch {
+      // keep existing state on transient error
+    }
+  }, [task.project_id]);
+
+  useEffect(() => {
+    setTaskLabels((task as TaskDetailDto & { labels?: TaskLabel[] }).labels ?? []);
+  }, [task.task_id, (task as TaskDetailDto & { labels?: TaskLabel[] }).labels]);
+
+  useEffect(() => {
+    loadProjectLabels();
+  }, [loadProjectLabels]);
+
+  useEffect(() => {
+    setCommentsLoading(true);
+    loadComments();
+    fetchTaskMentionable(task.task_id)
+      .then((list) => {
+        if (list.length > 0) setMentionablePeople(list);
+      })
+      .catch(() => {});
+  }, [task.task_id, loadComments]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onCommentSocket = (payload: { task_id?: number; taskId?: number }) => {
+      const tid = Number(payload?.task_id ?? payload?.taskId);
+      if (tid === task.task_id) {
+        loadComments();
+      }
+    };
+    const onTaskLabelsSocket = (payload: { task_id?: number; project_id?: number }) => {
+      const tid = Number(payload?.task_id);
+      if (tid === task.task_id) {
+        onLabelsUpdated?.();
+      }
+    };
+    const onProjectLabelsSocket = (payload: { project_id?: number }) => {
+      if (task.project_id != null && Number(payload?.project_id) === task.project_id) {
+        loadProjectLabels();
+        onLabelsUpdated?.();
+      }
+    };
+    const onTaskLinksSocket = (payload: { task_id?: number; taskId?: number }) => {
+      const tid = Number(payload?.task_id ?? payload?.taskId);
+      if (tid === task.task_id) {
+        onLabelsUpdated?.();
+      }
+    };
+    socket.on('task:comment_added', onCommentSocket);
+    socket.on('task:comment_updated', onCommentSocket);
+    socket.on('task:comment_deleted', onCommentSocket);
+    socket.on('task:labels_updated', onTaskLabelsSocket);
+    socket.on('project:labels_updated', onProjectLabelsSocket);
+    socket.on('task:links-changed', onTaskLinksSocket);
+    return () => {
+      socket.off('task:comment_added', onCommentSocket);
+      socket.off('task:comment_updated', onCommentSocket);
+      socket.off('task:comment_deleted', onCommentSocket);
+      socket.off('task:labels_updated', onTaskLabelsSocket);
+      socket.off('project:labels_updated', onProjectLabelsSocket);
+      socket.off('task:links-changed', onTaskLinksSocket);
+    };
+  }, [socket, task.task_id, task.project_id, loadComments, loadProjectLabels, onLabelsUpdated]);
+
+  const handleAttachLabel = async (labelId: number) => {
+    const next = await attachTaskLabel(task.task_id, labelId);
+    setTaskLabels(next);
+    onLabelsUpdated?.();
+  };
+
+  const handleDetachLabel = async (labelId: number) => {
+    const next = await detachTaskLabel(task.task_id, labelId);
+    setTaskLabels(next);
+    onLabelsUpdated?.();
+  };
+
+  const handleCreateProjectLabel = async (payload: { name: string; color: string }) => {
+    if (task.project_id == null) {
+      throw new Error('Labels are only supported on project tasks');
+    }
+    const created = await createProjectLabel(task.project_id, payload);
+    setProjectLabels((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+    onLabelsUpdated?.();
+    return created;
+  };
+
+  const totalCommentCount = useMemo(
+    () =>
+      taskComments.reduce(
+        (sum, c) => sum + (c.is_deleted ? 0 : 1) + (c.replies?.length ?? 0),
+        0,
+      ),
+    [taskComments],
+  );
+
+  const allActivity = useMemo(
+    () => mergeTaskActivity({ comments: taskComments, worklog, history }),
+    [taskComments, worklog, history],
+  );
+
+  const handleCreateComment = async (payload: {
+    body: string;
+    parent_comment_id?: number | null;
+    mentioned_emp_ids: number[];
+    attachment_ids: number[];
+  }) => {
+    await createTaskComment(task.task_id, payload);
+    await loadComments();
+  };
+
+  const handleUpdateComment = async (
+    commentId: number,
+    payload: { body: string; mentioned_emp_ids: number[]; attachment_ids?: number[] },
+  ) => {
+    await updateTaskComment(task.task_id, commentId, payload);
+    await loadComments();
+  };
+
+  const handleDeleteComment = async (commentId: number) => {
+    await deleteTaskComment(task.task_id, commentId);
+    await loadComments();
+  };
+
+  const handleToggleReaction = async (commentId: number, emoji: string) => {
+    await toggleTaskCommentReaction(task.task_id, commentId, emoji);
+    await loadComments();
+  };
+
   /* A compact set of buttons for one issue (the task, or a sub-task row) */
   const WorkButtons: React.FC<{ t: TaskDetailDto; big?: boolean }> = ({ t, big }) => {
     const st = t.stage as string;
@@ -388,9 +608,13 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           </>
         )}
         <span className="inline-flex items-center gap-1 font-medium text-[#172B4D]"><IssueType sub={Boolean(task.parent_task_id)} />{keyPrefix}</span>
-        <button type="button" onClick={onClose} aria-label="Close issue" title="Back to board" className="ml-auto flex h-7 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
-          <X className="h-4 w-4" />
-        </button>
+        <BlockedBadge isBlocked={qa.is_blocked} blockedByCodes={qa.blocked_by_codes} compact={false} />
+        <div className="ml-auto flex items-center gap-1">
+          <TaskWatchersPopover taskId={task.task_id} onChanged={onLabelsUpdated} />
+          <button type="button" onClick={onClose} aria-label="Close issue" title="Back to board" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </nav>
 
       <div className={`grid gap-x-8 gap-y-6 ${twoColumns ? 'grid-cols-[minmax(0,1fr)_320px]' : 'grid-cols-1'}`}>
@@ -575,11 +799,23 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
             </section>
           )}
 
+          {/* Linked issues */}
+          <TaskLinksSection
+            taskId={task.task_id}
+            onOpenIssue={onOpenIssue}
+            onChanged={onLabelsUpdated}
+          />
+
           {/* Activity */}
           <section aria-label="Activity">
             <h3 className="mb-3 text-[16px] font-semibold text-[#172B4D]">Activity</h3>
-            <div role="tablist" aria-label="Activity" className="mb-4 flex gap-1.5">
-              {([['comments', 'Comments', comments.length], ['worklog', 'Work log', worklog.length], ['history', 'History', history.length]] as const).filter(([id]) => id !== 'comments' || Boolean(onComment)).map(([id, label, n]) => (
+            <div role="tablist" aria-label="Activity" className="mb-4 flex flex-wrap gap-1.5">
+              {([
+                ['all', 'All', allActivity.length],
+                ['comments', 'Comments', totalCommentCount],
+                ['history', 'History', history.length],
+                ['worklog', 'Work log', worklog.length],
+              ] as const).map(([id, label, n]) => (
                 <button
                   key={id}
                   type="button"
@@ -593,16 +829,137 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
               ))}
             </div>
 
-            {tab === 'comments' && onComment && (
-              <ProjectComments
-                heading={null}
-                comments={comments}
-                members={members}
-                currentUserId={currentEmpId}
+            {tab === 'all' && (
+              allActivity.length === 0 ? (
+                <p className="rounded-[3px] bg-[#F4F5F7] px-3 py-6 text-center text-[13px] text-[#5E6C84]">
+                  No activity recorded on this issue yet.
+                </p>
+              ) : (
+                <ul className="space-y-4">
+                  {allActivity.map((item) => {
+                    if (item.kind === 'comment') {
+                      return (
+                        <li key={item.id} className="space-y-3">
+                          <SingleCommentItem
+                            comment={item.comment}
+                            mentionable={mentionablePeople}
+                            currentEmpId={currentEmpId}
+                            isAdmin={isAdmin}
+                            onUpdateComment={handleUpdateComment}
+                            onDeleteComment={handleDeleteComment}
+                            onToggleReaction={handleToggleReaction}
+                            onUploadFile={uploadTaskCommentFile}
+                          />
+                          {item.comment.replies.length > 0 && (
+                            <div className="ml-10 space-y-3 border-l-2 border-[#DFE1E6] pl-4">
+                              {item.comment.replies.map((reply) => (
+                                <SingleCommentItem
+                                  key={reply.comment_id}
+                                  comment={reply}
+                                  isReply
+                                  mentionable={mentionablePeople}
+                                  currentEmpId={currentEmpId}
+                                  isAdmin={isAdmin}
+                                  onUpdateComment={handleUpdateComment}
+                                  onDeleteComment={handleDeleteComment}
+                                  onToggleReaction={handleToggleReaction}
+                                  onUploadFile={uploadTaskCommentFile}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    }
+                    if (item.kind === 'worklog') {
+                      const l = item.worklog;
+                      return (
+                        <li key={item.id} className="flex gap-3">
+                          <JiraAvatar name={l.employee_name} id={l.employee_id} size={32} />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[14px] leading-5 text-[#172B4D]">
+                              <b className="font-semibold">{l.employee_name}</b>{' '}
+                              <span className="text-[#42526E]">
+                                {(l.phase === 'qa' ? QA_ACTION : WORK_ACTION)[l.action] ?? l.action}
+                              </span>
+                              {l.phase === 'qa' && (
+                                <span className="ml-1.5 rounded-[3px] bg-[#FFE2BD] px-1 py-px text-[11px] font-bold uppercase text-[#974F0C]">
+                                  QA
+                                </span>
+                              )}
+                              {l.code && l.code !== task.task_code && (
+                                <span className="ml-1.5 rounded-[3px] bg-[#DFE1E6] px-1 py-px text-[11px] font-semibold text-[#42526E]">
+                                  {l.code}
+                                </span>
+                              )}
+                              {typeof l.duration_seconds === 'number' && l.duration_seconds > 0 && (
+                                <span className="ml-2 inline-flex items-center gap-1 rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1 py-px text-[12px] font-medium text-[color:var(--ac-dark,#0747A6)]">
+                                  <Clock className="h-3 w-3" />
+                                  {dur(l.duration_seconds)}
+                                </span>
+                              )}
+                            </p>
+                            {l.note && (
+                              <p className="mt-1 whitespace-pre-wrap text-[14px] text-[#172B4D]">
+                                {l.note}
+                              </p>
+                            )}
+                            <p className="mt-0.5 text-[12px] text-[#5E6C84]">
+                              {fmtDateTime(l.timestamp)}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    }
+                    const h = item.history;
+                    return (
+                      <li key={item.id} className="flex gap-3">
+                        <JiraAvatar name={h.actor_name ?? 'System'} id={h.actor_id ?? 0} size={32} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[14px] leading-5 text-[#172B4D]">
+                            <b className="font-semibold">{h.actor_name ?? 'System'}</b>{' '}
+                            <span className="text-[#42526E]">
+                              {h.event_type.replace(/_/g, ' ')}
+                            </span>
+                          </p>
+                          {h.from_stage && h.to_stage && (
+                            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px]">
+                              <Lozenge stage={h.from_stage} />{' '}
+                              <span className="text-[#5E6C84]">→</span>{' '}
+                              <Lozenge stage={h.to_stage} />
+                            </p>
+                          )}
+                          {h.note && (
+                            <p className="mt-1 whitespace-pre-wrap text-[14px] text-[#172B4D]">
+                              {h.note}
+                            </p>
+                          )}
+                          <p className="mt-0.5 flex items-center gap-1 text-[12px] text-[#5E6C84]">
+                            <History className="h-3 w-3" />
+                            {fmtDateTime(h.created_at)}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            )}
+
+            {tab === 'comments' && (
+              <TaskComments
+                comments={taskComments}
+                mentionable={mentionablePeople}
+                currentEmpId={currentEmpId}
                 currentUserName={currentUserName}
                 currentUserAvatar={currentUserAvatar}
-                onSend={onComment}
-                onUploadFile={onUploadFile}
+                isAdmin={isAdmin}
+                loading={commentsLoading}
+                onCreateComment={handleCreateComment}
+                onUpdateComment={handleUpdateComment}
+                onDeleteComment={handleDeleteComment}
+                onToggleReaction={handleToggleReaction}
+                onUploadFile={uploadTaskCommentFile}
               />
             )}
 
@@ -741,6 +1098,38 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
               </Row>
               <Row label="Priority"><PriorityBadge priority={task.priority as string} /></Row>
               <Row label="Type"><span>{task.other_task_type || task.task_type_label || 'Task'}</span></Row>
+              {canShowTaskLabels(task.project_id) && (
+                <Row label="Labels">
+                  <TaskLabelPicker
+                    labels={taskLabels}
+                    availableLabels={projectLabels}
+                    canEdit={canEditLabels}
+                    canManageLabels={canManageProjectLabels}
+                    onAttach={handleAttachLabel}
+                    onDetach={handleDetachLabel}
+                    onCreateProjectLabel={canManageProjectLabels ? handleCreateProjectLabel : undefined}
+                  />
+                </Row>
+              )}
+              <Row label="Story point estimate">
+                <StoryPointsField
+                  taskId={task.task_id}
+                  value={(task as TaskDetailDto & { story_points?: number | null }).story_points}
+                  canEdit={canEditStoryPointsRole({
+                    isAdmin,
+                    isProjectManager: Boolean(canApprove || canManage),
+                    currentEmpId,
+                    assigneeIds: task.assignees?.map((a) => a.employee_id),
+                    leadEmployeeId: task.lead_employee_id,
+                    qaAssigneeId: qa.qa_assignee_id,
+                    stage,
+                  })}
+                  onUpdated={() => {
+                    if (onStoryPointsUpdated) onStoryPointsUpdated();
+                    else onLabelsUpdated?.();
+                  }}
+                />
+              </Row>
               {sprintName !== undefined && <Row label="Sprint"><span className={sprintName ? '' : 'text-[#7A869A]'}>{sprintName || 'Backlog'}</span></Row>}
               <Row label="Start date">
                 <DueDateRow
@@ -832,6 +1221,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
       <HoldReasonModal
         isOpen={holdOpen}
         taskTitle={(mine ?? task).title}
+        blockerWarning={blockerWarning}
         onClose={() => setHoldOpen(false)}
         onConfirm={(reason) => {
           setHoldOpen(false);
@@ -842,6 +1232,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         isOpen={qaFailFor !== null}
         title="Fail QA"
         description="The issue goes back to In Progress. Tell the developer what failed."
+        blockerWarning={blockerWarning}
         confirmLabel="Send back to developer"
         requiresNote
         onClose={() => setQaFailFor(null)}
@@ -855,6 +1246,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         isOpen={sendBackFor !== null}
         title="Send back for rework"
         description="The issue returns to In Progress. Tell the assignee what needs to change."
+        blockerWarning={blockerWarning}
         confirmLabel="Send back"
         requiresNote
         onClose={() => setSendBackFor(null)}

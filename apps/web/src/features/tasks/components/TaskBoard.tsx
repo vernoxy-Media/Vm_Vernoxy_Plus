@@ -22,6 +22,7 @@ import { TaskCard } from './TaskCard';
 import { useTaskLabels } from '../hooks/use-task-labels';
 import { StageDecisionDialog } from './StageDecisionDialog';
 import { HoldReasonModal } from './HoldReasonModal';
+import { formatBlockerWarning } from '../utils/task-links';
 
 export interface TaskBoardProps {
   board: TaskBoardResultDto;
@@ -274,6 +275,14 @@ export const TaskBoard: React.FC<TaskBoardProps> = ({
         isOpen={rejectDialogTask !== null}
         title="Request Changes & Return to Progress"
         description="Provide feedback to the assignees explaining what needs improvement before this task can be approved."
+        blockerWarning={
+          rejectDialogTask !== null
+            ? formatBlockerWarning(
+                (findTaskById(rejectDialogTask) as { blocked_by_codes?: string[] } | undefined)
+                  ?.blocked_by_codes,
+              )
+            : null
+        }
         confirmLabel="Return to Progress"
         confirmButtonClass="bg-rose-600 hover:bg-rose-700 text-white"
         requiresNote={true}
@@ -290,6 +299,9 @@ export const TaskBoard: React.FC<TaskBoardProps> = ({
       <HoldReasonModal
         isOpen={holdModalTaskId !== null}
         taskTitle={taskForHoldModal?.title || `Task #${holdModalTaskId}`}
+        blockerWarning={formatBlockerWarning(
+          (taskForHoldModal as { blocked_by_codes?: string[] } | null | undefined)?.blocked_by_codes,
+        )}
         onConfirm={(reason) => {
           if (holdModalTaskId !== null) {
             onMoveStage(holdModalTaskId, 'hold', undefined, reason);

@@ -27,7 +27,13 @@ import {
 import { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import type { TaskStage, TaskPriority } from '../types';
 import { Avatar } from '@/shared/ui/Avatar';
+import { BlockedBadge } from './BlockedBadge';
+import { StoryPointsField } from './StoryPointsField';
+import { canEditStoryPointsRole } from '../utils/story-points';
 import { TaskHistoryTimeline } from './TaskHistoryTimeline';
+import { TaskLinksSection } from './TaskLinksSection';
+import { TaskWatchersPopover } from './TaskWatchersPopover';
+import { formatBlockerWarning } from '../utils/task-links';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
 export interface TaskDrawerProps {
@@ -347,6 +353,11 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 TASK DETAILS
               </span>
+              <BlockedBadge
+                isBlocked={(task as { is_blocked?: boolean }).is_blocked}
+                blockedByCodes={(task as { blocked_by_codes?: string[] }).blocked_by_codes}
+                compact={false}
+              />
               {isOverdue && (
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
@@ -356,6 +367,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
+              <TaskWatchersPopover taskId={task.task_id} />
               {isAdmin && task.stage !== 'completed' && onEdit && (
                 <button
                   type="button"
@@ -441,6 +453,28 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* Story Points */}
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                STORY POINT ESTIMATE
+              </span>
+              <StoryPointsField
+                taskId={task.task_id}
+                value={(task as TaskDetailDto & { story_points?: number | null }).story_points}
+                canEdit={canEditStoryPointsRole({
+                  isAdmin,
+                  isProjectManager:
+                    Boolean(canApprove) ||
+                    (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                  currentEmpId: user?.emp_id,
+                  assigneeIds: task.assignees?.map((a) => a.employee_id),
+                  leadEmployeeId: task.lead_employee_id,
+                  qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
+                  stage,
+                })}
+              />
             </div>
 
             {/* TIME PRECISION ENGINE CARD */}
@@ -1170,6 +1204,20 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   </div>
                 ))}
               </div>
+            </div>
+
+            {formatBlockerWarning((task as { blocked_by_codes?: string[] }).blocked_by_codes) && (
+              <div
+                role="status"
+                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
+              >
+                {formatBlockerWarning((task as { blocked_by_codes?: string[] }).blocked_by_codes)}
+              </div>
+            )}
+
+            {/* Linked issues */}
+            <div className="pt-2 border-t border-slate-100">
+              <TaskLinksSection taskId={task.task_id} />
             </div>
 
             {/* Timeline */}

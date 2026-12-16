@@ -65,6 +65,8 @@ describe('notificationLink', () => {
   it('opens the task or bug itself', () => {
     expect(notificationLink('task_assigned', 5, 'task')).toBe('/my-tasks?task=5');
     expect(notificationLink('task_ready_for_qa', 5)).toBe('/my-tasks?task=5');
+    expect(notificationLink('task_comment_added', 5, 'task')).toBe('/my-tasks?task=5');
+    expect(notificationLink('task_comment_mention', 5, 'task')).toBe('/my-tasks?task=5');
     expect(notificationLink('task_assigned')).toBe('/my-tasks');
     expect(notificationLink('bug_assigned', 5, 'bug')).toBe('/my-tasks?tab=bugs&bug=5');
   });

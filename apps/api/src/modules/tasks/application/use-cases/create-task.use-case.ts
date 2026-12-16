@@ -4,6 +4,7 @@ import { TaskClockPort } from '../../domain/ports/clock.port';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
 import { CreateSubTaskRepoInput, TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange, validateSubTasks } from '../../domain/services/task-rules';
+import { parseStoryPoints } from '../../domain/services/story-points';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
 
 export interface CreateTaskCommand {
@@ -26,6 +27,7 @@ export interface CreateTaskCommand {
   sprint_id?: number | null;
   /** QA step for a project task: who tests it after the developer finishes. */
   qa_assignee_id?: number | null;
+  story_points?: number | null;
 }
 
 const PRIORITIES: TaskPriority[] = ['high', 'medium', 'low'];
@@ -118,6 +120,7 @@ export class CreateTaskUseCase {
         if (stStart === undefined) fail(`Please enter a valid Start Date for sub task ${i + 1}.`);
         const stRange = validateDateRange(stStart, stDue);
         if (stRange) fail(`Sub task ${i + 1}: ${stRange}`);
+        const stPoints = parseStoryPoints((st as { story_points?: unknown }).story_points);
         subTasks.push({
           start_date: stStart,
           due_date: stDue,
@@ -127,6 +130,7 @@ export class CreateTaskUseCase {
           task_type_id: st.task_type_id || null,
           other_task_type: stOther,
           allocated_minutes: st.allocated_minutes || null,
+          story_points: stPoints ?? null,
           assignee_ids: stAssignees,
         });
       }
@@ -135,6 +139,7 @@ export class CreateTaskUseCase {
       if (!subValidation.valid) fail(subValidation.error!);
     }
 
+    const parentPoints = parseStoryPoints(command.story_points);
     const now = this.clock.now();
     const taskCode = await this.taskRepo.getNextTaskCode(now.getFullYear());
 
@@ -147,6 +152,7 @@ export class CreateTaskUseCase {
       start_date: startDate ?? null,
       due_date: dueDate ?? null,
       allocated_minutes: allocated,
+      story_points: parentPoints ?? null,
       assignee_ids: assignees,
       created_by: command.creator_emp_id,
       source: command.source || 'personal',

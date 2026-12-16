@@ -6,8 +6,11 @@ import {
 } from '../../domain/errors/task.errors';
 import { ApproverResolverPort } from '../../domain/ports/approver-resolver.port';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
+import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import { canTransitionStage } from '../../domain/services/task-rules';
+import { resolveWatcherNotificationRecipients } from '../../domain/services/task-watcher-rules';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
+import { TaskAudienceService } from '../services/task-audience.service';
 import { notifyParentAdvance } from './notify-parent-advance';
 
 export interface MoveTaskStageCommand {
@@ -25,6 +28,8 @@ export class MoveTaskStageUseCase {
     private readonly taskRepo: TaskRepositoryPort,
     private readonly approverResolver: ApproverResolverPort,
     private readonly createNotificationUseCase: CreateNotificationUseCase,
+    private readonly watcherRepo?: TaskWatcherRepositoryPort,
+    private readonly taskAudience?: TaskAudienceService,
   ) {}
 
   async execute(command: MoveTaskStageCommand): Promise<TaskEntity> {
@@ -130,8 +135,11 @@ export class MoveTaskStageUseCase {
     command: MoveTaskStageCommand,
     projectManagerId: number | null = null,
   ): Promise<void> {
+    const notifiedIds = new Set<number>();
+
     // 0a. Developer finished -> tell the tester the task is ready for QA
     if (toStage === 'in_qa' && task.qa_assignee_id && task.qa_assignee_id !== command.actorEmpId) {
+      notifiedIds.add(task.qa_assignee_id);
       await this.createNotificationUseCase.execute({
         recipient_id: task.qa_assignee_id,
         kind: 'task_ready_for_qa',
@@ -146,32 +154,38 @@ export class MoveTaskStageUseCase {
     // 0b. QA failed -> send the developer(s) the tester's note
     if (fromStage === 'in_qa' && toStage === 'in_progress') {
       const failed = task.assignees
-        .filter((a) => a.employee_id !== command.actorEmpId)
-        .map((a) => ({
-          recipient_id: a.employee_id,
-          kind: 'task_qa_failed',
-          title: `QA Failed: ${task.task_code}`,
-          body: command.note ? `${command.actorName} returned "${task.title}" for rework: "${command.note}"` : `"${task.title}" was returned for rework after QA.`,
-          entity_type: 'task',
-          entity_id: task.task_id,
-          created_by: command.actorEmpId,
-        }));
+        .filter((a) => a.employee_id !== command.actorEmpId && !notifiedIds.has(a.employee_id))
+        .map((a) => {
+          notifiedIds.add(a.employee_id);
+          return {
+            recipient_id: a.employee_id,
+            kind: 'task_qa_failed',
+            title: `QA Failed: ${task.task_code}`,
+            body: command.note ? `${command.actorName} returned "${task.title}" for rework: "${command.note}"` : `"${task.title}" was returned for rework after QA.`,
+            entity_type: 'task',
+            entity_id: task.task_id,
+            created_by: command.actorEmpId,
+          };
+        });
       if (failed.length) await this.createNotificationUseCase.executeMany(failed);
     }
 
     // 0c. QA passed -> let the developer(s) know
     if (fromStage === 'in_qa' && toStage === 'requested') {
       const passed = task.assignees
-        .filter((a) => a.employee_id !== command.actorEmpId)
-        .map((a) => ({
-          recipient_id: a.employee_id,
-          kind: 'task_qa_passed',
-          title: `QA Passed: ${task.task_code}`,
-          body: `"${task.title}" passed QA and was sent for approval.`,
-          entity_type: 'task',
-          entity_id: task.task_id,
-          created_by: command.actorEmpId,
-        }));
+        .filter((a) => a.employee_id !== command.actorEmpId && !notifiedIds.has(a.employee_id))
+        .map((a) => {
+          notifiedIds.add(a.employee_id);
+          return {
+            recipient_id: a.employee_id,
+            kind: 'task_qa_passed',
+            title: `QA Passed: ${task.task_code}`,
+            body: `"${task.title}" passed QA and was sent for approval.`,
+            entity_type: 'task',
+            entity_id: task.task_id,
+            created_by: command.actorEmpId,
+          };
+        });
       if (passed.length) await this.createNotificationUseCase.executeMany(passed);
     }
 
@@ -180,16 +194,19 @@ export class MoveTaskStageUseCase {
       const approverIds = await this.approverResolver.getAdminApproverIds();
       if (projectManagerId) approverIds.push(projectManagerId);
       const notifyApprovers = Array.from(new Set(approverIds))
-        .filter((id) => id !== command.actorEmpId)
-        .map((id) => ({
-          recipient_id: id,
-          kind: 'task_review_requested',
-          title: `Submitted for Review: ${task.task_code}`,
-          body: fromStage === 'in_qa' ? `${command.actorName} passed QA for "${task.title}". It is ready for your approval.` : `${command.actorName} has submitted "${task.title}" for your review.`,
-          entity_type: 'task',
-          entity_id: task.task_id,
-          created_by: command.actorEmpId,
-        }));
+        .filter((id) => id !== command.actorEmpId && !notifiedIds.has(id))
+        .map((id) => {
+          notifiedIds.add(id);
+          return {
+            recipient_id: id,
+            kind: 'task_review_requested',
+            title: `Submitted for Review: ${task.task_code}`,
+            body: fromStage === 'in_qa' ? `${command.actorName} passed QA for "${task.title}". It is ready for your approval.` : `${command.actorName} has submitted "${task.title}" for your review.`,
+            entity_type: 'task',
+            entity_id: task.task_id,
+            created_by: command.actorEmpId,
+          };
+        });
       if (notifyApprovers.length) {
         await this.createNotificationUseCase.executeMany(notifyApprovers);
       }
@@ -198,16 +215,19 @@ export class MoveTaskStageUseCase {
     // 2. Moving to completed (Approved) -> notify assignees
     if (toStage === 'completed') {
       const notifyAssignees = task.assignees
-        .filter((a) => a.employee_id !== command.actorEmpId)
-        .map((a) => ({
-          recipient_id: a.employee_id,
-          kind: 'task_approved',
-          title: `Task Approved: ${task.task_code}`,
-          body: `Task "${task.title}" was approved and closed`,
-          entity_type: 'task',
-          entity_id: task.task_id,
-          created_by: command.actorEmpId,
-        }));
+        .filter((a) => a.employee_id !== command.actorEmpId && !notifiedIds.has(a.employee_id))
+        .map((a) => {
+          notifiedIds.add(a.employee_id);
+          return {
+            recipient_id: a.employee_id,
+            kind: 'task_approved',
+            title: `Task Approved: ${task.task_code}`,
+            body: `Task "${task.title}" was approved and closed`,
+            entity_type: 'task',
+            entity_id: task.task_id,
+            created_by: command.actorEmpId,
+          };
+        });
       if (notifyAssignees.length) {
         await this.createNotificationUseCase.executeMany(notifyAssignees);
       }
@@ -216,18 +236,21 @@ export class MoveTaskStageUseCase {
     // 3. Rejected back to in_progress from requested -> notify assignees
     if (fromStage === 'requested' && toStage === 'in_progress' && command.isAdmin) {
       const notifyAssignees = task.assignees
-        .filter((a) => a.employee_id !== command.actorEmpId)
-        .map((a) => ({
-          recipient_id: a.employee_id,
-          kind: 'task_rejected',
-          title: `Changes Requested: ${task.task_code}`,
-          body: command.note
-            ? `Review note: "${command.note}"`
-            : `Task "${task.title}" was returned to In Progress for rework`,
-          entity_type: 'task',
-          entity_id: task.task_id,
-          created_by: command.actorEmpId,
-        }));
+        .filter((a) => a.employee_id !== command.actorEmpId && !notifiedIds.has(a.employee_id))
+        .map((a) => {
+          notifiedIds.add(a.employee_id);
+          return {
+            recipient_id: a.employee_id,
+            kind: 'task_rejected',
+            title: `Changes Requested: ${task.task_code}`,
+            body: command.note
+              ? `Review note: "${command.note}"`
+              : `Task "${task.title}" was returned to In Progress for rework`,
+            entity_type: 'task',
+            entity_id: task.task_id,
+            created_by: command.actorEmpId,
+          };
+        });
       if (notifyAssignees.length) {
         await this.createNotificationUseCase.executeMany(notifyAssignees);
       }
@@ -236,18 +259,57 @@ export class MoveTaskStageUseCase {
     // 4. Moving to hold -> notify assignees & admin
     if (toStage === 'hold') {
       const notifyAssignees = task.assignees
-        .filter((a) => a.employee_id !== command.actorEmpId)
-        .map((a) => ({
-          recipient_id: a.employee_id,
-          kind: 'task_held',
-          title: `Task on Hold: ${task.task_code}`,
-          body: `Task "${task.title}" was placed on hold. Reason: ${task.hold_reason || 'Work paused'}`,
-          entity_type: 'task',
-          entity_id: task.task_id,
-          created_by: command.actorEmpId,
-        }));
+        .filter((a) => a.employee_id !== command.actorEmpId && !notifiedIds.has(a.employee_id))
+        .map((a) => {
+          notifiedIds.add(a.employee_id);
+          return {
+            recipient_id: a.employee_id,
+            kind: 'task_held',
+            title: `Task on Hold: ${task.task_code}`,
+            body: `Task "${task.title}" was placed on hold. Reason: ${task.hold_reason || 'Work paused'}`,
+            entity_type: 'task',
+            entity_id: task.task_id,
+            created_by: command.actorEmpId,
+          };
+        });
       if (notifyAssignees.length) {
         await this.createNotificationUseCase.executeMany(notifyAssignees);
+      }
+    }
+
+    // 5. Watchers -> one deduplicated notification for any remaining watcher who still has view access
+    if (this.watcherRepo) {
+      const watcherIds = await this.watcherRepo.listWatcherIds(task.task_id);
+      const candidates = resolveWatcherNotificationRecipients({
+        actorEmpId: command.actorEmpId,
+        watcherIds,
+        alreadyNotifiedIds: notifiedIds,
+      });
+      const viewable =
+        candidates.length > 0 && this.taskAudience
+          ? await this.taskAudience.filterViewableEmployeeIds(task.task_id, candidates)
+          : candidates;
+      if (viewable.length > 0) {
+        const STAGE_LABEL: Record<string, string> = {
+          assigned: 'To Do',
+          in_progress: 'In Progress',
+          in_qa: 'In QA',
+          hold: 'On Hold',
+          requested: 'In Review',
+          completed: 'Done',
+        };
+        const toLabel = STAGE_LABEL[toStage] ?? toStage;
+        await this.createNotificationUseCase.executeMany(
+          viewable.map((recipientId) => ({
+            recipient_id: recipientId,
+            kind: 'task_stage_changed',
+            title: `Status updated: ${task.task_code}`,
+            body: `${command.actorName} moved "${task.title}" to ${toLabel}`,
+            entity_type: 'task',
+            entity_id: task.task_id,
+            created_by: command.actorEmpId,
+          })),
+        );
       }
     }
   }

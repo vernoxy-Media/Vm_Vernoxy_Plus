@@ -148,7 +148,19 @@ export interface SprintItem {
   total_tasks_count: number;
   completed_tasks_count: number;
   progress_percentage: number;
+  points_total?: number;
+  points_todo?: number;
+  points_in_progress?: number;
+  points_done?: number;
   created_at: string;
+}
+
+export interface ProjectBacklogSummary {
+  total_tasks_count: number;
+  points_total: number;
+  points_todo: number;
+  points_in_progress: number;
+  points_done: number;
 }
 
 export interface CreateSprintPayload {
@@ -170,6 +182,7 @@ export interface ProjectTaskItem {
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
+  story_points?: number | null;
   sprint_id?: number | null;
   parent_task_id?: number | null;
   project_id: number;
@@ -189,6 +202,18 @@ export interface ProjectTaskItem {
   logged_seconds?: number;
   /** Seconds each employee worked on this task. */
   time_by_employee?: Array<{ employee_id: number; employee_name: string; seconds: number }>;
+  labels?: Array<{
+    label_id: number;
+    project_id: number;
+    name: string;
+    color: string;
+    description: string | null;
+    created_at?: string;
+    updated_at?: string;
+  }>;
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
   created_at: string;
 }
 
@@ -198,6 +223,7 @@ export interface CreateProjectTaskPayload {
   description?: string;
   priority?: 'low' | 'medium' | 'high';
   allocated_minutes?: number;
+  story_points?: number | null;
   sprint_id?: number;
   assignee_ids: number[];
   task_type_id?: number;
@@ -210,6 +236,7 @@ export interface CreateProjectTaskPayload {
     title: string;
     description?: string;
     allocated_minutes?: number;
+    story_points?: number | null;
     assignee_ids: number[];
     priority?: 'low' | 'medium' | 'high';
     task_type_id?: number;

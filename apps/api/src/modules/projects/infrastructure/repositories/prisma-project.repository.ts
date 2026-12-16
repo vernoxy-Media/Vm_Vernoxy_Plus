@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { computeBugTimes, totalBugSeconds, type BugStatusMove } from '../../domain/services/bug-time';
-import { loggedSeconds, timeByEmployee } from '../../../tasks/public-api';
+import { computeStoryPointsSummary, loggedSeconds, timeByEmployee } from '../../../tasks/public-api';
 import {
   AssignableEmployee,
   CreateProjectInput,
@@ -13,6 +13,7 @@ import {
   UpdateSprintInput,
 } from '../../domain/ports/project.repository.port';
 import {
+  BacklogSummaryEntity,
   ProjectCategory,
   ProjectEntity,
   ProjectMemberEntity,
@@ -556,6 +557,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       status: sprint.status as SprintStatus,
       total_tasks_count: 0,
       completed_tasks_count: 0,
+      points_total: 0,
+      points_todo: 0,
+      points_in_progress: 0,
+      points_done: 0,
       created_at: sprint.created_at.toISOString(),
       created_by: sprint.created_by,
     };
@@ -567,25 +572,63 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       include: {
         tasks: {
           where: { deleted_at: null },
-          select: { task_id: true, stage: true },
+          select: { task_id: true, parent_task_id: true, stage: true, story_points: true },
         },
       },
       orderBy: { start_date: 'asc' },
     });
 
-    return rows.map((s) => ({
-      sprint_id: s.sprint_id,
-      project_id: s.project_id,
-      sprint_name: s.sprint_name,
-      start_date: s.start_date.toISOString().slice(0, 10),
-      end_date: s.end_date.toISOString().slice(0, 10),
-      sprint_goal: s.sprint_goal,
-      status: s.status as SprintStatus,
-      total_tasks_count: s.tasks.length,
-      completed_tasks_count: s.tasks.filter((t) => t.stage === 'completed').length,
-      created_at: s.created_at.toISOString(),
-      created_by: s.created_by,
-    }));
+    return rows.map((s) => {
+      const pts = computeStoryPointsSummary(
+        s.tasks.map((t) => ({
+          parent_task_id: t.parent_task_id,
+          stage: t.stage,
+          story_points: t.story_points != null ? Number(t.story_points) : null,
+        })),
+      );
+      return {
+        sprint_id: s.sprint_id,
+        project_id: s.project_id,
+        sprint_name: s.sprint_name,
+        start_date: s.start_date.toISOString().slice(0, 10),
+        end_date: s.end_date.toISOString().slice(0, 10),
+        sprint_goal: s.sprint_goal,
+        status: s.status as SprintStatus,
+        total_tasks_count: s.tasks.length,
+        completed_tasks_count: s.tasks.filter((t) => t.stage === 'completed').length,
+        ...pts,
+        created_at: s.created_at.toISOString(),
+        created_by: s.created_by,
+      };
+    });
+  }
+
+  async getBacklogSummary(projectId: number): Promise<BacklogSummaryEntity> {
+    const rows = await this.prisma.tasks.findMany({
+      where: {
+        project_id: projectId,
+        deleted_at: null,
+        sprint_id: null,
+        parent_task_id: null,
+      },
+      select: {
+        parent_task_id: true,
+        stage: true,
+        story_points: true,
+      },
+    });
+    const pts = computeStoryPointsSummary(
+      rows.map((t) => ({
+        parent_task_id: t.parent_task_id,
+        stage: t.stage,
+        story_points: t.story_points != null ? Number(t.story_points) : null,
+      })),
+    );
+    return {
+      project_id: projectId,
+      total_tasks_count: rows.length,
+      ...pts,
+    };
   }
 
   async updateSprint(sprintId: number, input: UpdateSprintInput): Promise<SprintEntity> {
@@ -605,10 +648,18 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       include: {
         tasks: {
           where: { deleted_at: null },
-          select: { task_id: true, stage: true },
+          select: { task_id: true, parent_task_id: true, stage: true, story_points: true },
         },
       },
     });
+
+    const pts = computeStoryPointsSummary(
+      updated.tasks.map((t) => ({
+        parent_task_id: t.parent_task_id,
+        stage: t.stage,
+        story_points: t.story_points != null ? Number(t.story_points) : null,
+      })),
+    );
 
     return {
       sprint_id: updated.sprint_id,
@@ -620,6 +671,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       status: updated.status as SprintStatus,
       total_tasks_count: updated.tasks.length,
       completed_tasks_count: updated.tasks.filter((t) => t.stage === 'completed').length,
+      ...pts,
       created_at: updated.created_at.toISOString(),
       created_by: updated.created_by,
     };
@@ -843,6 +895,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       where,
       include: {
         project_sprints: true,
+        task_label_assignments: {
+          where: { deleted_at: null, project_labels: { deleted_at: null } },
+          include: { project_labels: true },
+        },
         task_assignees: {
           where: { deleted_at: null },
           include: {
@@ -862,6 +918,41 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         : [],
     );
 
+    const rowIds = rows.map((t) => t.task_id);
+    const blockedByMap = new Map<number, string[]>();
+    if (rowIds.length > 0) {
+      const blockerRows = await this.prisma.task_links.findMany({
+        where: {
+          target_task_id: { in: rowIds },
+          deleted_at: null,
+          master_lookup: {
+            lookup_type: 'task_link_type',
+            code: 'blocks',
+            deleted_at: null,
+          },
+          tasks_task_links_source_task_idTotasks: {
+            deleted_at: null,
+            stage: { not: 'completed' },
+          },
+        },
+        select: {
+          target_task_id: true,
+          tasks_task_links_source_task_idTotasks: {
+            select: { task_code: true },
+          },
+        },
+      });
+      for (const b of blockerRows) {
+        const list = blockedByMap.get(b.target_task_id) ?? [];
+        const code = b.tasks_task_links_source_task_idTotasks?.task_code;
+        if (code && !list.includes(code)) list.push(code);
+        blockedByMap.set(b.target_task_id, list);
+      }
+      for (const list of blockedByMap.values()) {
+        list.sort();
+      }
+    }
+
     return rows.map((t) => ({
       task_id: t.task_id,
       task_code: t.task_code,
@@ -878,6 +969,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       start_date: t.start_date ? t.start_date.toISOString().slice(0, 10) : null,
       due_date: t.due_date ? t.due_date.toISOString().slice(0, 10) : null,
       allocated_minutes: t.allocated_minutes,
+      story_points: (t as any).story_points != null ? Number((t as any).story_points) : null,
       qa_assignee_id: t.qa_assignee_id ?? null,
       review_note: t.review_note ?? null,
       qa_assignee_name: t.qa_assignee_id != null ? qaNames.get(t.qa_assignee_id) ?? null : null,
@@ -892,6 +984,19 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           profile_picture: emp.profile_picture,
         };
       }),
+      labels: ((t as any).task_label_assignments || [])
+        .filter((a: any) => a.project_labels && a.project_labels.deleted_at === null)
+        .map((a: any) => ({
+          label_id: a.project_labels.label_id,
+          project_id: a.project_labels.project_id,
+          name: a.project_labels.name,
+          color: a.project_labels.color,
+          description: a.project_labels.description ?? null,
+        }))
+        .sort((x: any, y: any) => x.name.localeCompare(y.name)),
+      is_blocked: (blockedByMap.get(t.task_id)?.length ?? 0) > 0,
+      blocked_by_count: blockedByMap.get(t.task_id)?.length ?? 0,
+      blocked_by_codes: blockedByMap.get(t.task_id) ?? [],
       created_at: t.created_at.toISOString(),
     }));
   }

@@ -24,6 +24,10 @@ import { TaskBoardCardDto } from '@vernoxy-pulse/api-client';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import type { TaskPriority, TaskStage } from '../types';
+import type { TaskLabel } from '../api/task-labels.api';
+import { BlockedBadge } from './BlockedBadge';
+import { StoryPointsBadge } from './StoryPointsBadge';
+import { TaskLabelChips } from './TaskLabels';
 import { formatMinutesToHuman } from './DurationField';
 import { formatDisplayDate } from '@/shared/utils/date.utils';
 import { dueLabel, dueStatus, minutesOverEstimate } from '@/shared/utils/schedule.utils';
@@ -197,6 +201,12 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </p>
       )}
 
+      {(task as { labels?: TaskLabel[] }).labels?.length ? (
+        <div className="mt-2">
+          <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={3} />
+        </div>
+      ) : null}
+
       {/* Issue type, key, priority and assignee */}
       <div className="mt-2.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -207,6 +217,11 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           {isCompleted && <Lock className="h-3 w-3 shrink-0 text-[#36B37E]" aria-label="Done, locked" />}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <StoryPointsBadge points={(task as { story_points?: number | null }).story_points} />
+          <BlockedBadge
+            isBlocked={(task as { is_blocked?: boolean }).is_blocked}
+            blockedByCodes={(task as { blocked_by_codes?: string[] }).blocked_by_codes}
+          />
           {lockReason && (
             <span title={lockReason} aria-label={lockReason} className="flex text-[#97A0AF]">
               <Lock className="h-3.5 w-3.5" />

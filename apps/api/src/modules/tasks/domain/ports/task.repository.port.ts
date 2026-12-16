@@ -1,3 +1,4 @@
+import { TaskLabelEntity } from '../entities/task-label.entity';
 import {
   TaskEntity,
   TaskHistoryEntity,
@@ -41,6 +42,7 @@ export interface TaskBoardCard {
   created_at: Date;
   /** The tester (QA assignee) of the task, if any. */
   qa_assignee_id?: number | null;
+  story_points?: number | null;
   /** The viewer is only this task's tester (not working on it): shown on their board to plan the testing. */
   as_tester?: boolean;
   assignees: {
@@ -49,6 +51,10 @@ export interface TaskBoardCard {
     email: string;
     avatar_url: string | null;
   }[];
+  labels?: TaskLabelEntity[];
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
 }
 
 export interface TaskBoardResult {
@@ -91,8 +97,13 @@ export interface TaskBoardFilters {
   stage?: TaskStage;
   source?: TaskSource;
   overdue_only?: boolean;
+  label?: string;
   /** Only tasks of projects this Project Manager manages. Set by the server, never taken from the request. */
   project_manager_id?: number | null;
+  /** Return tasks the viewer is watching but not assigned to. */
+  watching?: boolean;
+  /** Set by the server from AccessPolicy when filtering watched tasks. */
+  is_admin?: boolean;
 }
 
 export interface CreateSubTaskRepoInput {
@@ -102,6 +113,7 @@ export interface CreateSubTaskRepoInput {
   task_type_id?: number | null;
   other_task_type?: string | null;
   allocated_minutes?: number | null;
+  story_points?: number | null;
   assignee_ids: number[];
   due_date?: string | null;
   start_date?: string | null;
@@ -120,6 +132,7 @@ export interface CreateTaskRepoInput {
   due_date?: string | null;
   start_date?: string | null;
   allocated_minutes?: number | null;
+  story_points?: number | null;
   assignee_ids: number[];
   created_by: number;
   source?: TaskSource;
@@ -148,6 +161,8 @@ export interface UpdateTaskRepoInput {
   lead_employee_id?: number | null;
   other_task_type?: string | null;
   qa_assignee_id?: number | null;
+  story_points?: number | null;
+  story_points_history_note?: string | null;
 }
 
 export interface MoveStageRepoInput {

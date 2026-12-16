@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -9,6 +9,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   Max,
@@ -17,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { TaskPriority, TaskSource, TaskStage } from '../../domain/entities/task.entity';
+import { TaskLabelDto } from './task-label.dto';
 
 export class TaskWorkLogItemDto {
   @ApiProperty({ type: String, example: 'log_12345' })
@@ -166,6 +168,21 @@ export class TaskBoardCardDto {
 
   @ApiProperty({ type: [TaskAssigneeSummaryDto] })
   assignees!: TaskAssigneeSummaryDto[];
+
+  @ApiPropertyOptional({ type: () => [TaskLabelDto] })
+  labels?: TaskLabelDto[];
+
+  @ApiPropertyOptional({ type: Boolean, example: false })
+  is_blocked?: boolean;
+
+  @ApiPropertyOptional({ type: Number, example: 0 })
+  blocked_by_count?: number;
+
+  @ApiPropertyOptional({ type: [String], example: [] })
+  blocked_by_codes?: string[];
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 5 })
+  story_points?: number | null;
 }
 
 export class TaskBoardColumnsDto {
@@ -403,6 +420,21 @@ export class TaskDetailDto {
 
   @ApiProperty({ type: [TaskHistoryItemDto] })
   history!: TaskHistoryItemDto[];
+
+  @ApiPropertyOptional({ type: () => [TaskLabelDto] })
+  labels?: TaskLabelDto[];
+
+  @ApiPropertyOptional({ type: Boolean, example: false })
+  is_blocked?: boolean;
+
+  @ApiPropertyOptional({ type: Number, example: 0 })
+  blocked_by_count?: number;
+
+  @ApiPropertyOptional({ type: [String], example: [] })
+  blocked_by_codes?: string[];
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 5 })
+  story_points?: number | null;
 }
 
 export class CreateSubTaskDto {
@@ -418,6 +450,14 @@ export class CreateSubTaskDto {
   @IsInt()
   @Min(1)
   allocated_minutes?: number;
+
+  @ApiPropertyOptional({ type: Number, example: 5, description: 'Story points for sub task (0..999.9)' })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsNumber({ maxDecimalPlaces: 1 }, { message: 'Story points can have at most 1 decimal place.' })
+  @Min(0, { message: 'Story points cannot be negative.' })
+  @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
+  story_points?: number | null;
 
   @ApiPropertyOptional({ type: [Number], example: [1], description: 'One or many employees of the main task' })
   @IsOptional()
@@ -541,6 +581,14 @@ export class CreateTaskDto {
   @ValidateNested({ each: true })
   @Type(() => CreateSubTaskDto)
   sub_tasks?: CreateSubTaskDto[];
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 5 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsNumber({ maxDecimalPlaces: 1 }, { message: 'Story points can have at most 1 decimal place.' })
+  @Min(0, { message: 'Story points cannot be negative.' })
+  @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
+  story_points?: number | null;
 }
 
 /** Create from Task Management. Kept apart from CreateTaskDto so the quick-task route cannot set a project. */
@@ -634,6 +682,14 @@ export class UpdateTaskDto {
   @Type(() => Number)
   @IsInt()
   qa_assignee_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 5 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsNumber({ maxDecimalPlaces: 1 }, { message: 'Story points can have at most 1 decimal place.' })
+  @Min(0, { message: 'Story points cannot be negative.' })
+  @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
+  story_points?: number | null;
 }
 
 export class MoveTaskStageDto {
@@ -693,6 +749,18 @@ export class TaskBoardQueryDto {
   @Type(() => Boolean)
   @IsBoolean()
   overdue_only?: boolean;
+
+  @ApiPropertyOptional({ type: String, description: 'Filter by active label name across projects' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  label?: string;
+
+  @ApiPropertyOptional({ type: Boolean, description: 'When true on My Tasks, return tasks watched by the user (and not assigned to them)' })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  watching?: boolean;
 }
 
 export class PendingReviewCountDto {

@@ -1,6 +1,8 @@
 import React from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Search, X } from 'lucide-react';
 import type { TaskBoardQueryDto } from '../types';
+import { fetchVisibleLabelOptions } from '../api/task-labels.api';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 
 export interface TaskFiltersBarProps {
@@ -47,12 +49,17 @@ export const TaskFiltersBar: React.FC<TaskFiltersBarProps> = ({
   const { data: stageRows = [] } = useLookupsQuery('task_stage');
   const { data: priorityRows = [] } = useLookupsQuery('task_priority');
   const { data: sourceRows = [] } = useLookupsQuery('task_source');
+  const { data: labelOptions = [] } = useQuery({
+    queryKey: ['task-label-options'],
+    queryFn: fetchVisibleLabelOptions,
+    staleTime: 60_000,
+  });
   const stages = stageRows.length ? stageRows : DEFAULT_STAGES;
   const priorities = priorityRows.length ? priorityRows : DEFAULT_PRIORITIES;
   const sources = sourceRows.length ? sourceRows : DEFAULT_SOURCES;
 
   const hasActiveFilters = Boolean(
-    filters.search || filters.priority || filters.task_type_id || filters.assignee_id || filters.stage || filters.source,
+    filters.search || filters.priority || filters.task_type_id || filters.assignee_id || filters.stage || filters.source || filters.label,
   );
 
   return (
@@ -139,6 +146,25 @@ export const TaskFiltersBar: React.FC<TaskFiltersBarProps> = ({
           </option>
         ))}
       </select>
+
+      {(labelOptions.length > 0 || filters.label) && (
+        <select
+          value={filters.label || ''}
+          onChange={(e) => onChange({ ...filters, label: e.target.value || undefined })}
+          className={SELECT}
+          aria-label="Filter by label"
+        >
+          <option value="">All Labels</option>
+          {filters.label && !labelOptions.includes(filters.label) && (
+            <option value={filters.label}>{filters.label}</option>
+          )}
+          {labelOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
 
       {hasActiveFilters && (
         <button

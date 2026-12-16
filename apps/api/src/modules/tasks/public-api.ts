@@ -2,6 +2,34 @@ export { TasksModule } from './tasks.module';
 export { TASK_TOKENS } from './domain/ports/tokens';
 export { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
 export { AddSubTaskUseCase } from './application/use-cases/add-sub-task.use-case';
+export {
+  CreateProjectLabelDto,
+  UpdateProjectLabelDto,
+  TaskLabelDto,
+} from './presentation/dto/task-label.dto';
+export {
+  ListProjectLabelsUseCase,
+  CreateProjectLabelUseCase,
+  UpdateProjectLabelUseCase,
+  DeleteProjectLabelUseCase,
+} from './application/use-cases/manage-project-labels.use-case';
+export type { TaskLabelEntity } from './domain/entities/task-label.entity';
+export type {
+  TaskWatcherEntity,
+  TaskWatcherListResult,
+} from './domain/entities/task-watcher.entity';
+export {
+  TaskWatcherValidationError,
+} from './domain/errors/task.errors';
+export { canEditIssueCollaborationFields } from './domain/services/issue-collaboration-policy';
+export { computeStoryPointsSummary } from './domain/services/story-points';
+export type { StoryPointsSummary } from './domain/services/story-points';
+export type { IssueCollaborationContext } from './domain/services/issue-collaboration-policy';
+export {
+  TaskLabelNotFoundError,
+  TaskLabelValidationError,
+  TaskLabelConflictError,
+} from './domain/errors/task.errors';
 export type { CreateTaskCommand } from './application/use-cases/create-task.use-case';
 export type {
   TaskEntity,
@@ -24,7 +52,16 @@ export {
   TaskCompletedLockedError,
   AssigneeValidationError,
   TaskPermissionDeniedError,
+  TaskCommentNotFoundError,
+  TaskCommentValidationError,
 } from './domain/errors/task.errors';
+export type {
+  TaskCommentEntity,
+  TaskCommentAttachment,
+  TaskCommentReactionSummary,
+  TaskCommentMentionedEmployee,
+  MentionableEmployee,
+} from './domain/entities/task-comment.entity';
 export {
   validateAssigneeIds,
   canTransitionStage,

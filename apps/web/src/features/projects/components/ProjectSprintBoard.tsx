@@ -31,14 +31,22 @@ import {
   Lock,
   Plus,
   Search,
+  Tag,
   X,
 } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
+import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
+import { StoryPointsBadge } from '@/features/tasks/components/StoryPointsBadge';
+import { ManageProjectLabelsModal, TaskLabelChips } from '@/features/tasks/components/TaskLabels';
+import { computeStoryPointsSummary, formatStoryPoints } from '@/features/tasks/utils/story-points';
+import { filterTasksByLabelId } from '@/features/tasks/utils/task-labels';
+import { filterBlockedTasks, formatBlockerWarning } from '@/features/tasks/utils/task-links';
+import type { TaskLabel } from '@/features/tasks/api/task-labels.api';
 import type { TaskStage } from '@/features/tasks/types';
 import { DUE_TONE_CLASS, dueStatus } from '@/shared/utils/schedule.utils';
-import type { ProjectTaskItem, SprintItem } from '../types';
+import type { ProjectBacklogSummary, ProjectTaskItem, SprintItem } from '../types';
 
 /* ──────────────── Jira (Atlassian) palette, kept in one place ──────────────── */
 const JIRA = {
@@ -203,6 +211,11 @@ const BoardCard: React.FC<{
       }`}
     >
       <p className={`text-[14px] font-medium leading-5 ${JIRA.text}`}>{task.title}</p>
+      {task.labels && task.labels.length > 0 && (
+        <div className="mt-2">
+          <TaskLabelChips labels={task.labels} max={2} />
+        </div>
+      )}
       {(task.due_date || task.qa_assignee_name || task.review_note) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           <DueChip task={task} />
@@ -263,6 +276,8 @@ const BoardCard: React.FC<{
           {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#36B37E]" />}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <StoryPointsBadge points={task.story_points} />
+          <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
           {!draggable && !overlay && !done && lockedReason && (
             <span title={lockedReason} aria-label={lockedReason} className="flex text-[#97A0AF]">
               <Lock className="h-3.5 w-3.5" />
@@ -430,9 +445,14 @@ const CompleteSprintModal: React.FC<{
 /* ─────────────────────────────── Component ─────────────────────────────── */
 
 export interface ProjectSprintBoardProps {
+  projectId?: number;
   tasks: ProjectTaskItem[];
   sprints: SprintItem[];
+  backlogSummary?: ProjectBacklogSummary | null;
   members: Array<{ employee_id: number; name: string }>;
+  projectLabels?: TaskLabel[];
+  canManageLabels?: boolean;
+  onLabelsChanged?: () => void;
   canManage: boolean;
   isAdmin: boolean;
   /** Approvers (the admin, or the project manager) approve or send back work that is In Review, and may pass QA. Defaults to isAdmin. */
@@ -458,8 +478,13 @@ export interface ProjectSprintBoardProps {
 }
 
 export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
+  projectId,
   tasks,
   sprints,
+  backlogSummary,
+  projectLabels = [],
+  canManageLabels,
+  onLabelsChanged,
   canManage,
   isAdmin,
   canApprove: canApproveProp,
@@ -482,6 +507,9 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const view = controlledView ?? ownView;
   const setView = onViewChange ?? setOwnView;
   const [search, setSearch] = useState('');
+  const [labelFilter, setLabelFilter] = useState<string>('all');
+  const [blockedOnly, setBlockedOnly] = useState(false);
+  const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [allSubs, setAllSubs] = useState<Set<number>>(new Set());
@@ -504,16 +532,18 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return [...map.values()];
   }, [tasks]);
 
-  /** Tasks after the sprint / assignee / search filters. */
+  /** Tasks after the sprint / assignee / label / search filters. */
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tasks.filter((t) => {
+    const byCore = tasks.filter((t) => {
       if (sprintFilter !== 'all' && String(t.sprint_id) !== sprintFilter) return false;
       if (assigneeFilter !== 'all' && !t.assignees?.some((a) => String(a.emp_id) === assigneeFilter)) return false;
       if (q && !`${t.task_code ?? ''} ${t.title}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [tasks, sprintFilter, assigneeFilter, search]);
+    const byLabel = filterTasksByLabelId(byCore, labelFilter);
+    return filterBlockedTasks(byLabel, blockedOnly);
+  }, [tasks, sprintFilter, assigneeFilter, labelFilter, blockedOnly, search]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -528,7 +558,21 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return { topLevel: top, subsOf: subs };
   }, [visible]);
 
-  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || search !== '';
+  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+  const hasContentFilters = assigneeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+
+  const sprintPointsSummary = useMemo(() => {
+    if (!sprint) return null;
+    if (!hasContentFilters && sprint.points_total !== undefined) {
+      return {
+        todo: sprint.points_todo ?? 0,
+        in_progress: sprint.points_in_progress ?? 0,
+        done: sprint.points_done ?? 0,
+        total: sprint.points_total ?? 0,
+      };
+    }
+    return computeStoryPointsSummary(visible.filter((t) => t.sprint_id === sprint.sprint_id));
+  }, [sprint, hasContentFilters, visible]);
 
   const sprintInfo = useMemo(() => {
     if (!sprint) return null;
@@ -665,6 +709,13 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             <span className={`block truncate text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${JIRA.text}`}>{task.title}</span>
             <span className="block text-[11px] text-[#5E6C84] sm:hidden">{task.task_code}</span>
           </button>
+          {task.labels && task.labels.length > 0 && (
+            <div className="hidden lg:block">
+              <TaskLabelChips labels={task.labels} max={2} />
+            </div>
+          )}
+          <StoryPointsBadge points={task.story_points} />
+          <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
           {depth === 0 && <span className="hidden md:block"><SubtaskCount subs={subs} /></span>}
           <span className="hidden md:block"><DueChip task={task} /></span>
           <span className={`hidden shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase tracking-[0.01em] sm:inline-block ${LOZENGE[task.stage ?? 'assigned'] ?? LOZENGE.assigned}`}>
@@ -729,6 +780,39 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     );
   };
 
+  /** Jira's grey/blue/green Story Point pills (parent issues only). */
+  const StoryPointPills: React.FC<{
+    summary: { todo: number; in_progress: number; done: number; total: number };
+  }> = ({ summary }) => {
+    const pill =
+      'inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums';
+    const todoText = formatStoryPoints(summary.todo) || '0';
+    const doingText = formatStoryPoints(summary.in_progress) || '0';
+    const doneText = formatStoryPoints(summary.done) || '0';
+    const totalText = formatStoryPoints(summary.total) || '0';
+    // Jira: three lozenges, no caption; the tooltip says "To Do: 5 of 13 story points"
+    return (
+      <span
+        data-testid="story-points-summary"
+        className="flex shrink-0 items-center gap-1"
+        aria-label={`Story points: ${todoText} to do, ${doingText} in progress, ${doneText} done, of ${totalText}`}
+      >
+        <span title={`To Do: ${todoText} of ${totalText} story points`} className={`${pill} bg-[#DFE1E6] text-[#42526E]`}>
+          {todoText}
+        </span>
+        <span
+          title={`In Progress: ${doingText} of ${totalText} story points`}
+          className={`${pill} bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]`}
+        >
+          {doingText}
+        </span>
+        <span title={`Done: ${doneText} of ${totalText} story points`} className={`${pill} bg-[#E3FCEF] text-[#006644]`}>
+          {doneText}
+        </span>
+      </span>
+    );
+  };
+
   return (
     <div className="space-y-4">
       {notice && <div role="status" className="rounded-[3px] bg-[#FFFAE6] px-3 py-2 text-[13px] text-[#172B4D] shadow-[inset_3px_0_0_#FF991F]">{notice}</div>}
@@ -739,6 +823,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h3 className={`text-[22px] font-semibold leading-8 tracking-tight ${JIRA.text}`}>{sprint ? sprint.sprint_name : 'All work'}</h3>
             {sprint && <span className={`rounded-[3px] px-1 py-px text-[11px] font-bold uppercase ${sprint.status === 'active' ? 'bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]' : sprint.status === 'completed' ? 'bg-[#E3FCEF] text-[#006644]' : 'bg-[#DFE1E6] text-[#42526E]'}`}>{SPRINT_STATUS[sprint.status]}</span>}
+            {sprint && sprintPointsSummary && <StoryPointPills summary={sprintPointsSummary} />}
             {sprint && sprintInfo && sprint.status !== 'completed' && (
               <span className={`inline-flex items-center gap-1 rounded-[3px] bg-[rgba(9,30,66,0.08)] px-1.5 py-0.5 text-[12px] font-medium ${sprintInfo.daysLeft < 0 ? 'text-[#BF2600]' : 'text-[#42526E]'}`}>
                 <Clock className="h-3 w-3" />
@@ -848,8 +933,44 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               Only my issues
             </button>
           )}
+          {(projectLabels.length > 0 || labelFilter !== 'all') && (
+            <select
+              aria-label="Filter by label"
+              value={labelFilter}
+              onChange={(e) => setLabelFilter(e.target.value)}
+              className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-[14px] text-[#42526E] hover:border-slate-300 focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none"
+            >
+              <option value="all">All labels</option>
+              {projectLabels.map((l) => (
+                <option key={l.label_id} value={String(l.label_id)}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            aria-pressed={blockedOnly}
+            onClick={() => setBlockedOnly((v) => !v)}
+            className={`h-9 cursor-pointer rounded-lg px-3 text-[14px] font-medium transition ${
+              blockedOnly
+                ? 'bg-[#DE350B] text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-[#42526E] hover:bg-slate-50'
+            }`}
+          >
+            Blocked
+          </button>
+          {(canManageLabels ?? canManage) && projectId != null && (
+            <button
+              type="button"
+              onClick={() => setLabelsModalOpen(true)}
+              className={BTN_SUBTLE}
+            >
+              <Tag className="h-3.5 w-3.5" /> Labels
+            </button>
+          )}
           {hasFilters && (
-            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
               Clear filters
             </button>
           )}
@@ -915,6 +1036,25 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                       <span className={`ml-1 shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase ${g.sprint.status === 'active' ? 'bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]' : 'bg-[#E3FCEF] text-[#006644]'}`}>{SPRINT_STATUS[g.sprint.status]}</span>
                     )}
                   </button>
+                  <StoryPointPills
+                    summary={
+                      !hasContentFilters && g.sprint && g.sprint.points_total !== undefined
+                        ? {
+                            todo: g.sprint.points_todo ?? 0,
+                            in_progress: g.sprint.points_in_progress ?? 0,
+                            done: g.sprint.points_done ?? 0,
+                            total: g.sprint.points_total ?? 0,
+                          }
+                        : !hasContentFilters && !g.sprint && backlogSummary
+                          ? {
+                              todo: backlogSummary.points_todo,
+                              in_progress: backlogSummary.points_in_progress,
+                              done: backlogSummary.points_done,
+                              total: backlogSummary.points_total,
+                            }
+                          : computeStoryPointsSummary(g.tasks)
+                    }
+                  />
                   <Counters list={g.tasks} />
                   {canManage && (!g.sprint || g.sprint.status !== 'completed') && (
                     <button type="button" onClick={() => onAddTask(g.sprint ? g.sprint.sprint_id : null)} aria-label={`Create issue in ${g.name}`} title={`Create issue in ${g.name}`} className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
@@ -948,6 +1088,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
       <HoldReasonModal
         isOpen={holdTask != null}
         taskTitle={holdTask?.title ?? ''}
+        blockerWarning={formatBlockerWarning(holdTask?.blocked_by_codes)}
         onClose={() => setHoldTaskId(null)}
         onConfirm={(reason) => {
           if (holdTaskId !== null) onMoveStage(holdTaskId, 'hold', undefined, reason);
@@ -958,6 +1099,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         isOpen={sendBackTask != null}
         title="Send back for rework"
         description={`"${sendBackTask?.title ?? ''}" returns to In Progress. Tell the assignee what needs to change.`}
+        blockerWarning={formatBlockerWarning(sendBackTask?.blocked_by_codes)}
         confirmLabel="Send back"
         requiresNote
         onClose={() => setSendBackTaskId(null)}
@@ -974,6 +1116,15 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           targets={moveTargets(sprint.sprint_id)}
           onClose={() => setCompleting(false)}
           onConfirm={(moveTo) => onCompleteSprint(sprint.sprint_id, moveTo)}
+        />
+      )}
+      {projectId != null && (
+        <ManageProjectLabelsModal
+          projectId={projectId}
+          labels={projectLabels}
+          isOpen={labelsModalOpen}
+          onClose={() => setLabelsModalOpen(false)}
+          onChanged={() => onLabelsChanged?.()}
         />
       )}
     </div>

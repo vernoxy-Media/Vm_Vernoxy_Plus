@@ -5,7 +5,10 @@ import {
 } from '../../domain/errors/task.errors';
 import { ApproverResolverPort } from '../../domain/ports/approver-resolver.port';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
+import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
+import { resolveWatcherNotificationRecipients } from '../../domain/services/task-watcher-rules';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
+import { TaskAudienceService } from '../services/task-audience.service';
 import { notifyParentAdvance } from './notify-parent-advance';
 
 export interface TrackWorkSessionCommand {
@@ -22,6 +25,8 @@ export class TrackWorkSessionUseCase {
     private readonly taskRepo: TaskRepositoryPort,
     private readonly approverResolver: ApproverResolverPort,
     private readonly createNotificationUseCase: CreateNotificationUseCase,
+    private readonly watcherRepo?: TaskWatcherRepositoryPort,
+    private readonly taskAudience?: TaskAudienceService,
   ) {}
 
   async execute(command: TrackWorkSessionCommand): Promise<TaskEntity> {
@@ -52,8 +57,13 @@ export class TrackWorkSessionUseCase {
     });
 
     if (command.action === 'finish') {
-      if (updated.stage === 'in_qa') this.notifyQa(updated, command).catch(() => {});
-      else this.notifyApprovers(updated, command).catch(() => {});
+      const notifiedIds = new Set<number>();
+      if (updated.stage === 'in_qa') {
+        await this.notifyQa(updated, command, notifiedIds).catch(() => {});
+      } else {
+        await this.notifyApprovers(updated, command, notifiedIds).catch(() => {});
+      }
+      this.notifyWatchersStageChange(updated, command, notifiedIds).catch(() => {});
       // When the last sub-task is finished the main task moves on by itself (to QA or Submitted): tell who is next.
       notifyParentAdvance(
         { taskRepo: this.taskRepo, approverResolver: this.approverResolver, createNotificationUseCase: this.createNotificationUseCase },
@@ -61,13 +71,20 @@ export class TrackWorkSessionUseCase {
         updated,
         { empId: command.actorEmpId, name: command.actorName },
       ).catch(() => {});
+    } else if (command.action === 'start' && updated.stage !== existing.stage) {
+      this.notifyWatchersStageChange(updated, command, new Set<number>()).catch(() => {});
     }
 
     return updated;
   }
 
-  private async notifyQa(task: TaskEntity, command: TrackWorkSessionCommand): Promise<void> {
+  private async notifyQa(
+    task: TaskEntity,
+    command: TrackWorkSessionCommand,
+    notifiedIds: Set<number>,
+  ): Promise<void> {
     if (!task.qa_assignee_id || task.qa_assignee_id === command.actorEmpId) return;
+    notifiedIds.add(task.qa_assignee_id);
     await this.createNotificationUseCase.execute({
       recipient_id: task.qa_assignee_id,
       kind: 'task_ready_for_qa',
@@ -79,27 +96,74 @@ export class TrackWorkSessionUseCase {
     });
   }
 
-  private async notifyApprovers(task: TaskEntity, command: TrackWorkSessionCommand): Promise<void> {
+  private async notifyApprovers(
+    task: TaskEntity,
+    command: TrackWorkSessionCommand,
+    notifiedIds: Set<number>,
+  ): Promise<void> {
     const approverIds = await this.approverResolver.getAdminApproverIds();
     // The project's manager approves Project Tasks too, so they are told as well
     const managerId = await this.taskRepo.getTaskProjectManagerId(task.task_id);
     if (managerId) approverIds.push(managerId);
     const notifyApprovers = Array.from(new Set(approverIds))
       .filter((id) => id !== command.actorEmpId)
-      .map((id) => ({
-        recipient_id: id,
-        kind: 'task_review_requested',
-        title: `Submitted for Review: ${task.task_code}`,
-        body: `${command.actorName} has finished work on "${task.title}" and submitted it for your review.`,
-        entity_type: 'task',
-        entity_id: task.task_id,
-        created_by: command.actorEmpId,
-      }));
+      .map((id) => {
+        notifiedIds.add(id);
+        return {
+          recipient_id: id,
+          kind: 'task_review_requested',
+          title: `Submitted for Review: ${task.task_code}`,
+          body: `${command.actorName} has finished work on "${task.title}" and submitted it for your review.`,
+          entity_type: 'task',
+          entity_id: task.task_id,
+          created_by: command.actorEmpId,
+        };
+      });
 
     if (notifyApprovers.length) {
       await Promise.allSettled(
         notifyApprovers.map((n) => this.createNotificationUseCase.execute(n)),
       );
     }
+  }
+
+  private async notifyWatchersStageChange(
+    task: TaskEntity,
+    command: TrackWorkSessionCommand,
+    notifiedIds: Set<number>,
+  ): Promise<void> {
+    if (!this.watcherRepo) return;
+    const watcherIds = await this.watcherRepo.listWatcherIds(task.task_id);
+    const candidates = resolveWatcherNotificationRecipients({
+      actorEmpId: command.actorEmpId,
+      watcherIds,
+      alreadyNotifiedIds: notifiedIds,
+    });
+    const viewable =
+      candidates.length > 0 && this.taskAudience
+        ? await this.taskAudience.filterViewableEmployeeIds(task.task_id, candidates)
+        : candidates;
+    if (viewable.length === 0) return;
+
+    const STAGE_LABEL: Record<string, string> = {
+      assigned: 'To Do',
+      in_progress: 'In Progress',
+      in_qa: 'In QA',
+      hold: 'On Hold',
+      requested: 'In Review',
+      completed: 'Done',
+    };
+    const toLabel = STAGE_LABEL[task.stage] ?? task.stage;
+    await this.createNotificationUseCase.executeMany(
+      viewable.map((recipientId) => ({
+        recipient_id: recipientId,
+        kind: 'task_stage_changed',
+        title: `Status updated: ${task.task_code}`,
+        body: `${command.actorName} moved "${task.title}" to ${toLabel}`,
+        entity_type: 'task',
+        entity_id: task.task_id,
+        created_by: command.actorEmpId,
+      })),
+    );
   }
 }

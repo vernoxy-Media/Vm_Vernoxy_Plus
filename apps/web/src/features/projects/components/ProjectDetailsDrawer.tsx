@@ -19,6 +19,7 @@ import {
   updateProject,
   updateProjectStatus,
   fetchProjectSprints,
+  fetchProjectBacklogSummary,
   createSprint,
   fetchSprintTasks,
   updateSprint,
@@ -44,6 +45,7 @@ import type {
   CreateSprintPayload,
   DeliveryReadiness,
   ProjectActivityLogItem,
+  ProjectBacklogSummary,
   ProjectBugItem,
   ProjectDiscussionItem,
   ProjectItem,
@@ -53,6 +55,7 @@ import type {
   SprintItem,
 } from '../types';
 import type { TaskStage } from '../../tasks/types';
+import { fetchProjectLabels, type TaskLabel } from '../../tasks/api/task-labels.api';
 import { CreateSprintModal } from './CreateSprintModal';
 import { ProjectSprintBoard } from './ProjectSprintBoard';
 import { ProjectComments } from './ProjectComments';
@@ -115,8 +118,10 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const isManagerOrAdmin = isAdmin || isProjectManager;
 
   const [sprints, setSprints] = useState<SprintItem[]>([]);
+  const [backlogSummary, setBacklogSummary] = useState<ProjectBacklogSummary | null>(null);
   const [tasks, setTasks] = useState<ProjectTaskItem[]>([]);
   const [bugs, setBugs] = useState<ProjectBugItem[]>([]);
+  const [projectLabels, setProjectLabels] = useState<TaskLabel[]>([]);
   const [discussions, setDiscussions] = useState<ProjectDiscussionItem[]>([]);
   const [activityLogs, setActivityLogs] = useState<ProjectActivityLogItem[]>([]);
   const [employees, setEmployees] = useState<AssignableEmployee[]>([]);
@@ -163,15 +168,17 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     try {
       setIsLoading(true);
       setError(null);
-      const [pData, sData, tData, dData, aData, bData, empData, mentionData] = await Promise.all([
+      const [pData, sData, bSumData, tData, dData, aData, bData, empData, mentionData, labelsData] = await Promise.all([
         fetchProjectDetail(projectId),
         fetchProjectSprints(projectId),
+        fetchProjectBacklogSummary(projectId).catch(() => null),
         fetchSprintTasks(projectId),
         fetchProjectDiscussions(projectId),
         fetchProjectActivityLogs(projectId),
         fetchProjectBugs(projectId),
         fetchAssignableEmployees(),
         fetchProjectMentionable(projectId),
+        fetchProjectLabels(projectId).catch(() => []),
       ]);
 
       setMentionable(
@@ -179,11 +186,13 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       );
       setProject(pData);
       setSprints(sData);
+      setBacklogSummary(bSumData);
       setTasks(tData);
       setDiscussions(dData);
       setActivityLogs(aData);
       setBugs(bData);
       setEmployees(empData);
+      setProjectLabels(labelsData);
     } catch (err: any) {
       console.error('Failed to load project details:', err);
       setError('Could not load project details. Please try again.');
@@ -203,45 +212,80 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     if (!isOpen || !projectId || !socket) return;
     joinProject(projectId);
 
-    const handleTaskUpdated = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchSprintTasks(projectId).then(setTasks);
-      }
-    };
-    const handleSprintUpdated = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchProjectSprints(projectId).then(setSprints);
-      }
-    };
-    const handleDiscussionAdded = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchProjectDiscussions(projectId).then(setDiscussions);
-      }
-    };
-    const handleActivityLogged = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchProjectActivityLogs(projectId).then(setActivityLogs);
-      }
-    };
-    const handleBugUpdated = (payload: any) => {
-      if (payload?.projectId === projectId) {
-        fetchProjectBugs(projectId).then(setBugs);
-      }
+    const isForThisProject = (payload: any): boolean => {
+      const pid = payload?.project_id ?? payload?.projectId ?? payload?.updated?.project_id;
+      return pid != null && Number(pid) === projectId;
     };
 
-    socket.on('project:task_updated', handleTaskUpdated);
-    socket.on('project:sprint_updated', handleSprintUpdated);
-    socket.on('project:discussion_added', handleDiscussionAdded);
-    socket.on('project:activity_logged', handleActivityLogged);
-    socket.on('project:bug_updated', handleBugUpdated);
+    const handleTaskChange = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+      fetchProjectSprints(projectId).then(setSprints).catch(() => {});
+      fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+    const handleSprintChange = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectSprints(projectId).then(setSprints).catch(() => {});
+      fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+    const handleDiscussionAdded = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectDiscussions(projectId).then(setDiscussions).catch(() => {});
+    };
+    const handleBugChange = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectBugs(projectId).then(setBugs).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+    const handleProjectStatusChanged = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectDetail(projectId).then(setProject).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+    const handleProjectLabelsChanged = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {});
+      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+    };
+    const handleTaskLabelsUpdated = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+    };
+
+    socket.on('task:created', handleTaskChange);
+    socket.on('task:updated', handleTaskChange);
+    socket.on('task:stage_changed', handleTaskChange);
+    socket.on('task:labels_updated', handleTaskLabelsUpdated);
+    socket.on('task:links-changed', handleTaskLabelsUpdated);
+    socket.on('project:labels_updated', handleProjectLabelsChanged);
+    socket.on('sprint:created', handleSprintChange);
+    socket.on('sprint:updated', handleSprintChange);
+    socket.on('discussion:new_message', handleDiscussionAdded);
+    socket.on('bug:created', handleBugChange);
+    socket.on('bug:updated', handleBugChange);
+    socket.on('bug:status_changed', handleBugChange);
+    socket.on('bug:comment_added', handleBugChange);
+    socket.on('project:status_changed', handleProjectStatusChanged);
 
     return () => {
       leaveProject(projectId);
-      socket.off('project:task_updated', handleTaskUpdated);
-      socket.off('project:sprint_updated', handleSprintUpdated);
-      socket.off('project:discussion_added', handleDiscussionAdded);
-      socket.off('project:activity_logged', handleActivityLogged);
-      socket.off('project:bug_updated', handleBugUpdated);
+      socket.off('task:created', handleTaskChange);
+      socket.off('task:updated', handleTaskChange);
+      socket.off('task:stage_changed', handleTaskChange);
+      socket.off('task:labels_updated', handleTaskLabelsUpdated);
+      socket.off('task:links-changed', handleTaskLabelsUpdated);
+      socket.off('project:labels_updated', handleProjectLabelsChanged);
+      socket.off('sprint:created', handleSprintChange);
+      socket.off('sprint:updated', handleSprintChange);
+      socket.off('discussion:new_message', handleDiscussionAdded);
+      socket.off('bug:created', handleBugChange);
+      socket.off('bug:updated', handleBugChange);
+      socket.off('bug:status_changed', handleBugChange);
+      socket.off('bug:comment_added', handleBugChange);
+      socket.off('project:status_changed', handleProjectStatusChanged);
     };
   }, [isOpen, projectId, socket, joinProject, leaveProject]);
 
@@ -487,8 +531,13 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
 
   const refreshPlanning = async () => {
     if (!projectId) return;
-    const [freshSprints, freshTasks] = await Promise.all([fetchProjectSprints(projectId), fetchSprintTasks(projectId)]);
+    const [freshSprints, freshBacklog, freshTasks] = await Promise.all([
+      fetchProjectSprints(projectId),
+      fetchProjectBacklogSummary(projectId).catch(() => null),
+      fetchSprintTasks(projectId),
+    ]);
     setSprints(freshSprints);
+    if (freshBacklog) setBacklogSummary(freshBacklog);
     setTasks(freshTasks);
   };
 
@@ -520,10 +569,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     setTasksSubTab('bugs');
   };
 
-  const issuePrefix = drawerTaskDetail ? `[${drawerTaskDetail.task_code}] ` : '';
-  const issueComments = drawerTaskDetail
-    ? discussions.filter((d) => d.message.startsWith(issuePrefix)).map((d) => ({ ...d, message: d.message.slice(issuePrefix.length) }))
-    : [];
   const issueSprintId = drawerTaskDetail ? tasks.find((t) => t.task_id === drawerTaskDetail.task_id)?.sprint_id : null;
   const issueSprintName = sprints.find((x) => x.sprint_id === issueSprintId)?.sprint_name ?? null;
 
@@ -707,7 +752,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                         currentEmpId={user?.emp_id}
                         canManage={isManagerOrAdmin}
                         members={mentionable.length ? mentionable : project.members || []}
-                        comments={issueComments}
                         currentUserName={user?.name}
                         currentUserAvatar={(user as { profile_picture?: string | null } | null)?.profile_picture ?? null}
                         onClose={() => setSelectedDrawerTaskId(null)}
@@ -719,10 +763,14 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                         onChangeDate={changeDate}
                         onMoveStage={moveStageStrict}
                         onTrackWorkSession={trackSessionStrict}
-                        onUploadFile={(file) => uploadDiscussionFile(projectId, file)}
-                        onComment={async (message, taggedIds, files) => {
-                          await createProjectDiscussion(projectId, `${issuePrefix}${message}`, files, taggedIds);
-                          setDiscussions(await fetchProjectDiscussions(projectId));
+                        onStoryPointsUpdated={() => {
+                          void refreshPlanning();
+                          if (selectedDrawerTaskId) void reloadTaskDetail(selectedDrawerTaskId);
+                        }}
+                        onLabelsUpdated={() => {
+                          if (!projectId) return;
+                          fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {});
+                          fetchSprintTasks(projectId).then(setTasks).catch(() => {});
                         }}
                       />
                     ) : (
@@ -745,9 +793,18 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                         {/* SUB-VIEW 1: Jira-style sprint board / backlog */}
                         {tasksSubTab === 'board' && (
                           <ProjectSprintBoard
+                            projectId={project.project_id}
                             tasks={tasks}
                             sprints={sprints}
+                            backlogSummary={backlogSummary}
                             members={project.members ?? []}
+                            projectLabels={projectLabels}
+                            canManageLabels={isManagerOrAdmin}
+                            onLabelsChanged={() => {
+                              if (!projectId) return;
+                              fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {});
+                              fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+                            }}
                             canManage={isManagerOrAdmin}
                             isAdmin={isAdmin}
                             canApprove={isManagerOrAdmin}

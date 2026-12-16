@@ -3,6 +3,7 @@ import { AssigneeValidationError, TaskCompletedLockedError, TaskNotFoundError } 
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange } from '../../domain/services/task-rules';
+import { parseStoryPoints } from '../../domain/services/story-points';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
 
 export interface AddSubTaskCommand {
@@ -13,6 +14,7 @@ export interface AddSubTaskCommand {
   task_type_id?: number | null;
   other_task_type?: string | null;
   allocated_minutes?: number | null;
+  story_points?: number | null;
   assignee_ids: number[];
   start_date?: string | null;
   due_date?: string | null;
@@ -81,6 +83,8 @@ export class AddSubTaskUseCase {
     if (!validateAssigneeIds(assignees).valid) fail('Please select the employee in Assigned To.');
     if (!(await this.employeeDirectory.validateActiveEmployees(assignees))) fail('A task can be assigned only to an Active employee.');
 
+    const storyPoints = parseStoryPoints(command.story_points);
+
     const result = await this.taskRepo.addSubTask(command.parentTaskId, {
       title,
       description: command.description?.trim() || null,
@@ -88,6 +92,7 @@ export class AddSubTaskUseCase {
       task_type_id: command.task_type_id || null,
       other_task_type: other,
       allocated_minutes: minutes,
+      story_points: storyPoints ?? null,
       assignee_ids: assignees,
       start_date: startDate,
       due_date: dueDate,

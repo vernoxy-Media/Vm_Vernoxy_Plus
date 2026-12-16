@@ -39,3 +39,66 @@ export class TaskPermissionDeniedError extends TaskDomainError {
     this.name = 'TaskPermissionDeniedError';
   }
 }
+
+export class TaskCommentNotFoundError extends TaskDomainError {
+  constructor(commentId: number) {
+    super(`Task comment #${commentId} not found`, 'TASK_COMMENT_NOT_FOUND');
+    this.name = 'TaskCommentNotFoundError';
+  }
+}
+
+export class TaskCommentValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_COMMENT_VALIDATION_ERROR');
+    this.name = 'TaskCommentValidationError';
+  }
+}
+
+export class TaskLabelNotFoundError extends TaskDomainError {
+  constructor(labelId: number) {
+    super(`Label #${labelId} not found`, 'TASK_LABEL_NOT_FOUND');
+    this.name = 'TaskLabelNotFoundError';
+  }
+}
+
+export class TaskLabelValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_LABEL_VALIDATION_ERROR');
+    this.name = 'TaskLabelValidationError';
+  }
+}
+
+export class TaskLabelConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_LABEL_CONFLICT');
+    this.name = 'TaskLabelConflictError';
+  }
+}
+
+export class TaskWatcherValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_WATCHER_VALIDATION_ERROR');
+    this.name = 'TaskWatcherValidationError';
+  }
+}
+
+export class TaskLinkNotFoundError extends TaskDomainError {
+  constructor(linkId: number) {
+    super(`Task link #${linkId} not found`, 'TASK_LINK_NOT_FOUND');
+    this.name = 'TaskLinkNotFoundError';
+  }
+}
+
+export class TaskLinkValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_LINK_VALIDATION_ERROR');
+    this.name = 'TaskLinkValidationError';
+  }
+}
+
+export class TaskLinkConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_LINK_CONFLICT');
+    this.name = 'TaskLinkConflictError';
+  }
+}

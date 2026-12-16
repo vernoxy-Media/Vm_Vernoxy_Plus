@@ -15,6 +15,7 @@ import { GetProjectDetailUseCase } from './application/use-cases/get-project-det
 import { UpdateProjectStatusUseCase } from './application/use-cases/update-project-status.use-case';
 import { GetAssignableEmployeesUseCase } from './application/use-cases/get-assignable-employees.use-case';
 import { CreateSprintUseCase } from './application/use-cases/create-sprint.use-case';
+import { GetProjectBacklogSummaryUseCase } from './application/use-cases/get-project-backlog-summary.use-case';
 import { GetProjectSprintsUseCase } from './application/use-cases/get-project-sprints.use-case';
 import { UpdateSprintUseCase } from './application/use-cases/update-sprint.use-case';
 import { CreateProjectTaskUseCase } from './application/use-cases/create-project-task.use-case';
@@ -69,6 +70,11 @@ import { NotificationsModule } from '../notifications/public-api';
     {
       provide: GetProjectSprintsUseCase,
       useFactory: (repo: ProjectRepositoryPort) => new GetProjectSprintsUseCase(repo),
+      inject: [PROJECT_TOKENS.ProjectRepository],
+    },
+    {
+      provide: GetProjectBacklogSummaryUseCase,
+      useFactory: (repo: ProjectRepositoryPort) => new GetProjectBacklogSummaryUseCase(repo),
       inject: [PROJECT_TOKENS.ProjectRepository],
     },
     {

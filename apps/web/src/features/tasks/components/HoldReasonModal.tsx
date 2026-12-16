@@ -4,6 +4,7 @@ import { AlertTriangle, X } from 'lucide-react';
 export interface HoldReasonModalProps {
   isOpen: boolean;
   taskTitle: string;
+  blockerWarning?: string | null;
   onConfirm: (reason: string) => void;
   onClose: () => void;
 }
@@ -11,6 +12,7 @@ export interface HoldReasonModalProps {
 export const HoldReasonModal: React.FC<HoldReasonModalProps> = ({
   isOpen,
   taskTitle,
+  blockerWarning,
   onConfirm,
   onClose,
 }) => {
@@ -59,6 +61,16 @@ export const HoldReasonModal: React.FC<HoldReasonModalProps> = ({
         <p className="text-xs text-slate-600 mb-3">
           Please state the reason why this task is being put on hold. This will be recorded in the task history and displayed to team members.
         </p>
+
+        {blockerWarning && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>{blockerWarning}</span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

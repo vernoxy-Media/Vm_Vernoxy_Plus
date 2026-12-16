@@ -5,6 +5,7 @@ export interface StageDecisionDialogProps {
   isOpen: boolean;
   title: string;
   description: string;
+  blockerWarning?: string | null;
   confirmLabel: string;
   confirmButtonClass?: string;
   requiresNote?: boolean;
@@ -16,6 +17,7 @@ export const StageDecisionDialog: React.FC<StageDecisionDialogProps> = ({
   isOpen,
   title,
   description,
+  blockerWarning,
   confirmLabel,
   confirmButtonClass = 'bg-rose-600 hover:bg-rose-700 text-white',
   requiresNote = false,
@@ -57,6 +59,16 @@ export const StageDecisionDialog: React.FC<StageDecisionDialogProps> = ({
         </div>
 
         <p className="text-sm text-slate-600 mb-4">{description}</p>
+
+        {blockerWarning && (
+          <div
+            role="alert"
+            className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>{blockerWarning}</span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

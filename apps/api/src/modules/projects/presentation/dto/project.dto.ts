@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsDateString,
   IsInt,
+  IsNumber,
   IsArray,
   ArrayMaxSize,
   MaxLength,
@@ -14,7 +15,7 @@ import {
   Max,
 } from 'class-validator';
 import { CreateSubTaskDto } from '../../../tasks/presentation/dto/task.dto';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateDeploymentDto {
@@ -550,6 +551,14 @@ export class CreateProjectTaskDto {
   @IsOptional()
   @IsString()
   due_date?: string;
+
+  @ApiPropertyOptional({ example: 5, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsNumber({ maxDecimalPlaces: 1 }, { message: 'Story points can have at most 1 decimal place.' })
+  @Min(0, { message: 'Story points cannot be negative.' })
+  @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
+  story_points?: number | null;
 }
 
 export class CreateDiscussionDto {
@@ -646,6 +655,14 @@ export class CreateBugDto {
   @IsOptional()
   @IsString()
   due_date?: string;
+
+  @ApiPropertyOptional({ example: 5, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsNumber({ maxDecimalPlaces: 1 }, { message: 'Story points can have at most 1 decimal place.' })
+  @Min(0, { message: 'Story points cannot be negative.' })
+  @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
+  story_points?: number | null;
 }
 
 export class UpdateBugStatusDto {

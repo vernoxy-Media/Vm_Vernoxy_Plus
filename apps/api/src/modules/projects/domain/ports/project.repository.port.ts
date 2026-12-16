@@ -6,6 +6,7 @@ import {
   SprintEntity,
   SprintStatus,
   ProjectTaskEntity,
+  BacklogSummaryEntity,
 } from '../entities/project.entity';
 
 export const PROJECT_TOKENS = {
@@ -157,6 +158,7 @@ export interface ProjectRepositoryPort {
   completeSprint(projectId: number, sprintId: number, moveToSprintId: number | null, actorId: number): Promise<{ sprint: SprintEntity; moved_tasks: number }>;
   createProjectTask(input: CreateProjectTaskInput): Promise<ProjectTaskEntity>;
   getSprintTasks(projectId: number, sprintId?: number): Promise<ProjectTaskEntity[]>;
+  getBacklogSummary(projectId: number): Promise<BacklogSummaryEntity>;
   /** What is still open in a project, for the delivery check. */
   getDeliveryCounts(projectId: number): Promise<import('../services/delivery').DeliveryCounts>;
   /** Won clients, for choosing the client of a project. */

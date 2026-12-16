@@ -100,8 +100,21 @@ export interface SprintEntity {
   status: SprintStatus;
   total_tasks_count: number;
   completed_tasks_count: number;
+  points_total?: number;
+  points_todo?: number;
+  points_in_progress?: number;
+  points_done?: number;
   created_at: string;
   created_by?: number | null;
+}
+
+export interface BacklogSummaryEntity {
+  project_id: number;
+  total_tasks_count: number;
+  points_total: number;
+  points_todo: number;
+  points_in_progress: number;
+  points_done: number;
 }
 
 export interface ProjectTaskEntity {
@@ -121,6 +134,7 @@ export interface ProjectTaskEntity {
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
+  story_points?: number | null;
   /** Tester a finished task goes to before approval; null when the task has no QA step. */
   qa_assignee_id?: number | null;
   qa_assignee_name?: string | null;
@@ -136,5 +150,15 @@ export interface ProjectTaskEntity {
     email: string;
     profile_picture?: string | null;
   }>;
+  labels?: Array<{
+    label_id: number;
+    project_id: number;
+    name: string;
+    color: string;
+    description: string | null;
+  }>;
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
   created_at: string;
 }

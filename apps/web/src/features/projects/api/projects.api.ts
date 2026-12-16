@@ -11,6 +11,7 @@ import type {
   CreateProjectBugPayload,
   ProjectDiscussionItem,
   DiscussionAttachment,
+  ProjectBacklogSummary,
   ProjectItem,
   ProjectStatus,
   ProjectTaskItem,
@@ -360,11 +361,17 @@ export interface AddSubTaskPayload {
   description?: string;
   priority?: 'low' | 'medium' | 'high';
   allocated_minutes: number;
+  story_points?: number | null;
   assignee_ids: number[];
   start_date?: string;
   due_date?: string;
   task_type_id?: number;
   other_task_type?: string;
+}
+
+/** Fetches aggregated story points across Backlog parent tasks (todo/in_progress/done/total). */
+export async function fetchProjectBacklogSummary(projectId: number): Promise<ProjectBacklogSummary> {
+  return customFetch<ProjectBacklogSummary>(`${BASE_URL}/${projectId}/backlog/summary`);
 }
 
 /** Adds a sub-task to a task that already exists. The parent's estimate becomes the total of its sub-tasks. */
