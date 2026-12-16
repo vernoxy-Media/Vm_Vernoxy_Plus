@@ -98,6 +98,8 @@ export interface SprintEntity {
   end_date: string;
   sprint_goal?: string | null;
   status: SprintStatus;
+  started_at?: string | null;
+  completed_at?: string | null;
   total_tasks_count: number;
   completed_tasks_count: number;
   points_total?: number;

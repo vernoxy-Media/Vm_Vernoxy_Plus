@@ -18,6 +18,11 @@ import { CreateSprintUseCase } from './application/use-cases/create-sprint.use-c
 import { GetProjectBacklogSummaryUseCase } from './application/use-cases/get-project-backlog-summary.use-case';
 import { GetProjectSprintsUseCase } from './application/use-cases/get-project-sprints.use-case';
 import { UpdateSprintUseCase } from './application/use-cases/update-sprint.use-case';
+import { StartSprintUseCase } from './application/use-cases/start-sprint.use-case';
+import {
+  GetSprintReportUseCase,
+  GetVelocityReportUseCase,
+} from './application/use-cases/get-sprint-reports.use-case';
 import { CreateProjectTaskUseCase } from './application/use-cases/create-project-task.use-case';
 import { GetSprintTasksUseCase } from './application/use-cases/get-sprint-tasks.use-case';
 import { RankProjectTaskUseCase } from './application/use-cases/rank-project-task.use-case';
@@ -81,6 +86,21 @@ import { NotificationsModule } from '../notifications/public-api';
     {
       provide: UpdateSprintUseCase,
       useFactory: (repo: ProjectRepositoryPort) => new UpdateSprintUseCase(repo),
+      inject: [PROJECT_TOKENS.ProjectRepository],
+    },
+    {
+      provide: StartSprintUseCase,
+      useFactory: (repo: ProjectRepositoryPort) => new StartSprintUseCase(repo),
+      inject: [PROJECT_TOKENS.ProjectRepository],
+    },
+    {
+      provide: GetSprintReportUseCase,
+      useFactory: (repo: ProjectRepositoryPort) => new GetSprintReportUseCase(repo),
+      inject: [PROJECT_TOKENS.ProjectRepository],
+    },
+    {
+      provide: GetVelocityReportUseCase,
+      useFactory: (repo: ProjectRepositoryPort) => new GetVelocityReportUseCase(repo),
       inject: [PROJECT_TOKENS.ProjectRepository],
     },
     {

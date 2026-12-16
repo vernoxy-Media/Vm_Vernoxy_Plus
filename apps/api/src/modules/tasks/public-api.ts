@@ -47,6 +47,11 @@ export { resolveDerivedIssueType } from './domain/services/issue-type-rules';
 export type { ResolvedIssueType } from './domain/services/issue-type-rules';
 export { generateBalancedRanks, rankBetween } from './domain/services/lexorank';
 export { computeStoryPointsSummary } from './domain/services/story-points';
+export { recordActiveSprintScopeEventTx } from './infrastructure/repositories/sprint-scope-event.helper';
+export type {
+  SprintScopeEventType,
+  RecordSprintScopeEventParams,
+} from './infrastructure/repositories/sprint-scope-event.helper';
 export type { StoryPointsSummary } from './domain/services/story-points';
 export type { IssueCollaborationContext } from './domain/services/issue-collaboration-policy';
 export {

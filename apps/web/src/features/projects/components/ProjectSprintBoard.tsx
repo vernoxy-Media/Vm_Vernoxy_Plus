@@ -58,6 +58,7 @@ import {
 import { EpicsPanel } from './EpicsPanel';
 import { CreateEpicModal } from './CreateEpicModal';
 import { EpicDetailDrawer } from './EpicDetailDrawer';
+import { StartSprintModal } from './StartSprintModal';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
@@ -76,7 +77,7 @@ import {
   computeRankDropNeighbors,
   sortTasksByRank,
 } from '../utils/backlog-rank';
-import type { ProjectBacklogSummary, ProjectTaskItem, SprintItem } from '../types';
+import type { ProjectBacklogSummary, ProjectTaskItem, SprintItem, StartSprintPayload } from '../types';
 
 /* ──────────────── Jira (Atlassian) palette, kept in one place ──────────────── */
 const JIRA = {
@@ -535,7 +536,7 @@ export interface ProjectSprintBoardProps {
   onAddTask: (sprintId?: number | null) => void;
   onAddSprint: () => void;
   onMoveStage: (taskId: number, stage: TaskStage, note?: string, holdReason?: string) => void | Promise<void>;
-  onStartSprint: (sprintId: number) => Promise<void>;
+  onStartSprint: (sprintId: number, overrides?: StartSprintPayload) => Promise<void>;
   onCompleteSprint: (sprintId: number, moveToSprintId: number | null) => Promise<void>;
   onMoveToSprint: (taskId: number, sprintId: number | null) => Promise<void>;
   onRankTask?: (payload: RankProjectTaskPayload) => Promise<void>;
@@ -606,6 +607,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [colOpen, setColOpen] = useState<Record<string, boolean>>({});
   const [holdTaskId, setHoldTaskId] = useState<number | null>(null);
   const [sendBackTaskId, setSendBackTaskId] = useState<number | null>(null);
+  const [startingSprintId, setStartingSprintId] = useState<number | null>(null);
   const [completing, setCompleting] = useState(false);
   const [sprintBusy, setSprintBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1161,7 +1163,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           )}
         </div>
         {canManage && sprint && sprint.status === 'planned' && (
-          <button type="button" disabled={sprintBusy || Boolean(activeSprint)} title={activeSprint ? `Complete "${activeSprint.sprint_name}" before starting another sprint` : 'Start this sprint'} onClick={() => runSprintAction(() => onStartSprint(sprint.sprint_id))} className={BTN_PRIMARY}>
+          <button type="button" disabled={sprintBusy || Boolean(activeSprint)} title={activeSprint ? `Complete "${activeSprint.sprint_name}" before starting another sprint` : 'Start this sprint'} onClick={() => setStartingSprintId(sprint.sprint_id)} className={BTN_PRIMARY}>
             {sprintBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Start sprint
           </button>
         )}
@@ -1440,6 +1442,17 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                           }
                         />
                         <Counters list={g.tasks} />
+                        {canManage && g.sprint && g.sprint.status === 'planned' && (
+                          <button
+                            type="button"
+                            disabled={sprintBusy || Boolean(activeSprint)}
+                            title={activeSprint ? `Complete "${activeSprint.sprint_name}" before starting another sprint` : 'Start this sprint'}
+                            onClick={() => setStartingSprintId(g.sprint!.sprint_id)}
+                            className="ml-1 hidden h-7 shrink-0 cursor-pointer items-center rounded-[3px] bg-[rgba(9,30,66,0.06)] px-2.5 text-[12px] font-medium text-[#172B4D] hover:bg-[rgba(9,30,66,0.12)] disabled:cursor-not-allowed disabled:opacity-40 sm:inline-flex"
+                          >
+                            Start sprint
+                          </button>
+                        )}
                         {canManage && (!g.sprint || g.sprint.status !== 'completed') && (
                           <button type="button" onClick={() => onAddTask(g.sprint ? g.sprint.sprint_id : null)} aria-label={`Create issue in ${g.name}`} title={`Create issue in ${g.name}`} className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
                             <Plus className="h-4 w-4" />
@@ -1556,6 +1569,22 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           onConfirm={(moveTo) => onCompleteSprint(sprint.sprint_id, moveTo)}
         />
       )}
+      {(() => {
+        const sp = startingSprintId != null ? sprints.find((s) => s.sprint_id === startingSprintId) ?? null : null;
+        if (!sp) return null;
+        const parentIssues = tasks.filter((t) => t.sprint_id === sp.sprint_id && t.parent_task_id == null);
+        const pts = computeStoryPointsSummary(parentIssues).total;
+        return (
+          <StartSprintModal
+            open
+            sprint={sp}
+            issueCount={parentIssues.length}
+            pointsTotal={pts}
+            onClose={() => setStartingSprintId(null)}
+            onConfirm={(id, payload) => onStartSprint(id, payload)}
+          />
+        );
+      })()}
       {projectId != null && (
         <ManageProjectLabelsModal
           projectId={projectId}

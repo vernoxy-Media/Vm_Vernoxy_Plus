@@ -17,6 +17,10 @@ import type {
   ProjectTaskItem,
   ProjectsFilterParams,
   SprintItem,
+  StartSprintPayload,
+  SprintReportMetric,
+  SprintReportResult,
+  VelocityReportResult,
 } from '../types';
 
 const BASE_URL = '/api/v1/projects';
@@ -368,6 +372,33 @@ export async function rankProjectTask(
     body: JSON.stringify(payload),
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+/** Starts a planned sprint with optional edits to name/dates/goal and captures initial baseline. */
+export async function startSprint(
+  projectId: number,
+  sprintId: number,
+  payload: StartSprintPayload = {},
+): Promise<SprintItem> {
+  return customFetch<SprintItem>(`${BASE_URL}/${projectId}/sprints/${sprintId}/start`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** Fetches Burndown + Sprint Report buckets (visible read-only to all project members). */
+export async function fetchSprintReport(
+  projectId: number,
+  sprintId: number,
+  metric: SprintReportMetric = 'points',
+): Promise<SprintReportResult> {
+  return customFetch<SprintReportResult>(`${BASE_URL}/${projectId}/reports/sprint/${sprintId}?metric=${metric}`);
+}
+
+/** Fetches Velocity chart series across up to the last 7 completed sprints. */
+export async function fetchVelocityReport(projectId: number): Promise<VelocityReportResult> {
+  return customFetch<VelocityReportResult>(`${BASE_URL}/${projectId}/reports/velocity`);
 }
 
 /** Completes a sprint; unfinished tasks go to moveToSprintId, or to the backlog when it is null. */

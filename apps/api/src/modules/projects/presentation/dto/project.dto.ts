@@ -470,6 +470,36 @@ export class UpdateSprintDto {
   status?: 'planned' | 'active' | 'completed';
 }
 
+export class StartSprintDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  sprint_name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  start_date?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  end_date?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  sprint_goal?: string;
+}
+
+export class SprintReportQueryDto {
+  @ApiPropertyOptional({ enum: ['points', 'count'], default: 'points' })
+  @IsOptional()
+  @IsEnum(['points', 'count'])
+  metric?: 'points' | 'count';
+}
+
 /** Same fields and rules as Create Task in the Task Module, plus Sprint (Project BFD 2.7). */
 export class CreateProjectTaskDto {
   @ApiProperty({ example: 'Design Homepage UI' })

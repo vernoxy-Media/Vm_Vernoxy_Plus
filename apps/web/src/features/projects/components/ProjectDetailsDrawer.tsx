@@ -9,7 +9,7 @@ import {
   FileText,
   AlertTriangle,
 } from 'lucide-react';
-import { CalendarRange, KanbanSquare, ListTodo, Timer, Server } from 'lucide-react';
+import { BarChart2, CalendarRange, KanbanSquare, ListTodo, Timer, Server } from 'lucide-react';
 import { ProjectDateRange, ProjectTimelineView } from './ProjectTimelineView';
 import { ProjectWorkspaceNav, type WorkspaceNavGroup } from './ProjectWorkspaceNav';
 import { useAuth } from '@/features/auth/context/AuthContext';
@@ -22,7 +22,7 @@ import {
   fetchProjectBacklogSummary,
   createSprint,
   fetchSprintTasks,
-  updateSprint,
+  startSprint,
   completeSprint,
   addSubTask,
   fetchDeliveryReadiness,
@@ -55,6 +55,7 @@ import type {
   ProjectStatus,
   ProjectTaskItem,
   SprintItem,
+  StartSprintPayload,
 } from '../types';
 import type { TaskStage } from '../../tasks/types';
 import { fetchProjectLabels, type TaskLabel } from '../../tasks/api/task-labels.api';
@@ -66,6 +67,7 @@ import { AddSubTaskModal } from './AddSubTaskModal';
 import { EmployeeFilter } from './EmployeeFilter';
 import { DeliverProjectDialog } from './DeliverProjectDialog';
 import { ProjectTimeReport } from './ProjectTimeReport';
+import { ProjectReportsView } from './ProjectReportsView';
 import { ProjectBugsView } from './ProjectBugsView';
 import { ProjectSummaryView } from './ProjectSummaryView';
 import { ProjectTechDeploymentView } from './ProjectTechDeploymentView';
@@ -131,7 +133,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   // Final 4 Tabs: Tasks, Discussion, Overview, Activity Logs
-  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
+  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
   const [tasksSubTab, setTasksSubTab] = useState<'board' | 'bugs'>('board');
 
   // Filters
@@ -544,9 +546,9 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     setTasks(freshTasks);
   };
 
-  const handleStartSprint = async (sprintId: number) => {
+  const handleStartSprint = async (sprintId: number, overrides?: StartSprintPayload) => {
     if (!projectId) return;
-    await updateSprint(projectId, sprintId, { status: 'active' });
+    await startSprint(projectId, sprintId, overrides ?? {});
     await refreshPlanning();
   };
 
@@ -606,6 +608,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
         { id: 'board', label: 'Board', icon: KanbanSquare },
         { id: 'backlog', label: 'Backlog', icon: ListTodo, badge: filteredTasks.length },
         { id: 'timeline', label: 'Timeline', icon: CalendarRange },
+        { id: 'reports', label: 'Reports', icon: BarChart2 },
       ],
     },
     {
@@ -872,6 +875,19 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                 {/* TAB: TIMELINE */}
                 {activeTab === 'timeline' && (
                   <ProjectTimelineView project={project} sprints={sprints} tasks={empTasks} bugs={empBugs} onOpenBug={setSelectedBugId} onOpenIssue={(id) => { setActiveTab('tasks'); setTasksSubTab('board'); setSelectedDrawerTaskId(id); }} />
+                )}
+
+                {/* TAB: REPORTS (Burndown, Sprint Report & Velocity — read-only for all project members) */}
+                {activeTab === 'reports' && (
+                  <ProjectReportsView
+                    projectId={project.project_id}
+                    sprints={sprints}
+                    onOpenTask={(id) => {
+                      setActiveTab('tasks');
+                      setTasksSubTab('board');
+                      setSelectedDrawerTaskId(id);
+                    }}
+                  />
                 )}
 
                 {/* TAB: TIME LOG (admin and project manager) */}

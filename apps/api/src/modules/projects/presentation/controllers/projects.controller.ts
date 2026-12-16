@@ -34,6 +34,11 @@ import { CreateSprintUseCase } from '../../application/use-cases/create-sprint.u
 import { GetProjectBacklogSummaryUseCase } from '../../application/use-cases/get-project-backlog-summary.use-case';
 import { GetProjectSprintsUseCase } from '../../application/use-cases/get-project-sprints.use-case';
 import { UpdateSprintUseCase } from '../../application/use-cases/update-sprint.use-case';
+import { StartSprintUseCase } from '../../application/use-cases/start-sprint.use-case';
+import {
+  GetSprintReportUseCase,
+  GetVelocityReportUseCase,
+} from '../../application/use-cases/get-sprint-reports.use-case';
 import { CreateProjectTaskUseCase } from '../../application/use-cases/create-project-task.use-case';
 import { GetSprintTasksUseCase } from '../../application/use-cases/get-sprint-tasks.use-case';
 import { RankProjectTaskUseCase } from '../../application/use-cases/rank-project-task.use-case';
@@ -49,6 +54,8 @@ import {
   MoveTaskSprintDto,
   RankProjectTaskDto,
   ProjectsFilterDto,
+  SprintReportQueryDto,
+  StartSprintDto,
   UpdateBugDatesDto,
   UpdateBugStatusDto,
   UpdateProjectDto,
@@ -147,6 +154,9 @@ export class ProjectsController {
     private readonly updateProjectEpicUseCase?: UpdateProjectEpicUseCase,
     private readonly deleteProjectEpicUseCase?: DeleteProjectEpicUseCase,
     private readonly rankProjectTaskUseCase?: RankProjectTaskUseCase,
+    private readonly startSprintUseCase?: StartSprintUseCase,
+    private readonly getSprintReportUseCase?: GetSprintReportUseCase,
+    private readonly getVelocityReportUseCase?: GetVelocityReportUseCase,
   ) {}
 
   private readonly logger = new Logger(ProjectsController.name);
@@ -416,6 +426,31 @@ export class ProjectsController {
     return sprint;
   }
 
+  @Post(':id/sprints/:sprintId/start')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Start a planned sprint (Admin and PM): sets started_at and records baseline scope' })
+  async startSprint(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('sprintId', ParseIntPipe) sprintId: number,
+    @Body() dto: StartSprintDto,
+  ) {
+    const user = req.user!;
+    const role = await this.access.assertManager(id, user.emp_id);
+    const current: any = (await this.getProjectSprintsUseCase.execute(id)).find((x: any) => x.sprint_id === sprintId);
+    if (!current) throw new NotFoundException('Sprint not found in this project.');
+    this.assertSprintDates(
+      role.project,
+      dto.start_date ?? String(current.start_date).slice(0, 10),
+      dto.end_date ?? String(current.end_date).slice(0, 10),
+    );
+    const sprint = await (this.startSprintUseCase
+      ? this.startSprintUseCase.execute(id, sprintId, { ...dto, actor_emp_id: user.emp_id })
+      : this.projectRepo.startSprint(id, sprintId, { ...dto, actor_emp_id: user.emp_id }));
+    this.eventsService.emitToProject(id, 'sprint:updated', sprint);
+    return sprint;
+  }
+
   @Post(':id/sprints/:sprintId/complete')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Complete a sprint; unfinished tasks move to another sprint or the backlog' })
@@ -430,6 +465,33 @@ export class ProjectsController {
     this.eventsService.emitToProject(id, 'sprint:updated', res.sprint);
     this.eventsService.emitToProject(id, 'task:updated', { project_id: id });
     return res;
+  }
+
+  @Get(':id/reports/sprint/:sprintId')
+  @ApiOperation({ summary: 'Get Burndown & Sprint Report for a sprint (read-only for all project members)' })
+  async getSprintReport(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('sprintId', ParseIntPipe) sprintId: number,
+    @Query() query: SprintReportQueryDto,
+  ) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    const metric = query.metric ?? 'points';
+    return this.getSprintReportUseCase
+      ? this.getSprintReportUseCase.execute(id, sprintId, metric)
+      : this.projectRepo.getSprintReport(id, sprintId, metric);
+  }
+
+  @Get(':id/reports/velocity')
+  @ApiOperation({ summary: 'Get Velocity chart across up to the last 7 completed sprints (read-only for all project members)' })
+  async getVelocityReport(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    return this.getVelocityReportUseCase
+      ? this.getVelocityReportUseCase.execute(id)
+      : this.projectRepo.getVelocityReport(id);
   }
 
   @Patch(':id/tasks/:taskId/sprint')

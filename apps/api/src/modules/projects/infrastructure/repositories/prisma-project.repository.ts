@@ -6,9 +6,19 @@ import {
   generateBalancedRanks,
   loggedSeconds,
   rankBetween,
+  recordActiveSprintScopeEventTx,
   resolveDerivedIssueType,
   timeByEmployee,
 } from '../../../tasks/public-api';
+import {
+  buildSprintReport,
+  buildVelocityReport,
+  type SprintReportMetric,
+  type SprintReportResult,
+  type SprintReportSprintInput,
+  type SprintReportTaskInput,
+  type VelocityReportResult,
+} from '../../domain/services/sprint-reports';
 import {
   AssignableEmployee,
   CreateProjectInput,
@@ -18,6 +28,7 @@ import {
   ProjectsFilter,
   RankProjectTaskInput,
   RankProjectTaskResult,
+  StartSprintInput,
   UpdateProjectInput,
   UpdateSprintInput,
 } from '../../domain/ports/project.repository.port';
@@ -542,6 +553,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         end_date: new Date(input.end_date),
         sprint_goal: input.sprint_goal?.trim() || null,
         status: (input.status || 'planned') as any,
+        started_at: input.status === 'active' ? new Date() : null,
         created_by: input.created_by,
       },
     });
@@ -564,6 +576,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       end_date: sprint.end_date.toISOString().slice(0, 10),
       sprint_goal: sprint.sprint_goal,
       status: sprint.status as SprintStatus,
+      started_at: sprint.started_at ? sprint.started_at.toISOString() : null,
+      completed_at: sprint.completed_at ? sprint.completed_at.toISOString() : null,
       total_tasks_count: 0,
       completed_tasks_count: 0,
       points_total: 0,
@@ -603,6 +617,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         end_date: s.end_date.toISOString().slice(0, 10),
         sprint_goal: s.sprint_goal,
         status: s.status as SprintStatus,
+        started_at: (s as any).started_at ? (s as any).started_at.toISOString() : null,
+        completed_at: (s as any).completed_at ? (s as any).completed_at.toISOString() : null,
         total_tasks_count: s.tasks.length,
         completed_tasks_count: s.tasks.filter((t) => t.stage === 'completed').length,
         ...pts,
@@ -641,6 +657,20 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
   }
 
   async updateSprint(sprintId: number, input: UpdateSprintInput): Promise<SprintEntity> {
+    const current = await this.prisma.project_sprints.findUnique({ where: { sprint_id: sprintId } });
+    if (!current || current.deleted_at) {
+      throw new NotFoundException('Sprint not found.');
+    }
+    if (input.status === 'active' && current.status === 'planned') {
+      return this.startSprint(current.project_id, sprintId, {
+        sprint_name: input.sprint_name,
+        start_date: input.start_date,
+        end_date: input.end_date,
+        sprint_goal: input.sprint_goal,
+        actor_emp_id: input.updated_by,
+      });
+    }
+
     const data: any = {
       updated_by: input.updated_by,
       updated_at: new Date(),
@@ -649,7 +679,12 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     if (input.start_date) data.start_date = new Date(input.start_date);
     if (input.end_date) data.end_date = new Date(input.end_date);
     if (input.sprint_goal !== undefined) data.sprint_goal = input.sprint_goal?.trim() || null;
-    if (input.status) data.status = input.status as any;
+    if (input.status) {
+      data.status = input.status as any;
+      if (input.status === 'completed' && !current.completed_at) {
+        data.completed_at = new Date();
+      }
+    }
 
     const updated = await this.prisma.project_sprints.update({
       where: { sprint_id: sprintId },
@@ -678,12 +713,101 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       end_date: updated.end_date.toISOString().slice(0, 10),
       sprint_goal: updated.sprint_goal,
       status: updated.status as SprintStatus,
+      started_at: (updated as any).started_at ? (updated as any).started_at.toISOString() : null,
+      completed_at: (updated as any).completed_at ? (updated as any).completed_at.toISOString() : null,
       total_tasks_count: updated.tasks.length,
       completed_tasks_count: updated.tasks.filter((t) => t.stage === 'completed').length,
       ...pts,
       created_at: updated.created_at.toISOString(),
       created_by: updated.created_by,
     };
+  }
+
+  async startSprint(projectId: number, sprintId: number, input: StartSprintInput): Promise<SprintEntity> {
+    await this.prisma.$transaction(async (tx) => {
+      const sprint = await tx.project_sprints.findUnique({ where: { sprint_id: sprintId } });
+      if (!sprint || sprint.deleted_at || sprint.project_id !== projectId) {
+        throw new NotFoundException('Sprint not found in this project.');
+      }
+      if (sprint.status !== 'planned') {
+        throw new BadRequestException(
+          sprint.status === 'active' ? 'This sprint is already active.' : 'A completed sprint cannot be started.',
+        );
+      }
+
+      const existingActive = await tx.project_sprints.findFirst({
+        where: { project_id: projectId, deleted_at: null, status: 'active', sprint_id: { not: sprintId } },
+        select: { sprint_id: true, sprint_name: true },
+      });
+      if (existingActive) {
+        throw new BadRequestException(`Complete "${existingActive.sprint_name}" before starting another sprint.`);
+      }
+
+      const startedAt = new Date();
+      const updateData: any = {
+        status: 'active',
+        started_at: startedAt,
+        updated_at: startedAt,
+        updated_by: input.actor_emp_id,
+      };
+      if (input.sprint_name !== undefined && input.sprint_name.trim()) {
+        updateData.sprint_name = input.sprint_name.trim();
+      }
+      if (input.start_date) updateData.start_date = new Date(input.start_date);
+      if (input.end_date) updateData.end_date = new Date(input.end_date);
+      if (input.sprint_goal !== undefined) updateData.sprint_goal = input.sprint_goal?.trim() || null;
+
+      const updatedSprint = await tx.project_sprints.update({
+        where: { sprint_id: sprintId },
+        data: updateData,
+      });
+
+      const parentTasks = await tx.tasks.findMany({
+        where: { project_id: projectId, sprint_id: sprintId, parent_task_id: null, deleted_at: null },
+        select: { task_id: true, story_points: true, stage: true },
+      });
+
+      if (parentTasks.length > 0) {
+        await tx.sprint_scope_events.createMany({
+          data: parentTasks.map((t) => ({
+            sprint_id: sprintId,
+            task_id: t.task_id,
+            event_type: 'added',
+            old_points: null,
+            new_points: t.story_points ?? null,
+            occurred_at: startedAt,
+            actor_emp_id: input.actor_emp_id,
+          })),
+        });
+        const alreadyDone = parentTasks.filter((t) => t.stage === 'completed');
+        if (alreadyDone.length > 0) {
+          await tx.sprint_scope_events.createMany({
+            data: alreadyDone.map((t) => ({
+              sprint_id: sprintId,
+              task_id: t.task_id,
+              event_type: 'completed',
+              old_points: null,
+              new_points: t.story_points ?? null,
+              occurred_at: startedAt,
+              actor_emp_id: input.actor_emp_id,
+            })),
+          });
+        }
+      }
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'PROJECT',
+          entity_id: projectId,
+          event: 'sprint_started',
+          summary: `Sprint "${updatedSprint.sprint_name}" was started.`,
+          performed_by: input.actor_emp_id,
+        },
+      });
+    });
+
+    const fresh = (await this.getSprints(projectId)).find((s) => s.sprint_id === sprintId)!;
+    return fresh;
   }
 
   private async getTopLevelRanksLocked(
@@ -779,6 +903,27 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     }
     await this.prisma.$transaction(async (tx) => {
       if (task.sprint_id !== sprintId) {
+        const pts = task.story_points != null ? Number(task.story_points) : null;
+        if (task.sprint_id != null) {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: task.sprint_id,
+            taskId,
+            parentTaskId: task.parent_task_id,
+            eventType: 'removed',
+            oldPoints: pts,
+            actorEmpId: actorId,
+          });
+        }
+        if (sprintId != null) {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId,
+            taskId,
+            parentTaskId: task.parent_task_id,
+            eventType: 'added',
+            newPoints: pts,
+            actorEmpId: actorId,
+          });
+        }
         const nextRank = await this.computeAppendRank(tx, projectId, sprintId, actorId, taskId);
         await tx.tasks.update({
           where: { task_id: taskId },
@@ -804,7 +949,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
   async rankTask(input: RankProjectTaskInput): Promise<RankProjectTaskResult> {
     return this.prisma.$transaction(async (tx) => {
       const taskRows: any[] = await tx.$queryRawUnsafe(
-        `SELECT task_id, task_code, project_id, sprint_id, parent_task_id, stage, rank
+        `SELECT task_id, task_code, project_id, sprint_id, parent_task_id, stage, rank, story_points
          FROM tasks
          WHERE task_id = $1 AND deleted_at IS NULL
          FOR UPDATE;`,
@@ -931,6 +1076,27 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       }
 
       if (movedSprint) {
+        const pts = task.story_points != null ? Number(task.story_points) : null;
+        if (task.sprint_id != null) {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: task.sprint_id,
+            taskId: input.task_id,
+            parentTaskId: null,
+            eventType: 'removed',
+            oldPoints: pts,
+            actorEmpId: input.actor_emp_id,
+          });
+        }
+        if (targetSprintId != null) {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: targetSprintId,
+            taskId: input.task_id,
+            parentTaskId: null,
+            eventType: 'added',
+            newPoints: pts,
+            actorEmpId: input.actor_emp_id,
+          });
+        }
         await tx.tasks.updateMany({
           where: { OR: [{ task_id: input.task_id }, { parent_task_id: input.task_id }], deleted_at: null },
           data: { sprint_id: targetSprintId, updated_at: new Date(), updated_by: input.actor_emp_id },
@@ -985,8 +1151,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     }
 
     const moved = await this.prisma.$transaction(async (tx) => {
-      const unfinishedParents: Array<{ task_id: number }> = await tx.$queryRawUnsafe(
-        `SELECT task_id
+      const unfinishedParents: Array<{ task_id: number; story_points: any }> = await tx.$queryRawUnsafe(
+        `SELECT task_id, story_points
          FROM tasks
          WHERE sprint_id = $1
            AND deleted_at IS NULL
@@ -999,6 +1165,19 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       const targetGroup = await this.getTopLevelRanksLocked(tx, projectId, moveToSprintId);
       const movedParentIds = unfinishedParents.map((p) => p.task_id);
       if (movedParentIds.length > 0) {
+        for (const p of unfinishedParents) {
+          const pts = p.story_points != null ? Number(p.story_points) : null;
+          if (moveToSprintId != null) {
+            await recordActiveSprintScopeEventTx(tx, {
+              sprintId: moveToSprintId,
+              taskId: p.task_id,
+              parentTaskId: null,
+              eventType: 'added',
+              newPoints: pts,
+              actorEmpId: actorId,
+            });
+          }
+        }
         let curTail = targetGroup[targetGroup.length - 1]?.rank ?? null;
         let needFullRebalance = targetGroup.some((t) => !t.rank);
         const computed: string[] = [];
@@ -1035,9 +1214,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         where: { sprint_id: sprintId, deleted_at: null, stage: { not: 'completed' } },
         data: { sprint_id: moveToSprintId, updated_at: new Date(), updated_by: actorId },
       });
+      const completedAt = new Date();
       await tx.project_sprints.update({
         where: { sprint_id: sprintId },
-        data: { status: 'completed', updated_at: new Date(), updated_by: actorId },
+        data: { status: 'completed', completed_at: completedAt, updated_at: completedAt, updated_by: actorId },
       });
       await tx.activity_logs.create({
         data: {
@@ -1132,6 +1312,14 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           summary: `Task "${created.title}" (${taskCode}) was added to project.`,
           performed_by: input.created_by,
         },
+      });
+
+      await recordActiveSprintScopeEventTx(tx, {
+        sprintId: targetSprintId,
+        taskId: created.task_id,
+        parentTaskId: null,
+        eventType: 'added',
+        actorEmpId: input.created_by,
       });
 
       // Fetch full assignees
@@ -2041,5 +2229,219 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       comment: created.comment,
       created_at: created.created_at.toISOString(),
     };
+  }
+
+  private mapTasksForSprintReport(rows: any[]): SprintReportTaskInput[] {
+    return rows.map((t) => {
+      const resolved = resolveDerivedIssueType({
+        parentTaskId: t.parent_task_id ?? null,
+        issueTypeId: t.issue_type_id ?? null,
+        lookupCode: t.issue_type_lookup?.code ?? null,
+        lookupLabel: t.issue_type_lookup?.label ?? null,
+      });
+      const epicObj = t.project_epics && t.project_epics.deleted_at == null ? t.project_epics : null;
+      return {
+        task_id: t.task_id,
+        task_code: t.task_code,
+        title: t.title,
+        priority: t.priority,
+        stage: t.stage,
+        story_points: t.story_points != null ? Number(t.story_points) : null,
+        issue_type_id: resolved.issue_type_id,
+        issue_type_code: resolved.issue_type_code,
+        issue_type_label: resolved.issue_type_label,
+        epic_id: epicObj?.epic_id ?? null,
+        epic_key: epicObj?.epic_key ?? null,
+        epic_name: epicObj?.name ?? null,
+        epic_color: epicObj?.color ?? null,
+        assignees: (t.task_assignees || []).map((a: any) => {
+          const emp = a.employees_task_assignees_employee_idToemployees;
+          return {
+            emp_id: emp.emp_id,
+            name: emp.name,
+            email: emp.email,
+            profile_picture: emp.profile_picture,
+          };
+        }),
+        parent_task_id: t.parent_task_id ?? null,
+      };
+    });
+  }
+
+  private toSprintReportInput(s: any): SprintReportSprintInput {
+    return {
+      sprint_id: s.sprint_id,
+      project_id: s.project_id,
+      sprint_name: s.sprint_name,
+      sprint_goal: s.sprint_goal ?? null,
+      status: s.status,
+      start_date: s.start_date.toISOString().slice(0, 10),
+      end_date: s.end_date.toISOString().slice(0, 10),
+      started_at: s.started_at ? s.started_at.toISOString() : null,
+      completed_at: s.completed_at ? s.completed_at.toISOString() : null,
+    };
+  }
+
+  async getSprintReport(
+    projectId: number,
+    sprintId: number,
+    metric: SprintReportMetric,
+  ): Promise<SprintReportResult> {
+    const sprint = await this.prisma.project_sprints.findUnique({
+      where: { sprint_id: sprintId },
+    });
+    if (!sprint || sprint.deleted_at || sprint.project_id !== projectId) {
+      throw new NotFoundException('Sprint not found in this project.');
+    }
+
+    const taskInclude = {
+      issue_type_lookup: { select: { lookup_id: true, code: true, label: true } },
+      project_epics: { select: { epic_id: true, epic_key: true, name: true, color: true, deleted_at: true } },
+      task_assignees: {
+        where: { deleted_at: null },
+        include: {
+          employees_task_assignees_employee_idToemployees: {
+            select: { emp_id: true, name: true, email: true, profile_picture: true },
+          },
+        },
+      },
+    };
+
+    const [eventRows, currentTaskRows, holidayRows] = await Promise.all([
+      this.prisma.sprint_scope_events.findMany({
+        where: { sprint_id: sprintId },
+        include: { tasks: { select: { parent_task_id: true } } },
+        orderBy: [{ occurred_at: 'asc' }, { event_id: 'asc' }],
+      }),
+      this.prisma.tasks.findMany({
+        where: { project_id: projectId, sprint_id: sprintId, deleted_at: null, parent_task_id: null },
+        include: taskInclude,
+        orderBy: [{ rank: { sort: 'asc', nulls: 'last' } }, { created_at: 'desc' }, { task_id: 'desc' }],
+      }),
+      this.prisma.company_holidays.findMany({
+        where: { deleted_at: null },
+        select: { holiday_date: true, name: true },
+      }),
+    ]);
+
+    const currentIds = new Set(currentTaskRows.map((t) => t.task_id));
+    const missingTaskIds = Array.from(
+      new Set(
+        eventRows
+          .filter((e) => e.tasks?.parent_task_id == null && !currentIds.has(e.task_id))
+          .map((e) => e.task_id),
+      ),
+    );
+
+    const removedTaskRows = missingTaskIds.length
+      ? await this.prisma.tasks.findMany({
+          where: { task_id: { in: missingTaskIds }, project_id: projectId, deleted_at: null, parent_task_id: null },
+          include: taskInclude,
+        })
+      : [];
+
+    return buildSprintReport({
+      sprint: this.toSprintReportInput(sprint),
+      metric,
+      scopeEvents: eventRows.map((e) => ({
+        event_id: Number(e.event_id),
+        task_id: e.task_id,
+        parent_task_id: e.tasks?.parent_task_id ?? null,
+        event_type: e.event_type as any,
+        old_points: e.old_points != null ? Number(e.old_points) : null,
+        new_points: e.new_points != null ? Number(e.new_points) : null,
+        occurred_at: e.occurred_at.toISOString(),
+      })),
+      currentTasks: this.mapTasksForSprintReport(currentTaskRows),
+      removedTasks: this.mapTasksForSprintReport(removedTaskRows),
+      holidays: holidayRows.map((h) => ({
+        date: h.holiday_date.toISOString().slice(0, 10),
+        name: h.name,
+      })),
+    });
+  }
+
+  async getVelocityReport(projectId: number): Promise<VelocityReportResult> {
+    const completedSprints = await this.prisma.project_sprints.findMany({
+      where: { project_id: projectId, deleted_at: null, status: 'completed' },
+      orderBy: [{ start_date: 'asc' }, { sprint_id: 'asc' }],
+    });
+    const recent = completedSprints.slice(-7);
+    if (recent.length === 0) {
+      return buildVelocityReport([]);
+    }
+
+    const sprintIds = recent.map((s) => s.sprint_id);
+    const [allEvents, allCurrentTasks] = await Promise.all([
+      this.prisma.sprint_scope_events.findMany({
+        where: { sprint_id: { in: sprintIds } },
+        include: { tasks: { select: { parent_task_id: true } } },
+        orderBy: [{ occurred_at: 'asc' }, { event_id: 'asc' }],
+      }),
+      this.prisma.tasks.findMany({
+        where: { project_id: projectId, sprint_id: { in: sprintIds }, deleted_at: null, parent_task_id: null },
+        include: {
+          issue_type_lookup: { select: { lookup_id: true, code: true, label: true } },
+          project_epics: { select: { epic_id: true, epic_key: true, name: true, color: true, deleted_at: true } },
+        },
+      }),
+    ]);
+
+    const currentTaskIdSet = new Set(allCurrentTasks.map((t) => t.task_id));
+    const missingTaskIds = Array.from(
+      new Set(
+        allEvents
+          .filter((e) => e.tasks?.parent_task_id == null && !currentTaskIdSet.has(e.task_id))
+          .map((e) => e.task_id),
+      ),
+    );
+    const extraTasks = missingTaskIds.length
+      ? await this.prisma.tasks.findMany({
+          where: { task_id: { in: missingTaskIds }, project_id: projectId, deleted_at: null, parent_task_id: null },
+          include: {
+            issue_type_lookup: { select: { lookup_id: true, code: true, label: true } },
+            project_epics: { select: { epic_id: true, epic_key: true, name: true, color: true, deleted_at: true } },
+          },
+        })
+      : [];
+
+    const extraById = new Map(this.mapTasksForSprintReport(extraTasks).map((t) => [t.task_id, t]));
+    const currentMapped = this.mapTasksForSprintReport(allCurrentTasks);
+    const taskSprintMap = new Map(allCurrentTasks.map((t) => [t.task_id, t.sprint_id]));
+
+    return buildVelocityReport(
+      recent.map((s) => {
+        const sEvents = allEvents
+          .filter((e) => e.sprint_id === s.sprint_id)
+          .map((e) => ({
+            event_id: Number(e.event_id),
+            task_id: e.task_id,
+            parent_task_id: e.tasks?.parent_task_id ?? null,
+            event_type: e.event_type as any,
+            old_points: e.old_points != null ? Number(e.old_points) : null,
+            new_points: e.new_points != null ? Number(e.new_points) : null,
+            occurred_at: e.occurred_at.toISOString(),
+          }));
+        const sCurrent = currentMapped.filter((t) => taskSprintMap.get(t.task_id) === s.sprint_id);
+        const sCurrentIds = new Set(sCurrent.map((t) => t.task_id));
+        const sRemovedIds = Array.from(
+          new Set(
+            sEvents
+              .filter((e) => e.parent_task_id == null && !sCurrentIds.has(e.task_id))
+              .map((e) => e.task_id),
+          ),
+        );
+        const sRemoved = sRemovedIds
+          .map((id) => extraById.get(id) ?? currentMapped.find((t) => t.task_id === id))
+          .filter((t): t is SprintReportTaskInput => Boolean(t));
+
+        return {
+          sprint: this.toSprintReportInput(s),
+          scopeEvents: sEvents,
+          currentTasks: sCurrent,
+          removedTasks: sRemoved,
+        };
+      }),
+    );
   }
 }

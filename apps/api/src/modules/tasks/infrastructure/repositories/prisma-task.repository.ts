@@ -11,6 +11,7 @@ import { TaskNotFoundError } from '../../domain/errors/task.errors';
 import { collectAutoWatcherIds } from '../../domain/services/task-watcher-rules';
 import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules';
 import { generateBalancedRanks, rankBetween } from '../../domain/services/lexorank';
+import { recordActiveSprintScopeEventTx } from './sprint-scope-event.helper';
 import { minutesAfter, phaseOf, stoppedNote, timerRunner } from '../../domain/services/work-time';
 import {
   AddSubTaskRepoInput,
@@ -120,6 +121,15 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           details: { to_stage: 'assigned' },
           performed_by: input.created_by,
         },
+      });
+
+      await recordActiveSprintScopeEventTx(tx, {
+        sprintId: input.sprint_id ?? null,
+        taskId: created.task_id,
+        parentTaskId: input.parent_task_id ?? null,
+        eventType: 'added',
+        newPoints: input.story_points != null ? Number(input.story_points) : null,
+        actorEmpId: input.created_by,
       });
 
       // Automatically place task on assigned employees' calendars
@@ -423,6 +433,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
   async updateTask(taskId: number, input: UpdateTaskRepoInput): Promise<TaskEntity> {
     return this.prisma.$transaction(async (tx) => {
+      const prev = await tx.tasks.findUnique({
+        where: { task_id: taskId },
+        select: { parent_task_id: true, sprint_id: true, story_points: true },
+      });
       const data: any = {
         updated_by: input.updated_by,
         updated_at: new Date(),
@@ -449,6 +463,22 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         where: { task_id: taskId },
         data,
       });
+
+      if (input.story_points !== undefined && prev && prev.parent_task_id == null && prev.sprint_id != null) {
+        const oldPts = prev.story_points != null ? Number(prev.story_points) : null;
+        const newPts = input.story_points != null ? Number(input.story_points) : null;
+        if (oldPts !== newPts) {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: prev.sprint_id,
+            taskId,
+            parentTaskId: null,
+            eventType: 'points_changed',
+            oldPoints: oldPts,
+            newPoints: newPts,
+            actorEmpId: input.updated_by,
+          });
+        }
+      }
 
       if (input.assignee_ids !== undefined) {
         const currentAssignees = await tx.task_assignees.findMany({
@@ -619,6 +649,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         select: {
           stage: true,
           parent_task_id: true,
+          sprint_id: true,
           task_code: true,
           is_timer_running: true,
           timer_started_at: true,
@@ -758,6 +789,26 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         data: updateData,
       });
 
+      if (existing.parent_task_id == null && existing.sprint_id != null) {
+        if (toStage === 'completed' && fromStage !== 'completed') {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: existing.sprint_id,
+            taskId,
+            parentTaskId: null,
+            eventType: 'completed',
+            actorEmpId: input.actor_emp_id,
+          });
+        } else if (fromStage === 'completed' && toStage !== 'completed') {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: existing.sprint_id,
+            taskId,
+            parentTaskId: null,
+            eventType: 'reopened',
+            actorEmpId: input.actor_emp_id,
+          });
+        }
+      }
+
       await tx.activity_logs.create({
         data: {
           entity_type: 'TASK',
@@ -787,7 +838,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       if (existing.parent_task_id) {
         const parent = await tx.tasks.findUnique({
           where: { task_id: existing.parent_task_id },
-          select: { task_id: true, stage: true, task_code: true, qa_assignee_id: true },
+          select: { task_id: true, stage: true, task_code: true, qa_assignee_id: true, sprint_id: true },
         });
 
         if (parent && parent.stage !== 'completed') {
@@ -809,6 +860,13 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
                   updated_by: input.actor_emp_id,
                   updated_at: new Date(),
                 },
+              });
+              await recordActiveSprintScopeEventTx(tx, {
+                sprintId: parent.sprint_id,
+                taskId: existing.parent_task_id,
+                parentTaskId: null,
+                eventType: 'completed',
+                actorEmpId: input.actor_emp_id,
               });
               await tx.activity_logs.create({
                 data: {
