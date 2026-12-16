@@ -103,6 +103,9 @@ export class TaskBoardCardDto {
   @ApiPropertyOptional({ type: String, nullable: true })
   epic_color!: string | null;
 
+  @ApiPropertyOptional({ type: String, nullable: true })
+  rank!: string | null;
+
   @ApiPropertyOptional({ type: String, example: '2026-10-25', nullable: true })
   due_date!: string | null;
 
@@ -357,6 +360,9 @@ export class TaskDetailDto {
 
   @ApiPropertyOptional({ type: String, nullable: true })
   epic_color!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  rank!: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true })
   due_date!: string | null;

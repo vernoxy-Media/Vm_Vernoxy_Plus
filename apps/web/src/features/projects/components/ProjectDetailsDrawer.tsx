@@ -27,6 +27,7 @@ import {
   addSubTask,
   fetchDeliveryReadiness,
   moveTaskToSprint,
+  rankProjectTask,
   createProjectTask,
   fetchProjectDiscussions,
   fetchProjectMentionable,
@@ -36,6 +37,7 @@ import {
   fetchProjectBugs,
   createProjectBug,
   fetchAssignableEmployees,
+  type RankProjectTaskPayload,
 } from '../api/projects.api';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import type {
@@ -257,6 +259,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
 
     socket.on('task:created', handleTaskChange);
     socket.on('task:updated', handleTaskChange);
+    socket.on('task:ranked', handleTaskChange);
     socket.on('task:stage_changed', handleTaskChange);
     socket.on('task:labels_updated', handleTaskLabelsUpdated);
     socket.on('task:links-changed', handleTaskLabelsUpdated);
@@ -561,6 +564,12 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     await refreshPlanning();
   };
 
+  const handleRankTask = async (payload: RankProjectTaskPayload) => {
+    if (!projectId) return;
+    await rankProjectTask(projectId, payload);
+    await refreshPlanning();
+  };
+
   const handleCreateBug = async (payload: CreateProjectBugPayload) => {
     if (!projectId) return;
     await createProjectBug(projectId, payload);
@@ -825,6 +834,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                             onStartSprint={handleStartSprint}
                             onCompleteSprint={handleCompleteSprint}
                             onMoveToSprint={handleMoveTaskToSprint}
+                            onRankTask={handleRankTask}
                           />
                         )}
 

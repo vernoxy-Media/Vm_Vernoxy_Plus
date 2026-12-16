@@ -190,6 +190,7 @@ export interface ProjectTaskItem {
   epic_key?: string | null;
   epic_name?: string | null;
   epic_color?: string | null;
+  rank?: string | null;
   sprint_id?: number | null;
   parent_task_id?: number | null;
   project_id: number;

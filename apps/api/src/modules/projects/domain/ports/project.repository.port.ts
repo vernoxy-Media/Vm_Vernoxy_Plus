@@ -137,6 +137,23 @@ export interface CreateProjectTaskInput {
   created_by: number;
 }
 
+export interface RankProjectTaskInput {
+  project_id: number;
+  task_id: number;
+  sprint_id?: number | null;
+  before_task_id?: number | null;
+  after_task_id?: number | null;
+  actor_emp_id: number;
+}
+
+export interface RankProjectTaskResult {
+  task_id: number;
+  sprint_id: number | null;
+  rank: string;
+  rebalanced: boolean;
+  moved_sprint: boolean;
+}
+
 export interface ProjectRepositoryPort {
   createProject(input: CreateProjectInput): Promise<ProjectEntity>;
   getProjects(filter: ProjectsFilter): Promise<ProjectEntity[]>;
@@ -154,6 +171,8 @@ export interface ProjectRepositoryPort {
   updateSprint(sprintId: number, input: UpdateSprintInput): Promise<SprintEntity>;
   /** Moves a task (and its sub-tasks) into a sprint, or back to the backlog when sprintId is null. */
   moveTaskToSprint(projectId: number, taskId: number, sprintId: number | null, actorId: number): Promise<void>;
+  /** Ranks a top-level task inside a sprint or backlog, optionally moving across sprints atomically. */
+  rankTask(input: RankProjectTaskInput): Promise<RankProjectTaskResult>;
   /** Completes a sprint; unfinished tasks go to moveToSprintId, or to the backlog when it is null. */
   completeSprint(projectId: number, sprintId: number, moveToSprintId: number | null, actorId: number): Promise<{ sprint: SprintEntity; moved_tasks: number }>;
   createProjectTask(input: CreateProjectTaskInput): Promise<ProjectTaskEntity>;

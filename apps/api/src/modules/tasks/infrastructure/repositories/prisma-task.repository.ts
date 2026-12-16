@@ -10,6 +10,7 @@ import {
 import { TaskNotFoundError } from '../../domain/errors/task.errors';
 import { collectAutoWatcherIds } from '../../domain/services/task-watcher-rules';
 import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules';
+import { generateBalancedRanks, rankBetween } from '../../domain/services/lexorank';
 import { minutesAfter, phaseOf, stoppedNote, timerRunner } from '../../domain/services/work-time';
 import {
   AddSubTaskRepoInput,
@@ -51,6 +52,19 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
   async createTask(input: CreateTaskRepoInput): Promise<TaskEntity> {
     return this.prisma.$transaction(async (tx) => {
+      const tailRows: Array<{ rank: string | null }> = await tx.$queryRaw`
+        SELECT rank FROM tasks
+        WHERE deleted_at IS NULL
+          AND parent_task_id IS NULL
+          AND project_id IS NOT DISTINCT FROM ${input.project_id ?? null}
+          AND sprint_id IS NOT DISTINCT FROM ${input.sprint_id ?? null}
+          AND rank IS NOT NULL
+        ORDER BY rank DESC NULLS LAST, task_id DESC
+        LIMIT 1
+        FOR UPDATE;
+      `;
+      const parentRank = rankBetween(tailRows[0]?.rank ?? null, null).rank;
+
       const created = await tx.tasks.create({
         data: {
           task_code: input.task_code,
@@ -60,6 +74,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           task_type_id: input.task_type_id ?? null,
           issue_type_id: input.issue_type_id ?? null,
           epic_id: input.epic_id ?? null,
+          rank: parentRank,
           due_date: input.due_date ? new Date(input.due_date) : null,
           start_date: input.start_date ? new Date(input.start_date) : null,
           allocated_minutes: input.allocated_minutes ?? null,
@@ -124,6 +139,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
       // Handle child sub tasks if provided
       if (input.has_sub_tasks && input.sub_tasks && input.sub_tasks.length > 0) {
+        const subRanks = generateBalancedRanks(input.sub_tasks.length);
         for (let idx = 0; idx < input.sub_tasks.length; idx++) {
           const st = input.sub_tasks[idx]!;
           const subCode = `${input.task_code}-${String(idx + 1).padStart(2, '0')}`;
@@ -138,6 +154,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
               other_task_type: st.task_type_id ? (st.other_task_type ?? null) : (input.other_task_type ?? null),
               allocated_minutes: st.allocated_minutes ?? null,
               story_points: st.story_points ?? null,
+              rank: subRanks[idx] ?? null,
               due_date: st.due_date ? new Date(st.due_date) : null,
               start_date: st.start_date ? new Date(st.start_date) : null,
               created_by: input.created_by,
@@ -1516,6 +1533,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         ep.epic_key AS epic_key,
         ep.name AS epic_name,
         ep.color AS epic_color,
+        t.rank,
         TO_CHAR(t.due_date, 'YYYY-MM-DD') AS due_date,
         t.allocated_minutes,
         t.stage,
@@ -1620,7 +1638,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       LEFT JOIN project_epics ep ON ep.epic_id = COALESCE(t.epic_id, t_p.epic_id) AND ep.deleted_at IS NULL
       LEFT JOIN employees e_lead ON t.lead_employee_id = e_lead.emp_id AND e_lead.deleted_at IS NULL
       WHERE ${whereClause}
-      ORDER BY t.created_at DESC, t.task_id DESC;
+      ORDER BY t.rank ASC NULLS LAST, t.created_at DESC, t.task_id DESC;
     `;
 
     const rows: any[] = await this.prisma.$queryRawUnsafe(sql, ...params);
@@ -1646,6 +1664,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         epic_key: r.epic_key ?? null,
         epic_name: r.epic_name ?? null,
         epic_color: r.epic_color ?? null,
+        rank: r.rank ?? null,
         due_date: r.due_date,
         allocated_minutes: r.allocated_minutes,
         stage: r.stage,
@@ -1865,7 +1884,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     if (row.has_sub_tasks) {
       childRows = await tx.tasks.findMany({
         where: { parent_task_id: taskId, deleted_at: null },
-        orderBy: { task_id: 'asc' },
+        orderBy: [{ rank: { sort: 'asc', nulls: 'last' } }, { task_id: 'asc' }],
         include: {
           master_lookup: true,
           issue_type_lookup: true,
@@ -1913,6 +1932,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           epic_key: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.epic_key : null,
           epic_name: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.name : null,
           epic_color: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.color : null,
+          rank: cr.rank ?? null,
           start_date: cr.start_date ? cr.start_date.toISOString().slice(0, 10) : null,
           due_date: cr.due_date ? cr.due_date.toISOString().slice(0, 10) : null,
           allocated_minutes: cr.allocated_minutes,
@@ -2023,6 +2043,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       epic_key: activeEpic?.epic_key ?? null,
       epic_name: activeEpic?.name ?? null,
       epic_color: activeEpic?.color ?? null,
+      rank: row.rank ?? null,
       start_date: row.start_date ? row.start_date.toISOString().slice(0, 10) : null,
       due_date: row.due_date ? row.due_date.toISOString().slice(0, 10) : null,
       allocated_minutes: row.allocated_minutes,

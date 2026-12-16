@@ -343,6 +343,33 @@ export async function moveTaskToSprint(projectId: number, taskId: number, sprint
   });
 }
 
+export interface RankProjectTaskPayload {
+  task_id: number;
+  sprint_id?: number | null;
+  before_task_id?: number | null;
+  after_task_id?: number | null;
+}
+
+export interface RankProjectTaskResult {
+  task_id: number;
+  sprint_id: number | null;
+  rank: string;
+  rebalanced: boolean;
+  moved_sprint: boolean;
+}
+
+/** Reorders a top-level task inside a sprint/backlog or moves it into another list at a specific slot. */
+export async function rankProjectTask(
+  projectId: number,
+  payload: RankProjectTaskPayload,
+): Promise<RankProjectTaskResult> {
+  return customFetch<RankProjectTaskResult>(`${BASE_URL}/${projectId}/tasks/rank`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 /** Completes a sprint; unfinished tasks go to moveToSprintId, or to the backlog when it is null. */
 export async function completeSprint(
   projectId: number,

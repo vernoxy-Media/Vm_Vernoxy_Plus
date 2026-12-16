@@ -548,11 +548,11 @@ export class CreateProjectTaskDto {
   @IsInt()
   qa_assignee_id?: number;
 
-  @ApiPropertyOptional({ example: 1 })
+  @ApiPropertyOptional({ example: 1, nullable: true })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt()
-  sprint_id?: number;
+  sprint_id?: number | null;
 
   @ApiPropertyOptional({ example: '2026-11-10', description: 'Start date (YYYY-MM-DD)' })
   @IsOptional()
@@ -722,6 +722,44 @@ export class MoveTaskSprintDto {
   @Type(() => Number)
   @IsInt()
   sprint_id?: number | null;
+}
+
+export class RankProjectTaskDto {
+  @ApiProperty({ type: Number, example: 42 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  task_id!: number;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Target sprint id; null moves to backlog; omitted keeps current sprint',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  sprint_id?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Place the moved task immediately before (above) this task ID',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  before_task_id?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Place the moved task immediately after (below) this task ID',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  after_task_id?: number | null;
 }
 
 export class CompleteSprintDto {

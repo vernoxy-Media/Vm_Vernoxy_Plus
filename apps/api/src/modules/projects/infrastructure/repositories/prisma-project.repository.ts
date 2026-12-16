@@ -1,7 +1,14 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { computeBugTimes, totalBugSeconds, type BugStatusMove } from '../../domain/services/bug-time';
-import { computeStoryPointsSummary, loggedSeconds, resolveDerivedIssueType, timeByEmployee } from '../../../tasks/public-api';
+import {
+  computeStoryPointsSummary,
+  generateBalancedRanks,
+  loggedSeconds,
+  rankBetween,
+  resolveDerivedIssueType,
+  timeByEmployee,
+} from '../../../tasks/public-api';
 import {
   AssignableEmployee,
   CreateProjectInput,
@@ -9,6 +16,8 @@ import {
   CreateSprintInput,
   ProjectRepositoryPort,
   ProjectsFilter,
+  RankProjectTaskInput,
+  RankProjectTaskResult,
   UpdateProjectInput,
   UpdateSprintInput,
 } from '../../domain/ports/project.repository.port';
@@ -677,6 +686,78 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     };
   }
 
+  private async getTopLevelRanksLocked(
+    tx: any,
+    projectId: number,
+    sprintId: number | null,
+  ): Promise<Array<{ task_id: number; rank: string | null }>> {
+    return tx.$queryRawUnsafe(
+      `SELECT task_id, rank
+       FROM tasks
+       WHERE deleted_at IS NULL
+         AND parent_task_id IS NULL
+         AND project_id = $1
+         AND sprint_id IS NOT DISTINCT FROM $2
+       ORDER BY rank ASC NULLS LAST, created_at DESC, task_id DESC
+       FOR UPDATE;`,
+      projectId,
+      sprintId,
+    );
+  }
+
+  private async rebalanceRanks(tx: any, orderedTaskIds: number[], actorId: number): Promise<string[]> {
+    const ranks = generateBalancedRanks(orderedTaskIds.length);
+    for (let i = 0; i < orderedTaskIds.length; i += 1) {
+      await tx.$executeRawUnsafe(
+        `UPDATE tasks
+         SET rank = $1, updated_at = NOW(), updated_by = $2
+         WHERE task_id = $3 AND rank IS DISTINCT FROM $1;`,
+        ranks[i],
+        actorId,
+        orderedTaskIds[i],
+      );
+    }
+    return ranks;
+  }
+
+  private async computeAppendRank(
+    tx: any,
+    projectId: number,
+    sprintId: number | null,
+    actorId: number,
+    excludeTaskId?: number,
+  ): Promise<string> {
+    const locked = await this.getTopLevelRanksLocked(tx, projectId, sprintId);
+    const peers = excludeTaskId != null ? locked.filter((r) => r.task_id !== excludeTaskId) : locked;
+    if (peers.length === 0) {
+      return generateBalancedRanks(1)[0];
+    }
+    if (peers.some((p) => !p.rank)) {
+      const fresh = await this.rebalanceRanks(
+        tx,
+        peers.map((p) => p.task_id),
+        actorId,
+      );
+      const step = rankBetween(fresh[fresh.length - 1] ?? null, null);
+      if (!step.needsRebalance) return step.rank;
+    }
+    const tail = peers[peers.length - 1]?.rank ?? null;
+    const step = rankBetween(tail, null);
+    if (!step.needsRebalance) return step.rank;
+    const allRanks = generateBalancedRanks(peers.length + 1);
+    for (let i = 0; i < peers.length; i += 1) {
+      await tx.$executeRawUnsafe(
+        `UPDATE tasks
+         SET rank = $1, updated_at = NOW(), updated_by = $2
+         WHERE task_id = $3 AND rank IS DISTINCT FROM $1;`,
+        allRanks[i],
+        actorId,
+        peers[i].task_id,
+      );
+    }
+    return allRanks[peers.length];
+  }
+
   async moveTaskToSprint(projectId: number, taskId: number, sprintId: number | null, actorId: number): Promise<void> {
     const task = await this.prisma.tasks.findUnique({ where: { task_id: taskId } });
     if (!task || task.deleted_at || task.project_id !== projectId) {
@@ -696,12 +777,19 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       }
       sprintName = sprint.sprint_name;
     }
-    await this.prisma.$transaction([
-      this.prisma.tasks.updateMany({
-        where: { OR: [{ task_id: taskId }, { parent_task_id: taskId }], deleted_at: null },
-        data: { sprint_id: sprintId, updated_at: new Date(), updated_by: actorId },
-      }),
-      this.prisma.activity_logs.create({
+    await this.prisma.$transaction(async (tx) => {
+      if (task.sprint_id !== sprintId) {
+        const nextRank = await this.computeAppendRank(tx, projectId, sprintId, actorId, taskId);
+        await tx.tasks.update({
+          where: { task_id: taskId },
+          data: { sprint_id: sprintId, rank: nextRank, updated_at: new Date(), updated_by: actorId },
+        });
+        await tx.tasks.updateMany({
+          where: { parent_task_id: taskId, deleted_at: null },
+          data: { sprint_id: sprintId, updated_at: new Date(), updated_by: actorId },
+        });
+      }
+      await tx.activity_logs.create({
         data: {
           entity_type: 'PROJECT',
           entity_id: projectId,
@@ -709,8 +797,163 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           summary: `Task ${task.task_code} was moved to ${sprintName}.`,
           performed_by: actorId,
         },
-      }),
-    ]);
+      });
+    });
+  }
+
+  async rankTask(input: RankProjectTaskInput): Promise<RankProjectTaskResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const taskRows: any[] = await tx.$queryRawUnsafe(
+        `SELECT task_id, task_code, project_id, sprint_id, parent_task_id, stage, rank
+         FROM tasks
+         WHERE task_id = $1 AND deleted_at IS NULL
+         FOR UPDATE;`,
+        input.task_id,
+      );
+      const task = taskRows[0];
+      if (!task || task.project_id !== input.project_id) {
+        throw new NotFoundException('Task not found in this project.');
+      }
+      if (task.parent_task_id != null) {
+        throw new BadRequestException('Sub-tasks cannot be ranked independently.');
+      }
+      if (input.before_task_id != null && input.after_task_id != null && input.before_task_id === input.after_task_id) {
+        throw new BadRequestException('before_task_id and after_task_id must be distinct.');
+      }
+      if (input.before_task_id === input.task_id || input.after_task_id === input.task_id) {
+        throw new BadRequestException('Cannot rank a task relative to itself.');
+      }
+
+      const targetSprintId = input.sprint_id !== undefined ? input.sprint_id : task.sprint_id;
+      const movedSprint = targetSprintId !== task.sprint_id;
+      let targetSprintName = 'Backlog';
+
+      if (movedSprint) {
+        if (task.stage === 'completed') {
+          throw new BadRequestException('Completed tasks cannot be moved between sprints or backlog.');
+        }
+        if (task.sprint_id !== null) {
+          const srcSprint = await tx.project_sprints.findUnique({ where: { sprint_id: task.sprint_id } });
+          if (srcSprint && !srcSprint.deleted_at && srcSprint.status === 'completed') {
+            throw new BadRequestException('Tasks cannot be moved out of a completed sprint.');
+          }
+        }
+      }
+
+      if (targetSprintId !== null) {
+        const sprint = await tx.project_sprints.findUnique({ where: { sprint_id: targetSprintId } });
+        if (!sprint || sprint.deleted_at || sprint.project_id !== input.project_id) {
+          throw new BadRequestException('Please select a Sprint of this project.');
+        }
+        if (movedSprint && sprint.status === 'completed') {
+          throw new BadRequestException('Tasks cannot be moved into a completed sprint.');
+        }
+        targetSprintName = sprint.sprint_name;
+      }
+
+      const groupRows = await this.getTopLevelRanksLocked(tx, input.project_id, targetSprintId);
+      const peers = groupRows.filter((r) => r.task_id !== input.task_id);
+
+      let insertIdx = peers.length;
+      let prevIdx = -1;
+      let nextIdx = peers.length;
+
+      if (input.after_task_id != null) {
+        prevIdx = peers.findIndex((r) => r.task_id === input.after_task_id);
+        if (prevIdx === -1) {
+          throw new BadRequestException('after_task_id is not a top-level task in the target list.');
+        }
+      }
+      if (input.before_task_id != null) {
+        nextIdx = peers.findIndex((r) => r.task_id === input.before_task_id);
+        if (nextIdx === -1) {
+          throw new BadRequestException('before_task_id is not a top-level task in the target list.');
+        }
+      }
+
+      if (input.after_task_id != null && input.before_task_id != null) {
+        if (prevIdx >= nextIdx) {
+          throw new BadRequestException('after_task_id must precede before_task_id in the target list.');
+        }
+        insertIdx = nextIdx;
+      } else if (input.after_task_id != null) {
+        insertIdx = prevIdx + 1;
+        prevIdx = insertIdx - 1;
+        nextIdx = insertIdx;
+      } else if (input.before_task_id != null) {
+        insertIdx = nextIdx;
+        prevIdx = insertIdx - 1;
+        nextIdx = insertIdx;
+      } else {
+        insertIdx = peers.length;
+        prevIdx = peers.length - 1;
+        nextIdx = peers.length;
+      }
+
+      const prevRow = prevIdx >= 0 ? peers[prevIdx] : null;
+      const nextRow = nextIdx < peers.length ? peers[nextIdx] : null;
+
+      let rebalanced = false;
+      let newRank: string;
+
+      const hasUnrankedPeer = peers.some((p) => !p.rank);
+      if (hasUnrankedPeer) {
+        const orderedIds = [
+          ...peers.slice(0, insertIdx).map((p) => p.task_id),
+          input.task_id,
+          ...peers.slice(insertIdx).map((p) => p.task_id),
+        ];
+        const freshRanks = await this.rebalanceRanks(tx, orderedIds, input.actor_emp_id);
+        newRank = freshRanks[insertIdx];
+        rebalanced = true;
+      } else {
+        const step = rankBetween(prevRow?.rank ?? null, nextRow?.rank ?? null);
+        if (step.needsRebalance) {
+          const orderedIds = [
+            ...peers.slice(0, insertIdx).map((p) => p.task_id),
+            input.task_id,
+            ...peers.slice(insertIdx).map((p) => p.task_id),
+          ];
+          const freshRanks = await this.rebalanceRanks(tx, orderedIds, input.actor_emp_id);
+          newRank = freshRanks[insertIdx];
+          rebalanced = true;
+        } else {
+          newRank = step.rank;
+          await tx.$executeRawUnsafe(
+            `UPDATE tasks
+             SET rank = $1, updated_at = NOW(), updated_by = $2
+             WHERE task_id = $3 AND rank IS DISTINCT FROM $1;`,
+            newRank,
+            input.actor_emp_id,
+            input.task_id,
+          );
+        }
+      }
+
+      if (movedSprint) {
+        await tx.tasks.updateMany({
+          where: { OR: [{ task_id: input.task_id }, { parent_task_id: input.task_id }], deleted_at: null },
+          data: { sprint_id: targetSprintId, updated_at: new Date(), updated_by: input.actor_emp_id },
+        });
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'PROJECT',
+            entity_id: input.project_id,
+            event: 'task_sprint_changed',
+            summary: `Task ${task.task_code} was moved to ${targetSprintName}.`,
+            performed_by: input.actor_emp_id,
+          },
+        });
+      }
+
+      return {
+        task_id: input.task_id,
+        sprint_id: targetSprintId,
+        rank: newRank,
+        rebalanced,
+        moved_sprint: movedSprint,
+      };
+    });
   }
 
   async completeSprint(
@@ -742,6 +985,52 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     }
 
     const moved = await this.prisma.$transaction(async (tx) => {
+      const unfinishedParents: Array<{ task_id: number }> = await tx.$queryRawUnsafe(
+        `SELECT task_id
+         FROM tasks
+         WHERE sprint_id = $1
+           AND deleted_at IS NULL
+           AND parent_task_id IS NULL
+           AND stage <> 'completed'
+         ORDER BY rank ASC NULLS LAST, created_at DESC, task_id DESC
+         FOR UPDATE;`,
+        sprintId,
+      );
+      const targetGroup = await this.getTopLevelRanksLocked(tx, projectId, moveToSprintId);
+      const movedParentIds = unfinishedParents.map((p) => p.task_id);
+      if (movedParentIds.length > 0) {
+        let curTail = targetGroup[targetGroup.length - 1]?.rank ?? null;
+        let needFullRebalance = targetGroup.some((t) => !t.rank);
+        const computed: string[] = [];
+        if (!needFullRebalance) {
+          for (let i = 0; i < movedParentIds.length; i += 1) {
+            const step = rankBetween(curTail, null);
+            if (step.needsRebalance) {
+              needFullRebalance = true;
+              break;
+            }
+            computed.push(step.rank);
+            curTail = step.rank;
+          }
+        }
+        if (needFullRebalance) {
+          const allIds = [...targetGroup.map((t) => t.task_id), ...movedParentIds];
+          const allRanks = await this.rebalanceRanks(tx, allIds, actorId);
+          for (let i = 0; i < movedParentIds.length; i += 1) {
+            await tx.tasks.update({
+              where: { task_id: movedParentIds[i] },
+              data: { sprint_id: moveToSprintId, rank: allRanks[targetGroup.length + i], updated_at: new Date(), updated_by: actorId },
+            });
+          }
+        } else {
+          for (let i = 0; i < movedParentIds.length; i += 1) {
+            await tx.tasks.update({
+              where: { task_id: movedParentIds[i] },
+              data: { sprint_id: moveToSprintId, rank: computed[i], updated_at: new Date(), updated_by: actorId },
+            });
+          }
+        }
+      }
       const res = await tx.tasks.updateMany({
         where: { sprint_id: sprintId, deleted_at: null, stage: { not: 'completed' } },
         data: { sprint_id: moveToSprintId, updated_at: new Date(), updated_by: actorId },
@@ -788,6 +1077,9 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       const seq = counterRows[0]?.last_number ?? 1;
       const taskCode = `TSK-${year}-${seq.toString().padStart(4, '0')}`;
 
+      const targetSprintId = input.sprint_id || null;
+      const appendRank = await this.computeAppendRank(tx, input.project_id, targetSprintId, input.created_by);
+
       const created = await tx.tasks.create({
         data: {
           task_code: taskCode,
@@ -795,7 +1087,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           description: input.description?.trim() || null,
           priority: (input.priority || 'medium') as any,
           project_id: input.project_id,
-          sprint_id: input.sprint_id || null,
+          sprint_id: targetSprintId,
+          rank: appendRank,
           due_date: input.due_date ? new Date(input.due_date) : null,
           allocated_minutes: input.allocated_minutes || null,
           created_by: input.created_by,
@@ -860,6 +1153,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         title: created.title,
         description: created.description,
         priority: created.priority,
+        rank: created.rank ?? null,
         stage: created.stage,
         status: created.stage,
         progress_percentage: created.stage === 'completed' ? 100 : created.stage === 'in_progress' ? 50 : 0,
@@ -911,7 +1205,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           },
         },
       },
-      orderBy: { created_at: 'desc' },
+      orderBy: [{ rank: { sort: 'asc', nulls: 'last' } }, { created_at: 'desc' }, { task_id: 'desc' }],
     });
 
     const qaIds = Array.from(new Set(rows.map((t) => t.qa_assignee_id).filter((x): x is number => x != null)));
@@ -989,6 +1283,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       epic_key: epicObj?.epic_key ?? null,
       epic_name: epicObj?.name ?? null,
       epic_color: epicObj?.color ?? null,
+      rank: t.rank ?? null,
       qa_assignee_id: t.qa_assignee_id ?? null,
       review_note: t.review_note ?? null,
       qa_assignee_name: t.qa_assignee_id != null ? qaNames.get(t.qa_assignee_id) ?? null : null,

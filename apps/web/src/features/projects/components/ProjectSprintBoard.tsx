@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DndContext,
@@ -16,6 +16,14 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
+  ArrowDown,
+  ArrowUp,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -61,6 +69,13 @@ import { filterBlockedTasks, formatBlockerWarning } from '@/features/tasks/utils
 import type { TaskLabel } from '@/features/tasks/api/task-labels.api';
 import type { TaskStage } from '@/features/tasks/types';
 import { DUE_TONE_CLASS, dueStatus } from '@/shared/utils/schedule.utils';
+import { rankProjectTask, type RankProjectTaskPayload } from '../api/projects.api';
+import {
+  applyOptimisticGroupOrder,
+  computeNudgeNeighbors,
+  computeRankDropNeighbors,
+  sortTasksByRank,
+} from '../utils/backlog-rank';
 import type { ProjectBacklogSummary, ProjectTaskItem, SprintItem } from '../types';
 
 /* ──────────────── Jira (Atlassian) palette, kept in one place ──────────────── */
@@ -373,21 +388,45 @@ const BoardColumn: React.FC<{
   );
 };
 
-/** Grip on a backlog row. Dragging it onto a sprint (or the backlog) moves the issue there. */
-const RowDragHandle: React.FC<{ id: number; label: string }> = ({ id, label }) => {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id });
+/** Sortable row wrapper for top-level Backlog/Sprint items: supports both vertical rank reorder and cross-sprint drops. */
+const SortableBacklogRow: React.FC<{
+  id: number;
+  disabled?: boolean;
+  children: (opts: {
+    dragAttributes: React.HTMLAttributes<HTMLButtonElement>;
+    dragListeners: Record<string, any> | undefined;
+    isDragging: boolean;
+  }) => React.ReactNode;
+}> = ({ id, disabled, children }) => {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+    isOver,
+  } = useSortable({ id, disabled });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
   return (
-    <button
+    <div
       ref={setNodeRef}
-      type="button"
-      {...attributes}
-      {...listeners}
-      aria-label={`Drag ${label} to another sprint`}
-      title="Drag to another sprint or the backlog"
-      className={`flex h-5 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded-[3px] text-[#97A0AF] hover:bg-[rgba(9,30,66,0.08)] hover:text-[#42526E] active:cursor-grabbing ${isDragging ? 'opacity-40' : ''}`}
+      style={style}
+      className={`group/row border-b border-[#DFE1E6] last:border-b-0 ${
+        isDragging ? 'relative z-10 bg-[#DEEBFF]/50 opacity-50' : ''
+      } ${isOver && !isDragging ? 'border-t-2 border-t-[color:var(--ac-main,#0052CC)]' : ''}`}
     >
-      <GripVertical className="h-4 w-4" />
-    </button>
+      {children({
+        dragAttributes: attributes as unknown as React.HTMLAttributes<HTMLButtonElement>,
+        dragListeners: listeners,
+        isDragging,
+      })}
+    </div>
   );
 };
 
@@ -499,6 +538,7 @@ export interface ProjectSprintBoardProps {
   onStartSprint: (sprintId: number) => Promise<void>;
   onCompleteSprint: (sprintId: number, moveToSprintId: number | null) => Promise<void>;
   onMoveToSprint: (taskId: number, sprintId: number | null) => Promise<void>;
+  onRankTask?: (payload: RankProjectTaskPayload) => Promise<void>;
 }
 
 export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
@@ -526,6 +566,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   onStartSprint,
   onCompleteSprint,
   onMoveToSprint,
+  onRankTask,
 }) => {
   const queryClient = useQueryClient();
   const [ownView, setOwnView] = useState<'board' | 'list'>('board');
@@ -568,6 +609,26 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [completing, setCompleting] = useState(false);
   const [sprintBusy, setSprintBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [optimisticOrder, setOptimisticOrder] = useState<Record<string, number[]> | null>(null);
+  const [optimisticSprints, setOptimisticSprints] = useState<Record<number, number | null> | null>(null);
+
+  useEffect(() => {
+    setOptimisticOrder(null);
+    setOptimisticSprints(null);
+  }, [tasks]);
+
+  const effectiveTasks = useMemo(() => {
+    if (!optimisticSprints) return tasks;
+    return tasks.map((t) => {
+      if (t.task_id in optimisticSprints) {
+        return { ...t, sprint_id: optimisticSprints[t.task_id] };
+      }
+      if (t.parent_task_id != null && t.parent_task_id in optimisticSprints) {
+        return { ...t, sprint_id: optimisticSprints[t.parent_task_id] };
+      }
+      return t;
+    });
+  }, [tasks, optimisticSprints]);
 
   const sprint = sprints.find((s) => String(s.sprint_id) === sprintFilter) ?? null;
   const activeSprint = sprints.find((s) => s.status === 'active') ?? null;
@@ -575,14 +636,14 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   /** Everyone who has work in this project, for Jira's avatar quick filter. */
   const people = useMemo(() => {
     const map = new Map<number, Assignee>();
-    tasks.forEach((t) => t.assignees?.forEach((a) => map.set(a.emp_id, a)));
+    effectiveTasks.forEach((t) => t.assignees?.forEach((a) => map.set(a.emp_id, a)));
     return [...map.values()];
-  }, [tasks]);
+  }, [effectiveTasks]);
 
   /** Tasks after the sprint / assignee / label / issue type / search filters. */
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const byCore = tasks.filter((t) => {
+    const byCore = effectiveTasks.filter((t) => {
       if (sprintFilter !== 'all' && String(t.sprint_id) !== sprintFilter) return false;
       if (assigneeFilter !== 'all' && !t.assignees?.some((a) => String(a.emp_id) === assigneeFilter)) return false;
       if (issueTypeFilter !== 'all') {
@@ -595,7 +656,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     const byLabel = filterTasksByLabelId(byCore, labelFilter);
     const byEpic = filterTasksByEpicId(byLabel, epicFilter);
     return filterBlockedTasks(byEpic, blockedOnly);
-  }, [tasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, blockedOnly, search]);
+  }, [effectiveTasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, blockedOnly, search]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -607,7 +668,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         subs.set(t.parent_task_id, [...(subs.get(t.parent_task_id) ?? []), t]);
       } else top.push(t);
     });
-    return { topLevel: top, subsOf: subs };
+    return { topLevel: sortTasksByRank(top), subsOf: subs };
   }, [visible]);
 
   const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
@@ -679,17 +740,125 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     window.setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), 3500);
   };
 
-  /** Backlog: drop an issue on a sprint (or the backlog) to plan it there. */
+  const executeRank = async (
+    task: ProjectTaskItem,
+    targetGroupKey: string,
+    targetSprintId: number | null,
+    afterTaskId: number | null,
+    beforeTaskId: number | null,
+  ) => {
+    const currentSprintId = task.sprint_id ?? null;
+    const movedSprint = currentSprintId !== targetSprintId;
+    if (movedSprint && task.stage === 'completed') {
+      flash('Completed issues cannot be moved between sprints or backlog.');
+      return;
+    }
+    const targetGroup = groups.find((g) => g.key === targetGroupKey);
+    if (movedSprint && targetGroup?.sprint?.status === 'completed') {
+      flash('Issues cannot be moved into a completed sprint.');
+      return;
+    }
+
+    const nextOrder: Record<string, number[]> = {};
+    groups.forEach((g) => {
+      if (g.key === targetGroupKey) {
+        nextOrder[g.key] = applyOptimisticGroupOrder(
+          g.tasks,
+          task,
+          afterTaskId,
+          beforeTaskId,
+        ).map((t) => t.task_id);
+      } else if (movedSprint) {
+        nextOrder[g.key] = g.tasks.filter((t) => t.task_id !== task.task_id).map((t) => t.task_id);
+      } else {
+        nextOrder[g.key] = g.tasks.map((t) => t.task_id);
+      }
+    });
+    setOptimisticOrder(nextOrder);
+    if (movedSprint) {
+      setOptimisticSprints({ [task.task_id]: targetSprintId });
+    }
+
+    const payload: RankProjectTaskPayload = {
+      task_id: task.task_id,
+      sprint_id: targetSprintId,
+      after_task_id: afterTaskId,
+      before_task_id: beforeTaskId,
+    };
+
+    try {
+      if (onRankTask) {
+        await onRankTask(payload);
+      } else if (projectId != null) {
+        await rankProjectTask(projectId, payload);
+        queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+      } else if (movedSprint) {
+        await onMoveToSprint(task.task_id, targetSprintId);
+      }
+    } catch (err) {
+      setOptimisticOrder(null);
+      setOptimisticSprints(null);
+      const e = err as { detail?: string; message?: string } | null;
+      flash(e?.detail || e?.message || 'Could not reorder issue');
+    }
+  };
+
+  /** Backlog: drop an issue on another issue (reorder / insert) or on a sprint/backlog container. */
   const handleBacklogDrop = (e: DragEndEvent) => {
     setDragId(null);
-    const over = e.over ? String(e.over.id) : '';
-    if (!over.startsWith('sprint:')) return;
-    const task = tasks.find((t) => t.task_id === Number(e.active.id));
+    if (!e.over || !canManage) return;
+    const activeId = Number(e.active.id);
+    const task = effectiveTasks.find((t) => t.task_id === activeId);
     if (!task) return;
-    const target = over.slice('sprint:'.length);
-    const targetId = target === 'backlog' ? null : Number(target);
-    if ((task.sprint_id ?? null) === targetId) return;
-    runSprintAction(() => onMoveToSprint(task.task_id, targetId));
+
+    const overRaw = String(e.over.id);
+    if (overRaw.startsWith('sprint:')) {
+      const target = overRaw.slice('sprint:'.length);
+      const targetKey = target === 'backlog' ? 'backlog' : target;
+      const targetId = target === 'backlog' ? null : Number(target);
+      const targetGroup = groups.find((g) => g.key === targetKey);
+      if (!targetGroup) return;
+      const { after_task_id, before_task_id } = computeRankDropNeighbors(
+        targetGroup.tasks.map((t) => t.task_id),
+        activeId,
+        targetGroup.tasks.length,
+      );
+      if ((task.sprint_id ?? null) === targetId && after_task_id === null && before_task_id === null) return;
+      if ((task.sprint_id ?? null) === targetId && targetGroup.tasks[targetGroup.tasks.length - 1]?.task_id === activeId) {
+        return;
+      }
+      void executeRank(task, targetKey, targetId, after_task_id, before_task_id);
+      return;
+    }
+
+    const overId = Number(overRaw);
+    if (!Number.isFinite(overId) || overId === activeId) return;
+    const targetGroup = groups.find((g) => g.tasks.some((t) => t.task_id === overId));
+    if (!targetGroup) return;
+    const targetSprintId = targetGroup.sprint ? targetGroup.sprint.sprint_id : null;
+    const targetIds = targetGroup.tasks.map((t) => t.task_id);
+    const overIdx = targetIds.indexOf(overId);
+    if (overIdx === -1) return;
+
+    const { after_task_id, before_task_id } = computeRankDropNeighbors(targetIds, activeId, overIdx);
+    void executeRank(task, targetGroup.key, targetSprintId, after_task_id, before_task_id);
+  };
+
+  const handleNudgeRank = (
+    task: ProjectTaskItem,
+    groupKey: string,
+    groupTasks: ProjectTaskItem[],
+    direction: 'up' | 'down',
+  ) => {
+    const neighbor = computeNudgeNeighbors(
+      groupTasks.map((t) => t.task_id),
+      task.task_id,
+      direction,
+    );
+    if (!neighbor) return;
+    const targetGroup = groups.find((g) => g.key === groupKey);
+    const targetSprintId = targetGroup?.sprint ? targetGroup.sprint.sprint_id : null;
+    void executeRank(task, groupKey, targetSprintId, neighbor.after_task_id, neighbor.before_task_id);
   };
 
   const handleDragEnd = (e: DragEndEvent) => {
@@ -733,78 +902,136 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
 
   /* ───── Backlog rows ───── */
 
-  const renderRow = (task: ProjectTaskItem, depth = 0): React.ReactNode => {
+  const renderRow = (
+    task: ProjectTaskItem,
+    depth = 0,
+    groupMeta?: { key: string; tasks: ProjectTaskItem[]; index: number },
+  ): React.ReactNode => {
     const subs = subsOf.get(task.task_id) ?? [];
     const open = expanded.has(task.task_id);
     const targets = moveTargets(task.sprint_id);
     const done = task.stage === 'completed';
+    const isTopInGroup = depth === 0 && groupMeta != null;
+
+    const renderInnerRow = (dragProps?: {
+      dragAttributes: React.HTMLAttributes<HTMLButtonElement>;
+      dragListeners: Record<string, any> | undefined;
+      isDragging: boolean;
+    }) => (
+      <div
+        className={`flex min-h-10 items-center gap-2 bg-white px-2 py-1.5 transition-colors hover:bg-[#F4F5F7] sm:gap-2.5 ${depth > 0 ? 'border-b border-[#DFE1E6] last:border-b-0' : ''}`}
+        style={{ paddingLeft: depth ? 40 : undefined }}
+      >
+        {depth === 0 && canManage && dragProps && (
+          <button
+            type="button"
+            {...dragProps.dragAttributes}
+            {...dragProps.dragListeners}
+            aria-label={`Drag ${task.task_code ?? task.title} to reorder or move sprint`}
+            title="Drag to reorder, or move to another sprint/backlog"
+            className={`flex h-5 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded-[3px] text-[#97A0AF] hover:bg-[rgba(9,30,66,0.08)] hover:text-[#42526E] active:cursor-grabbing ${dragProps.isDragging ? 'opacity-40' : ''}`}
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
+        )}
+        {depth === 0 &&
+          (subs.length ? (
+            <button
+              type="button"
+              aria-label={open ? 'Hide sub-tasks' : 'Show sub-tasks'}
+              onClick={() => setExpanded((cur) => { const n = new Set(cur); if (n.has(task.task_id)) n.delete(task.task_id); else n.add(task.task_id); return n; })}
+              className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]"
+            >
+              {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
+          ) : (
+            <span className="w-5 shrink-0" />
+          ))}
+        <IssueTypeIcon
+          code={task.issue_type_code}
+          label={task.issue_type_label}
+          parentTaskId={depth > 0 ? (task.parent_task_id ?? -1) : task.parent_task_id}
+        />
+        <span className={`hidden w-[120px] shrink-0 truncate text-[14px] ${done ? 'text-[#5E6C84] line-through' : 'text-[#5E6C84]'} sm:block`}>{task.task_code}</span>
+        <button type="button" onClick={() => onOpenTask(task.task_id)} className="min-w-0 flex-1 cursor-pointer text-left">
+          <span className={`block truncate text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${JIRA.text}`}>{task.title}</span>
+          <span className="block text-[11px] text-[#5E6C84] sm:hidden">{task.task_code}</span>
+        </button>
+        {task.epic_name && (
+          <EpicChip
+            epicKey={task.epic_key}
+            name={task.epic_name}
+            color={task.epic_color}
+            compact
+            onClick={task.epic_id != null ? () => setDetailEpicId(task.epic_id!) : undefined}
+          />
+        )}
+        {task.labels && task.labels.length > 0 && (
+          <div className="hidden lg:block">
+            <TaskLabelChips labels={task.labels} max={2} />
+          </div>
+        )}
+        <StoryPointsBadge points={task.story_points} />
+        <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
+        {depth === 0 && <span className="hidden md:block"><SubtaskCount subs={subs} /></span>}
+        <span className="hidden md:block"><DueChip task={task} /></span>
+        <span className={`hidden shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase tracking-[0.01em] sm:inline-block ${LOZENGE[task.stage ?? 'assigned'] ?? LOZENGE.assigned}`}>
+          {COLUMNS.find((c) => c.stage === task.stage)?.label ?? task.stage}
+        </span>
+        {canManage && isTopInGroup && groupMeta.tasks.length > 1 && (
+          <span className="hidden shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 sm:inline-flex">
+            <button
+              type="button"
+              disabled={groupMeta.index === 0}
+              onClick={() => handleNudgeRank(task, groupMeta.key, groupMeta.tasks, 'up')}
+              aria-label={`Move ${task.task_code} up`}
+              title="Move up"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)] disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={groupMeta.index === groupMeta.tasks.length - 1}
+              onClick={() => handleNudgeRank(task, groupMeta.key, groupMeta.tasks, 'down')}
+              aria-label={`Move ${task.task_code} down`}
+              title="Move down"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)] disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+            </button>
+          </span>
+        )}
+        {canManage && depth === 0 && (
+          <select
+            aria-label={`Move ${task.task_code} to a sprint`}
+            value=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) return;
+              runSprintAction(() => onMoveToSprint(task.task_id, v === 'backlog' ? null : Number(v)));
+            }}
+            className="hidden h-7 w-24 shrink-0 cursor-pointer rounded-[3px] border-2 border-[#DFE1E6] bg-white px-1 text-[12px] text-[#42526E] hover:border-[#B3BAC5] focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none md:block"
+          >
+            <option value="">Move to…</option>
+            {task.sprint_id && <option value="backlog">Backlog</option>}
+            {targets.map((s) => <option key={s.sprint_id} value={s.sprint_id}>{s.sprint_name}</option>)}
+          </select>
+        )}
+        <PriorityIcon priority={task.priority} />
+        <Avatars people={task.assignees ?? []} max={2} />
+      </div>
+    );
+
     return (
       <React.Fragment key={task.task_id}>
-        <div className="flex min-h-10 items-center gap-2 border-b border-[#DFE1E6] bg-white px-2 py-1.5 transition-colors last:border-b-0 hover:bg-[#F4F5F7] sm:gap-2.5" style={{ paddingLeft: depth ? 40 : undefined }}>
-          {depth === 0 && canManage && <RowDragHandle id={task.task_id} label={task.task_code ?? task.title} />}
-          {depth === 0 &&
-            (subs.length ? (
-              <button
-                type="button"
-                aria-label={open ? 'Hide sub-tasks' : 'Show sub-tasks'}
-                onClick={() => setExpanded((cur) => { const n = new Set(cur); if (n.has(task.task_id)) n.delete(task.task_id); else n.add(task.task_id); return n; })}
-                className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]"
-              >
-                {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-              </button>
-            ) : (
-              <span className="w-5 shrink-0" />
-            ))}
-          <IssueTypeIcon
-            code={task.issue_type_code}
-            label={task.issue_type_label}
-            parentTaskId={depth > 0 ? (task.parent_task_id ?? -1) : task.parent_task_id}
-          />
-          <span className={`hidden w-[120px] shrink-0 truncate text-[14px] ${done ? 'text-[#5E6C84] line-through' : 'text-[#5E6C84]'} sm:block`}>{task.task_code}</span>
-          <button type="button" onClick={() => onOpenTask(task.task_id)} className="min-w-0 flex-1 cursor-pointer text-left">
-            <span className={`block truncate text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${JIRA.text}`}>{task.title}</span>
-            <span className="block text-[11px] text-[#5E6C84] sm:hidden">{task.task_code}</span>
-          </button>
-          {task.epic_name && (
-            <EpicChip
-              epicKey={task.epic_key}
-              name={task.epic_name}
-              color={task.epic_color}
-              compact
-              onClick={task.epic_id != null ? () => setDetailEpicId(task.epic_id!) : undefined}
-            />
-          )}
-          {task.labels && task.labels.length > 0 && (
-            <div className="hidden lg:block">
-              <TaskLabelChips labels={task.labels} max={2} />
-            </div>
-          )}
-          <StoryPointsBadge points={task.story_points} />
-          <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
-          {depth === 0 && <span className="hidden md:block"><SubtaskCount subs={subs} /></span>}
-          <span className="hidden md:block"><DueChip task={task} /></span>
-          <span className={`hidden shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase tracking-[0.01em] sm:inline-block ${LOZENGE[task.stage ?? 'assigned'] ?? LOZENGE.assigned}`}>
-            {COLUMNS.find((c) => c.stage === task.stage)?.label ?? task.stage}
-          </span>
-          {canManage && depth === 0 && (
-            <select
-              aria-label={`Move ${task.task_code} to a sprint`}
-              value=""
-              onChange={(e) => {
-                const v = e.target.value;
-                if (!v) return;
-                runSprintAction(() => onMoveToSprint(task.task_id, v === 'backlog' ? null : Number(v)));
-              }}
-              className="hidden h-7 w-24 shrink-0 cursor-pointer rounded-[3px] border-2 border-[#DFE1E6] bg-white px-1 text-[12px] text-[#42526E] hover:border-[#B3BAC5] focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none md:block"
-            >
-              <option value="">Move to…</option>
-              {task.sprint_id && <option value="backlog">Backlog</option>}
-              {targets.map((s) => <option key={s.sprint_id} value={s.sprint_id}>{s.sprint_name}</option>)}
-            </select>
-          )}
-          <PriorityIcon priority={task.priority} />
-          <Avatars people={task.assignees ?? []} max={2} />
-        </div>
+        {depth === 0 ? (
+          <SortableBacklogRow id={task.task_id} disabled={!canManage}>
+            {(dragProps) => renderInnerRow(dragProps)}
+          </SortableBacklogRow>
+        ) : (
+          renderInnerRow()
+        )}
         {open && (allSubs.has(task.task_id) ? subs : subs.slice(0, 8)).map((s) => renderRow(s, 1))}
         {open && subs.length > 8 && (
           <button
@@ -820,15 +1047,37 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   };
 
   const groups = useMemo(() => {
+    const orderList = (key: string, list: ProjectTaskItem[]): ProjectTaskItem[] => {
+      const override = optimisticOrder?.[key];
+      if (!override) return list;
+      const byId = new Map(list.map((t) => [t.task_id, t]));
+      const ordered: ProjectTaskItem[] = [];
+      override.forEach((id) => {
+        const hit = byId.get(id);
+        if (hit) {
+          ordered.push(hit);
+          byId.delete(id);
+        }
+      });
+      byId.forEach((rest) => ordered.push(rest));
+      return ordered;
+    };
+
     const out: Array<{ key: string; name: string; sprint?: SprintItem; tasks: ProjectTaskItem[] }> = [];
     sprints.forEach((s) => {
-      const list = topLevel.filter((t) => t.sprint_id === s.sprint_id);
+      const list = orderList(
+        String(s.sprint_id),
+        topLevel.filter((t) => t.sprint_id === s.sprint_id),
+      );
       if (sprintFilter === 'all' ? list.length > 0 || s.status !== 'completed' : true) out.push({ key: String(s.sprint_id), name: s.sprint_name, sprint: s, tasks: list });
     });
-    const backlog = topLevel.filter((t) => !t.sprint_id || !sprints.some((s) => s.sprint_id === t.sprint_id));
+    const backlog = orderList(
+      'backlog',
+      topLevel.filter((t) => !t.sprint_id || !sprints.some((s) => s.sprint_id === t.sprint_id)),
+    );
     if (backlog.length || sprintFilter === 'all') out.push({ key: 'backlog', name: 'Backlog', tasks: backlog });
     return out;
-  }, [sprints, topLevel, sprintFilter]);
+  }, [sprints, topLevel, sprintFilter, optimisticOrder]);
 
   /** Jira's "To Do / In Progress / Done" counters in a group header. */
   const Counters: React.FC<{ list: ProjectTaskItem[] }> = ({ list }) => {
@@ -1198,11 +1447,16 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                         )}
                       </div>
                       {!shut && (
-                        <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
-                          {g.tasks.length === 0 ? (
-                            <p className="border-dashed px-4 py-5 text-center text-[13px] text-[#5E6C84]">{g.sprint ? 'Drag an issue here, or use "Move to…" on a backlog issue.' : 'Your backlog is empty.'}</p>
-                          ) : g.tasks.map((t) => renderRow(t))}
-                        </div>
+                        <SortableContext
+                          items={g.tasks.map((t) => t.task_id)}
+                          strategy={verticalListSortingStrategy}
+                        >
+                          <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
+                            {g.tasks.length === 0 ? (
+                              <p className="border-dashed px-4 py-5 text-center text-[13px] text-[#5E6C84]">{g.sprint ? 'Drag an issue here, or use "Move to…" on a backlog issue.' : 'Your backlog is empty.'}</p>
+                            ) : g.tasks.map((t, idx) => renderRow(t, 0, { key: g.key, tasks: g.tasks, index: idx }))}
+                          </div>
+                        </SortableContext>
                       )}
                     </DropGroup>
                   );

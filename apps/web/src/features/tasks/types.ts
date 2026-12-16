@@ -23,6 +23,7 @@ export interface TaskIssueTypeFields {
   epic_key?: string | null;
   epic_name?: string | null;
   epic_color?: string | null;
+  rank?: string | null;
 }
 
 export type TaskBoardCardDto = GeneratedTaskBoardCardDto & TaskIssueTypeFields;

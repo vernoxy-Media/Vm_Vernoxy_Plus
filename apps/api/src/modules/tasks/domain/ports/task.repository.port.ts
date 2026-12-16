@@ -22,6 +22,7 @@ export interface TaskBoardCard {
   epic_key: string | null;
   epic_name: string | null;
   epic_color: string | null;
+  rank: string | null;
   due_date: string | null;
   allocated_minutes: number | null;
   stage: TaskStage;

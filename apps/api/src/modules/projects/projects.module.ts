@@ -20,6 +20,7 @@ import { GetProjectSprintsUseCase } from './application/use-cases/get-project-sp
 import { UpdateSprintUseCase } from './application/use-cases/update-sprint.use-case';
 import { CreateProjectTaskUseCase } from './application/use-cases/create-project-task.use-case';
 import { GetSprintTasksUseCase } from './application/use-cases/get-sprint-tasks.use-case';
+import { RankProjectTaskUseCase } from './application/use-cases/rank-project-task.use-case';
 import { UpdateProjectUseCase } from './application/use-cases/update-project.use-case';
 import { ProjectsController } from './presentation/controllers/projects.controller';
 
@@ -90,6 +91,11 @@ import { NotificationsModule } from '../notifications/public-api';
     {
       provide: GetSprintTasksUseCase,
       useFactory: (repo: ProjectRepositoryPort) => new GetSprintTasksUseCase(repo),
+      inject: [PROJECT_TOKENS.ProjectRepository],
+    },
+    {
+      provide: RankProjectTaskUseCase,
+      useFactory: (repo: ProjectRepositoryPort) => new RankProjectTaskUseCase(repo),
       inject: [PROJECT_TOKENS.ProjectRepository],
     },
     {

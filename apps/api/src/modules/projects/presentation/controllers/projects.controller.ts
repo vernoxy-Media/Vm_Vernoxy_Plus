@@ -36,6 +36,7 @@ import { GetProjectSprintsUseCase } from '../../application/use-cases/get-projec
 import { UpdateSprintUseCase } from '../../application/use-cases/update-sprint.use-case';
 import { CreateProjectTaskUseCase } from '../../application/use-cases/create-project-task.use-case';
 import { GetSprintTasksUseCase } from '../../application/use-cases/get-sprint-tasks.use-case';
+import { RankProjectTaskUseCase } from '../../application/use-cases/rank-project-task.use-case';
 import { UpdateProjectUseCase } from '../../application/use-cases/update-project.use-case';
 import {
   AddBugCommentDto,
@@ -46,6 +47,7 @@ import {
   CompleteSprintDto,
   CreateSprintDto,
   MoveTaskSprintDto,
+  RankProjectTaskDto,
   ProjectsFilterDto,
   UpdateBugDatesDto,
   UpdateBugStatusDto,
@@ -144,6 +146,7 @@ export class ProjectsController {
     private readonly createProjectEpicUseCase?: CreateProjectEpicUseCase,
     private readonly updateProjectEpicUseCase?: UpdateProjectEpicUseCase,
     private readonly deleteProjectEpicUseCase?: DeleteProjectEpicUseCase,
+    private readonly rankProjectTaskUseCase?: RankProjectTaskUseCase,
   ) {}
 
   private readonly logger = new Logger(ProjectsController.name);
@@ -441,6 +444,28 @@ export class ProjectsController {
     await this.projectRepo.moveTaskToSprint(id, taskId, dto.sprint_id ?? null, req.user!.emp_id);
     this.eventsService.emitToProject(id, 'task:updated', { project_id: id, task_id: taskId });
     return { task_id: taskId, sprint_id: dto.sprint_id ?? null };
+  }
+
+  @Post(':id/tasks/rank')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reorder a task inside a sprint/backlog or move it to an exact position (Admin or PM)' })
+  async rankProjectTask(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RankProjectTaskDto,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    const res = await this.rankProjectTaskUseCase!.execute({
+      project_id: id,
+      task_id: dto.task_id,
+      sprint_id: dto.sprint_id,
+      before_task_id: dto.before_task_id,
+      after_task_id: dto.after_task_id,
+      actor_emp_id: req.user!.emp_id,
+    });
+    this.eventsService.emitToProject(id, 'task:ranked', { project_id: id, ...res });
+    this.eventsService.emitToProject(id, 'task:updated', { project_id: id, task_id: res.task_id });
+    return res;
   }
 
   @Post(':id/tasks/:taskId/sub-tasks')

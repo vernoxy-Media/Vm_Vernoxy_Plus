@@ -1123,6 +1123,7 @@ model tasks {
   story_points                                Decimal?          @db.Decimal(5, 1)
   issue_type_id                               Int?
   epic_id                                     Int?
+  rank                                        String?           @db.VarChar(64)
   calendar_events                             calendar_events[]
   project_bugs                                project_bugs[]
   task_assignees                              task_assignees[]
