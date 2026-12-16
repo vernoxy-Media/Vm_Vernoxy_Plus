@@ -18,6 +18,10 @@ export interface TaskBoardCard {
   issue_type_id: number | null;
   issue_type_code: string;
   issue_type_label: string;
+  epic_id: number | null;
+  epic_key: string | null;
+  epic_name: string | null;
+  epic_color: string | null;
   due_date: string | null;
   allocated_minutes: number | null;
   stage: TaskStage;
@@ -98,6 +102,7 @@ export interface TaskBoardFilters {
   task_type_id?: number;
   issue_type_id?: number;
   issue_type?: string;
+  epic_id?: number;
   assignee_id?: number;
   stage?: TaskStage;
   source?: TaskSource;
@@ -135,6 +140,7 @@ export interface CreateTaskRepoInput {
   priority?: TaskPriority;
   task_type_id?: number | null;
   issue_type_id?: number | null;
+  epic_id?: number | null;
   due_date?: string | null;
   start_date?: string | null;
   allocated_minutes?: number | null;
@@ -161,6 +167,8 @@ export interface UpdateTaskRepoInput {
   task_type_id?: number | null;
   issue_type_id?: number | null;
   issue_type_history_note?: string | null;
+  epic_id?: number | null;
+  epic_history_note?: string | null;
   due_date?: string | null;
   start_date?: string | null;
   allocated_minutes?: number | null;

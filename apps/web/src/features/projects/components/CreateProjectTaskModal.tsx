@@ -19,6 +19,7 @@ interface CreateProjectTaskModalProps {
  * the employees of the project.
  */
 export const CreateProjectTaskModal: React.FC<CreateProjectTaskModalProps> = ({
+  projectId,
   projectMembers,
   sprints,
   defaultSprintId,
@@ -49,6 +50,7 @@ export const CreateProjectTaskModal: React.FC<CreateProjectTaskModalProps> = ({
       taskTypeOptions={[]}
       title="Create issue"
       mode="project"
+      projectId={projectId}
       sprintOptions={sprintOptions}
       defaultSprintId={defaultSprintId ?? null}
       projectDeadline={projectDeadline}

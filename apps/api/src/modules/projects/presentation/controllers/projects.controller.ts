@@ -66,6 +66,13 @@ import {
   TaskLabelDto,
   UpdateProjectLabelDto,
   UpdateProjectLabelUseCase,
+  CreateProjectEpicDto,
+  UpdateProjectEpicDto,
+  ListProjectEpicsUseCase,
+  GetProjectEpicDetailUseCase,
+  CreateProjectEpicUseCase,
+  UpdateProjectEpicUseCase,
+  DeleteProjectEpicUseCase,
   parseDueDate,
   validateDateRange,
 } from '../../../tasks/public-api';
@@ -132,6 +139,11 @@ export class ProjectsController {
     private readonly updateProjectLabelUseCase: UpdateProjectLabelUseCase,
     private readonly deleteProjectLabelUseCase: DeleteProjectLabelUseCase,
     private readonly getProjectBacklogSummaryUseCase?: GetProjectBacklogSummaryUseCase,
+    private readonly listProjectEpicsUseCase?: ListProjectEpicsUseCase,
+    private readonly getProjectEpicDetailUseCase?: GetProjectEpicDetailUseCase,
+    private readonly createProjectEpicUseCase?: CreateProjectEpicUseCase,
+    private readonly updateProjectEpicUseCase?: UpdateProjectEpicUseCase,
+    private readonly deleteProjectEpicUseCase?: DeleteProjectEpicUseCase,
   ) {}
 
   private readonly logger = new Logger(ProjectsController.name);
@@ -624,6 +636,122 @@ export class ProjectsController {
       });
       this.eventsService.emitToProject(id, 'project:labels_updated', { project_id: id });
       return { deleted: true, label_id: labelId };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get(':id/epics')
+  @ApiOperation({ summary: 'List active epics of a project with rolled-up counts' })
+  async getProjectEpics(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    try {
+      return await this.listProjectEpicsUseCase!.execute(id);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get(':id/epics/:epicId')
+  @ApiOperation({ summary: 'Get project epic detail and visible child issues' })
+  async getProjectEpicDetail(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('epicId', ParseIntPipe) epicId: number,
+  ) {
+    const empId = req.user!.emp_id;
+    const role = await this.access.assertMember(id, empId);
+    try {
+      return await this.getProjectEpicDetailUseCase!.execute({
+        projectId: id,
+        epicId,
+        viewerEmpId: empId,
+        seesEverything: Boolean(role.isAdmin || role.isPM),
+      });
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/epics')
+  @ApiOperation({ summary: 'Create a project epic (Admin or Project Manager)' })
+  async createProjectEpic(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreateProjectEpicDto,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      const epic = await this.createProjectEpicUseCase!.execute({
+        projectId: id,
+        name: dto.name,
+        summary: dto.summary,
+        color: dto.color,
+        start_date: dto.start_date,
+        due_date: dto.due_date,
+        status_category: dto.status_category,
+        owner_emp_id: dto.owner_emp_id,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:epics_updated', { project_id: id });
+      return epic;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Patch(':id/epics/:epicId')
+  @ApiOperation({ summary: 'Update a project epic (Admin or Project Manager)' })
+  async updateProjectEpic(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('epicId', ParseIntPipe) epicId: number,
+    @Body() dto: UpdateProjectEpicDto,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      const epic = await this.updateProjectEpicUseCase!.execute({
+        projectId: id,
+        epicId,
+        name: dto.name,
+        summary: dto.summary,
+        color: dto.color,
+        start_date: dto.start_date,
+        due_date: dto.due_date,
+        status_category: dto.status_category,
+        owner_emp_id: dto.owner_emp_id,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:epics_updated', { project_id: id });
+      return epic;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Delete(':id/epics/:epicId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Soft-delete a project epic and unlink its issues (Admin or Project Manager)' })
+  async deleteProjectEpic(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('epicId', ParseIntPipe) epicId: number,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      const res = await this.deleteProjectEpicUseCase!.execute({
+        projectId: id,
+        epicId,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:epics_updated', { project_id: id });
+      if (res.unlinked_task_ids.length > 0) {
+        this.eventsService.emitToProject(id, 'task:updated', {
+          project_id: id,
+          task_ids: res.unlinked_task_ids,
+        });
+      }
+      return res;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

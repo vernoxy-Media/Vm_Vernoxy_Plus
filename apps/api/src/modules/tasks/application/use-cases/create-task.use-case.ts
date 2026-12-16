@@ -2,6 +2,7 @@ import { TaskEntity, TaskPriority, TaskSource } from '../../domain/entities/task
 import { AssigneeValidationError } from '../../domain/errors/task.errors';
 import { TaskClockPort } from '../../domain/ports/clock.port';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
+import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
 import { CreateSubTaskRepoInput, TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange, validateSubTasks } from '../../domain/services/task-rules';
 import { parseStoryPoints } from '../../domain/services/story-points';
@@ -13,6 +14,7 @@ export interface CreateTaskCommand {
   priority?: TaskPriority;
   task_type_id?: number | null;
   issue_type_id?: number | null;
+  epic_id?: number | null;
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
@@ -43,6 +45,7 @@ export class CreateTaskUseCase {
     private readonly employeeDirectory: EmployeeDirectoryPort,
     private readonly clock: TaskClockPort,
     private readonly createNotificationUseCase: CreateNotificationUseCase,
+    private readonly epicRepo?: ProjectEpicRepositoryPort,
   ) {}
 
   async execute(command: CreateTaskCommand): Promise<TaskEntity> {
@@ -74,6 +77,17 @@ export class CreateTaskUseCase {
       const opt = await this.taskRepo.getIssueTypeOption(Number(command.issue_type_id));
       if (!opt) fail('Please select a valid Issue Type.');
       issueTypeId = opt!.lookup_id;
+    }
+
+    let epicId: number | null = null;
+    if (command.epic_id !== undefined && command.epic_id !== null) {
+      if (!command.project_id) fail('Only project tasks can be assigned to an Epic.');
+      if (!this.epicRepo) fail('Epic repository is unavailable.');
+      const epic = await this.epicRepo!.findSummaryById(Number(command.epic_id));
+      if (!epic || epic.project_id !== command.project_id) {
+        fail('Please select a valid Epic belonging to this project.');
+      }
+      epicId = epic!.epic_id;
     }
 
     const isQuick = command.source === 'quick';
@@ -158,6 +172,7 @@ export class CreateTaskUseCase {
       priority,
       task_type_id: command.task_type_id!,
       issue_type_id: issueTypeId,
+      epic_id: epicId,
       start_date: startDate ?? null,
       due_date: dueDate ?? null,
       allocated_minutes: allocated,

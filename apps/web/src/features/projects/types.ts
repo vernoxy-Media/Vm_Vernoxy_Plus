@@ -186,6 +186,10 @@ export interface ProjectTaskItem {
   issue_type_id?: number | null;
   issue_type_code?: string | null;
   issue_type_label?: string | null;
+  epic_id?: number | null;
+  epic_key?: string | null;
+  epic_name?: string | null;
+  epic_color?: string | null;
   sprint_id?: number | null;
   parent_task_id?: number | null;
   project_id: number;
@@ -231,6 +235,7 @@ export interface CreateProjectTaskPayload {
   assignee_ids: number[];
   task_type_id?: number;
   issue_type_id?: number | null;
+  epic_id?: number | null;
   other_task_type?: string;
   /** Optional QA step: who tests the issue after the developer finishes it. */
   qa_assignee_id?: number;

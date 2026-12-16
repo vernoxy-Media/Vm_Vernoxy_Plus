@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bug, CalendarDays, Check, ChevronDown, ChevronRight, Inbox } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Bug, CalendarDays, ChevronDown, ChevronRight, Inbox } from 'lucide-react';
 import type { ProjectBugItem, ProjectItem, ProjectTaskItem, SprintItem } from '../types';
+import { fetchProjectEpics, type ProjectEpicItem } from '@/features/tasks/api/project-epics.api';
+import { EpicIcon } from '@/features/tasks/components/EpicChip';
+import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
+import { computeEpicProgressPct } from '@/features/tasks/utils/epic';
 
 /* ─────────────────────────── Date helpers (whole days) ─────────────────────────── */
 
@@ -94,6 +99,22 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
   const [chosen, setChosen] = useState<Scale | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
+  const { data: epics = [] } = useQuery({
+    queryKey: ['project-epics', project.project_id],
+    queryFn: () => fetchProjectEpics(project.project_id),
+    enabled: Boolean(project?.project_id),
+    staleTime: 30_000,
+  });
+
+  const epicBar = (ep: ProjectEpicItem): Bar | null => {
+    const a = dayOf(ep.start_date);
+    const b = dayOf(ep.due_date);
+    if (a === null && b === null) return null;
+    const s = a ?? b!;
+    const e = b ?? a!;
+    return { start: Math.min(s, e), end: Math.max(s, e) };
+  };
+
   const projectBar: Bar | null = useMemo(() => {
     const s = dayOf(project.start_date);
     const e = dayOf(project.deadline);
@@ -139,6 +160,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
   const { min, max } = useMemo(() => {
     const days: number[] = [];
     if (projectBar) days.push(projectBar.start, projectBar.end);
+    epics.forEach((ep) => { const b = epicBar(ep); if (b) days.push(b.start, b.end); });
     sprints.forEach((s) => { const b = sprintBar(s); if (b) days.push(b.start, b.end); });
     groups.forEach((g) => g.issues.forEach((t) => { const b = issueBar(t, g.sprint); if (b) days.push(b.start, b.end); }));
     bugs.forEach((b) => { const x = bugBar(b); if (x) days.push(x.start, x.end); });
@@ -148,7 +170,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
     if (hi - lo < 21) hi = lo + 21;
     return { min: lo - 2, max: hi + 3 };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectBar, sprints, groups, bugs, today]);
+  }, [projectBar, epics, sprints, groups, bugs, today]);
 
   const total = max - min + 1;
   const scale: Scale = chosen ?? (total <= 45 ? 'day' : total <= 150 ? 'week' : 'month');
@@ -156,7 +178,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
   const width = total * px;
   const x = (d: number) => (d - min) * px;
 
-  const hasAnyDate = projectBar !== null || sprints.some((s) => sprintBar(s)) || groups.some((g) => g.issues.some((t) => issueBar(t, g.sprint))) || bugs.some((b) => bugBar(b));
+  const hasAnyDate = projectBar !== null || epics.some((ep) => epicBar(ep)) || sprints.some((s) => sprintBar(s)) || groups.some((g) => g.issues.some((t) => issueBar(t, g.sprint))) || bugs.some((b) => bugBar(b));
 
   const goToday = () => {
     const el = scroller.current;
@@ -212,12 +234,12 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
     </div>
   );
 
-  const BarEl: React.FC<{ bar: Bar; color: string; label?: string; title: string; progress?: number; overdue?: boolean; onClick?: () => void }> = ({ bar, color, label, title, progress, overdue, onClick }) => {
+  const BarEl: React.FC<{ bar: Bar; color: string; bgHex?: string; label?: string; title: string; progress?: number; overdue?: boolean; onClick?: () => void }> = ({ bar, color, bgHex, label, title, progress, overdue, onClick }) => {
     const w = (bar.end - bar.start + 1) * px;
     const common = {
       title,
       className: `absolute top-1/2 z-[2] flex h-6 -translate-y-1/2 items-center overflow-hidden rounded-[3px] px-2 text-left text-[12px] font-medium ${color} ${overdue ? 'ring-2 ring-[#DE350B]/50' : ''} ${onClick ? 'cursor-pointer hover:brightness-95' : ''}`,
-      style: { left: x(bar.start), width: Math.max(w, 10) } as React.CSSProperties,
+      style: { left: x(bar.start), width: Math.max(w, 10), ...(bgHex ? { backgroundColor: bgHex } : {}) } as React.CSSProperties,
     };
     const inner = (
       <>
@@ -307,6 +329,67 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
               </Cell>
             </div>
 
+            {/* Epics (read-only timeline bars) */}
+            {epics.length > 0 && (() => {
+              const epicsShut = collapsed.has('__epics__');
+              return (
+                <>
+                  <div className="flex border-b border-[#DFE1E6] bg-[#FAFBFC]">
+                    <button
+                      type="button"
+                      aria-expanded={!epicsShut}
+                      onClick={() => setCollapsed((cur) => { const n = new Set(cur); if (n.has('__epics__')) n.delete('__epics__'); else n.add('__epics__'); return n; })}
+                      className={`sticky left-0 z-10 flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-[#DFE1E6] bg-[#FAFBFC] px-2.5 text-left hover:bg-[#F4F5F7] ${LABEL_W}`}
+                      style={{ height: ROW_H }}
+                    >
+                      {epicsShut ? <ChevronRight className="h-4 w-4 shrink-0 text-[#42526E]" /> : <ChevronDown className="h-4 w-4 shrink-0 text-[#42526E]" />}
+                      <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#172B4D]">Epics</span>
+                      <span className="shrink-0 text-[12px] text-[#5E6C84]">{epics.length}</span>
+                    </button>
+                    <Cell>
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#7A869A]">
+                        Read-only epic schedule
+                      </span>
+                    </Cell>
+                  </div>
+                  {!epicsShut && epics.map((ep) => {
+                    const bar = epicBar(ep);
+                    const pct = computeEpicProgressPct(ep.done_issues, ep.total_issues);
+                    return (
+                      <div key={ep.epic_id} className="flex border-b border-[#DFE1E6] hover:bg-[#F4F5F7]/60">
+                        <div
+                          className={`sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-[#DFE1E6] bg-white pl-8 pr-3 ${LABEL_W}`}
+                          style={{ height: ROW_H }}
+                          title={`${ep.epic_key} · ${ep.name}`}
+                        >
+                          <EpicIcon color={ep.color} />
+                          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#172B4D]">
+                            {ep.epic_key} · {ep.name}
+                          </span>
+                        </div>
+                        <Cell>
+                          {bar ? (
+                            <BarEl
+                              bar={bar}
+                              color=""
+                              bgHex={ep.color}
+                              progress={pct}
+                              label={`${ep.epic_key} (${ep.done_issues}/${ep.total_issues}) · ${fmt(bar.start)} – ${fmt(bar.end)}`}
+                              title={`${ep.epic_key} · ${ep.name}: ${fmt(bar.start, true)} – ${fmt(bar.end, true)} (${pct}%)`}
+                            />
+                          ) : (
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#7A869A]">
+                              No epic dates
+                            </span>
+                          )}
+                        </Cell>
+                      </div>
+                    );
+                  })}
+                </>
+              );
+            })()}
+
             {/* Sprints and their issues */}
             {groups.map((g) => {
               const shut = collapsed.has(g.key);
@@ -356,7 +439,11 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                             style={{ height: ROW_H }}
                             title={`${t.task_code} · ${t.title}`}
                           >
-                            <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] bg-[#4BADE8] text-white"><Check className="h-3 w-3" strokeWidth={3.5} /></span>
+                            <IssueTypeIcon
+                              code={t.issue_type_code}
+                              label={t.issue_type_label}
+                              parentTaskId={t.parent_task_id}
+                            />
                             <span className={`min-w-0 flex-1 truncate text-[13px] text-[#172B4D] ${t.stage === 'completed' ? 'line-through opacity-70' : ''}`}>{t.title}</span>
                           </button>
                           <Cell>

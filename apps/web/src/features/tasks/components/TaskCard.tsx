@@ -25,6 +25,7 @@ import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import type { TaskBoardCardDto, TaskPriority, TaskStage } from '../types';
 import type { TaskLabel } from '../api/task-labels.api';
 import { IssueTypeIcon } from './IssueTypeIcon';
+import { EpicChip } from './EpicChip';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
@@ -201,9 +202,19 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </p>
       )}
 
-      {(task as { labels?: TaskLabel[] }).labels?.length ? (
-        <div className="mt-2">
-          <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={3} />
+      {(task as { labels?: TaskLabel[] }).labels?.length || task.epic_name ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {task.epic_name && (
+            <EpicChip
+              epicKey={task.epic_key}
+              name={task.epic_name}
+              color={task.epic_color}
+              compact
+            />
+          )}
+          {(task as { labels?: TaskLabel[] }).labels?.length ? (
+            <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={3} />
+          ) : null}
         </div>
       ) : null}
 

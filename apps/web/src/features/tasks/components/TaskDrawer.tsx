@@ -28,6 +28,7 @@ import type { TaskDetailDto, TaskStage, TaskPriority } from '../types';
 import { Avatar } from '@/shared/ui/Avatar';
 import { IssueTypeIcon } from './IssueTypeIcon';
 import { IssueTypePicker } from './IssueTypePicker';
+import { EpicPicker } from './EpicPicker';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsField } from './StoryPointsField';
 import { canEditStoryPointsRole } from '../utils/story-points';
@@ -508,6 +509,35 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 />
               </div>
             </div>
+
+            {task.project_id != null && (
+              <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  EPIC
+                </span>
+                <EpicPicker
+                  taskId={task.task_id}
+                  projectId={task.project_id}
+                  parentTaskId={task.parent_task_id}
+                  epicId={task.epic_id}
+                  epicKey={task.epic_key}
+                  epicName={task.epic_name}
+                  epicColor={task.epic_color}
+                  canEdit={canEditStoryPointsRole({
+                    isAdmin,
+                    isProjectManager:
+                      Boolean(canApprove) ||
+                      (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                    currentEmpId: user?.emp_id,
+                    assigneeIds: task.assignees?.map((a) => a.employee_id),
+                    leadEmployeeId: task.lead_employee_id,
+                    qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
+                    stage,
+                  })}
+                  disabled={stage === 'completed'}
+                />
+              </div>
+            )}
 
             {/* TIME PRECISION ENGINE CARD */}
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs space-y-3">

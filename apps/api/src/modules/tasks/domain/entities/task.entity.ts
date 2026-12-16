@@ -49,6 +49,10 @@ export interface TaskEntity {
   issue_type_id?: number | null;
   issue_type_code?: string | null;
   issue_type_label?: string | null;
+  epic_id?: number | null;
+  epic_key?: string | null;
+  epic_name?: string | null;
+  epic_color?: string | null;
   start_date: string | null;
   due_date: string | null;
   allocated_minutes: number | null;

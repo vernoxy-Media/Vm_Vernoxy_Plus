@@ -5,9 +5,11 @@ import {
   TaskNotFoundError,
 } from '../../domain/errors/task.errors';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
+import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange } from '../../domain/services/task-rules';
+import { canSetExplicitEpic, formatEpicHistory } from '../../domain/services/epic-rules';
 import { canSetExplicitIssueType, formatIssueTypeHistory } from '../../domain/services/issue-type-rules';
 import { formatStoryPointsHistory, parseStoryPoints } from '../../domain/services/story-points';
 import { resolveWatcherNotificationRecipients } from '../../domain/services/task-watcher-rules';
@@ -21,6 +23,7 @@ export interface UpdateTaskCommand {
   priority?: TaskPriority;
   task_type_id?: number | null;
   issue_type_id?: number | null;
+  epic_id?: number | null;
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
@@ -40,6 +43,7 @@ export class UpdateTaskUseCase {
     private readonly createNotificationUseCase: CreateNotificationUseCase,
     private readonly watcherRepo?: TaskWatcherRepositoryPort,
     private readonly taskAudience?: TaskAudienceService,
+    private readonly epicRepo?: ProjectEpicRepositoryPort,
   ) {}
 
   async execute(command: UpdateTaskCommand): Promise<TaskEntity> {
@@ -160,6 +164,33 @@ export class UpdateTaskUseCase {
       }
     }
 
+    let nextEpicId: number | null | undefined;
+    let epicHistoryNote: string | null = null;
+    if (command.epic_id !== undefined) {
+      if (command.epic_id !== null && !canSetExplicitEpic(existing.parent_task_id)) {
+        throw new AssigneeValidationError('Sub-tasks inherit their epic from the parent task and cannot set one directly.');
+      }
+      const prevLabel = existing.epic_key && existing.epic_name ? { epic_key: existing.epic_key, name: existing.epic_name } : null;
+      if (command.epic_id === null) {
+        nextEpicId = null;
+        if ((existing.epic_id ?? null) !== null) {
+          epicHistoryNote = formatEpicHistory(prevLabel, null);
+        }
+      } else {
+        if (!existing.project_id) {
+          throw new AssigneeValidationError('Only project tasks can be linked to an Epic.');
+        }
+        const found = this.epicRepo ? await this.epicRepo.findSummaryById(Number(command.epic_id)) : null;
+        if (!found || found.project_id !== existing.project_id) {
+          throw new AssigneeValidationError('Please select a valid Epic belonging to this project.');
+        }
+        nextEpicId = found.epic_id;
+        if ((existing.epic_id ?? null) !== found.epic_id) {
+          epicHistoryNote = formatEpicHistory(prevLabel, { epic_key: found.epic_key, name: found.name });
+        }
+      }
+    }
+
     const updated = await this.taskRepo.updateTask(command.taskId, {
       title: command.title?.trim(),
       description: command.description !== undefined ? command.description?.trim() || null : undefined,
@@ -167,6 +198,8 @@ export class UpdateTaskUseCase {
       task_type_id: command.task_type_id,
       ...(nextIssueTypeId !== undefined ? { issue_type_id: nextIssueTypeId } : {}),
       ...(issueTypeHistoryNote ? { issue_type_history_note: issueTypeHistoryNote } : {}),
+      ...(nextEpicId !== undefined ? { epic_id: nextEpicId } : {}),
+      ...(epicHistoryNote ? { epic_history_note: epicHistoryNote } : {}),
       start_date: command.start_date === undefined ? undefined : parseDueDate(command.start_date),
       due_date: command.due_date === undefined ? undefined : parseDueDate(command.due_date),
       allocated_minutes: command.allocated_minutes,

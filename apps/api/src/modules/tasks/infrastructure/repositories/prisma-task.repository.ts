@@ -59,6 +59,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           priority: input.priority ?? 'medium',
           task_type_id: input.task_type_id ?? null,
           issue_type_id: input.issue_type_id ?? null,
+          epic_id: input.epic_id ?? null,
           due_date: input.due_date ? new Date(input.due_date) : null,
           start_date: input.start_date ? new Date(input.start_date) : null,
           allocated_minutes: input.allocated_minutes ?? null,
@@ -414,6 +415,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       if (input.priority !== undefined) data.priority = input.priority;
       if (input.task_type_id !== undefined) data.task_type_id = input.task_type_id;
       if (input.issue_type_id !== undefined) data.issue_type_id = input.issue_type_id;
+      if (input.epic_id !== undefined) data.epic_id = input.epic_id;
       if (input.due_date !== undefined) {
         data.due_date = input.due_date ? new Date(input.due_date) : null;
       }
@@ -500,7 +502,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         input.qa_assignee_id !== undefined ||
         input.assignee_ids !== undefined;
 
-      if (hasOtherChanges || (!input.story_points_history_note && !input.issue_type_history_note)) {
+      if (hasOtherChanges || (!input.story_points_history_note && !input.issue_type_history_note && !input.epic_history_note)) {
         await tx.activity_logs.create({
           data: {
             entity_type: 'TASK',
@@ -534,6 +536,19 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             event: 'edited',
             summary: input.issue_type_history_note,
             details: { note: input.issue_type_history_note },
+            performed_by: input.updated_by,
+          },
+        });
+      }
+
+      if (input.epic_history_note) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: input.epic_history_note,
+            details: { note: input.epic_history_note },
             performed_by: input.updated_by,
           },
         });
@@ -1449,6 +1464,11 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       }
     }
 
+    if (filters?.epic_id) {
+      whereClause += ` AND COALESCE(t.epic_id, t_p.epic_id) = $${pIdx++}`;
+      params.push(filters.epic_id);
+    }
+
     if (filters?.stage) {
       whereClause += ` AND t.stage = $${pIdx++}::task_stage`;
       params.push(filters.stage);
@@ -1492,6 +1512,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         t.issue_type_id,
         ml_it.code AS issue_type_code,
         ml_it.label AS issue_type_label,
+        ep.epic_id AS epic_id,
+        ep.epic_key AS epic_key,
+        ep.name AS epic_name,
+        ep.color AS epic_color,
         TO_CHAR(t.due_date, 'YYYY-MM-DD') AS due_date,
         t.allocated_minutes,
         t.stage,
@@ -1593,6 +1617,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       LEFT JOIN projects proj ON proj.project_id = COALESCE(t.project_id, t_p.project_id) AND proj.deleted_at IS NULL
       LEFT JOIN master_lookup ml ON t.task_type_id = ml.lookup_id AND ml.deleted_at IS NULL
       LEFT JOIN master_lookup ml_it ON t.issue_type_id = ml_it.lookup_id AND ml_it.deleted_at IS NULL
+      LEFT JOIN project_epics ep ON ep.epic_id = COALESCE(t.epic_id, t_p.epic_id) AND ep.deleted_at IS NULL
       LEFT JOIN employees e_lead ON t.lead_employee_id = e_lead.emp_id AND e_lead.deleted_at IS NULL
       WHERE ${whereClause}
       ORDER BY t.created_at DESC, t.task_id DESC;
@@ -1617,6 +1642,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         task_type_id: r.task_type_id,
         task_type_label: r.task_type_label,
         ...resolvedIssueType,
+        epic_id: r.epic_id ?? null,
+        epic_key: r.epic_key ?? null,
+        epic_name: r.epic_name ?? null,
+        epic_color: r.epic_color ?? null,
         due_date: r.due_date,
         allocated_minutes: r.allocated_minutes,
         stage: r.stage,
@@ -1810,6 +1839,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       include: {
         master_lookup: true,
         issue_type_lookup: true,
+        project_epics: { select: { epic_id: true, epic_key: true, name: true, color: true, deleted_at: true } },
         employees_tasks_completed_byToemployees: true,
         employees_tasks_created_byToemployees: true,
         employees_tasks_lead_employee_idToemployees: true,
@@ -1879,6 +1909,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             lookupCode: cr.issue_type_lookup?.code ?? null,
             lookupLabel: cr.issue_type_lookup?.label ?? null,
           }),
+          epic_id: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.epic_id : null,
+          epic_key: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.epic_key : null,
+          epic_name: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.name : null,
+          epic_color: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.color : null,
           start_date: cr.start_date ? cr.start_date.toISOString().slice(0, 10) : null,
           due_date: cr.due_date ? cr.due_date.toISOString().slice(0, 10) : null,
           allocated_minutes: cr.allocated_minutes,
@@ -1940,18 +1974,27 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
     let parentTaskCode: string | null = null;
     let parentTaskTitle: string | null = null;
+    let parentEpic: { epic_id: number; epic_key: string; name: string; color: string; deleted_at: Date | null } | null = null;
     let projectId: number | null = row.project_id ?? null;
     if (row.parent_task_id) {
       const p = await tx.tasks.findUnique({
         where: { task_id: row.parent_task_id },
-        select: { task_code: true, title: true, project_id: true },
+        select: {
+          task_code: true,
+          title: true,
+          project_id: true,
+          project_epics: { select: { epic_id: true, epic_key: true, name: true, color: true, deleted_at: true } },
+        },
       });
       if (p) {
         parentTaskCode = p.task_code;
         parentTaskTitle = p.title;
         projectId = projectId ?? p.project_id ?? null;
+        parentEpic = p.project_epics ?? null;
       }
     }
+    const activeEpicRaw = row.parent_task_id ? parentEpic : row.project_epics;
+    const activeEpic = activeEpicRaw && activeEpicRaw.deleted_at == null ? activeEpicRaw : null;
     const project = projectId
       ? await tx.projects.findUnique({
           where: { project_id: projectId },
@@ -1976,6 +2019,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         lookupCode: row.issue_type_lookup?.code ?? null,
         lookupLabel: row.issue_type_lookup?.label ?? null,
       }),
+      epic_id: activeEpic?.epic_id ?? null,
+      epic_key: activeEpic?.epic_key ?? null,
+      epic_name: activeEpic?.name ?? null,
+      epic_color: activeEpic?.color ?? null,
       start_date: row.start_date ? row.start_date.toISOString().slice(0, 10) : null,
       due_date: row.due_date ? row.due_date.toISOString().slice(0, 10) : null,
       allocated_minutes: row.allocated_minutes,

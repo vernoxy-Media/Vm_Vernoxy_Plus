@@ -530,6 +530,12 @@ export class CreateProjectTaskDto {
   @IsInt()
   issue_type_id?: number | null;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 5 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  epic_id?: number | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

@@ -896,6 +896,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       include: {
         project_sprints: true,
         issue_type_lookup: true,
+        project_epics: true,
+        tasks: { select: { project_epics: true } },
         task_label_assignments: {
           where: { deleted_at: null, project_labels: { deleted_at: null } },
           include: { project_labels: true },
@@ -954,7 +956,13 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       }
     }
 
-    return rows.map((t) => ({
+    return rows.map((t) => {
+      const activeEpic =
+        t.parent_task_id != null
+          ? (t as any).tasks?.project_epics
+          : (t as any).project_epics;
+      const epicObj = activeEpic && activeEpic.deleted_at == null ? activeEpic : null;
+      return {
       task_id: t.task_id,
       task_code: t.task_code,
       project_id: t.project_id!,
@@ -977,6 +985,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         lookupCode: (t as any).issue_type_lookup?.code ?? null,
         lookupLabel: (t as any).issue_type_lookup?.label ?? null,
       }),
+      epic_id: epicObj?.epic_id ?? null,
+      epic_key: epicObj?.epic_key ?? null,
+      epic_name: epicObj?.name ?? null,
+      epic_color: epicObj?.color ?? null,
       qa_assignee_id: t.qa_assignee_id ?? null,
       review_note: t.review_note ?? null,
       qa_assignee_name: t.qa_assignee_id != null ? qaNames.get(t.qa_assignee_id) ?? null : null,
@@ -1005,7 +1017,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       blocked_by_count: blockedByMap.get(t.task_id)?.length ?? 0,
       blocked_by_codes: blockedByMap.get(t.task_id) ?? [],
       created_at: t.created_at.toISOString(),
-    }));
+    };
+    });
   }
 
   async getDeliveryCounts(projectId: number): Promise<import('../../domain/services/delivery').DeliveryCounts> {

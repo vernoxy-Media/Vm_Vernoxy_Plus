@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Loader2, Plus, Trash2, GitBranch, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, J_LABEL, JBanner, JiraModal } from '@/shared/ui/JiraModal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
@@ -7,6 +8,7 @@ import { DurationField, formatMinutesToHuman } from './DurationField';
 import { MultiEmployeeSelect, AssignableEmployee } from '@/shared/ui/MultiEmployeeSelect';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { findDefaultTaskIssueTypeId } from '../utils/issue-type';
+import { fetchProjectEpics } from '../api/project-epics.api';
 import {
   STORY_POINTS_MAX,
   STORY_POINTS_MIN,
@@ -29,6 +31,8 @@ export interface TaskFormModalProps {
   initialData?: TaskDetailDto | null;
   title: string;
   mode?: 'admin' | 'quick' | 'project';
+  projectId?: number | null;
+  defaultEpicId?: number | null;
   sprintOptions?: Array<{ id: number; label: string }>;
   defaultSprintId?: number | null;
   /** Deadline of the project, shown beside the due date so nobody plans past it. */
@@ -77,6 +81,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   initialData,
   title,
   mode = 'admin',
+  projectId: propProjectId,
+  defaultEpicId,
   sprintOptions = [],
   defaultSprintId,
   projectDeadline,
@@ -112,6 +118,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [taskTypeId, setTaskTypeId] = useState<number | undefined>(undefined);
   const [issueTypeId, setIssueTypeId] = useState<number | undefined>(undefined);
+  const [epicId, setEpicId] = useState<number | null | undefined>(undefined);
   const [otherTaskType, setOtherTaskType] = useState('');
   const [subTasks, setSubTasks] = useState<SubTaskDraft[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -137,6 +144,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setPriority((d?.priority as TaskPriority) || 'medium');
     setTaskTypeId(d?.task_type_id || undefined);
     setIssueTypeId(d?.issue_type_id ?? undefined);
+    setEpicId(d?.epic_id ?? (defaultEpicId ?? undefined));
     setOtherTaskType(d?.other_task_type || '');
     setSubTasks([]);
     setErrors({});
@@ -158,6 +166,14 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   }, [isOpen, isEdit, issueTypeId, issueTypeLookups]);
 
   // The chosen project's team, plus whoever is already on the task being edited
+  const activeProjectId = initialData?.project_id ?? propProjectId ?? projectId;
+  const { data: projectEpics = [] } = useQuery({
+    queryKey: ['project-epics', activeProjectId],
+    queryFn: () => fetchProjectEpics(activeProjectId!),
+    enabled: Boolean(isOpen && activeProjectId != null && initialData?.parent_task_id == null),
+    staleTime: 30_000,
+  });
+
   const employees = useMemo(() => {
     if (!projectOptions) return allEmployees;
     const team = new Set(projectOptions.find((p) => p.id === projectId)?.memberIds ?? []);
@@ -258,6 +274,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         priority,
         task_type_id: taskTypeId,
         ...(initialData?.parent_task_id == null && issueTypeId !== undefined ? { issue_type_id: issueTypeId } : {}),
+        ...(initialData?.parent_task_id == null && activeProjectId != null && epicId !== undefined ? { epic_id: epicId } : {}),
         other_task_type: isOther(taskTypeId) ? otherTaskType.trim() : undefined,
       };
       if (!isQuick) payload.assignee_ids = assigneeIds;
@@ -531,6 +548,25 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             options={issueTypeLookups.map((opt) => ({ value: String(opt.id), label: opt.label }))}
             placeholder="Task"
             searchPlaceholder="Search issue type…"
+            buttonClassName={INPUT}
+          />
+        </div>
+      )}
+
+      {initialData?.parent_task_id == null && activeProjectId != null && projectEpics.length > 0 && (
+        <div>
+          <label className={LABEL}>Epic</label>
+          <SearchSelect
+            aria-label="Epic"
+            value={epicId ? String(epicId) : ''}
+            onChange={(v) => setEpicId(v ? Number(v) : null)}
+            options={projectEpics.map((ep) => ({
+              value: String(ep.epic_id),
+              label: `${ep.epic_key} · ${ep.name}`,
+            }))}
+            placeholder="No epic"
+            searchPlaceholder="Search epics…"
+            clearable
             buttonClassName={INPUT}
           />
         </div>

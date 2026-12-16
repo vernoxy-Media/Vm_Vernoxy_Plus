@@ -31,6 +31,7 @@ import { useTaskLabels } from '../hooks/use-task-labels';
 import type { TaskLabel } from '../api/task-labels.api';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import { IssueTypeIcon } from './IssueTypeIcon';
+import { EpicChip } from './EpicChip';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
@@ -244,9 +245,19 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                             </span>
                           )}
                         </div>
-                        {(task as { labels?: TaskLabel[] }).labels?.length ? (
-                          <div className="mt-1">
-                            <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={2} />
+                        {(task as { labels?: TaskLabel[] }).labels?.length || task.epic_name ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {task.epic_name && (
+                              <EpicChip
+                                epicKey={task.epic_key}
+                                name={task.epic_name}
+                                color={task.epic_color}
+                                compact
+                              />
+                            )}
+                            {(task as { labels?: TaskLabel[] }).labels?.length ? (
+                              <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={2} />
+                            ) : null}
                           </div>
                         ) : null}
                         {task.stage === 'hold' && task.hold_reason && (

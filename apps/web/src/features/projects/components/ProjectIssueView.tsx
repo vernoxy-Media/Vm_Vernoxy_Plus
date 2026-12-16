@@ -19,6 +19,7 @@ import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
 import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
 import { IssueTypePicker } from '@/features/tasks/components/IssueTypePicker';
+import { EpicPicker } from '@/features/tasks/components/EpicPicker';
 import type { TaskDetailDto, TaskStage } from '@/features/tasks/types';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { useContainerWidth } from '@/shared/ui/useContainerWidth';
@@ -1098,6 +1099,31 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   issueTypeId={task.issue_type_id}
                   issueTypeCode={task.issue_type_code}
                   issueTypeLabel={task.issue_type_label}
+                  canEdit={canEditStoryPointsRole({
+                    isAdmin,
+                    isProjectManager: Boolean(canApprove || canManage),
+                    currentEmpId,
+                    assigneeIds: task.assignees?.map((a) => a.employee_id),
+                    leadEmployeeId: task.lead_employee_id,
+                    qaAssigneeId: qa.qa_assignee_id,
+                    stage,
+                  })}
+                  disabled={stage === 'completed'}
+                  onUpdated={() => {
+                    onStoryPointsUpdated?.();
+                    onLabelsUpdated?.();
+                  }}
+                />
+              </Row>
+              <Row label="Epic">
+                <EpicPicker
+                  taskId={task.task_id}
+                  projectId={task.project_id}
+                  parentTaskId={task.parent_task_id}
+                  epicId={task.epic_id}
+                  epicKey={task.epic_key}
+                  epicName={task.epic_name}
+                  epicColor={task.epic_color}
                   canEdit={canEditStoryPointsRole({
                     isAdmin,
                     isProjectManager: Boolean(canApprove || canManage),

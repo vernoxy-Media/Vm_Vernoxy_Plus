@@ -10,6 +10,7 @@ import { TaskClockPort } from './domain/ports/clock.port';
 import { EmployeeDirectoryPort } from './domain/ports/employee-directory.port';
 import { TaskCommentRepositoryPort } from './domain/ports/task-comment.repository.port';
 import { TaskLabelRepositoryPort } from './domain/ports/task-label.repository.port';
+import { ProjectEpicRepositoryPort } from './domain/ports/project-epic.repository.port';
 import { TaskLinkRepositoryPort } from './domain/ports/task-link.repository.port';
 import { TaskWatcherRepositoryPort } from './domain/ports/task-watcher.repository.port';
 import { TaskRepositoryPort } from './domain/ports/task.repository.port';
@@ -19,6 +20,7 @@ import { EmployeeDirectoryAdapter } from './infrastructure/adapters/employee-dir
 import { TaskSystemClock } from './infrastructure/adapters/system-clock.adapter';
 import { PrismaTaskCommentRepository } from './infrastructure/repositories/prisma-task-comment.repository';
 import { PrismaTaskLabelRepository } from './infrastructure/repositories/prisma-task-label.repository';
+import { PrismaProjectEpicRepository } from './infrastructure/repositories/prisma-project-epic.repository';
 import { PrismaTaskLinkRepository } from './infrastructure/repositories/prisma-task-link.repository';
 import { PrismaTaskWatcherRepository } from './infrastructure/repositories/prisma-task-watcher.repository';
 import { PrismaTaskRepository } from './infrastructure/repositories/prisma-task.repository';
@@ -38,6 +40,14 @@ import {
 } from './application/use-cases/manage-task-labels.use-case';
 import { UpdateTaskStoryPointsUseCase } from './application/use-cases/update-task-story-points.use-case';
 import { UpdateTaskIssueTypeUseCase } from './application/use-cases/update-task-issue-type.use-case';
+import { UpdateTaskEpicUseCase } from './application/use-cases/update-task-epic.use-case';
+import {
+  CreateProjectEpicUseCase,
+  DeleteProjectEpicUseCase,
+  GetProjectEpicDetailUseCase,
+  ListProjectEpicsUseCase,
+  UpdateProjectEpicUseCase,
+} from './application/use-cases/manage-project-epics.use-case';
 import {
   AddTaskWatcherUseCase,
   ListTaskWatchersUseCase,
@@ -116,6 +126,10 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       useClass: PrismaTaskLabelRepository,
     },
     {
+      provide: TASK_TOKENS.ProjectEpicRepository,
+      useClass: PrismaProjectEpicRepository,
+    },
+    {
       provide: TASK_TOKENS.TaskWatcherRepository,
       useClass: PrismaTaskWatcherRepository,
     },
@@ -130,12 +144,14 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         dir: EmployeeDirectoryPort,
         clock: TaskClockPort,
         notif: CreateNotificationUseCase,
-      ) => new CreateTaskUseCase(repo, dir, clock, notif),
+        epicRepo: ProjectEpicRepositoryPort,
+      ) => new CreateTaskUseCase(repo, dir, clock, notif, epicRepo),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
         TASK_TOKENS.Clock,
         CreateNotificationUseCase,
+        TASK_TOKENS.ProjectEpicRepository,
       ],
     },
     {
@@ -162,13 +178,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         notif: CreateNotificationUseCase,
         watcherRepo: TaskWatcherRepositoryPort,
         audience: TaskAudienceService,
-      ) => new UpdateTaskUseCase(repo, dir, notif, watcherRepo, audience),
+        epicRepo: ProjectEpicRepositoryPort,
+      ) => new UpdateTaskUseCase(repo, dir, notif, watcherRepo, audience, epicRepo),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
         CreateNotificationUseCase,
         TASK_TOKENS.TaskWatcherRepository,
         TaskAudienceService,
+        TASK_TOKENS.ProjectEpicRepository,
       ],
     },
     {
@@ -456,11 +474,50 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         new UpdateTaskIssueTypeUseCase(getDetail, repo),
       inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository],
     },
+    {
+      provide: ListProjectEpicsUseCase,
+      useFactory: (repo: ProjectEpicRepositoryPort) => new ListProjectEpicsUseCase(repo),
+      inject: [TASK_TOKENS.ProjectEpicRepository],
+    },
+    {
+      provide: GetProjectEpicDetailUseCase,
+      useFactory: (repo: ProjectEpicRepositoryPort) => new GetProjectEpicDetailUseCase(repo),
+      inject: [TASK_TOKENS.ProjectEpicRepository],
+    },
+    {
+      provide: CreateProjectEpicUseCase,
+      useFactory: (repo: ProjectEpicRepositoryPort) => new CreateProjectEpicUseCase(repo),
+      inject: [TASK_TOKENS.ProjectEpicRepository],
+    },
+    {
+      provide: UpdateProjectEpicUseCase,
+      useFactory: (repo: ProjectEpicRepositoryPort) => new UpdateProjectEpicUseCase(repo),
+      inject: [TASK_TOKENS.ProjectEpicRepository],
+    },
+    {
+      provide: DeleteProjectEpicUseCase,
+      useFactory: (repo: ProjectEpicRepositoryPort) => new DeleteProjectEpicUseCase(repo),
+      inject: [TASK_TOKENS.ProjectEpicRepository],
+    },
+    {
+      provide: UpdateTaskEpicUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        taskRepo: TaskRepositoryPort,
+        epicRepo: ProjectEpicRepositoryPort,
+      ) => new UpdateTaskEpicUseCase(getDetail, taskRepo, epicRepo),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.TaskRepository,
+        TASK_TOKENS.ProjectEpicRepository,
+      ],
+    },
   ],
   exports: [
     TASK_TOKENS.TaskRepository,
     TASK_TOKENS.TaskCommentRepository,
     TASK_TOKENS.TaskLabelRepository,
+    TASK_TOKENS.ProjectEpicRepository,
     TASK_TOKENS.TaskWatcherRepository,
     TASK_TOKENS.TaskLinkRepository,
     CreateTaskUseCase,
@@ -469,6 +526,11 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     CreateProjectLabelUseCase,
     UpdateProjectLabelUseCase,
     DeleteProjectLabelUseCase,
+    ListProjectEpicsUseCase,
+    GetProjectEpicDetailUseCase,
+    CreateProjectEpicUseCase,
+    UpdateProjectEpicUseCase,
+    DeleteProjectEpicUseCase,
   ],
 })
 export class TasksModule {}

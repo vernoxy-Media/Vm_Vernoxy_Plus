@@ -138,6 +138,10 @@ export interface ProjectTaskEntity {
   issue_type_id?: number | null;
   issue_type_code?: string | null;
   issue_type_label?: string | null;
+  epic_id?: number | null;
+  epic_key?: string | null;
+  epic_name?: string | null;
+  epic_color?: string | null;
   /** Tester a finished task goes to before approval; null when the task has no QA step. */
   qa_assignee_id?: number | null;
   qa_assignee_name?: string | null;

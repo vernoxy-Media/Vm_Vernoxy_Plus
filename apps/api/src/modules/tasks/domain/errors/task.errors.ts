@@ -102,3 +102,17 @@ export class TaskLinkConflictError extends TaskDomainError {
     this.name = 'TaskLinkConflictError';
   }
 }
+
+export class ProjectEpicNotFoundError extends TaskDomainError {
+  constructor(epicId: number) {
+    super(`Epic #${epicId} not found`, 'PROJECT_EPIC_NOT_FOUND');
+    this.name = 'ProjectEpicNotFoundError';
+  }
+}
+
+export class ProjectEpicValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_EPIC_VALIDATION_ERROR');
+    this.name = 'ProjectEpicValidationError';
+  }
+}

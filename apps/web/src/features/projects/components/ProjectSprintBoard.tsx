@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DndContext,
   DragOverlay,
@@ -33,11 +34,22 @@ import {
   Search,
   Tag,
   X,
+  Zap,
 } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
+import { EpicChip } from '@/features/tasks/components/EpicChip';
 import { ISSUE_TYPE_FILTER_OPTIONS } from '@/features/tasks/utils/issue-type';
+import { filterTasksByEpicId } from '@/features/tasks/utils/epic';
+import {
+  deleteProjectEpic,
+  fetchProjectEpics,
+  type ProjectEpicItem,
+} from '@/features/tasks/api/project-epics.api';
+import { EpicsPanel } from './EpicsPanel';
+import { CreateEpicModal } from './CreateEpicModal';
+import { EpicDetailDrawer } from './EpicDetailDrawer';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
@@ -169,8 +181,9 @@ const BoardCard: React.FC<{
   lockedReason?: string;
   overlay?: boolean;
   onOpen: (id: number) => void;
+  onOpenEpic?: (epicId: number) => void;
   onBlocked?: (message: string) => void;
-}> = ({ task, subs, draggable, lockedReason, overlay = false, onOpen, onBlocked }) => {
+}> = ({ task, subs, draggable, lockedReason, overlay = false, onOpen, onOpenEpic, onBlocked }) => {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.task_id, disabled: !draggable || overlay });
   const [showSubs, setShowSubs] = useState(false);
   const press = useRef<{ x: number; y: number } | null>(null);
@@ -207,9 +220,20 @@ const BoardCard: React.FC<{
       }`}
     >
       <p className={`text-[14px] font-medium leading-5 ${JIRA.text}`}>{task.title}</p>
-      {task.labels && task.labels.length > 0 && (
-        <div className="mt-2">
-          <TaskLabelChips labels={task.labels} max={2} />
+      {(task.epic_name || (task.labels && task.labels.length > 0)) && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {task.epic_name && (
+            <EpicChip
+              epicKey={task.epic_key}
+              name={task.epic_name}
+              color={task.epic_color}
+              compact
+              onClick={task.epic_id != null && onOpenEpic ? () => onOpenEpic(task.epic_id!) : undefined}
+            />
+          )}
+          {task.labels && task.labels.length > 0 && (
+            <TaskLabelChips labels={task.labels} max={2} />
+          )}
         </div>
       )}
       {(task.due_date || task.qa_assignee_name || task.review_note) && (
@@ -503,14 +527,36 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   onCompleteSprint,
   onMoveToSprint,
 }) => {
+  const queryClient = useQueryClient();
   const [ownView, setOwnView] = useState<'board' | 'list'>('board');
   const view = controlledView ?? ownView;
   const setView = onViewChange ?? setOwnView;
   const [search, setSearch] = useState('');
   const [labelFilter, setLabelFilter] = useState<string>('all');
   const [issueTypeFilter, setIssueTypeFilter] = useState<string>('all');
+  const [epicFilter, setEpicFilter] = useState<string>('all');
+  const [epicsPanelOpen, setEpicsPanelOpen] = useState(true);
+  const [mobileEpicsOpen, setMobileEpicsOpen] = useState(false);
+  const [createEpicOpen, setCreateEpicOpen] = useState(false);
+  const [editingEpic, setEditingEpic] = useState<ProjectEpicItem | null>(null);
+  const [detailEpicId, setDetailEpicId] = useState<number | null>(null);
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
+
+  const { data: projectEpics = [] } = useQuery({
+    queryKey: ['project-epics', projectId],
+    queryFn: () => fetchProjectEpics(projectId!),
+    enabled: projectId != null,
+    staleTime: 30_000,
+  });
+
+  const invalidateEpicCaches = () => {
+    if (projectId == null) return;
+    queryClient.invalidateQueries({ queryKey: ['project-epics', projectId] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+    queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    onLabelsChanged?.();
+  };
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [allSubs, setAllSubs] = useState<Set<number>>(new Set());
@@ -547,8 +593,9 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
       return true;
     });
     const byLabel = filterTasksByLabelId(byCore, labelFilter);
-    return filterBlockedTasks(byLabel, blockedOnly);
-  }, [tasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, blockedOnly, search]);
+    const byEpic = filterTasksByEpicId(byLabel, epicFilter);
+    return filterBlockedTasks(byEpic, blockedOnly);
+  }, [tasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, blockedOnly, search]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -563,8 +610,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return { topLevel: top, subsOf: subs };
   }, [visible]);
 
-  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
-  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
 
   const sprintPointsSummary = useMemo(() => {
     if (!sprint) return null;
@@ -718,6 +765,15 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             <span className={`block truncate text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${JIRA.text}`}>{task.title}</span>
             <span className="block text-[11px] text-[#5E6C84] sm:hidden">{task.task_code}</span>
           </button>
+          {task.epic_name && (
+            <EpicChip
+              epicKey={task.epic_key}
+              name={task.epic_name}
+              color={task.epic_color}
+              compact
+              onClick={task.epic_id != null ? () => setDetailEpicId(task.epic_id!) : undefined}
+            />
+          )}
           {task.labels && task.labels.length > 0 && (
             <div className="hidden lg:block">
               <TaskLabelChips labels={task.labels} max={2} />
@@ -983,6 +1039,32 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           >
             Blocked
           </button>
+          {projectId != null && (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                  setMobileEpicsOpen(true);
+                } else {
+                  setEpicsPanelOpen((o) => !o);
+                }
+              }}
+              aria-pressed={epicsPanelOpen || mobileEpicsOpen}
+              className={`h-9 cursor-pointer inline-flex items-center gap-1.5 rounded-lg px-3 text-[14px] font-medium transition ${
+                epicFilter !== 'all' || (view === 'list' && epicsPanelOpen)
+                  ? 'bg-[#EAE6FF] text-[#403294]'
+                  : 'border border-slate-200 bg-white text-[#42526E] hover:bg-slate-50'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5 text-[#6554C0]" />
+              Epics
+              {projectEpics.length > 0 && (
+                <span className="rounded-full bg-[#DFE1E6] px-1.5 py-px text-[11px] font-semibold text-[#172B4D]">
+                  {projectEpics.length}
+                </span>
+              )}
+            </button>
+          )}
           {(canManageLabels ?? canManage) && projectId != null && (
             <button
               type="button"
@@ -993,7 +1075,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             </button>
           )}
           {hasFilters && (
-            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setEpicFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
               Clear filters
             </button>
           )}
@@ -1028,7 +1110,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                   collapsed={dragId === null && !(colOpen[col.stage] ?? true)}
                   onToggle={() => setColOpen((cur) => ({ ...cur, [col.stage]: !(cur[col.stage] ?? true) }))}
                 >
-                  {cards.map((t) => <BoardCard key={t.task_id} task={t} subs={subsOf.get(t.task_id) ?? []} draggable={canDrag(t)} lockedReason={lockReason(t)} onBlocked={flash} onOpen={onOpenTask} />)}
+                  {cards.map((t) => <BoardCard key={t.task_id} task={t} subs={subsOf.get(t.task_id) ?? []} draggable={canDrag(t)} lockedReason={lockReason(t)} onBlocked={flash} onOpen={onOpenTask} onOpenEpic={(epId) => setDetailEpicId(epId)} />)}
                 </BoardColumn>
               );
             })}
@@ -1038,78 +1120,153 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           </DragOverlay>
         </DndContext>
       ) : (
-        <DndContext sensors={sensors} collisionDetection={collision} onDragStart={(e: DragStartEvent) => setDragId(Number(e.active.id))} onDragCancel={() => setDragId(null)} onDragEnd={handleBacklogDrop}>
-        <div className="space-y-3">
-          {groups.map((g) => {
-            const shut = collapsed.has(g.key);
-            return (
-              <DropGroup key={g.key} id={g.sprint ? String(g.sprint.sprint_id) : 'backlog'} disabled={!canManage || g.sprint?.status === 'completed'}>
-                <div className="flex items-center gap-1.5 px-1 py-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCollapsed((cur) => { const n = new Set(cur); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
-                    aria-expanded={!shut}
-                  >
-                    {shut ? <ChevronRight className="h-4 w-4 shrink-0 text-[#42526E]" /> : <ChevronDown className="h-4 w-4 shrink-0 text-[#42526E]" />}
-                    <span className={`truncate text-[14px] font-semibold ${JIRA.text}`}>{g.name}</span>
-                    {g.sprint && <span className="hidden shrink-0 text-[12px] text-[#5E6C84] sm:inline">{fmt(g.sprint.start_date)} – {fmt(g.sprint.end_date)}</span>}
-                    <span className="shrink-0 text-[12px] text-[#5E6C84]">({g.tasks.length} issue{g.tasks.length === 1 ? '' : 's'})</span>
-                    {g.sprint && g.sprint.status !== 'planned' && (
-                      <span className={`ml-1 shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase ${g.sprint.status === 'active' ? 'bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]' : 'bg-[#E3FCEF] text-[#006644]'}`}>{SPRINT_STATUS[g.sprint.status]}</span>
-                    )}
-                  </button>
-                  <StoryPointPills
-                    summary={
-                      !hasContentFilters && g.sprint && g.sprint.points_total !== undefined
-                        ? {
-                            todo: g.sprint.points_todo ?? 0,
-                            in_progress: g.sprint.points_in_progress ?? 0,
-                            done: g.sprint.points_done ?? 0,
-                            total: g.sprint.points_total ?? 0,
-                          }
-                        : !hasContentFilters && !g.sprint && backlogSummary
-                          ? {
-                              todo: backlogSummary.points_todo,
-                              in_progress: backlogSummary.points_in_progress,
-                              done: backlogSummary.points_done,
-                              total: backlogSummary.points_total,
-                            }
-                          : computeStoryPointsSummary(g.tasks)
-                    }
-                  />
-                  <Counters list={g.tasks} />
-                  {canManage && (!g.sprint || g.sprint.status !== 'completed') && (
-                    <button type="button" onClick={() => onAddTask(g.sprint ? g.sprint.sprint_id : null)} aria-label={`Create issue in ${g.name}`} title={`Create issue in ${g.name}`} className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-                {!shut && (
-                  <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
-                    {g.tasks.length === 0 ? (
-                      <p className="border-dashed px-4 py-5 text-center text-[13px] text-[#5E6C84]">{g.sprint ? 'Drag an issue here, or use "Move to…" on a backlog issue.' : 'Your backlog is empty.'}</p>
-                    ) : g.tasks.map((t) => renderRow(t))}
-                  </div>
-                )}
-              </DropGroup>
-            );
-          })}
-        </div>
-        <DragOverlay dropAnimation={null}>
-          {dragged ? (
-            <div className="flex items-center gap-2 rounded-[3px] border border-[color:var(--ac-400,#4C9AFF)] bg-white px-3 py-2 text-[14px] text-[#172B4D] shadow-[0_8px_16px_-4px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]">
-              <IssueTypeIcon
-                code={dragged.issue_type_code}
-                label={dragged.issue_type_label}
-                parentTaskId={dragged.parent_task_id}
+        <div className="flex items-start gap-4">
+          {projectId != null && epicsPanelOpen && (
+            <div className="hidden w-64 shrink-0 md:block">
+              <EpicsPanel
+                epics={projectEpics}
+                selectedEpicFilter={epicFilter}
+                onSelectEpicFilter={setEpicFilter}
+                canManage={canManage}
+                onCreateEpic={() => {
+                  setEditingEpic(null);
+                  setCreateEpicOpen(true);
+                }}
+                onEditEpic={(ep) => {
+                  setEditingEpic(ep);
+                  setCreateEpicOpen(true);
+                }}
+                onDeleteEpic={async (ep) => {
+                  try {
+                    await deleteProjectEpic(projectId, ep.epic_id);
+                    if (epicFilter === String(ep.epic_id)) setEpicFilter('all');
+                    invalidateEpicCaches();
+                  } catch (err: any) {
+                    flash(err?.detail || err?.message || 'Could not delete epic.');
+                  }
+                }}
+                onOpenEpicDetail={(id) => setDetailEpicId(id)}
               />
-              <span className="text-[#5E6C84]">{dragged.task_code}</span>
-              <span className="max-w-[260px] truncate">{dragged.title}</span>
             </div>
-          ) : null}
-        </DragOverlay>
-        </DndContext>
+          )}
+          <div className="min-w-0 flex-1">
+            <DndContext sensors={sensors} collisionDetection={collision} onDragStart={(e: DragStartEvent) => setDragId(Number(e.active.id))} onDragCancel={() => setDragId(null)} onDragEnd={handleBacklogDrop}>
+              <div className="space-y-3">
+                {groups.map((g) => {
+                  const shut = collapsed.has(g.key);
+                  return (
+                    <DropGroup key={g.key} id={g.sprint ? String(g.sprint.sprint_id) : 'backlog'} disabled={!canManage || g.sprint?.status === 'completed'}>
+                      <div className="flex items-center gap-1.5 px-1 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCollapsed((cur) => { const n = new Set(cur); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                          aria-expanded={!shut}
+                        >
+                          {shut ? <ChevronRight className="h-4 w-4 shrink-0 text-[#42526E]" /> : <ChevronDown className="h-4 w-4 shrink-0 text-[#42526E]" />}
+                          <span className={`truncate text-[14px] font-semibold ${JIRA.text}`}>{g.name}</span>
+                          {g.sprint && <span className="hidden shrink-0 text-[12px] text-[#5E6C84] sm:inline">{fmt(g.sprint.start_date)} – {fmt(g.sprint.end_date)}</span>}
+                          <span className="shrink-0 text-[12px] text-[#5E6C84]">({g.tasks.length} issue{g.tasks.length === 1 ? '' : 's'})</span>
+                          {g.sprint && g.sprint.status !== 'planned' && (
+                            <span className={`ml-1 shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase ${g.sprint.status === 'active' ? 'bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]' : 'bg-[#E3FCEF] text-[#006644]'}`}>{SPRINT_STATUS[g.sprint.status]}</span>
+                          )}
+                        </button>
+                        <StoryPointPills
+                          summary={
+                            !hasContentFilters && g.sprint && g.sprint.points_total !== undefined
+                              ? {
+                                  todo: g.sprint.points_todo ?? 0,
+                                  in_progress: g.sprint.points_in_progress ?? 0,
+                                  done: g.sprint.points_done ?? 0,
+                                  total: g.sprint.points_total ?? 0,
+                                }
+                              : !hasContentFilters && !g.sprint && backlogSummary
+                                ? {
+                                    todo: backlogSummary.points_todo,
+                                    in_progress: backlogSummary.points_in_progress,
+                                    done: backlogSummary.points_done,
+                                    total: backlogSummary.points_total,
+                                  }
+                                : computeStoryPointsSummary(g.tasks)
+                          }
+                        />
+                        <Counters list={g.tasks} />
+                        {canManage && (!g.sprint || g.sprint.status !== 'completed') && (
+                          <button type="button" onClick={() => onAddTask(g.sprint ? g.sprint.sprint_id : null)} aria-label={`Create issue in ${g.name}`} title={`Create issue in ${g.name}`} className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                      {!shut && (
+                        <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
+                          {g.tasks.length === 0 ? (
+                            <p className="border-dashed px-4 py-5 text-center text-[13px] text-[#5E6C84]">{g.sprint ? 'Drag an issue here, or use "Move to…" on a backlog issue.' : 'Your backlog is empty.'}</p>
+                          ) : g.tasks.map((t) => renderRow(t))}
+                        </div>
+                      )}
+                    </DropGroup>
+                  );
+                })}
+              </div>
+              <DragOverlay dropAnimation={null}>
+                {dragged ? (
+                  <div className="flex items-center gap-2 rounded-[3px] border border-[color:var(--ac-400,#4C9AFF)] bg-white px-3 py-2 text-[14px] text-[#172B4D] shadow-[0_8px_16px_-4px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]">
+                    <IssueTypeIcon
+                      code={dragged.issue_type_code}
+                      label={dragged.issue_type_label}
+                      parentTaskId={dragged.parent_task_id}
+                    />
+                    <span className="text-[#5E6C84]">{dragged.task_code}</span>
+                    <span className="max-w-[260px] truncate">{dragged.title}</span>
+                  </div>
+                ) : null}
+              </DragOverlay>
+            </DndContext>
+          </div>
+        </div>
+      )}
+
+      {projectId != null && mobileEpicsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-start bg-[rgba(9,30,66,0.54)] md:hidden"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMobileEpicsOpen(false);
+          }}
+        >
+          <div className="h-full w-72 bg-white shadow-xl">
+            <EpicsPanel
+              epics={projectEpics}
+              selectedEpicFilter={epicFilter}
+              onSelectEpicFilter={(f) => {
+                setEpicFilter(f);
+                setMobileEpicsOpen(false);
+              }}
+              canManage={canManage}
+              onCreateEpic={() => {
+                setEditingEpic(null);
+                setCreateEpicOpen(true);
+              }}
+              onEditEpic={(ep) => {
+                setEditingEpic(ep);
+                setCreateEpicOpen(true);
+              }}
+              onDeleteEpic={async (ep) => {
+                try {
+                  await deleteProjectEpic(projectId, ep.epic_id);
+                  if (epicFilter === String(ep.epic_id)) setEpicFilter('all');
+                  invalidateEpicCaches();
+                } catch (err: any) {
+                  flash(err?.detail || err?.message || 'Could not delete epic.');
+                }
+              }}
+              onOpenEpicDetail={(id) => {
+                setMobileEpicsOpen(false);
+                setDetailEpicId(id);
+              }}
+              onCloseMobile={() => setMobileEpicsOpen(false)}
+            />
+          </div>
+        </div>
       )}
 
       <HoldReasonModal
@@ -1153,6 +1310,33 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           onClose={() => setLabelsModalOpen(false)}
           onChanged={() => onLabelsChanged?.()}
         />
+      )}
+      {projectId != null && (
+        <>
+          <CreateEpicModal
+            isOpen={createEpicOpen}
+            projectId={projectId}
+            initialEpic={editingEpic}
+            members={people.map((p) => ({ emp_id: p.emp_id, name: p.name }))}
+            onClose={() => {
+              setCreateEpicOpen(false);
+              setEditingEpic(null);
+            }}
+            onSaved={() => invalidateEpicCaches()}
+          />
+          <EpicDetailDrawer
+            projectId={projectId}
+            epicId={detailEpicId}
+            canManage={canManage}
+            onClose={() => setDetailEpicId(null)}
+            onOpenIssue={onOpenTask}
+            onEditEpic={(ep) => {
+              setEditingEpic(ep);
+              setCreateEpicOpen(true);
+            }}
+            onDeleted={() => invalidateEpicCaches()}
+          />
+        </>
       )}
     </div>
   );

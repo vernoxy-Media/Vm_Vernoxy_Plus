@@ -91,6 +91,18 @@ export class TaskBoardCardDto {
   @ApiPropertyOptional({ type: String, example: 'Task' })
   issue_type_label!: string;
 
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  epic_id!: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_key!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_name!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_color!: string | null;
+
   @ApiPropertyOptional({ type: String, example: '2026-10-25', nullable: true })
   due_date!: string | null;
 
@@ -334,6 +346,18 @@ export class TaskDetailDto {
   @ApiPropertyOptional({ type: String })
   issue_type_label!: string;
 
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  epic_id!: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_key!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_name!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_color!: string | null;
+
   @ApiPropertyOptional({ type: String, nullable: true })
   due_date!: string | null;
 
@@ -547,6 +571,12 @@ export class CreateTaskDto {
   @IsInt()
   issue_type_id?: number | null;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 5 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  epic_id?: number | null;
+
   @ApiPropertyOptional({ type: String, example: '2026-10-31' })
   @IsOptional()
   @IsString()
@@ -669,6 +699,12 @@ export class UpdateTaskDto {
   @IsInt()
   issue_type_id?: number | null;
 
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  epic_id?: number | null;
+
   @ApiPropertyOptional({ type: String })
   @IsOptional()
   @IsString()
@@ -768,6 +804,12 @@ export class TaskBoardQueryDto {
   @IsOptional()
   @IsEnum(['story', 'task', 'bug', 'subtask'])
   issue_type?: 'story' | 'task' | 'bug' | 'subtask';
+
+  @ApiPropertyOptional({ type: Number, description: 'Filter by epic ID' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  epic_id?: number;
 
   @ApiPropertyOptional({ type: Number, description: 'Filter by assignee employee ID' })
   @IsOptional()

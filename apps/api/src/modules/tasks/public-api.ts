@@ -13,6 +13,27 @@ export {
   UpdateProjectLabelUseCase,
   DeleteProjectLabelUseCase,
 } from './application/use-cases/manage-project-labels.use-case';
+export {
+  CreateProjectEpicDto,
+  UpdateProjectEpicDto,
+} from './presentation/dto/task-epic.dto';
+export {
+  ListProjectEpicsUseCase,
+  GetProjectEpicDetailUseCase,
+  CreateProjectEpicUseCase,
+  UpdateProjectEpicUseCase,
+  DeleteProjectEpicUseCase,
+} from './application/use-cases/manage-project-epics.use-case';
+export type {
+  EpicStatusCategory,
+  ProjectEpicEntity,
+  ProjectEpicSummary,
+  ProjectEpicDetailEntity,
+} from './domain/entities/project-epic.entity';
+export {
+  ProjectEpicNotFoundError,
+  ProjectEpicValidationError,
+} from './domain/errors/task.errors';
 export type { TaskLabelEntity } from './domain/entities/task-label.entity';
 export type {
   TaskWatcherEntity,

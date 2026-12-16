@@ -19,6 +19,10 @@ export interface TaskIssueTypeFields {
   issue_type_id?: number | null;
   issue_type_code?: string;
   issue_type_label?: string;
+  epic_id?: number | null;
+  epic_key?: string | null;
+  epic_name?: string | null;
+  epic_color?: string | null;
 }
 
 export type TaskBoardCardDto = GeneratedTaskBoardCardDto & TaskIssueTypeFields;
@@ -37,6 +41,7 @@ export type TaskDetailDto = Omit<GeneratedTaskDetailDto, 'sub_tasks'> &
   };
 export type CreateTaskDto = GeneratedCreateTaskDto & {
   issue_type_id?: number | null;
+  epic_id?: number | null;
 };
 
 export type TaskBoardQueryDto = TasksControllerGetBoardParams & {
@@ -44,6 +49,7 @@ export type TaskBoardQueryDto = TasksControllerGetBoardParams & {
   watching?: boolean;
   issue_type_id?: number;
   issue_type?: 'story' | 'task' | 'bug' | 'subtask';
+  epic_id?: number;
 };
 
 export type {

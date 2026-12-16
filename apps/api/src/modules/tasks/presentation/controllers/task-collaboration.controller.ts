@@ -59,6 +59,8 @@ import { UpdateTaskStoryPointsDto } from '../dto/task-story-points.dto';
 import { UpdateTaskStoryPointsUseCase } from '../../application/use-cases/update-task-story-points.use-case';
 import { UpdateTaskIssueTypeDto } from '../dto/task-issue-type.dto';
 import { UpdateTaskIssueTypeUseCase } from '../../application/use-cases/update-task-issue-type.use-case';
+import { UpdateTaskEpicDto } from '../dto/task-epic.dto';
+import { UpdateTaskEpicUseCase } from '../../application/use-cases/update-task-epic.use-case';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -92,6 +94,7 @@ export class TaskCollaborationController {
     private readonly removeTaskLinkUseCase?: RemoveTaskLinkUseCase,
     private readonly updateTaskStoryPointsUseCase?: UpdateTaskStoryPointsUseCase,
     private readonly updateTaskIssueTypeUseCase?: UpdateTaskIssueTypeUseCase,
+    private readonly updateTaskEpicUseCase?: UpdateTaskEpicUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -420,6 +423,38 @@ export class TaskCollaborationController {
       });
       this.eventsService.emitToBoard('task:updated', task);
       if (task.project_id) this.eventsService.emitToProject(task.project_id, 'task:updated', task);
+      return task;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Patch(':id/epic')
+  @ApiOperation({
+    summary: 'Assign or clear epic on a top-level project task (Admin, project PM, assignees, lead or QA)',
+  })
+  @ApiResponse({ status: 200, description: 'The updated task' })
+  async updateEpic(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: UpdateTaskEpicDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const task = await this.updateTaskEpicUseCase!.execute({
+        taskId,
+        epicId: dto.epic_id,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.eventsService.emitToBoard('task:updated', task);
+      if (task.project_id) {
+        this.eventsService.emitToProject(task.project_id, 'task:updated', task);
+        this.eventsService.emitToProject(task.project_id, 'project:epics_updated', {
+          project_id: task.project_id,
+        });
+      }
       return task;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
