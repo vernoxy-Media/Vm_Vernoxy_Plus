@@ -82,6 +82,15 @@ export class TaskBoardCardDto {
   @ApiPropertyOptional({ type: String, example: 'Development', nullable: true })
   task_type_label!: string | null;
 
+  @ApiPropertyOptional({ type: Number, example: 10, nullable: true })
+  issue_type_id!: number | null;
+
+  @ApiPropertyOptional({ enum: ['story', 'task', 'bug', 'subtask'], example: 'task' })
+  issue_type_code!: string;
+
+  @ApiPropertyOptional({ type: String, example: 'Task' })
+  issue_type_label!: string;
+
   @ApiPropertyOptional({ type: String, example: '2026-10-25', nullable: true })
   due_date!: string | null;
 
@@ -316,6 +325,15 @@ export class TaskDetailDto {
   @ApiPropertyOptional({ type: String, nullable: true })
   task_type_label!: string | null;
 
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  issue_type_id!: number | null;
+
+  @ApiPropertyOptional({ enum: ['story', 'task', 'bug', 'subtask'] })
+  issue_type_code!: string;
+
+  @ApiPropertyOptional({ type: String })
+  issue_type_label!: string;
+
   @ApiPropertyOptional({ type: String, nullable: true })
   due_date!: string | null;
 
@@ -523,6 +541,12 @@ export class CreateTaskDto {
   @IsInt()
   task_type_id?: number;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 10 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  issue_type_id?: number | null;
+
   @ApiPropertyOptional({ type: String, example: '2026-10-31' })
   @IsOptional()
   @IsString()
@@ -639,6 +663,12 @@ export class UpdateTaskDto {
   @IsInt()
   task_type_id?: number;
 
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  issue_type_id?: number | null;
+
   @ApiPropertyOptional({ type: String })
   @IsOptional()
   @IsString()
@@ -727,6 +757,17 @@ export class TaskBoardQueryDto {
   @Type(() => Number)
   @IsInt()
   task_type_id?: number;
+
+  @ApiPropertyOptional({ type: Number })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  issue_type_id?: number;
+
+  @ApiPropertyOptional({ enum: ['story', 'task', 'bug', 'subtask'] })
+  @IsOptional()
+  @IsEnum(['story', 'task', 'bug', 'subtask'])
+  issue_type?: 'story' | 'task' | 'bug' | 'subtask';
 
   @ApiPropertyOptional({ type: Number, description: 'Filter by assignee employee ID' })
   @IsOptional()

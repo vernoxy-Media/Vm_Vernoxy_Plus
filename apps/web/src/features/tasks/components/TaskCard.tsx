@@ -20,11 +20,11 @@ import {
   FlaskConical,
   X,
 } from 'lucide-react';
-import { TaskBoardCardDto } from '@vernoxy-pulse/api-client';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
-import type { TaskPriority, TaskStage } from '../types';
+import type { TaskBoardCardDto, TaskPriority, TaskStage } from '../types';
 import type { TaskLabel } from '../api/task-labels.api';
+import { IssueTypeIcon } from './IssueTypeIcon';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
@@ -210,9 +210,11 @@ export const TaskCard: React.FC<TaskCardProps> = ({
       {/* Issue type, key, priority and assignee */}
       <div className="mt-2.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] bg-[#4BADE8] text-white">
-            {task.parent_task_id ? <GitBranch className="h-2.5 w-2.5" strokeWidth={3} /> : <Check className="h-3 w-3" strokeWidth={3.5} />}
-          </span>
+          <IssueTypeIcon
+            code={task.issue_type_code}
+            label={task.issue_type_label}
+            parentTaskId={task.parent_task_id}
+          />
           <span className={`truncate text-[12px] font-medium text-[#5E6C84] ${isCompleted ? 'line-through' : ''}`}>{task.task_code}</span>
           {isCompleted && <Lock className="h-3 w-3 shrink-0 text-[#36B37E]" aria-label="Done, locked" />}
         </div>

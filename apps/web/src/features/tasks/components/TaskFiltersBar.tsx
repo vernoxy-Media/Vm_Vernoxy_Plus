@@ -4,6 +4,8 @@ import { Search, X } from 'lucide-react';
 import type { TaskBoardQueryDto } from '../types';
 import { fetchVisibleLabelOptions } from '../api/task-labels.api';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
+import { ISSUE_TYPE_FILTER_OPTIONS } from '../utils/issue-type';
 
 export interface TaskFiltersBarProps {
   filters: TaskBoardQueryDto;
@@ -59,7 +61,7 @@ export const TaskFiltersBar: React.FC<TaskFiltersBarProps> = ({
   const sources = sourceRows.length ? sourceRows : DEFAULT_SOURCES;
 
   const hasActiveFilters = Boolean(
-    filters.search || filters.priority || filters.task_type_id || filters.assignee_id || filters.stage || filters.source || filters.label,
+    filters.search || filters.priority || filters.task_type_id || filters.issue_type || filters.assignee_id || filters.stage || filters.source || filters.label,
   );
 
   return (
@@ -118,6 +120,26 @@ export const TaskFiltersBar: React.FC<TaskFiltersBarProps> = ({
           ))}
         </select>
       )}
+
+      <SearchSelect
+        aria-label="Filter by issue type"
+        value={filters.issue_type || ''}
+        onChange={(v) =>
+          onChange({
+            ...filters,
+            issue_type: (v || undefined) as TaskBoardQueryDto['issue_type'],
+          })
+        }
+        options={[
+          { value: '', label: 'All Issue Types' },
+          ...ISSUE_TYPE_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+        ]}
+        placeholder="All Issue Types"
+        searchPlaceholder="Search issue type…"
+        clearable={Boolean(filters.issue_type)}
+        className="w-40"
+        buttonClassName={SELECT}
+      />
 
       {showSource && (
         <select

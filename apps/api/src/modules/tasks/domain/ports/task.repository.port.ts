@@ -15,6 +15,9 @@ export interface TaskBoardCard {
   priority: TaskPriority;
   task_type_id: number | null;
   task_type_label: string | null;
+  issue_type_id: number | null;
+  issue_type_code: string;
+  issue_type_label: string;
   due_date: string | null;
   allocated_minutes: number | null;
   stage: TaskStage;
@@ -93,6 +96,8 @@ export interface TaskBoardFilters {
   search?: string;
   priority?: TaskPriority;
   task_type_id?: number;
+  issue_type_id?: number;
+  issue_type?: string;
   assignee_id?: number;
   stage?: TaskStage;
   source?: TaskSource;
@@ -129,6 +134,7 @@ export interface CreateTaskRepoInput {
   description?: string | null;
   priority?: TaskPriority;
   task_type_id?: number | null;
+  issue_type_id?: number | null;
   due_date?: string | null;
   start_date?: string | null;
   allocated_minutes?: number | null;
@@ -153,6 +159,8 @@ export interface UpdateTaskRepoInput {
   description?: string | null;
   priority?: TaskPriority;
   task_type_id?: number | null;
+  issue_type_id?: number | null;
+  issue_type_history_note?: string | null;
   due_date?: string | null;
   start_date?: string | null;
   allocated_minutes?: number | null;
@@ -196,6 +204,8 @@ export interface TaskRepositoryPort {
   getTaskProjectManagerId(taskId: number): Promise<number | null>;
   /** master_lookup code of a task type (e.g. 'other'), or null if it is not an active task type. */
   getTaskTypeCode(taskTypeId: number): Promise<string | null>;
+  /** Active issue_type lookup row, or null if invalid/inactive. */
+  getIssueTypeOption(issueTypeId: number): Promise<{ lookup_id: number; code: string; label: string } | null>;
   /** Pauses the employee's running task timer (break, clock-out). Returns the paused task ids. */
   pauseRunningTasks(empId: number, reason: string): Promise<number[]>;
   trackWorkSession(taskId: number, input: TrackWorkSessionRepoInput): Promise<TaskEntity>;

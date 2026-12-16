@@ -680,7 +680,8 @@ model master_lookup {
   software_license_assignments                          software_license_assignments[]
   software_licenses                                     software_licenses[]
   task_links                                            task_links[]
-  tasks                                                 tasks[]
+  tasks_tasks_task_type_idTomaster_lookup               tasks[]                        @relation("tasks_task_type_idTomaster_lookup")
+  tasks_tasks_issue_type_idTomaster_lookup              tasks[]                        @relation("tasks_issue_type_idTomaster_lookup")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1116,6 +1117,7 @@ model tasks {
   sprint_id                                   Int?
   qa_assignee_id                              Int?
   story_points                                Decimal?          @db.Decimal(5, 1)
+  issue_type_id                               Int?
   calendar_events                             calendar_events[]
   project_bugs                                project_bugs[]
   task_assignees                              task_assignees[]
@@ -1132,7 +1134,8 @@ model tasks {
   other_tasks                                 tasks[]           @relation("tasksTotasks")
   projects                                    projects?         @relation(fields: [project_id], references: [project_id], onUpdate: NoAction, map: "fk_tasks_project_id")
   project_sprints                             project_sprints?  @relation(fields: [sprint_id], references: [sprint_id], onUpdate: NoAction, map: "fk_tasks_sprint_id")
-  master_lookup                               master_lookup?    @relation(fields: [task_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_task_type_id")
+  master_lookup                               master_lookup?    @relation("tasks_task_type_idTomaster_lookup", fields: [task_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_task_type_id")
+  issue_type_lookup                           master_lookup?    @relation("tasks_issue_type_idTomaster_lookup", fields: [issue_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_issue_type_id")
   employees_tasks_updated_byToemployees       employees?        @relation("tasks_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_updated_by")
 }
 

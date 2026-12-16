@@ -3,6 +3,7 @@ import { ValidationDomainError } from '../../domain/errors/master-data.errors';
 
 export const ALLOWED_LOOKUP_TYPES = [
   'task_type',
+  'issue_type',
   'task_priority',
   'task_stage',
   'task_source',

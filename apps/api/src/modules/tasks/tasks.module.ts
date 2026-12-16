@@ -37,6 +37,7 @@ import {
   ListVisibleLabelNamesUseCase,
 } from './application/use-cases/manage-task-labels.use-case';
 import { UpdateTaskStoryPointsUseCase } from './application/use-cases/update-task-story-points.use-case';
+import { UpdateTaskIssueTypeUseCase } from './application/use-cases/update-task-issue-type.use-case';
 import {
   AddTaskWatcherUseCase,
   ListTaskWatchersUseCase,
@@ -447,6 +448,12 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       provide: UpdateTaskStoryPointsUseCase,
       useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskRepositoryPort) =>
         new UpdateTaskStoryPointsUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository],
+    },
+    {
+      provide: UpdateTaskIssueTypeUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskRepositoryPort) =>
+        new UpdateTaskIssueTypeUseCase(getDetail, repo),
       inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository],
     },
   ],

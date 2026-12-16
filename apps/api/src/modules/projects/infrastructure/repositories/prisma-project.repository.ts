@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { computeBugTimes, totalBugSeconds, type BugStatusMove } from '../../domain/services/bug-time';
-import { computeStoryPointsSummary, loggedSeconds, timeByEmployee } from '../../../tasks/public-api';
+import { computeStoryPointsSummary, loggedSeconds, resolveDerivedIssueType, timeByEmployee } from '../../../tasks/public-api';
 import {
   AssignableEmployee,
   CreateProjectInput,
@@ -895,6 +895,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       where,
       include: {
         project_sprints: true,
+        issue_type_lookup: true,
         task_label_assignments: {
           where: { deleted_at: null, project_labels: { deleted_at: null } },
           include: { project_labels: true },
@@ -970,6 +971,12 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       due_date: t.due_date ? t.due_date.toISOString().slice(0, 10) : null,
       allocated_minutes: t.allocated_minutes,
       story_points: (t as any).story_points != null ? Number((t as any).story_points) : null,
+      ...resolveDerivedIssueType({
+        parentTaskId: t.parent_task_id,
+        issueTypeId: (t as any).issue_type_id ?? null,
+        lookupCode: (t as any).issue_type_lookup?.code ?? null,
+        lookupLabel: (t as any).issue_type_lookup?.label ?? null,
+      }),
       qa_assignee_id: t.qa_assignee_id ?? null,
       review_note: t.review_note ?? null,
       qa_assignee_name: t.qa_assignee_id != null ? qaNames.get(t.qa_assignee_id) ?? null : null,

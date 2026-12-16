@@ -7,7 +7,6 @@ import {
   ChevronsUp,
   Clock,
   Equal,
-  GitBranch,
   History,
   Loader2,
   Pause,
@@ -16,10 +15,11 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import type { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
-import type { TaskStage } from '@/features/tasks/types';
+import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
+import { IssueTypePicker } from '@/features/tasks/components/IssueTypePicker';
+import type { TaskDetailDto, TaskStage } from '@/features/tasks/types';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { useContainerWidth } from '@/shared/ui/useContainerWidth';
 import { DUE_TONE_CLASS, dueLabel, dueStatus, isPastDate } from '@/shared/utils/schedule.utils';
@@ -82,12 +82,6 @@ const PRIORITY: Record<string, { label: string; icon: React.ElementType; color: 
 const BTN = 'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[3px] px-3 text-[14px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50';
 const BTN_SUCCESS = `${BTN} bg-[#00875A] text-white hover:bg-[#006644]`;
 const BTN_SUBTLE = `${BTN} bg-[rgba(9,30,66,0.04)] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]`;
-
-const IssueType: React.FC<{ sub?: boolean }> = ({ sub }) => (
-  <span title={sub ? 'Sub-task' : 'Task'} className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] bg-[#4BADE8] text-white">
-    {sub ? <GitBranch className="h-2.5 w-2.5" strokeWidth={3} /> : <Check className="h-3 w-3" strokeWidth={3.5} />}
-  </span>
-);
 
 const Lozenge: React.FC<{ stage?: string }> = ({ stage }) => {
   const s = STAGES[stage ?? 'assigned'] ?? STAGES.assigned;
@@ -600,14 +594,14 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         {task.parent_task_code && (
           <>
             {onOpenIssue && task.parent_task_id ? (
-              <button type="button" onClick={() => onOpenIssue(task.parent_task_id!)} title={task.parent_task_title ?? undefined} className="inline-flex cursor-pointer items-center gap-1 text-[color:var(--ac-main,#0052CC)] hover:underline"><IssueType />{task.parent_task_code}</button>
+              <button type="button" onClick={() => onOpenIssue(task.parent_task_id!)} title={task.parent_task_title ?? undefined} className="inline-flex cursor-pointer items-center gap-1 text-[color:var(--ac-main,#0052CC)] hover:underline"><IssueTypeIcon code="task" />{task.parent_task_code}</button>
             ) : (
-              <span className="inline-flex items-center gap-1"><IssueType />{task.parent_task_code}</span>
+              <span className="inline-flex items-center gap-1"><IssueTypeIcon code="task" />{task.parent_task_code}</span>
             )}
             <span aria-hidden>/</span>
           </>
         )}
-        <span className="inline-flex items-center gap-1 font-medium text-[#172B4D]"><IssueType sub={Boolean(task.parent_task_id)} />{keyPrefix}</span>
+        <span className="inline-flex items-center gap-1 font-medium text-[#172B4D]"><IssueTypeIcon code={task.issue_type_code} label={task.issue_type_label} parentTaskId={task.parent_task_id} />{keyPrefix}</span>
         <BlockedBadge isBlocked={qa.is_blocked} blockedByCodes={qa.blocked_by_codes} compact={false} />
         <div className="ml-auto flex items-center gap-1">
           <TaskWatchersPopover taskId={task.task_id} onChanged={onLabelsUpdated} />
@@ -751,7 +745,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                     const PIcon = p.icon;
                     return (
                       <li key={s.task_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#DFE1E6] bg-white px-3 py-2 last:border-b-0 hover:bg-[#F4F5F7]">
-                        <IssueType sub />
+                        <IssueTypeIcon code={s.issue_type_code} label={s.issue_type_label} parentTaskId={s.parent_task_id ?? task.task_id} />
                         <span className={`w-[110px] shrink-0 truncate text-[13px] text-[#5E6C84] ${s.stage === 'completed' ? 'line-through' : ''}`}>{s.task_code}</span>
                         {onOpenIssue ? (
                           <button type="button" onClick={() => onOpenIssue(s.task_id)} className="min-w-0 flex-1 basis-40 cursor-pointer truncate text-left text-[14px] text-[#172B4D] hover:text-[color:var(--ac-main,#0052CC)] hover:underline">{s.title}</button>
@@ -1097,7 +1091,30 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                 ) : <span className="text-[#7A869A]">—</span>}
               </Row>
               <Row label="Priority"><PriorityBadge priority={task.priority as string} /></Row>
-              <Row label="Type"><span>{task.other_task_type || task.task_type_label || 'Task'}</span></Row>
+              <Row label="Issue type">
+                <IssueTypePicker
+                  taskId={task.task_id}
+                  parentTaskId={task.parent_task_id}
+                  issueTypeId={task.issue_type_id}
+                  issueTypeCode={task.issue_type_code}
+                  issueTypeLabel={task.issue_type_label}
+                  canEdit={canEditStoryPointsRole({
+                    isAdmin,
+                    isProjectManager: Boolean(canApprove || canManage),
+                    currentEmpId,
+                    assigneeIds: task.assignees?.map((a) => a.employee_id),
+                    leadEmployeeId: task.lead_employee_id,
+                    qaAssigneeId: qa.qa_assignee_id,
+                    stage,
+                  })}
+                  disabled={stage === 'completed'}
+                  onUpdated={() => {
+                    onStoryPointsUpdated?.();
+                    onLabelsUpdated?.();
+                  }}
+                />
+              </Row>
+              <Row label="Work type"><span>{task.other_task_type || task.task_type_label || 'General'}</span></Row>
               {canShowTaskLabels(task.project_id) && (
                 <Row label="Labels">
                   <TaskLabelPicker

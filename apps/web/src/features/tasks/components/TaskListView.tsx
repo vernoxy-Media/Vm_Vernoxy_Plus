@@ -18,9 +18,8 @@ import {
   X,
   AlertTriangle,
 } from 'lucide-react';
-import { TaskBoardCardDto, TaskBoardResultDto, TaskDetailDto, customFetch } from '@vernoxy-pulse/api-client';
-import type { TaskPriority, TaskStage } from '../types';
 import { AvatarStack } from './AvatarStack';
+import type { TaskBoardCardDto, TaskBoardResultDto, TaskDetailDto, TaskPriority, TaskStage } from '../types';
 import { Avatar } from '@/shared/ui/Avatar';
 import { formatMinutesToHuman } from './DurationField';
 import { StageDecisionDialog } from './StageDecisionDialog';
@@ -30,6 +29,8 @@ import { STAGE_LOZENGE, STAGE_NAME } from '../utils/stage-labels';
 import { formatBlockerWarning } from '../utils/task-links';
 import { useTaskLabels } from '../hooks/use-task-labels';
 import type { TaskLabel } from '../api/task-labels.api';
+import { customFetch } from '@vernoxy-pulse/api-client';
+import { IssueTypeIcon } from './IssueTypeIcon';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
@@ -205,13 +206,20 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
 
                       {/* Task ID */}
                       <td className="py-2 px-3 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => onCardClick(task.task_id)}
-                          className={`cursor-pointer text-[13px] font-medium hover:underline ${isCompleted ? 'text-[#7A869A] line-through' : 'text-[color:var(--ac-main,#0052CC)]'}`}
-                        >
-                          {task.task_code}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <IssueTypeIcon
+                            code={task.issue_type_code}
+                            label={task.issue_type_label}
+                            parentTaskId={task.parent_task_id}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => onCardClick(task.task_id)}
+                            className={`cursor-pointer text-[13px] font-medium hover:underline ${isCompleted ? 'text-[#7A869A] line-through' : 'text-[color:var(--ac-main,#0052CC)]'}`}
+                          >
+                            {task.task_code}
+                          </button>
+                        </div>
                       </td>
 
                       {/* Task Name */}

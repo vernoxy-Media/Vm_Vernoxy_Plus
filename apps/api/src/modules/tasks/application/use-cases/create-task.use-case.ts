@@ -12,6 +12,7 @@ export interface CreateTaskCommand {
   description?: string | null;
   priority?: TaskPriority;
   task_type_id?: number | null;
+  issue_type_id?: number | null;
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
@@ -67,6 +68,13 @@ export class CreateTaskUseCase {
     if (rangeError) fail(rangeError);
 
     const typeInfo = await this.checkTaskType(command.task_type_id, command.other_task_type, 'Task Type');
+
+    let issueTypeId: number | null = null;
+    if (command.issue_type_id !== undefined && command.issue_type_id !== null) {
+      const opt = await this.taskRepo.getIssueTypeOption(Number(command.issue_type_id));
+      if (!opt) fail('Please select a valid Issue Type.');
+      issueTypeId = opt!.lookup_id;
+    }
 
     const isQuick = command.source === 'quick';
     const hasSubTasks = Boolean(command.has_sub_tasks);
@@ -149,6 +157,7 @@ export class CreateTaskUseCase {
       description: command.description?.trim() || null,
       priority,
       task_type_id: command.task_type_id!,
+      issue_type_id: issueTypeId,
       start_date: startDate ?? null,
       due_date: dueDate ?? null,
       allocated_minutes: allocated,

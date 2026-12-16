@@ -135,6 +135,9 @@ export interface ProjectTaskEntity {
   due_date?: string | null;
   allocated_minutes?: number | null;
   story_points?: number | null;
+  issue_type_id?: number | null;
+  issue_type_code?: string | null;
+  issue_type_label?: string | null;
   /** Tester a finished task goes to before approval; null when the task has no QA step. */
   qa_assignee_id?: number | null;
   qa_assignee_name?: string | null;

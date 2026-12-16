@@ -18,6 +18,7 @@ import {
   isSymmetricLinkType,
   resolveLinkDirectionLabel,
 } from '../../domain/services/task-link-rules';
+import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules';
 
 function isUniqueViolation(err: unknown): boolean {
   return (
@@ -269,6 +270,10 @@ export class PrismaTaskLinkRepository implements TaskLinkRepositoryPort {
         other.title AS linked_title,
         other.stage::text AS linked_stage,
         other.priority::text AS linked_priority,
+        other.parent_task_id AS linked_parent_task_id,
+        other.issue_type_id AS linked_issue_type_id,
+        ml_it.code AS linked_issue_type_code,
+        ml_it.label AS linked_issue_type_label,
         COALESCE(other.project_id, other_p.project_id) AS linked_project_id,
         proj.project_no AS linked_project_no,
         proj.project_name AS linked_project_name,
@@ -296,6 +301,8 @@ export class PrismaTaskLinkRepository implements TaskLinkRepositoryPort {
         AND other.deleted_at IS NULL
       LEFT JOIN tasks other_p
         ON other.parent_task_id = other_p.task_id AND other_p.deleted_at IS NULL
+      LEFT JOIN master_lookup ml_it
+        ON ml_it.lookup_id = other.issue_type_id AND ml_it.deleted_at IS NULL
       LEFT JOIN projects proj
         ON proj.project_id = COALESCE(other.project_id, other_p.project_id) AND proj.deleted_at IS NULL
       WHERE tl.deleted_at IS NULL
@@ -348,6 +355,12 @@ export class PrismaTaskLinkRepository implements TaskLinkRepositoryPort {
           title: r.linked_title,
           stage: r.linked_stage,
           priority: r.linked_priority,
+          ...resolveDerivedIssueType({
+            parentTaskId: r.linked_parent_task_id ?? null,
+            issueTypeId: r.linked_issue_type_id ?? null,
+            lookupCode: r.linked_issue_type_code ?? null,
+            lookupLabel: r.linked_issue_type_label ?? null,
+          }),
           project_id: r.linked_project_id ?? null,
           project_no: r.linked_project_no ?? null,
           project_name: r.linked_project_name ?? null,
@@ -528,11 +541,16 @@ export class PrismaTaskLinkRepository implements TaskLinkRepositoryPort {
         t.title,
         t.stage::text AS stage,
         t.priority::text AS priority,
+        t.parent_task_id,
+        t.issue_type_id,
+        ml_it.code AS issue_type_code,
+        ml_it.label AS issue_type_label,
         COALESCE(t.project_id, tp.project_id) AS project_id,
         proj.project_no,
         proj.project_name
       FROM tasks t
       LEFT JOIN tasks tp ON t.parent_task_id = tp.task_id AND tp.deleted_at IS NULL
+      LEFT JOIN master_lookup ml_it ON ml_it.lookup_id = t.issue_type_id AND ml_it.deleted_at IS NULL
       LEFT JOIN projects proj ON proj.project_id = COALESCE(t.project_id, tp.project_id) AND proj.deleted_at IS NULL
       WHERE ${whereClause}
       ORDER BY t.created_at DESC, t.task_id DESC
@@ -547,6 +565,12 @@ export class PrismaTaskLinkRepository implements TaskLinkRepositoryPort {
       title: r.title,
       stage: r.stage,
       priority: r.priority,
+      ...resolveDerivedIssueType({
+        parentTaskId: r.parent_task_id ?? null,
+        issueTypeId: r.issue_type_id ?? null,
+        lookupCode: r.issue_type_code ?? null,
+        lookupLabel: r.issue_type_label ?? null,
+      }),
       project_id: r.project_id ?? null,
       project_no: r.project_no ?? null,
       project_name: r.project_name ?? null,

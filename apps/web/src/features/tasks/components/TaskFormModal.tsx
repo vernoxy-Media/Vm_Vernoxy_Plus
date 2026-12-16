@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus, Trash2, GitBranch, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, J_LABEL, JBanner, JiraModal } from '@/shared/ui/JiraModal';
-import { CreateTaskDto, TaskDetailDto } from '@vernoxy-pulse/api-client';
-import type { TaskPriority } from '../types';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
+import type { CreateTaskDto, TaskDetailDto, TaskPriority } from '../types';
 import { DurationField, formatMinutesToHuman } from './DurationField';
 import { MultiEmployeeSelect, AssignableEmployee } from '@/shared/ui/MultiEmployeeSelect';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
+import { findDefaultTaskIssueTypeId } from '../utils/issue-type';
 import {
   STORY_POINTS_MAX,
   STORY_POINTS_MIN,
@@ -83,6 +84,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
 }) => {
   const { data: priorityLookups = [] } = useLookupsQuery('task_priority');
   const { data: typeLookups = [] } = useLookupsQuery('task_type');
+  const { data: issueTypeLookups = [] } = useLookupsQuery('issue_type');
   const typeOptions = useMemo(
     () =>
       typeLookups.length
@@ -109,6 +111,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [qaId, setQaId] = useState<number | undefined>(undefined);
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [taskTypeId, setTaskTypeId] = useState<number | undefined>(undefined);
+  const [issueTypeId, setIssueTypeId] = useState<number | undefined>(undefined);
   const [otherTaskType, setOtherTaskType] = useState('');
   const [subTasks, setSubTasks] = useState<SubTaskDraft[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -133,6 +136,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setQaId(d?.qa_assignee_id || undefined);
     setPriority((d?.priority as TaskPriority) || 'medium');
     setTaskTypeId(d?.task_type_id || undefined);
+    setIssueTypeId(d?.issue_type_id ?? undefined);
     setOtherTaskType(d?.other_task_type || '');
     setSubTasks([]);
     setErrors({});
@@ -146,6 +150,12 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setCreateAnother(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialData, defaultSprintId]);
+
+  useEffect(() => {
+    if (!isOpen || isEdit || issueTypeId !== undefined || !issueTypeLookups.length) return;
+    const defId = findDefaultTaskIssueTypeId(issueTypeLookups);
+    if (defId) setIssueTypeId(defId);
+  }, [isOpen, isEdit, issueTypeId, issueTypeLookups]);
 
   // The chosen project's team, plus whoever is already on the task being edited
   const employees = useMemo(() => {
@@ -247,6 +257,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         due_date: dueDate || (isEdit ? null : undefined),
         priority,
         task_type_id: taskTypeId,
+        ...(initialData?.parent_task_id == null && issueTypeId !== undefined ? { issue_type_id: issueTypeId } : {}),
         other_task_type: isOther(taskTypeId) ? otherTaskType.trim() : undefined,
       };
       if (!isQuick) payload.assignee_ids = assigneeIds;
@@ -507,6 +518,21 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               <Err text={errors.lead} />
             </div>
           )}
+        </div>
+      )}
+
+      {initialData?.parent_task_id == null && issueTypeLookups.length > 0 && (
+        <div>
+          <label className={LABEL}>Issue Type</label>
+          <SearchSelect
+            aria-label="Issue Type"
+            value={issueTypeId ? String(issueTypeId) : ''}
+            onChange={(v) => setIssueTypeId(v ? Number(v) : undefined)}
+            options={issueTypeLookups.map((opt) => ({ value: String(opt.id), label: opt.label }))}
+            placeholder="Task"
+            searchPlaceholder="Search issue type…"
+            buttonClassName={INPUT}
+          />
         </div>
       )}
 

@@ -35,6 +35,9 @@ import {
   X,
 } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
+import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
+import { ISSUE_TYPE_FILTER_OPTIONS } from '@/features/tasks/utils/issue-type';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
@@ -92,13 +95,6 @@ const SPRINT_STATUS: Record<string, string> = { planned: 'Planned', active: 'Act
 
 /* ───────────────────────── Small building blocks ───────────────────────── */
 
-
-/** Jira's issue-type badge: a small coloured square (task = blue tick, sub-task = branch). */
-const IssueType: React.FC<{ sub?: boolean }> = ({ sub }) => (
-  <span title={sub ? 'Sub-task' : 'Task'} className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] bg-[#4BADE8] text-white">
-    {sub ? <GitBranch className="h-2.5 w-2.5" strokeWidth={3} /> : <Check className="h-3 w-3" strokeWidth={3.5} />}
-  </span>
-);
 
 const PriorityIcon: React.FC<{ priority?: string }> = ({ priority }) => {
   const p = PRIORITY[priority || 'medium'] ?? PRIORITY.medium;
@@ -271,7 +267,11 @@ const BoardCard: React.FC<{
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <IssueType />
+          <IssueTypeIcon
+            code={task.issue_type_code}
+            label={task.issue_type_label}
+            parentTaskId={task.parent_task_id}
+          />
           <span className={`truncate text-[12px] font-medium ${done ? 'text-[#5E6C84] line-through' : 'text-[#5E6C84]'}`}>{task.task_code}</span>
           {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#36B37E]" />}
         </div>
@@ -508,6 +508,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const setView = onViewChange ?? setOwnView;
   const [search, setSearch] = useState('');
   const [labelFilter, setLabelFilter] = useState<string>('all');
+  const [issueTypeFilter, setIssueTypeFilter] = useState<string>('all');
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -532,18 +533,22 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return [...map.values()];
   }, [tasks]);
 
-  /** Tasks after the sprint / assignee / label / search filters. */
+  /** Tasks after the sprint / assignee / label / issue type / search filters. */
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     const byCore = tasks.filter((t) => {
       if (sprintFilter !== 'all' && String(t.sprint_id) !== sprintFilter) return false;
       if (assigneeFilter !== 'all' && !t.assignees?.some((a) => String(a.emp_id) === assigneeFilter)) return false;
+      if (issueTypeFilter !== 'all') {
+        const effectiveCode = t.parent_task_id != null ? 'subtask' : (t.issue_type_code || 'task');
+        if (effectiveCode !== issueTypeFilter) return false;
+      }
       if (q && !`${t.task_code ?? ''} ${t.title}`.toLowerCase().includes(q)) return false;
       return true;
     });
     const byLabel = filterTasksByLabelId(byCore, labelFilter);
     return filterBlockedTasks(byLabel, blockedOnly);
-  }, [tasks, sprintFilter, assigneeFilter, labelFilter, blockedOnly, search]);
+  }, [tasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, blockedOnly, search]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -558,8 +563,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return { topLevel: top, subsOf: subs };
   }, [visible]);
 
-  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
-  const hasContentFilters = assigneeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
 
   const sprintPointsSummary = useMemo(() => {
     if (!sprint) return null;
@@ -703,7 +708,11 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             ) : (
               <span className="w-5 shrink-0" />
             ))}
-          <IssueType sub={depth > 0} />
+          <IssueTypeIcon
+            code={task.issue_type_code}
+            label={task.issue_type_label}
+            parentTaskId={depth > 0 ? (task.parent_task_id ?? -1) : task.parent_task_id}
+          />
           <span className={`hidden w-[120px] shrink-0 truncate text-[14px] ${done ? 'text-[#5E6C84] line-through' : 'text-[#5E6C84]'} sm:block`}>{task.task_code}</span>
           <button type="button" onClick={() => onOpenTask(task.task_id)} className="min-w-0 flex-1 cursor-pointer text-left">
             <span className={`block truncate text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${JIRA.text}`}>{task.title}</span>
@@ -948,6 +957,20 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               ))}
             </select>
           )}
+          <SearchSelect
+            aria-label="Filter by issue type"
+            value={issueTypeFilter === 'all' ? '' : issueTypeFilter}
+            onChange={(v) => setIssueTypeFilter(v || 'all')}
+            options={[
+              { value: '', label: 'All types' },
+              ...ISSUE_TYPE_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+            ]}
+            placeholder="All types"
+            searchPlaceholder="Filter type…"
+            clearable={issueTypeFilter !== 'all'}
+            className="w-36"
+            buttonClassName="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[14px] text-[#42526E] hover:border-slate-300"
+          />
           <button
             type="button"
             aria-pressed={blockedOnly}
@@ -970,7 +993,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             </button>
           )}
           {hasFilters && (
-            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
               Clear filters
             </button>
           )}
@@ -1076,7 +1099,11 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         <DragOverlay dropAnimation={null}>
           {dragged ? (
             <div className="flex items-center gap-2 rounded-[3px] border border-[color:var(--ac-400,#4C9AFF)] bg-white px-3 py-2 text-[14px] text-[#172B4D] shadow-[0_8px_16px_-4px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]">
-              <IssueType />
+              <IssueTypeIcon
+                code={dragged.issue_type_code}
+                label={dragged.issue_type_label}
+                parentTaskId={dragged.parent_task_id}
+              />
               <span className="text-[#5E6C84]">{dragged.task_code}</span>
               <span className="max-w-[260px] truncate">{dragged.title}</span>
             </div>

@@ -57,6 +57,8 @@ import { AddTaskWatcherDto, TaskWatcherListResponseDto } from '../dto/task-watch
 import { CreateTaskLinkDto, SearchTasksQueryDto, TaskLinkTypeDto } from '../dto/task-link.dto';
 import { UpdateTaskStoryPointsDto } from '../dto/task-story-points.dto';
 import { UpdateTaskStoryPointsUseCase } from '../../application/use-cases/update-task-story-points.use-case';
+import { UpdateTaskIssueTypeDto } from '../dto/task-issue-type.dto';
+import { UpdateTaskIssueTypeUseCase } from '../../application/use-cases/update-task-issue-type.use-case';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -89,6 +91,7 @@ export class TaskCollaborationController {
     private readonly createTaskLinkUseCase?: CreateTaskLinkUseCase,
     private readonly removeTaskLinkUseCase?: RemoveTaskLinkUseCase,
     private readonly updateTaskStoryPointsUseCase?: UpdateTaskStoryPointsUseCase,
+    private readonly updateTaskIssueTypeUseCase?: UpdateTaskIssueTypeUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -388,6 +391,33 @@ export class TaskCollaborationController {
         isAdmin,
       });
       // Same events as editing a task from Task Management, so open boards and sprint totals refresh
+      this.eventsService.emitToBoard('task:updated', task);
+      if (task.project_id) this.eventsService.emitToProject(task.project_id, 'task:updated', task);
+      return task;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Patch(':id/issue-type')
+  @ApiOperation({
+    summary: 'Change issue type of a top-level task (Admin, project PM, assignees, lead or QA of the task)',
+  })
+  @ApiResponse({ status: 200, description: 'The updated task' })
+  async updateIssueType(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: UpdateTaskIssueTypeDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const task = await this.updateTaskIssueTypeUseCase!.execute({
+        taskId,
+        issueTypeId: dto.issue_type_id,
+        actorEmpId: empId,
+        isAdmin,
+      });
       this.eventsService.emitToBoard('task:updated', task);
       if (task.project_id) this.eventsService.emitToProject(task.project_id, 'task:updated', task);
       return task;

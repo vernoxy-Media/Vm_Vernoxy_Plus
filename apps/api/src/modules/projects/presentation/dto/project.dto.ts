@@ -524,6 +524,12 @@ export class CreateProjectTaskDto {
   @IsInt({ message: 'Please select the Task Type.' })
   task_type_id!: number;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 10 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  issue_type_id?: number | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

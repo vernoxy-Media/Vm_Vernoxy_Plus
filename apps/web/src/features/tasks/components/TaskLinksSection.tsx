@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { useSocket } from '@/shared/socket/SocketContext';
+import { IssueTypeIcon } from './IssueTypeIcon';
 import {
   createTaskLink,
   fetchTaskLinks,
@@ -342,6 +343,7 @@ export const TaskLinksSection: React.FC<TaskLinksSectionProps> = ({
                           idx === activeIndex ? 'bg-[#DEEBFF]' : 'hover:bg-[#F4F5F7]'
                         }`}
                       >
+                        <IssueTypeIcon code={item.issue_type_code} label={item.issue_type_label} size={14} />
                         <span className="shrink-0 font-mono text-[12px] font-medium text-[#5E6C84]">
                           {item.task_code}
                         </span>
@@ -412,6 +414,7 @@ export const TaskLinksSection: React.FC<TaskLinksSectionProps> = ({
                       ) : (
                         <Link2 className="h-3.5 w-3.5 shrink-0 text-[#5E6C84]" aria-hidden />
                       )}
+                      <IssueTypeIcon code={target.issue_type_code} label={target.issue_type_label} size={14} />
                       {onOpenIssue ? (
                         <button
                           type="button"

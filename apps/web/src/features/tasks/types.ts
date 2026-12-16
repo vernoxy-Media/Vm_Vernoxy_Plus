@@ -2,29 +2,52 @@ import type {
   TaskBoardCardDtoStage,
   TaskBoardCardDtoPriority,
   TaskBoardCardDtoSource,
-  TaskBoardResultDto,
-  TaskBoardCardDto,
+  TaskBoardResultDto as GeneratedTaskBoardResultDto,
+  TaskBoardCardDto as GeneratedTaskBoardCardDto,
   TaskSummaryDto,
-  TaskDetailDto,
+  TaskDetailDto as GeneratedTaskDetailDto,
   TasksControllerGetBoardParams,
-  CreateTaskDto,
+  CreateTaskDto as GeneratedCreateTaskDto,
   CreateSubTaskDto,
 } from '@vernoxy-pulse/api-client';
 
 export type TaskStage = TaskBoardCardDtoStage;
 export type TaskPriority = TaskBoardCardDtoPriority;
 export type TaskSource = TaskBoardCardDtoSource;
+
+export interface TaskIssueTypeFields {
+  issue_type_id?: number | null;
+  issue_type_code?: string;
+  issue_type_label?: string;
+}
+
+export type TaskBoardCardDto = GeneratedTaskBoardCardDto & TaskIssueTypeFields;
+export type TaskBoardResultDto = Omit<GeneratedTaskBoardResultDto, 'columns'> & {
+  columns: {
+    assigned: TaskBoardCardDto[];
+    in_progress: TaskBoardCardDto[];
+    hold: TaskBoardCardDto[];
+    requested: TaskBoardCardDto[];
+    completed: TaskBoardCardDto[];
+  };
+};
+export type TaskDetailDto = Omit<GeneratedTaskDetailDto, 'sub_tasks'> &
+  TaskIssueTypeFields & {
+    sub_tasks?: TaskDetailDto[] | null;
+  };
+export type CreateTaskDto = GeneratedCreateTaskDto & {
+  issue_type_id?: number | null;
+};
+
 export type TaskBoardQueryDto = TasksControllerGetBoardParams & {
   label?: string;
   watching?: boolean;
+  issue_type_id?: number;
+  issue_type?: 'story' | 'task' | 'bug' | 'subtask';
 };
 
 export type {
-  TaskBoardResultDto,
-  TaskBoardCardDto,
   TaskSummaryDto,
-  TaskDetailDto,
-  CreateTaskDto,
   CreateSubTaskDto,
 };
 

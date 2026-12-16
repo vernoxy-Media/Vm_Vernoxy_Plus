@@ -8,6 +8,7 @@ import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.por
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange } from '../../domain/services/task-rules';
+import { canSetExplicitIssueType, formatIssueTypeHistory } from '../../domain/services/issue-type-rules';
 import { formatStoryPointsHistory, parseStoryPoints } from '../../domain/services/story-points';
 import { resolveWatcherNotificationRecipients } from '../../domain/services/task-watcher-rules';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
@@ -19,6 +20,7 @@ export interface UpdateTaskCommand {
   description?: string | null;
   priority?: TaskPriority;
   task_type_id?: number | null;
+  issue_type_id?: number | null;
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
@@ -137,11 +139,34 @@ export class UpdateTaskUseCase {
         ? formatStoryPointsHistory(existing.story_points, nextStoryPoints)
         : null;
 
+    let nextIssueTypeId: number | null | undefined;
+    let issueTypeHistoryNote: string | null = null;
+    if (command.issue_type_id !== undefined) {
+      if (command.issue_type_id !== null && !canSetExplicitIssueType(existing.parent_task_id)) {
+        throw new AssigneeValidationError('Sub-tasks have a derived issue type and cannot be changed.');
+      }
+      if (command.issue_type_id === null) {
+        nextIssueTypeId = null;
+        if ((existing.issue_type_id ?? null) !== null) {
+          issueTypeHistoryNote = formatIssueTypeHistory(existing.issue_type_label, 'Task');
+        }
+      } else {
+        const opt = await this.taskRepo.getIssueTypeOption(Number(command.issue_type_id));
+        if (!opt) throw new AssigneeValidationError('Please select a valid Issue Type.');
+        nextIssueTypeId = opt.lookup_id;
+        if ((existing.issue_type_id ?? null) !== opt.lookup_id) {
+          issueTypeHistoryNote = formatIssueTypeHistory(existing.issue_type_label, opt.label);
+        }
+      }
+    }
+
     const updated = await this.taskRepo.updateTask(command.taskId, {
       title: command.title?.trim(),
       description: command.description !== undefined ? command.description?.trim() || null : undefined,
       priority: command.priority,
       task_type_id: command.task_type_id,
+      ...(nextIssueTypeId !== undefined ? { issue_type_id: nextIssueTypeId } : {}),
+      ...(issueTypeHistoryNote ? { issue_type_history_note: issueTypeHistoryNote } : {}),
       start_date: command.start_date === undefined ? undefined : parseDueDate(command.start_date),
       due_date: command.due_date === undefined ? undefined : parseDueDate(command.due_date),
       allocated_minutes: command.allocated_minutes,

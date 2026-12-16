@@ -9,6 +9,7 @@ import {
 } from '../../domain/entities/task.entity';
 import { TaskNotFoundError } from '../../domain/errors/task.errors';
 import { collectAutoWatcherIds } from '../../domain/services/task-watcher-rules';
+import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules';
 import { minutesAfter, phaseOf, stoppedNote, timerRunner } from '../../domain/services/work-time';
 import {
   AddSubTaskRepoInput,
@@ -57,6 +58,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           description: input.description ?? null,
           priority: input.priority ?? 'medium',
           task_type_id: input.task_type_id ?? null,
+          issue_type_id: input.issue_type_id ?? null,
           due_date: input.due_date ? new Date(input.due_date) : null,
           start_date: input.start_date ? new Date(input.start_date) : null,
           allocated_minutes: input.allocated_minutes ?? null,
@@ -339,6 +341,16 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return rows[0]?.code ?? null;
   }
 
+  async getIssueTypeOption(
+    issueTypeId: number,
+  ): Promise<{ lookup_id: number; code: string; label: string } | null> {
+    const rows: any[] = await this.prisma.$queryRaw`
+      SELECT lookup_id, code, label FROM master_lookup
+      WHERE lookup_id = ${issueTypeId} AND lookup_type = 'issue_type' AND is_active = true AND deleted_at IS NULL;
+    `;
+    return rows[0] ?? null;
+  }
+
   /** BFD Project 3.4: Break or Clock-out pauses the running task; it stays In Progress with the timer stopped. */
   async pauseRunningTasks(empId: number, reason: string): Promise<number[]> {
     const now = new Date();
@@ -401,6 +413,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       if (input.description !== undefined) data.description = input.description;
       if (input.priority !== undefined) data.priority = input.priority;
       if (input.task_type_id !== undefined) data.task_type_id = input.task_type_id;
+      if (input.issue_type_id !== undefined) data.issue_type_id = input.issue_type_id;
       if (input.due_date !== undefined) {
         data.due_date = input.due_date ? new Date(input.due_date) : null;
       }
@@ -487,7 +500,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         input.qa_assignee_id !== undefined ||
         input.assignee_ids !== undefined;
 
-      if (hasOtherChanges || !input.story_points_history_note) {
+      if (hasOtherChanges || (!input.story_points_history_note && !input.issue_type_history_note)) {
         await tx.activity_logs.create({
           data: {
             entity_type: 'TASK',
@@ -508,6 +521,19 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             event: 'edited',
             summary: input.story_points_history_note,
             details: { note: input.story_points_history_note },
+            performed_by: input.updated_by,
+          },
+        });
+      }
+
+      if (input.issue_type_history_note) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: input.issue_type_history_note,
+            details: { note: input.issue_type_history_note },
             performed_by: input.updated_by,
           },
         });
@@ -1405,6 +1431,24 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       params.push(filters.task_type_id);
     }
 
+    if (filters?.issue_type_id) {
+      whereClause += ` AND t.parent_task_id IS NULL AND (t.issue_type_id = $${pIdx} OR (t.issue_type_id IS NULL AND EXISTS (SELECT 1 FROM master_lookup ml_f WHERE ml_f.lookup_id = $${pIdx} AND ml_f.lookup_type = 'issue_type' AND ml_f.code = 'task' AND ml_f.deleted_at IS NULL)))`;
+      params.push(filters.issue_type_id);
+      pIdx++;
+    }
+
+    if (filters?.issue_type) {
+      const code = filters.issue_type.trim().toLowerCase();
+      if (code === 'subtask') {
+        whereClause += ` AND t.parent_task_id IS NOT NULL`;
+      } else if (code === 'task') {
+        whereClause += ` AND t.parent_task_id IS NULL AND (ml_it.code = 'task' OR t.issue_type_id IS NULL)`;
+      } else {
+        whereClause += ` AND t.parent_task_id IS NULL AND ml_it.code = $${pIdx++}`;
+        params.push(code);
+      }
+    }
+
     if (filters?.stage) {
       whereClause += ` AND t.stage = $${pIdx++}::task_stage`;
       params.push(filters.stage);
@@ -1445,6 +1489,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         t.priority,
         t.task_type_id,
         ml.label AS task_type_label,
+        t.issue_type_id,
+        ml_it.code AS issue_type_code,
+        ml_it.label AS issue_type_label,
         TO_CHAR(t.due_date, 'YYYY-MM-DD') AS due_date,
         t.allocated_minutes,
         t.stage,
@@ -1545,6 +1592,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       LEFT JOIN tasks t_p ON t.parent_task_id = t_p.task_id AND t_p.deleted_at IS NULL
       LEFT JOIN projects proj ON proj.project_id = COALESCE(t.project_id, t_p.project_id) AND proj.deleted_at IS NULL
       LEFT JOIN master_lookup ml ON t.task_type_id = ml.lookup_id AND ml.deleted_at IS NULL
+      LEFT JOIN master_lookup ml_it ON t.issue_type_id = ml_it.lookup_id AND ml_it.deleted_at IS NULL
       LEFT JOIN employees e_lead ON t.lead_employee_id = e_lead.emp_id AND e_lead.deleted_at IS NULL
       WHERE ${whereClause}
       ORDER BY t.created_at DESC, t.task_id DESC;
@@ -1554,6 +1602,12 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
     return rows.map((r) => {
       const blockedCodes: string[] = Array.isArray(r.blocked_by_codes) ? r.blocked_by_codes : [];
+      const resolvedIssueType = resolveDerivedIssueType({
+        parentTaskId: r.parent_task_id ?? null,
+        issueTypeId: r.issue_type_id ?? null,
+        lookupCode: r.issue_type_code ?? null,
+        lookupLabel: r.issue_type_label ?? null,
+      });
       return {
         task_id: r.task_id,
         task_code: r.task_code,
@@ -1562,6 +1616,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         priority: r.priority,
         task_type_id: r.task_type_id,
         task_type_label: r.task_type_label,
+        ...resolvedIssueType,
         due_date: r.due_date,
         allocated_minutes: r.allocated_minutes,
         stage: r.stage,
@@ -1754,6 +1809,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       where: { task_id: taskId },
       include: {
         master_lookup: true,
+        issue_type_lookup: true,
         employees_tasks_completed_byToemployees: true,
         employees_tasks_created_byToemployees: true,
         employees_tasks_lead_employee_idToemployees: true,
@@ -1782,6 +1838,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         orderBy: { task_id: 'asc' },
         include: {
           master_lookup: true,
+          issue_type_lookup: true,
           employees_tasks_completed_byToemployees: true,
           employees_tasks_created_byToemployees: true,
           employees_tasks_lead_employee_idToemployees: true,
@@ -1816,6 +1873,12 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           priority: cr.priority,
           task_type_id: cr.task_type_id,
           task_type_label: cr.master_lookup?.label ?? null,
+          ...resolveDerivedIssueType({
+            parentTaskId: cr.parent_task_id ?? null,
+            issueTypeId: cr.issue_type_id ?? null,
+            lookupCode: cr.issue_type_lookup?.code ?? null,
+            lookupLabel: cr.issue_type_lookup?.label ?? null,
+          }),
           start_date: cr.start_date ? cr.start_date.toISOString().slice(0, 10) : null,
           due_date: cr.due_date ? cr.due_date.toISOString().slice(0, 10) : null,
           allocated_minutes: cr.allocated_minutes,
@@ -1907,6 +1970,12 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       priority: row.priority,
       task_type_id: row.task_type_id,
       task_type_label: row.master_lookup?.label ?? null,
+      ...resolveDerivedIssueType({
+        parentTaskId: row.parent_task_id ?? null,
+        issueTypeId: row.issue_type_id ?? null,
+        lookupCode: row.issue_type_lookup?.code ?? null,
+        lookupLabel: row.issue_type_lookup?.label ?? null,
+      }),
       start_date: row.start_date ? row.start_date.toISOString().slice(0, 10) : null,
       due_date: row.due_date ? row.due_date.toISOString().slice(0, 10) : null,
       allocated_minutes: row.allocated_minutes,

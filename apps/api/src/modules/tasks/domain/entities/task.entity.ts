@@ -46,6 +46,9 @@ export interface TaskEntity {
   priority: TaskPriority;
   task_type_id: number | null;
   task_type_label: string | null;
+  issue_type_id?: number | null;
+  issue_type_code?: string | null;
+  issue_type_label?: string | null;
   start_date: string | null;
   due_date: string | null;
   allocated_minutes: number | null;
