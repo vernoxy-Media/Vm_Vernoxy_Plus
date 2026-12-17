@@ -29,6 +29,7 @@ import { EpicChip } from './EpicChip';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
+import { canReporterApprove } from '../utils/task-quick-reopen';
 import { formatMinutesToHuman } from './DurationField';
 import { formatDisplayDate } from '@/shared/utils/date.utils';
 import { dueLabel, dueStatus, minutesOverEstimate } from '@/shared/utils/schedule.utils';
@@ -80,7 +81,17 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   const inQa = String(task.stage) === 'in_qa';
   const overBy = minutesOverEstimate(task.allocated_minutes, task.actual_minutes);
   const isAssignee = task.assignees?.some((a) => a.employee_id === user?.emp_id);
-  const isApproverMove = isAdmin && stage === 'requested';
+  const canApproveCard =
+    isAdmin ||
+    canReporterApprove({
+      currentEmpId: user?.emp_id,
+      createdBy: (task as { created_by?: number | null }).created_by,
+      projectId: task.project_id,
+      source: task.source,
+      assigneeIds: task.assignees?.map((a) => a.employee_id),
+      leadEmployeeId: task.lead_employee_id,
+    });
+  const isApproverMove = canApproveCard && stage === 'requested';
   const canDrag = isCompleted ? false : isApproverMove || Boolean(isAssignee);
   const pr = PRIORITY[task.priority as TaskPriority] ?? PRIORITY.medium;
   const PriorityIcon = pr.icon;
@@ -102,7 +113,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   }
 
   const hasActions =
-    (isAdmin && stage === 'requested') ||
+    (canApproveCard && stage === 'requested') ||
     (isAssignee && stage === 'assigned' && onStart) ||
     (isAssignee && stage === 'in_progress' && (onHold || onRequestReview)) ||
     (isAssignee && stage === 'hold' && onResume);
@@ -252,7 +263,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
       {/* Quick moves, for whoever may make them */}
       {hasActions && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#DFE1E6] pt-2" onClick={(e) => e.stopPropagation()}>
-          {isAdmin && stage === 'requested' && (
+          {canApproveCard && stage === 'requested' && (
             <>
               <button type="button" onClick={() => onApprove?.(task.task_id)} title="Approve and mark Done" className={`${ACTION} bg-[#E3FCEF] text-[#006644] hover:bg-[#ABF5D1]`}>
                 <Check className="h-3.5 w-3.5" /> Approve

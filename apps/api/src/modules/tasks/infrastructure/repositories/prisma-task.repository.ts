@@ -1831,6 +1831,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         t.requested_at,
         t.completed_at,
         t.created_at,
+        t.created_by,
+        e_cre.name AS created_by_name,
         t.qa_assignee_id,
         t.story_points,
         (t.qa_assignee_id = ${viewerParam} AND t.lead_employee_id IS DISTINCT FROM ${viewerParam} AND NOT EXISTS (
@@ -1900,6 +1902,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       LEFT JOIN master_lookup ml_it ON t.issue_type_id = ml_it.lookup_id AND ml_it.deleted_at IS NULL
       LEFT JOIN project_epics ep ON ep.epic_id = COALESCE(t.epic_id, t_p.epic_id) AND ep.deleted_at IS NULL
       LEFT JOIN employees e_lead ON t.lead_employee_id = e_lead.emp_id AND e_lead.deleted_at IS NULL
+      LEFT JOIN employees e_cre ON t.created_by = e_cre.emp_id AND e_cre.deleted_at IS NULL
       WHERE ${whereClause}
       ORDER BY t.rank ASC NULLS LAST, t.created_at DESC, t.task_id DESC;
     `;
@@ -1952,6 +1955,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         requested_at: r.requested_at ? new Date(r.requested_at) : null,
         completed_at: r.completed_at ? new Date(r.completed_at) : null,
         created_at: new Date(r.created_at),
+        created_by: r.created_by ?? null,
+        created_by_name: r.created_by_name ?? null,
         qa_assignee_id: r.qa_assignee_id ?? null,
         story_points: r.story_points != null ? Number(r.story_points) : null,
         as_tester: Boolean(r.as_tester),
@@ -2559,6 +2564,235 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         AND e.status = 'Active'
       ON CONFLICT (task_id, employee_id) WHERE deleted_at IS NULL DO NOTHING;
     `;
+  }
+
+  async reopenTask(
+    taskId: number,
+    input: { reason: string; actor_emp_id: number; actor_name: string },
+  ): Promise<{ task: TaskEntity; reopenedParent: TaskEntity | null }> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        include: {
+          task_assignees: {
+            where: { deleted_at: null },
+            select: { employee_id: true },
+          },
+        },
+      });
+      if (!existing) {
+        throw new Error(`Task ${taskId} not found`);
+      }
+
+      const reason = input.reason.trim();
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data: {
+          stage: 'in_progress',
+          completed_at: null,
+          completed_by: null,
+          self_approved: false,
+          review_note: reason,
+          updated_at: new Date(),
+          updated_by: input.actor_emp_id,
+        },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: taskId,
+          event: 'reopened',
+          summary: `Task reopened by ${input.actor_name}: "${reason}"`,
+          details: { from_stage: 'completed', to_stage: 'in_progress', note: reason },
+          performed_by: input.actor_emp_id,
+        },
+      });
+
+      await recordActiveSprintScopeEventTx(tx, {
+        sprintId: existing.sprint_id,
+        taskId,
+        parentTaskId: existing.parent_task_id,
+        eventType: 'reopened',
+        actorEmpId: input.actor_emp_id,
+      });
+
+      await this.syncTaskCalendarEvent(
+        tx,
+        taskId,
+        existing.task_code,
+        existing.title,
+        existing.description,
+        existing.due_date,
+        existing.allocated_minutes,
+        existing.task_assignees.map((a) => a.employee_id),
+        existing.lead_employee_id,
+        input.actor_emp_id,
+        false,
+      );
+
+      let reopenedParentId: number | null = null;
+      if (existing.parent_task_id !== null) {
+        const parent = await tx.tasks.findFirst({
+          where: { task_id: existing.parent_task_id, deleted_at: null },
+          include: {
+            task_assignees: {
+              where: { deleted_at: null },
+              select: { employee_id: true },
+            },
+          },
+        });
+        if (parent && parent.stage === 'completed') {
+          reopenedParentId = parent.task_id;
+          await tx.tasks.update({
+            where: { task_id: parent.task_id },
+            data: {
+              stage: 'in_progress',
+              completed_at: null,
+              completed_by: null,
+              self_approved: false,
+              review_note: reason,
+              updated_at: new Date(),
+              updated_by: input.actor_emp_id,
+            },
+          });
+
+          await tx.activity_logs.create({
+            data: {
+              entity_type: 'TASK',
+              entity_id: parent.task_id,
+              event: 'reopened',
+              summary: `Reopened because sub-task ${existing.task_code} was reopened: "${reason}"`,
+              details: {
+                from_stage: 'completed',
+                to_stage: 'in_progress',
+                note: reason,
+                triggered_by_sub_task_id: taskId,
+              },
+              performed_by: input.actor_emp_id,
+            },
+          });
+
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: parent.sprint_id,
+            taskId: parent.task_id,
+            parentTaskId: parent.parent_task_id,
+            eventType: 'reopened',
+            actorEmpId: input.actor_emp_id,
+          });
+
+          await this.syncTaskCalendarEvent(
+            tx,
+            parent.task_id,
+            parent.task_code,
+            parent.title,
+            parent.description,
+            parent.due_date,
+            parent.allocated_minutes,
+            parent.task_assignees.map((a) => a.employee_id),
+            parent.lead_employee_id,
+            input.actor_emp_id,
+            false,
+          );
+        }
+      }
+
+      const task = await this.fetchTaskEntity(taskId, tx);
+      const reopenedParent = reopenedParentId ? await this.fetchTaskEntity(reopenedParentId, tx) : null;
+      return { task, reopenedParent };
+    });
+  }
+
+  async convertQuickTask(
+    taskId: number,
+    input: {
+      project_id: number;
+      issue_type_id?: number | null;
+      epic_id?: number | null;
+      sprint_id?: number | null;
+      actor_emp_id: number;
+    },
+  ): Promise<TaskEntity> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        select: {
+          task_id: true,
+          task_code: true,
+          title: true,
+          parent_task_id: true,
+          story_points: true,
+        },
+      });
+      if (!existing) throw new Error(`Task ${taskId} not found`);
+
+      const targetSprintId = input.sprint_id ?? null;
+      const tailRows: Array<{ rank: string | null }> = await tx.$queryRaw`
+        SELECT rank FROM tasks
+        WHERE deleted_at IS NULL
+          AND parent_task_id IS NULL
+          AND project_id = ${input.project_id}
+          AND sprint_id IS NOT DISTINCT FROM ${targetSprintId}
+          AND rank IS NOT NULL
+        ORDER BY rank DESC NULLS LAST, task_id DESC
+        LIMIT 1
+        FOR UPDATE;
+      `;
+      const tailRank = rankBetween(tailRows[0]?.rank ?? null, null).rank;
+
+      const updateData: any = {
+        source: 'project',
+        project_id: input.project_id,
+        sprint_id: targetSprintId,
+        rank: tailRank,
+        updated_at: new Date(),
+        updated_by: input.actor_emp_id,
+      };
+      if (input.issue_type_id !== undefined) updateData.issue_type_id = input.issue_type_id;
+      if (input.epic_id !== undefined) updateData.epic_id = input.epic_id;
+
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data: updateData,
+      });
+
+      const proj = await tx.projects.findUnique({
+        where: { project_id: input.project_id },
+        select: { project_no: true, project_name: true },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: taskId,
+          event: 'edited',
+          summary: `Converted quick task to project ${proj?.project_no ?? input.project_id}`,
+          details: { project_id: input.project_id, sprint_id: targetSprintId },
+          performed_by: input.actor_emp_id,
+        },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'PROJECT',
+          entity_id: input.project_id,
+          event: 'task_created',
+          summary: `Quick task ${existing.task_code} ("${existing.title}") was moved into project.`,
+          performed_by: input.actor_emp_id,
+        },
+      });
+
+      await recordActiveSprintScopeEventTx(tx, {
+        sprintId: targetSprintId,
+        taskId,
+        parentTaskId: existing.parent_task_id,
+        eventType: 'added',
+        newPoints: existing.story_points != null ? Number(existing.story_points) : null,
+        actorEmpId: input.actor_emp_id,
+      });
+
+      return this.fetchTaskEntity(taskId, tx);
+    });
   }
 }
 

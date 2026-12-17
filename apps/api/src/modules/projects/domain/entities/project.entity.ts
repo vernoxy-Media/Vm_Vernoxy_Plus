@@ -171,4 +171,6 @@ export interface ProjectTaskEntity {
   blocked_by_count?: number;
   blocked_by_codes?: string[];
   created_at: string;
+  created_by?: number | null;
+  created_by_name?: string | null;
 }

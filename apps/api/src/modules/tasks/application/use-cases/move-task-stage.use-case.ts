@@ -57,9 +57,16 @@ export class MoveTaskStageUseCase {
       (existing.stage === 'requested' && command.targetStage === 'completed') ||
       (existing.stage === 'requested' && command.targetStage === 'in_progress');
 
-    // Approver (BFD 3.4): Admin for every task; the Project Manager also for Project Tasks.
+    // Approver (BFD 3.4 & Jira-parity 2.6):
+    // - Admin for every task; PM for Project Tasks.
+    // - Reporter for personal quick tasks (self-approval allowed) or project tasks when NOT an assignee/lead.
     const projectManagerId = await this.taskRepo.getTaskProjectManagerId(existing.task_id);
-    const isApprover = command.isAdmin || (projectManagerId !== null && projectManagerId === command.actorEmpId);
+    const isPm = projectManagerId !== null && projectManagerId === command.actorEmpId;
+    const isReporter = existing.created_by !== null && existing.created_by === command.actorEmpId;
+    const isReporterApprover =
+      isReporter &&
+      (existing.project_id === null ? existing.source === 'quick' : !(isAssignee || isLead));
+    const isApprover = command.isAdmin || isPm || isReporterApprover;
 
     if (isQaAction) {
       // Only the tester (or an approver) decides whether the work passes QA.
@@ -111,7 +118,7 @@ export class MoveTaskStageUseCase {
       actor_emp_id: command.actorEmpId,
       note: command.note?.trim() || null,
       hold_reason: targetStage === 'hold' ? (command.hold_reason?.trim() || command.note?.trim() || null) : null,
-      self_approved: isApprover,
+      self_approved: isApprover && (isAssignee || isLead),
     });
 
     // Handle notifications asynchronously without failing the stage transition
@@ -189,10 +196,11 @@ export class MoveTaskStageUseCase {
       if (passed.length) await this.createNotificationUseCase.executeMany(passed);
     }
 
-    // 1. Moving to requested (Submitted) -> notify admin approvers
+    // 1. Moving to requested (Submitted) -> notify admin approvers, PM, and reporter
     if (toStage === 'requested') {
       const approverIds = await this.approverResolver.getAdminApproverIds();
       if (projectManagerId) approverIds.push(projectManagerId);
+      if (task.created_by) approverIds.push(task.created_by);
       const notifyApprovers = Array.from(new Set(approverIds))
         .filter((id) => id !== command.actorEmpId && !notifiedIds.has(id))
         .map((id) => {

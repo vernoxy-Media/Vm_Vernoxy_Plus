@@ -23,6 +23,7 @@ import { useTaskLabels } from '../hooks/use-task-labels';
 import { StageDecisionDialog } from './StageDecisionDialog';
 import { HoldReasonModal } from './HoldReasonModal';
 import { formatBlockerWarning } from '../utils/task-links';
+import { canReporterApprove } from '../utils/task-quick-reopen';
 
 export interface TaskBoardProps {
   board: TaskBoardResultDto;
@@ -156,21 +157,32 @@ export const TaskBoard: React.FC<TaskBoardProps> = ({
       return;
     }
 
+    const canApproveTask =
+      isAdmin ||
+      canReporterApprove({
+        currentEmpId: user?.emp_id,
+        createdBy: (task as { created_by?: number | null }).created_by,
+        projectId: task.project_id,
+        source: task.source,
+        assigneeIds: task.assignees?.map((a) => a.employee_id),
+        leadEmployeeId: task.lead_employee_id,
+      });
+
     // Moving from requested (Submitted) to in_progress (Rejection), prompt for note
-    if (task.stage === 'requested' && targetStage === 'in_progress' && isAdmin) {
+    if (task.stage === 'requested' && targetStage === 'in_progress' && canApproveTask) {
       setRejectDialogTask(taskId);
       return;
     }
 
-    // Non-admin cannot drop directly to completed
-    if (targetStage === 'completed' && !isAdmin) {
+    // Non-approver cannot drop directly to completed
+    if (targetStage === 'completed' && !canApproveTask) {
       return;
     }
 
     // BFD Section 3.3: Execution transitions belong strictly to assigned employees
     const isAssignee = task.assignees?.some((a) => a.employee_id === user?.emp_id);
     const isApproverMove =
-      isAdmin &&
+      canApproveTask &&
       ((task.stage === 'requested' && targetStage === 'completed') ||
         (task.stage === 'requested' && targetStage === 'in_progress'));
 

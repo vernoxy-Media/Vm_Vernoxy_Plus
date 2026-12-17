@@ -1396,10 +1396,20 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       orderBy: [{ rank: { sort: 'asc', nulls: 'last' } }, { created_at: 'desc' }, { task_id: 'desc' }],
     });
 
-    const qaIds = Array.from(new Set(rows.map((t) => t.qa_assignee_id).filter((x): x is number => x != null)));
-    const qaNames = new Map<number, string>(
-      qaIds.length
-        ? (await this.prisma.employees.findMany({ where: { emp_id: { in: qaIds } }, select: { emp_id: true, name: true } })).map((x) => [x.emp_id, x.name] as [number, string])
+    const empNameIds = Array.from(
+      new Set([
+        ...rows.map((t) => t.qa_assignee_id).filter((x): x is number => x != null),
+        ...rows.map((t) => t.created_by).filter((x): x is number => x != null),
+      ]),
+    );
+    const empNames = new Map<number, string>(
+      empNameIds.length
+        ? (
+            await this.prisma.employees.findMany({
+              where: { emp_id: { in: empNameIds } },
+              select: { emp_id: true, name: true },
+            })
+          ).map((x) => [x.emp_id, x.name] as [number, string])
         : [],
     );
 
@@ -1474,7 +1484,9 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       rank: t.rank ?? null,
       qa_assignee_id: t.qa_assignee_id ?? null,
       review_note: t.review_note ?? null,
-      qa_assignee_name: t.qa_assignee_id != null ? qaNames.get(t.qa_assignee_id) ?? null : null,
+      qa_assignee_name: t.qa_assignee_id != null ? empNames.get(t.qa_assignee_id) ?? null : null,
+      created_by: t.created_by ?? null,
+      created_by_name: t.created_by != null ? empNames.get(t.created_by) ?? null : null,
       logged_seconds: loggedSeconds(t.work_logs) || (t.actual_minutes || 0) * 60,
       time_by_employee: timeByEmployee(t.work_logs),
       assignees: t.task_assignees.map((a) => {

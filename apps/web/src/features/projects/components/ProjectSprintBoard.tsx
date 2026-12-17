@@ -64,6 +64,7 @@ import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDi
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
 import { BulkActionBar } from '@/features/tasks/components/BulkActionBar';
 import { BulkEditModal } from '@/features/tasks/components/BulkEditModal';
+import { QuickCreateInline } from '@/features/tasks/components/QuickCreateInline';
 import { StoryPointsBadge } from '@/features/tasks/components/StoryPointsBadge';
 import { ManageProjectLabelsModal, TaskLabelChips } from '@/features/tasks/components/TaskLabels';
 import {
@@ -1520,6 +1521,18 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                             {g.tasks.length === 0 ? (
                               <p className="border-dashed px-4 py-5 text-center text-[13px] text-[#5E6C84]">{g.sprint ? 'Drag an issue here, or use "Move to…" on a backlog issue.' : 'Your backlog is empty.'}</p>
                             ) : g.tasks.map((t, idx) => renderRow(t, 0, { key: g.key, tasks: g.tasks, index: idx }))}
+                            {projectId != null && (!g.sprint || g.sprint.status !== 'completed') && (
+                              <div className="border-t border-[#DFE1E6] bg-[#FAFBFC] px-2 py-1.5">
+                                <QuickCreateInline
+                                  fixedProjectId={projectId}
+                                  fixedSprintId={g.sprint ? g.sprint.sprint_id : null}
+                                  projectMembers={members}
+                                  useProjectEndpoint={canManage}
+                                  buttonLabel="Create"
+                                  onCreated={() => onLabelsChanged?.()}
+                                />
+                              </div>
+                            )}
                           </div>
                         </SortableContext>
                       )}

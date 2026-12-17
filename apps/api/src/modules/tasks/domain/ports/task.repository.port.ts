@@ -48,6 +48,8 @@ export interface TaskBoardCard {
   requested_at: Date | null;
   completed_at: Date | null;
   created_at: Date;
+  created_by?: number | null;
+  created_by_name?: string | null;
   /** The tester (QA assignee) of the task, if any. */
   qa_assignee_id?: number | null;
   story_points?: number | null;
@@ -231,4 +233,18 @@ export interface TaskRepositoryPort {
   getSprintInfo(
     sprintId: number,
   ): Promise<{ sprint_id: number; project_id: number; sprint_name: string; status: string } | null>;
+  reopenTask(
+    taskId: number,
+    input: { reason: string; actor_emp_id: number; actor_name: string },
+  ): Promise<{ task: TaskEntity; reopenedParent: TaskEntity | null }>;
+  convertQuickTask(
+    taskId: number,
+    input: {
+      project_id: number;
+      issue_type_id?: number | null;
+      epic_id?: number | null;
+      sprint_id?: number | null;
+      actor_emp_id: number;
+    },
+  ): Promise<TaskEntity>;
 }

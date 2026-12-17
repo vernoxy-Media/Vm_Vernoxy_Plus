@@ -31,6 +31,8 @@ export interface CreateTaskCommand {
   /** QA step for a project task: who tests it after the developer finishes. */
   qa_assignee_id?: number | null;
   story_points?: number | null;
+  /** Quick create & inline "+ Create" leave allocated_minutes and task_type_id optional. */
+  allow_optional_estimate?: boolean;
 }
 
 const PRIORITIES: TaskPriority[] = ['high', 'medium', 'low'];
@@ -57,8 +59,19 @@ export class CreateTaskUseCase {
     if (!title) fail('Please enter the Task Name.');
     if (title!.length > 150) fail('Task Name cannot be longer than 150 characters.');
 
-    const allocated = Number(command.allocated_minutes || 0);
-    if (!Number.isInteger(allocated) || allocated <= 0) fail('Allocated Time is mandatory and must be greater than zero.');
+    const isQuick = command.source === 'quick';
+    const optionalEstimate = isQuick || Boolean(command.allow_optional_estimate);
+
+    let allocated: number | null = null;
+    if (command.allocated_minutes !== undefined && command.allocated_minutes !== null) {
+      const parsedAlloc = Number(command.allocated_minutes);
+      if (!Number.isInteger(parsedAlloc) || parsedAlloc <= 0 || parsedAlloc > 14400) {
+        fail('Allocated Time is mandatory and must be greater than zero.');
+      }
+      allocated = parsedAlloc;
+    } else if (!optionalEstimate) {
+      fail('Allocated Time is mandatory and must be greater than zero.');
+    }
 
     const priority = (command.priority || 'medium') as TaskPriority;
     if (!PRIORITIES.includes(priority)) fail('Please select the Priority: High, Medium or Low.');
@@ -70,7 +83,12 @@ export class CreateTaskUseCase {
     const rangeError = validateDateRange(startDate, dueDate);
     if (rangeError) fail(rangeError);
 
-    const typeInfo = await this.checkTaskType(command.task_type_id, command.other_task_type, 'Task Type');
+    let typeInfo: { code: string; other: string | null } = { code: '', other: null };
+    if (command.task_type_id !== undefined && command.task_type_id !== null) {
+      typeInfo = await this.checkTaskType(command.task_type_id, command.other_task_type, 'Task Type');
+    } else if (!optionalEstimate) {
+      typeInfo = await this.checkTaskType(command.task_type_id, command.other_task_type, 'Task Type');
+    }
 
     let issueTypeId: number | null = null;
     if (command.issue_type_id !== undefined && command.issue_type_id !== null) {
@@ -90,12 +108,26 @@ export class CreateTaskUseCase {
       epicId = epic!.epic_id;
     }
 
-    const isQuick = command.source === 'quick';
+    let sprintId: number | null = null;
+    if (command.sprint_id !== undefined && command.sprint_id !== null) {
+      if (!command.project_id) fail('Only project tasks can be placed in a Sprint.');
+      const sp = await this.taskRepo.getSprintInfo(Number(command.sprint_id));
+      if (!sp || sp.project_id !== command.project_id) {
+        fail('Please select a valid Sprint belonging to this project.');
+      } else {
+        sprintId = sp.sprint_id;
+      }
+    }
+
     const hasSubTasks = Boolean(command.has_sub_tasks);
 
-    // An employee's own task cannot be assigned to anyone else (BFD 3.5).
+    // Personal quick tasks assign to creator only; project-scoped quick tasks allow creator/chosen project member.
     let assignees = Array.from(new Set((command.assignee_ids || []).map(Number)));
-    if (isQuick) assignees = [command.creator_emp_id];
+    if (isQuick && !command.project_id) {
+      assignees = [command.creator_emp_id];
+    } else if (isQuick && command.project_id && assignees.length === 0) {
+      assignees = [command.creator_emp_id];
+    }
 
     const validation = validateAssigneeIds(assignees);
     if (!validation.valid) fail('Please select the employee in Assigned To.');
@@ -170,7 +202,7 @@ export class CreateTaskUseCase {
       title: title!,
       description: command.description?.trim() || null,
       priority,
-      task_type_id: command.task_type_id!,
+      task_type_id: command.task_type_id ?? null,
       issue_type_id: issueTypeId,
       epic_id: epicId,
       start_date: startDate ?? null,
@@ -185,7 +217,7 @@ export class CreateTaskUseCase {
       other_task_type: typeInfo.other,
       sub_tasks: subTasks,
       project_id: command.project_id ?? null,
-      sprint_id: command.sprint_id ?? null,
+      sprint_id: sprintId,
       qa_assignee_id: qaId,
     });
 

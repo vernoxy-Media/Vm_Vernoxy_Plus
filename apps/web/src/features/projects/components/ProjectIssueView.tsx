@@ -7,16 +7,26 @@ import {
   ChevronsUp,
   Clock,
   Equal,
+  FolderKanban,
   History,
   Loader2,
   Pause,
   Pencil,
   Play,
   Plus,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
+import { ReopenTaskModal } from '@/features/tasks/components/ReopenTaskModal';
+import { ConvertQuickTaskModal } from '@/features/tasks/components/ConvertQuickTaskModal';
+import { reopenTaskApi } from '@/features/tasks/api/task-reopen-quick.api';
+import {
+  canConvertQuickTask,
+  canReopenTask,
+  canReporterApprove,
+} from '@/features/tasks/utils/task-quick-reopen';
 import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
 import { IssueTypePicker } from '@/features/tasks/components/IssueTypePicker';
 import { EpicPicker } from '@/features/tasks/components/EpicPicker';
@@ -238,6 +248,8 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [holdOpen, setHoldOpen] = useState(false);
   const [sendBackFor, setSendBackFor] = useState<number | null>(null);
   const [qaFailFor, setQaFailFor] = useState<number | null>(null);
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [convertOpen, setConvertOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [childFilter, setChildFilter] = useState<'all' | 'todo' | 'doing' | 'review' | 'done'>('all');
   const [childLimit, setChildLimit] = useState(8);
@@ -255,6 +267,31 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   /** The tester decides a task that is In QA; the admin or project manager may step in. */
   const canDecideQa = stage === 'in_qa' && (qa.qa_assignee_id === currentEmpId || canApprove);
   const isAssignee = task.assignees?.some((a) => a.employee_id === currentEmpId) || task.lead_employee_id === currentEmpId;
+  const effectiveCanApprove =
+    canApprove ||
+    canReporterApprove({
+      currentEmpId,
+      createdBy: task.created_by,
+      projectId: task.project_id,
+      source: task.source,
+      assigneeIds: task.assignees?.map((a) => a.employee_id),
+      leadEmployeeId: task.lead_employee_id,
+    });
+  const canReopen = canReopenTask({
+    stage,
+    isAdmin,
+    isManagerOrApprover: canApprove || canManage,
+    currentEmpId,
+    createdBy: task.created_by,
+  });
+  const canConvert = canConvertQuickTask({
+    stage,
+    source: task.source,
+    projectId: task.project_id,
+    isAdmin,
+    currentEmpId,
+    createdBy: task.created_by,
+  });
   const canEditLabels = canEditTaskLabelsRole({
     projectId: task.project_id,
     isAdmin,
@@ -635,13 +672,35 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   </button>
                 </>
               )}
-              {canApprove && stage === 'requested' && (
+              {effectiveCanApprove && stage === 'requested' && (
                 <>
                   <button type="button" disabled={busy !== null} onClick={() => run('approve', () => onMoveStage(task.task_id, 'completed'))} className={BTN_SUCCESS}>
                     <Check className="h-4 w-4" /> Approve
                   </button>
                   <button type="button" disabled={busy !== null} onClick={() => setSendBackFor(task.task_id)} className={BTN_SUBTLE}>Send back</button>
                 </>
+              )}
+              {canReopen && (
+                <button
+                  type="button"
+                  id="issue-reopen-btn"
+                  disabled={busy !== null}
+                  onClick={() => setReopenOpen(true)}
+                  className={`${BTN} bg-[#FFF0B3] text-[#172B4D] hover:bg-[#FFE380]`}
+                >
+                  <RotateCcw className="h-4 w-4" /> Reopen
+                </button>
+              )}
+              {canConvert && (
+                <button
+                  type="button"
+                  id="issue-convert-project-btn"
+                  disabled={busy !== null}
+                  onClick={() => setConvertOpen(true)}
+                  className={BTN_SUBTLE}
+                >
+                  <FolderKanban className="h-4 w-4" /> Convert to project task
+                </button>
               )}
               {showAddChild && (
                 <button type="button" disabled={!canSplit} title={canSplit ? 'Add a child issue' : splitHint} onClick={() => onAddChild!(task)} className={BTN_SUBTLE}>
@@ -774,7 +833,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                         <Lozenge stage={s.stage} />
                         <div className="flex items-center gap-1.5">
                           {(own || isTesterOf(s as { stage?: unknown; qa_assignee_id?: number | null })) && <WorkButtons t={s} />}
-                          {canApprove && s.stage === 'requested' && (
+                          {effectiveCanApprove && s.stage === 'requested' && (
                             <button type="button" disabled={busy !== null} onClick={() => run(`${s.task_id}_ok`, () => onMoveStage(s.task_id, 'completed'))} className={`${BTN} !h-7 !px-2 !text-[13px] bg-[#E3FCEF] text-[#006644] hover:bg-[#ABF5D1]`}>
                               <Check className="h-3.5 w-3.5" /> Approve
                             </button>
@@ -1297,6 +1356,29 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           const id = sendBackFor;
           setSendBackFor(null);
           if (id !== null) run('back', () => onMoveStage(id, 'in_progress', note));
+        }}
+      />
+      <ReopenTaskModal
+        isOpen={reopenOpen}
+        taskCode={task.task_code}
+        taskTitle={task.title}
+        onClose={() => setReopenOpen(false)}
+        onConfirm={async (reason) => {
+          await reopenTaskApi(task.task_id, reason);
+          onStoryPointsUpdated?.();
+          onLabelsUpdated?.();
+        }}
+      />
+      <ConvertQuickTaskModal
+        isOpen={convertOpen}
+        taskId={task.task_id}
+        taskCode={task.task_code}
+        taskTitle={task.title}
+        defaultIssueTypeId={task.issue_type_id}
+        onClose={() => setConvertOpen(false)}
+        onConverted={() => {
+          onStoryPointsUpdated?.();
+          onLabelsUpdated?.();
         }}
       />
     </div>

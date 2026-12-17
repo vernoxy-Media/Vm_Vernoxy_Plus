@@ -23,6 +23,7 @@ export class GetTaskDetailUseCase {
     if (!isAdmin) {
       const isAssignee = task.assignees.some((a) => a.employee_id === requestingEmpId);
       const isLead = task.lead_employee_id === requestingEmpId;
+      const isReporter = task.created_by !== null && task.created_by === requestingEmpId;
       const isSubTaskAssignee = task.sub_tasks?.some((st) =>
         st.assignees.some((a) => a.employee_id === requestingEmpId)
       );
@@ -38,12 +39,12 @@ export class GetTaskDetailUseCase {
         const history = await this.taskRepo.getHistory(taskId);
         return { task, history };
       }
-      if (!isAssignee && !isLead && !isSubTaskAssignee) {
+      if (!isAssignee && !isLead && !isReporter && !isSubTaskAssignee) {
         throw new TaskPermissionDeniedError('You do not have access to view this task');
       }
 
-      // Employee should only see their own sub-task details unless they are the Lead (BFD Section 3.6)
-      if (!isLead && task.sub_tasks) {
+      // Employee should only see their own sub-task details unless they are the Lead or Reporter
+      if (!isLead && !isReporter && task.sub_tasks) {
         task.sub_tasks = task.sub_tasks.filter((st) =>
           st.assignees.some((a) => a.employee_id === requestingEmpId)
         );

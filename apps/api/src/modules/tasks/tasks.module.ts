@@ -41,6 +41,8 @@ import {
 import { UpdateTaskStoryPointsUseCase } from './application/use-cases/update-task-story-points.use-case';
 import { UpdateTaskIssueTypeUseCase } from './application/use-cases/update-task-issue-type.use-case';
 import { UpdateTaskEpicUseCase } from './application/use-cases/update-task-epic.use-case';
+import { ReopenTaskUseCase } from './application/use-cases/reopen-task.use-case';
+import { ConvertQuickTaskUseCase } from './application/use-cases/convert-quick-task.use-case';
 import {
   CreateProjectEpicUseCase,
   DeleteProjectEpicUseCase,
@@ -553,6 +555,36 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         UpdateTaskEpicUseCase,
         AttachTaskLabelUseCase,
         DetachTaskLabelUseCase,
+        TASK_TOKENS.ProjectEpicRepository,
+      ],
+    },
+    {
+      provide: ReopenTaskUseCase,
+      useFactory: (
+        taskRepo: TaskRepositoryPort,
+        createNotif: CreateNotificationUseCase,
+        watcherRepo: TaskWatcherRepositoryPort,
+        taskAudience: TaskAudienceService,
+      ) => new ReopenTaskUseCase(taskRepo, createNotif, watcherRepo, taskAudience),
+      inject: [
+        TASK_TOKENS.TaskRepository,
+        CreateNotificationUseCase,
+        TASK_TOKENS.TaskWatcherRepository,
+        TaskAudienceService,
+      ],
+    },
+    {
+      provide: ConvertQuickTaskUseCase,
+      useFactory: (
+        taskRepo: TaskRepositoryPort,
+        projectScope: ProjectScopePort,
+        createNotif: CreateNotificationUseCase,
+        epicRepo: ProjectEpicRepositoryPort,
+      ) => new ConvertQuickTaskUseCase(taskRepo, projectScope, createNotif, epicRepo),
+      inject: [
+        TASK_TOKENS.TaskRepository,
+        TASK_TOKENS.ProjectScope,
+        CreateNotificationUseCase,
         TASK_TOKENS.ProjectEpicRepository,
       ],
     },

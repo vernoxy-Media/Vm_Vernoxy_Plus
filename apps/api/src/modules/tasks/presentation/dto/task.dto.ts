@@ -187,6 +187,12 @@ export class TaskBoardCardDto {
   @ApiProperty({ type: Date })
   created_at!: Date;
 
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  created_by?: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  created_by_name?: string | null;
+
   @ApiPropertyOptional({ description: 'The viewer only tests this task (not working on it); shown so they can plan the testing' })
   as_tester?: boolean;
 
@@ -887,4 +893,79 @@ export class TrackWorkSessionDto {
   @IsOptional()
   @IsString()
   note?: string | null;
+}
+
+export class AccessibleProjectMemberDto {
+  @ApiProperty({ type: Number, example: 2 })
+  emp_id!: number;
+
+  @ApiProperty({ type: String, example: 'Jane Doe' })
+  name!: string;
+}
+
+export class AccessibleProjectDto {
+  @ApiProperty({ type: Number, example: 3 })
+  project_id!: number;
+
+  @ApiProperty({ type: String, example: 'VM-IN003' })
+  project_no!: string;
+
+  @ApiProperty({ type: String, example: 'Vernoxy Pulse' })
+  project_name!: string;
+
+  @ApiProperty({ type: Boolean, example: false })
+  is_pm!: boolean;
+
+  @ApiProperty({ type: [Number] })
+  member_ids!: number[];
+
+  @ApiProperty({ type: [AccessibleProjectMemberDto] })
+  members!: AccessibleProjectMemberDto[];
+}
+
+export class CreateQuickTaskDto extends CreateTaskDto {
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Optional project to attach this quick task to' })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  project_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Optional sprint when project_id is provided' })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  sprint_id?: number | null;
+}
+
+export class ConvertQuickTaskDto {
+  @ApiProperty({ type: Number, example: 3 })
+  @Transform(({ value }) => (value === null || value === '' ? undefined : Number(value)))
+  @IsInt({ message: 'Please select a project.' })
+  project_id!: number;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  issue_type_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  epic_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  sprint_id?: number | null;
+}
+
+export class ReopenTaskDto {
+  @ApiProperty({ type: String, example: 'Regression found in staging tests', maxLength: 500 })
+  @IsString({ message: 'Please enter a reason for reopening this task.' })
+  @IsNotEmpty({ message: 'Please enter a reason for reopening this task.' })
+  @MaxLength(500, { message: 'Reopen reason cannot exceed 500 characters.' })
+  reason!: string;
 }

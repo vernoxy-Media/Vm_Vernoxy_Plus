@@ -61,6 +61,8 @@ import { UpdateTaskIssueTypeDto } from '../dto/task-issue-type.dto';
 import { UpdateTaskIssueTypeUseCase } from '../../application/use-cases/update-task-issue-type.use-case';
 import { UpdateTaskEpicDto } from '../dto/task-epic.dto';
 import { UpdateTaskEpicUseCase } from '../../application/use-cases/update-task-epic.use-case';
+import { ReopenTaskDto } from '../dto/task.dto';
+import { ReopenTaskUseCase } from '../../application/use-cases/reopen-task.use-case';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -95,6 +97,7 @@ export class TaskCollaborationController {
     private readonly updateTaskStoryPointsUseCase?: UpdateTaskStoryPointsUseCase,
     private readonly updateTaskIssueTypeUseCase?: UpdateTaskIssueTypeUseCase,
     private readonly updateTaskEpicUseCase?: UpdateTaskEpicUseCase,
+    private readonly reopenTaskUseCase?: ReopenTaskUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -456,6 +459,57 @@ export class TaskCollaborationController {
         });
       }
       return task;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/reopen')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reopen a completed task (Reporter, Project Manager, or Admin)' })
+  @ApiResponse({ status: 200, description: 'The reopened task' })
+  async reopenTask(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: ReopenTaskDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const user = req.user!;
+      const empId = user.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const res = await this.reopenTaskUseCase!.execute({
+        taskId,
+        reason: dto.reason,
+        actorEmpId: empId,
+        actorName: (user as any).name || 'Employee',
+        isAdmin,
+      });
+
+      this.eventsService.emitToBoard('task:stage_changed', res.task);
+      this.eventsService.emitToBoard('task:updated', res.task);
+      if (res.task.project_id) {
+        this.eventsService.emitToProject(res.task.project_id, 'task:stage_changed', res.task);
+        this.eventsService.emitToProject(res.task.project_id, 'task:updated', res.task);
+      }
+
+      if (res.reopenedParent) {
+        this.eventsService.emitToBoard('task:stage_changed', res.reopenedParent);
+        this.eventsService.emitToBoard('task:updated', res.reopenedParent);
+        if (res.reopenedParent.project_id) {
+          this.eventsService.emitToProject(
+            res.reopenedParent.project_id,
+            'task:stage_changed',
+            res.reopenedParent,
+          );
+          this.eventsService.emitToProject(
+            res.reopenedParent.project_id,
+            'task:updated',
+            res.reopenedParent,
+          );
+        }
+      }
+
+      return res.task;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

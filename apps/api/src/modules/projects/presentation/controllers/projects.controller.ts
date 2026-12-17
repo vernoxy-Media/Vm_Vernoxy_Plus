@@ -586,7 +586,12 @@ export class ProjectsController {
     if (role.isAdmin || role.isPM) return tasks;
     // BFD 3.3: an employee sees only their own tasks in the project, and the tasks they are the QA tester of.
     const me: Viewer = { empId, isAdmin: false, isPM: false };
-    return tasks.filter((t: any) => (t.assignees || []).some((a: any) => (a.emp_id ?? a.employee_id) === empId) || isTesterOf(me, t));
+    return tasks.filter(
+      (t: any) =>
+        (t.assignees || []).some((a: any) => (a.emp_id ?? a.employee_id) === empId) ||
+        isTesterOf(me, t) ||
+        t.created_by === empId,
+    );
   }
 
   @Post(':id/tasks')
@@ -623,6 +628,7 @@ export class ProjectsController {
         project_id: id,
         sprint_id: dto.sprint_id ?? null,
         creator_emp_id: user.emp_id,
+        allow_optional_estimate: Boolean(dto.is_quick_create),
       });
     } catch (err) {
       throw mapTaskErrorToHttp(err);

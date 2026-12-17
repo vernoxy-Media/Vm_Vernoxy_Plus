@@ -537,6 +537,7 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
       select: {
         task_id: true,
         project_id: true,
+        created_by: true,
         lead_employee_id: true,
         qa_assignee_id: true,
         projects: {
@@ -563,6 +564,7 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
     if (!task) return null;
 
     const candidateSet = new Set<number>();
+    if (task.created_by) candidateSet.add(task.created_by);
     if (task.lead_employee_id) candidateSet.add(task.lead_employee_id);
     if (task.qa_assignee_id) candidateSet.add(task.qa_assignee_id);
     if (task.projects && !task.projects.deleted_at && task.projects.project_manager_id) {
