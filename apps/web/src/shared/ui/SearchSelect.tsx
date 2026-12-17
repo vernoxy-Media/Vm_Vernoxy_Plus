@@ -21,6 +21,11 @@ export interface SearchSelectProps {
   className?: string;
   onBlur?: () => void;
   'aria-label'?: string;
+  /**
+   * Custom text for the trigger instead of the selected label / placeholder,
+   * e.g. a Jira filter button: "Priority" → "Priority: High".
+   */
+  renderTrigger?: (selected: { value: string; label: string } | undefined) => React.ReactNode;
 }
 
 const norm = (o: SearchSelectOption) => (typeof o === 'string' ? { value: o, label: o } : o);
@@ -46,6 +51,7 @@ export const SearchSelect = React.forwardRef<HTMLButtonElement, SearchSelectProp
       className = '',
       onBlur,
       'aria-label': ariaLabel,
+      renderTrigger,
     },
     ref,
   ) => {
@@ -193,9 +199,13 @@ export const SearchSelect = React.forwardRef<HTMLButtonElement, SearchSelectProp
           }}
           className={`flex items-center text-left ${buttonClassName} ${open ? 'border-primary ring-4 ring-primary/15' : ''} pr-10 disabled:cursor-not-allowed disabled:opacity-60`}
         >
-          <span className={`min-w-0 flex-1 truncate ${selected || value ? 'text-slate-900' : 'text-slate-400'}`}>
-            {selected?.label || value || placeholder}
-          </span>
+          {renderTrigger ? (
+            <span className="min-w-0 flex-1 truncate">{renderTrigger(selected && selected.value !== '' ? selected : undefined)}</span>
+          ) : (
+            <span className={`min-w-0 flex-1 truncate ${selected || value ? 'text-slate-900' : 'text-slate-400'}`}>
+              {selected?.label || value || placeholder}
+            </span>
+          )}
         </button>
         {clearable && value && !disabled ? (
           <button

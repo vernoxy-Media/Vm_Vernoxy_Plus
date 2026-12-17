@@ -150,7 +150,7 @@ export const QuickCreateInline: React.FC<QuickCreateInlineProps> = ({
         className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] px-2.5 text-[13px] font-medium text-[#5E6C84] transition hover:bg-[rgba(9,30,66,0.08)] hover:text-[#172B4D]"
       >
         <Plus className="h-3.5 w-3.5" />
-        <span>+ {buttonLabel}</span>
+        <span>{buttonLabel}</span>
       </button>
     );
   }

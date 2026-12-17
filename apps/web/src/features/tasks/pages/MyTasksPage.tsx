@@ -244,7 +244,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
         showSource
       />
 
-      <QuickCreateInline onCreated={handleRefresh} buttonLabel="Create quick task" />
+      <QuickCreateInline onCreated={handleRefresh} buttonLabel="Create" />
 
       {/* Main View: Kanban or List */}
       <div className={isBoardFetching && board ? 'opacity-60 transition-opacity' : 'transition-opacity'}>

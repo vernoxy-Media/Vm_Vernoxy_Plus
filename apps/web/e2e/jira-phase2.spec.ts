@@ -355,8 +355,8 @@ test.describe('Jira Parity Phase 2 E2E (Epics, Ranking, Reports, Bulk Edit, Quic
     await expect(page.getByLabel('Epics panel').getByText('Checkout Revamp Epic')).toBeVisible();
 
     // 2. Backlog ranking nudge up (BL2 above BL1), reload and verify order persisted
-    const bl2UpBtn = page.getByRole('button', { name: `Move ${seed.bl2Code} up` });
-    await bl2UpBtn.click({ force: true });
+    await page.getByRole('button', { name: `More actions for ${seed.bl2Code}` }).click();
+    await page.getByRole('menuitem', { name: 'Move up' }).click();
     await expect(page.getByText('Order saved')).toBeVisible().catch(() => {});
     await page.reload();
     await expect(page.getByRole('heading', { name: seed.projectName })).toBeVisible();
@@ -407,7 +407,7 @@ test.describe('Jira Parity Phase 2 E2E (Epics, Ranking, Reports, Bulk Edit, Quic
     await page.goto('/my-tasks');
 
     // 1. Inline "+ Create quick task" with "Create another" (no time/category needed)
-    await page.getByRole('button', { name: /\+ Create quick task/i }).click();
+    await page.getByRole('button', { name: /^Create$/ }).click();
     await page.getByLabel('Create another').check();
     const inlineInput = page.getByPlaceholder('What needs to be done?');
     await inlineInput.fill(`Inline Task A ${seed.ts}`);

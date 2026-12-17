@@ -23,6 +23,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   Check,
   CheckCircle2,
@@ -33,6 +34,7 @@ import {
   ChevronsUp,
   Clock,
   Equal,
+  ExternalLink,
   GitBranch,
   GripVertical,
   Inbox,
@@ -45,7 +47,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
-import { SearchSelect } from '@/shared/ui/SearchSelect';
+import { FilterButton } from '@/shared/ui/FilterButton';
+import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
 import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
 import { EpicChip } from '@/features/tasks/components/EpicChip';
 import { ISSUE_TYPE_FILTER_OPTIONS } from '@/features/tasks/utils/issue-type';
@@ -97,8 +100,13 @@ const JIRA = {
   card: 'border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.06)]',
 };
 
-const BTN_PRIMARY = 'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[color:var(--ac-main,#0052CC)] px-3.5 text-[14px] font-semibold text-white shadow-sm transition hover:bg-[color:var(--ac-hover,#0065FF)] active:bg-[color:var(--ac-dark,#0747A6)] disabled:cursor-not-allowed disabled:opacity-50';
-const BTN_SUBTLE = 'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-[14px] font-medium text-[#42526E] transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
+const BTN_PRIMARY = 'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[3px] bg-[color:var(--ac-main,#0052CC)] px-3 text-[14px] font-medium text-white transition hover:bg-[color:var(--ac-hover,#0065FF)] active:bg-[color:var(--ac-dark,#0747A6)] disabled:cursor-not-allowed disabled:opacity-50';
+const BTN_SUBTLE = 'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[3px] bg-[rgba(9,30,66,0.04)] px-3 text-[14px] font-medium text-[#42526E] transition hover:bg-[rgba(9,30,66,0.08)] disabled:cursor-not-allowed disabled:opacity-50';
+/** Jira quick filter toggle ("Only my issues", "Blocked", "Epics"): same look as the FilterButton dropdowns. */
+const quickFilterClass = (on: boolean) =>
+  `h-8 shrink-0 cursor-pointer rounded-[3px] border px-3 text-[14px] font-medium transition-colors ${
+    on ? 'border-[#4C9AFF] bg-[#DEEBFF] text-[#0747A6] hover:bg-[#B3D4FF]' : 'border-[#DFE1E6] bg-white text-[#42526E] hover:bg-[#F4F5F7]'
+  }`;
 
 /** The task stages, named the way a Jira board names them. */
 const COLUMNS = [
@@ -991,7 +999,14 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           label={task.issue_type_label}
           parentTaskId={depth > 0 ? (task.parent_task_id ?? -1) : task.parent_task_id}
         />
-        <span className={`hidden w-[120px] shrink-0 truncate text-[14px] ${done ? 'text-[#5E6C84] line-through' : 'text-[#5E6C84]'} sm:block`}>{task.task_code}</span>
+        <button
+          type="button"
+          onClick={() => onOpenTask(task.task_id)}
+          title={`Open ${task.task_code}`}
+          className={`hidden max-w-[120px] shrink-0 cursor-pointer truncate whitespace-nowrap text-left text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${done ? 'text-[#5E6C84] line-through' : 'text-[#5E6C84]'} sm:block`}
+        >
+          {task.task_code}
+        </button>
         <button type="button" onClick={() => onOpenTask(task.task_id)} className="min-w-0 flex-1 cursor-pointer text-left">
           <span className={`block truncate text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${JIRA.text}`}>{task.title}</span>
           <span className="block text-[11px] text-[#5E6C84] sm:hidden">{task.task_code}</span>
@@ -1017,48 +1032,44 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         <span className={`hidden shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase tracking-[0.01em] sm:inline-block ${LOZENGE[task.stage ?? 'assigned'] ?? LOZENGE.assigned}`}>
           {COLUMNS.find((c) => c.stage === task.stage)?.label ?? task.stage}
         </span>
-        {canManage && isTopInGroup && groupMeta.tasks.length > 1 && (
-          <span className="hidden shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 sm:inline-flex">
-            <button
-              type="button"
-              disabled={groupMeta.index === 0}
-              onClick={() => handleNudgeRank(task, groupMeta.key, groupMeta.tasks, 'up')}
-              aria-label={`Move ${task.task_code} up`}
-              title="Move up"
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)] disabled:cursor-not-allowed disabled:opacity-30"
-            >
-              <ArrowUp className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={groupMeta.index === groupMeta.tasks.length - 1}
-              onClick={() => handleNudgeRank(task, groupMeta.key, groupMeta.tasks, 'down')}
-              aria-label={`Move ${task.task_code} down`}
-              title="Move down"
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)] disabled:cursor-not-allowed disabled:opacity-30"
-            >
-              <ArrowDown className="h-3.5 w-3.5" />
-            </button>
-          </span>
-        )}
-        {canManage && depth === 0 && (
-          <select
-            aria-label={`Move ${task.task_code} to a sprint`}
-            value=""
-            onChange={(e) => {
-              const v = e.target.value;
-              if (!v) return;
-              runSprintAction(() => onMoveToSprint(task.task_id, v === 'backlog' ? null : Number(v)));
-            }}
-            className="hidden h-7 w-24 shrink-0 cursor-pointer rounded-[3px] border-2 border-[#DFE1E6] bg-white px-1 text-[12px] text-[#42526E] hover:border-[#B3BAC5] focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none md:block"
-          >
-            <option value="">Move to…</option>
-            {task.sprint_id && <option value="backlog">Backlog</option>}
-            {targets.map((s) => <option key={s.sprint_id} value={s.sprint_id}>{s.sprint_name}</option>)}
-          </select>
-        )}
         <PriorityIcon priority={task.priority} />
         <Avatars people={task.assignees ?? []} max={2} />
+        {canManage && depth === 0 && (
+          <span className="shrink-0 [&>button]:p-1">
+            <RowActionsMenu
+              label={`More actions for ${task.task_code}`}
+              actions={[
+                { label: 'Open issue', icon: ExternalLink, onClick: () => onOpenTask(task.task_id) },
+                ...(isTopInGroup && groupMeta.tasks.length > 1
+                  ? [
+                      {
+                        label: 'Move up',
+                        icon: ArrowUp,
+                        disabled: groupMeta.index === 0,
+                        hint: 'Already at the top',
+                        onClick: () => handleNudgeRank(task, groupMeta.key, groupMeta.tasks, 'up'),
+                      },
+                      {
+                        label: 'Move down',
+                        icon: ArrowDown,
+                        disabled: groupMeta.index === groupMeta.tasks.length - 1,
+                        hint: 'Already at the bottom',
+                        onClick: () => handleNudgeRank(task, groupMeta.key, groupMeta.tasks, 'down'),
+                      },
+                    ]
+                  : []),
+                ...(task.sprint_id
+                  ? [{ label: 'Move to Backlog', icon: Inbox, onClick: () => runSprintAction(() => onMoveToSprint(task.task_id, null)) }]
+                  : []),
+                ...targets.map((s) => ({
+                  label: `Move to ${s.sprint_name}`,
+                  icon: ArrowRight,
+                  onClick: () => runSprintAction(() => onMoveToSprint(task.task_id, s.sprint_id)),
+                })),
+              ]}
+            />
+          </span>
+        )}
       </div>
     );
 
@@ -1117,21 +1128,6 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     if (backlog.length || sprintFilter === 'all') out.push({ key: 'backlog', name: 'Backlog', tasks: backlog });
     return out;
   }, [sprints, topLevel, sprintFilter, optimisticOrder]);
-
-  /** Jira's "To Do / In Progress / Done" counters in a group header. */
-  const Counters: React.FC<{ list: ProjectTaskItem[] }> = ({ list }) => {
-    const todo = list.filter((t) => t.stage === 'assigned' || t.stage === 'hold').length;
-    const doing = list.filter((t) => t.stage === 'in_progress' || t.stage === 'in_qa' || t.stage === 'requested').length;
-    const done = list.filter((t) => t.stage === 'completed').length;
-    const pill = 'inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold';
-    return (
-      <span className="flex shrink-0 items-center gap-1" aria-label={`${todo} to do, ${doing} in progress, ${done} done`}>
-        <span title="To do" className={`${pill} bg-[#DFE1E6] text-[#42526E]`}>{todo}</span>
-        <span title="In progress" className={`${pill} bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]`}>{doing}</span>
-        <span title="Done" className={`${pill} bg-[#E3FCEF] text-[#006644]`}>{done}</span>
-      </span>
-    );
-  };
 
   /** Jira's grey/blue/green Story Point pills (parent issues only). */
   const StoryPointPills: React.FC<{
@@ -1255,7 +1251,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search this board"
-              className="h-9 w-44 rounded-lg border border-slate-200 bg-white pl-8 pr-2 text-[14px] text-[#172B4D] placeholder:text-[#7A869A] hover:border-slate-300 focus:w-56 focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none focus:ring-4 focus:ring-[color:var(--ac-50,#DEEBFF)] sm:transition-all"
+              aria-label="Search this board"
+              className="h-8 w-44 rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] pl-8 pr-2 text-[14px] text-[#172B4D] placeholder:text-[#7A869A] hover:bg-[#EBECF0] focus:w-56 focus:border-[color:var(--ac-400,#4C9AFF)] focus:bg-white focus:outline-none sm:transition-all"
             />
           </div>
 
@@ -1281,49 +1278,30 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               type="button"
               aria-pressed={assigneeFilter === String(currentEmpId)}
               onClick={() => onAssigneeFilter(assigneeFilter === String(currentEmpId) ? 'all' : String(currentEmpId))}
-              className={`h-9 cursor-pointer rounded-lg px-3 text-[14px] font-medium transition ${assigneeFilter === String(currentEmpId) ? 'bg-[color:var(--ac-main,#0052CC)] text-white shadow-sm' : 'border border-slate-200 bg-white text-[#42526E] hover:bg-slate-50'}`}
+              className={quickFilterClass(assigneeFilter === String(currentEmpId))}
             >
               Only my issues
             </button>
           )}
           {(projectLabels.length > 0 || labelFilter !== 'all') && (
-            <select
-              aria-label="Filter by label"
-              value={labelFilter}
-              onChange={(e) => setLabelFilter(e.target.value)}
-              className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-[14px] text-[#42526E] hover:border-slate-300 focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none"
-            >
-              <option value="all">All labels</option>
-              {projectLabels.map((l) => (
-                <option key={l.label_id} value={String(l.label_id)}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
+            <FilterButton
+              label="Label"
+              value={labelFilter === 'all' ? '' : labelFilter}
+              onChange={(v) => setLabelFilter(v || 'all')}
+              options={projectLabels.map((l) => ({ value: String(l.label_id), label: l.name }))}
+            />
           )}
-          <SearchSelect
-            aria-label="Filter by issue type"
+          <FilterButton
+            label="Type"
             value={issueTypeFilter === 'all' ? '' : issueTypeFilter}
             onChange={(v) => setIssueTypeFilter(v || 'all')}
-            options={[
-              { value: '', label: 'All types' },
-              ...ISSUE_TYPE_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
-            ]}
-            placeholder="All types"
-            searchPlaceholder="Filter type…"
-            clearable={issueTypeFilter !== 'all'}
-            className="w-36"
-            buttonClassName="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[14px] text-[#42526E] hover:border-slate-300"
+            options={ISSUE_TYPE_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
           />
           <button
             type="button"
             aria-pressed={blockedOnly}
             onClick={() => setBlockedOnly((v) => !v)}
-            className={`h-9 cursor-pointer rounded-lg px-3 text-[14px] font-medium transition ${
-              blockedOnly
-                ? 'bg-[#DE350B] text-white shadow-sm'
-                : 'border border-slate-200 bg-white text-[#42526E] hover:bg-slate-50'
-            }`}
+            className={quickFilterClass(blockedOnly)}
           >
             Blocked
           </button>
@@ -1338,11 +1316,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                 }
               }}
               aria-pressed={epicsPanelOpen || mobileEpicsOpen}
-              className={`h-9 cursor-pointer inline-flex items-center gap-1.5 rounded-lg px-3 text-[14px] font-medium transition ${
-                epicFilter !== 'all' || (view === 'list' && epicsPanelOpen)
-                  ? 'bg-[#EAE6FF] text-[#403294]'
-                  : 'border border-slate-200 bg-white text-[#42526E] hover:bg-slate-50'
-              }`}
+              className={`inline-flex items-center gap-1.5 ${quickFilterClass(epicFilter !== 'all' || (view === 'list' && epicsPanelOpen))}`}
             >
               <Zap className="h-3.5 w-3.5 text-[#6554C0]" />
               Epics
@@ -1476,6 +1450,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                             <span className={`ml-1 shrink-0 rounded-[3px] px-1 py-px text-[11px] font-bold uppercase ${g.sprint.status === 'active' ? 'bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]' : 'bg-[#E3FCEF] text-[#006644]'}`}>{SPRINT_STATUS[g.sprint.status]}</span>
                           )}
                         </button>
+                        <span className="hidden shrink-0 sm:flex">
                         <StoryPointPills
                           summary={
                             !hasContentFilters && g.sprint && g.sprint.points_total !== undefined
@@ -1495,7 +1470,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                                 : computeStoryPointsSummary(g.tasks)
                           }
                         />
-                        <Counters list={g.tasks} />
+                        </span>
                         {canManage && g.sprint && g.sprint.status === 'planned' && (
                           <button
                             type="button"
@@ -1520,7 +1495,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                         >
                           <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
                             {g.tasks.length === 0 ? (
-                              <p className="border-dashed px-4 py-5 text-center text-[13px] text-[#5E6C84]">{g.sprint ? 'Drag an issue here, or use "Move to…" on a backlog issue.' : 'Your backlog is empty.'}</p>
+                              <p className="border-dashed px-4 py-5 text-center text-[13px] text-[#5E6C84]">{g.sprint ? 'Plan a sprint by dragging issues here, or use ⋯ › Move to on a backlog issue.' : 'Your backlog is empty.'}</p>
                             ) : g.tasks.map((t, idx) => renderRow(t, 0, { key: g.key, tasks: g.tasks, index: idx }))}
                             {projectId != null && (!g.sprint || g.sprint.status !== 'completed') && (
                               <div className="border-t border-[#DFE1E6] bg-[#FAFBFC] px-2 py-1.5">
