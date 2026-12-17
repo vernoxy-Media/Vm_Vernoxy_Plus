@@ -2,6 +2,7 @@ export { TasksModule } from './tasks.module';
 export { TASK_TOKENS } from './domain/ports/tokens';
 export { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
 export { AddSubTaskUseCase } from './application/use-cases/add-sub-task.use-case';
+export { TaskTimerUseCase } from './application/use-cases/task-timer.use-case';
 export {
   CreateProjectLabelDto,
   UpdateProjectLabelDto,

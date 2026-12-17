@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { announceTimerChange } from '@/features/tasks/hooks/use-my-timer';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -2065,11 +2066,13 @@ export const ProjectDetailPage: React.FC = () => {
                         const url = isAdmin
                           ? `/api/v1/admin/tasks/${taskId}/work-session`
                           : `/api/v1/my-tasks/${taskId}/work-session`;
-                        await customFetch(url, {
-                          method: 'POST',
-                          body: JSON.stringify({ action, note }),
-                          headers: { 'Content-Type': 'application/json' },
-                        });
+                        announceTimerChange(
+                          await customFetch(url, {
+                            method: 'POST',
+                            body: JSON.stringify({ action, note }),
+                            headers: { 'Content-Type': 'application/json' },
+                          }),
+                        );
                         const freshTasks = await fetchSprintTasks(projectId);
                         setTasks(freshTasks);
                         const res = await customFetch<any>(url.replace('/work-session', ''));
@@ -2563,11 +2566,13 @@ export const ProjectDetailPage: React.FC = () => {
           const url = isAdmin
             ? `/api/v1/admin/tasks/${taskId}/work-session`
             : `/api/v1/my-tasks/${taskId}/work-session`;
-          await customFetch(url, {
-            method: 'POST',
-            body: JSON.stringify({ action, note }),
-            headers: { 'Content-Type': 'application/json' },
-          });
+          announceTimerChange(
+            await customFetch(url, {
+              method: 'POST',
+              body: JSON.stringify({ action, note }),
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
           const freshTasks = await fetchSprintTasks(projectId);
           setTasks(freshTasks);
         }}

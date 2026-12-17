@@ -8,6 +8,7 @@ import { parseApiError } from '@/shared/utils/api-error';
 import { AnimatedNumber, SectionHeading } from '../components/dashboard-ui';
 import { PayrollOverview, PeopleOverview } from '../components/PeopleSections';
 import { useHomeDashboard } from '../hooks/use-home-dashboard';
+import { CurrentTimerCard } from '../components/CurrentTimerCard';
 import { BirthdayCelebrations } from '@/features/attendance/components/BirthdayCelebrations';
 import { UpcomingHolidays } from '@/features/attendance/components/UpcomingHolidays';
 import type { DashboardProfile, HomeDashboardData } from '../types';
@@ -133,6 +134,8 @@ const DashboardBody: React.FC<{ data: HomeDashboardData }> = ({ data }) => (
     {data.sales && <SalesOverview sales={data.sales} />}
     {data.people && <PeopleOverview people={data.people} profile={data.profile} />}
     {data.payroll && <PayrollOverview payroll={data.payroll} profile={data.profile} />}
+
+    <CurrentTimerCard />
 
     <WorkOverview data={data} />
 

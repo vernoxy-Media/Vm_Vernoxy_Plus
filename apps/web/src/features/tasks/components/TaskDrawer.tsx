@@ -45,6 +45,7 @@ import {
 import { useTimeTrackingSettings } from '../api/time-tracking-settings.api';
 import { TimeTrackingBar } from './TimeTrackingBar';
 import { LogWorkModal } from './LogWorkModal';
+import { rollupEstimates, splitByCategory, useIncludeSubTasks } from '../utils/time-tracking-rollup';
 import { canEditTaskEstimatesUi } from './time-tracking-bar.utils';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
@@ -153,6 +154,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   const { user } = useAuth();
   const { config: ttConfig } = useTimeTrackingSettings();
   const [nowMs, setNowMs] = React.useState<number>(Date.now());
+  const [includeSubTasks, setIncludeSubTasks] = useIncludeSubTasks();
   const [expandedLogs, setExpandedLogs] = React.useState<boolean>(false);
   const [expandedSubTaskLogs, setExpandedSubTaskLogs] = React.useState<Record<number, boolean>>({});
   const [submittingAction, setSubmittingAction] = React.useState<string | null>(null);
@@ -238,15 +240,19 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
       ? `${(mySubTask.allocated_minutes / 60).toFixed(1)} hrs`
       : null;
 
-  // 2. Total working time of task + sub-tasks (combinedTotalSec) - strictly 1x real-time speed
+  // 2. Total working time of task + sub-tasks (combinedTotalSec) - strictly 1x real-time speed.
+  //    Jira's "Include sub-tasks" switch off: only the parent's own time and estimate.
+  const ownOnly = Boolean(task.has_sub_tasks || subTasks.length > 0) && !includeSubTasks;
   let combinedTotalSec = 0;
   if (subTasks.length > 0) {
     const baseLoggedSec =
       workLogEntries.length > 0
-        ? workLogEntries.reduce((sum, w) => sum + w.duration_minutes * 60, 0)
-        : (task.actual_minutes || 0) * 60;
+        ? workLogEntries
+            .filter((w) => !ownOnly || w.task_id === task.task_id)
+            .reduce((sum, w) => sum + w.duration_minutes * 60, 0)
+        : ((ownOnly ? task.own_actual_minutes : task.actual_minutes) || 0) * 60;
 
-    const runningSts = subTasks.filter((st) => st.is_timer_running && st.timer_started_at);
+    const runningSts = ownOnly ? [] : subTasks.filter((st) => st.is_timer_running && st.timer_started_at);
     let liveElapsed = runningSts.reduce((sum, st) => {
       const start = new Date(st.timer_started_at!).getTime();
       return !isNaN(start) && nowMs > start ? sum + Math.floor((nowMs - start) / 1000) : sum;
@@ -579,35 +585,30 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 originalMinutes={
                   estimateOverride?.taskId === task.task_id && estimateOverride.allocated_minutes !== undefined
                     ? estimateOverride.allocated_minutes
-                    : totalAllocatedMinutes || null
+                    : rollupEstimates(task, subTasks, !ownOnly).originalMinutes
                 }
                 remainingEstimateMinutes={
                   estimateOverride?.taskId === task.task_id &&
                   estimateOverride.remaining_estimate_minutes !== undefined
                     ? estimateOverride.remaining_estimate_minutes
-                    : task.remaining_estimate_minutes ?? null
+                    : rollupEstimates(task, subTasks, !ownOnly).remainingMinutes
                 }
                 qaEstimateMinutes={
                   estimateOverride?.taskId === task.task_id && estimateOverride.qa_estimate_minutes !== undefined
                     ? estimateOverride.qa_estimate_minutes
                     : task.qa_estimate_minutes ?? null
                 }
-                categories={workLogEntries.reduce(
-                  (acc, w) => {
-                    if (w.category === 'qa') acc.qa_minutes += w.duration_minutes;
-                    else if (w.category === 'bug_fix') acc.bug_fix_minutes += w.duration_minutes;
-                    else acc.development_minutes += w.duration_minutes;
-                    return acc;
-                  },
+                categories={
                   workLogEntries.length > 0
-                    ? { development_minutes: 0, qa_minutes: 0, bug_fix_minutes: 0 }
+                    ? splitByCategory(workLogEntries, ownOnly ? task.task_id : undefined)
                     : {
-                        development_minutes: task.category_totals?.development_minutes ?? 0,
-                        qa_minutes: task.category_totals?.qa_minutes ?? 0,
-                        bug_fix_minutes: task.category_totals?.bug_fix_minutes ?? 0,
-                      },
-                )}
+                        development_minutes: (ownOnly ? task.own_category_totals : task.category_totals)?.development_minutes ?? 0,
+                        qa_minutes: (ownOnly ? task.own_category_totals : task.category_totals)?.qa_minutes ?? 0,
+                        bug_fix_minutes: (ownOnly ? task.own_category_totals : task.category_totals)?.bug_fix_minutes ?? 0,
+                      }
+                }
                 hasSubTasks={Boolean(task.has_sub_tasks || subTasks.length > 0)}
+                subTasksIncluded={!ownOnly}
                 {...canEditTaskEstimatesUi({
                   currentEmpId: user?.emp_id,
                   isAdmin,
@@ -635,6 +636,17 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 }}
                 onBarClick={stage !== 'completed' || isAdmin || canApprove ? () => setLogWorkOpen(true) : undefined}
               />
+              {(task.has_sub_tasks || subTasks.length > 0) && (
+                <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#42526E]">
+                  <input
+                    type="checkbox"
+                    checked={includeSubTasks}
+                    onChange={(e) => setIncludeSubTasks(e.target.checked)}
+                    className="h-3.5 w-3.5 cursor-pointer accent-[#0052CC]"
+                  />
+                  Include sub-tasks
+                </label>
+              )}
               {(stage !== 'completed' || isAdmin || canApprove) && (
                 <div className="flex justify-end">
                   <button
@@ -809,6 +821,50 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 </span>
               )}
             </div>
+
+            {/* QA TESTING: the tester tracks testing time on the task itself while it is In QA */}
+            {(task.stage as string) === 'in_qa' &&
+              onTrackWorkSession &&
+              (task as { qa_assignee_id?: number | null }).qa_assignee_id === user?.emp_id && (
+                <div
+                  className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 space-y-3 shadow-2xs"
+                  data-testid="qa-testing-actions"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-violet-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Activity className="w-4 h-4 text-violet-600" />
+                      QA testing
+                    </span>
+                    <span className="text-[11px] font-medium text-violet-700">
+                      {task.is_timer_running ? 'Testing in progress' : 'Testing paused'}
+                    </span>
+                  </div>
+                  {task.is_timer_running ? (
+                    <button
+                      type="button"
+                      disabled={submittingAction !== null}
+                      onClick={() => handleAction(task.task_id, 'pause')}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-sm transition-all cursor-pointer"
+                    >
+                      <Pause className="w-4 h-4 fill-white" />
+                      Pause testing
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={submittingAction !== null}
+                      onClick={() => handleAction(task.task_id, 'start')}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-sm transition-all cursor-pointer"
+                    >
+                      <Play className="w-4 h-4 fill-white" />
+                      Start testing
+                    </button>
+                  )}
+                  <p className="text-[11px] text-violet-800/80 leading-relaxed">
+                    Testing time is logged as QA work. Starting this pauses any other timer you have running.
+                  </p>
+                </div>
+              )}
 
             {/* WORKFLOW ACTIONS SECTION */}
             {activeTask ? (

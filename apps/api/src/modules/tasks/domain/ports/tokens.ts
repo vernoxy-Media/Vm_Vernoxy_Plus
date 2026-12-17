@@ -12,4 +12,5 @@ export const TASK_TOKENS = {
   Clock: Symbol('TaskClockPort'),
   TimeTrackingSettings: Symbol('TimeTrackingSettingsPort'),
   TimesheetRepository: Symbol('TimesheetRepositoryPort'),
+  TaskTimerRepository: Symbol('TaskTimerRepositoryPort'),
 } as const;

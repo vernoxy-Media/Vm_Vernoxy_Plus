@@ -70,6 +70,7 @@ import {
   type WorkLogCategory,
 } from '@/features/tasks/api/task-work-logs.api';
 import { DeleteWorkLogModal, LogWorkModal, WORK_LOG_CATEGORY_META } from '@/features/tasks/components/LogWorkModal';
+import { rollupEstimates, splitByCategory, useIncludeSubTasks } from '@/features/tasks/utils/time-tracking-rollup';
 import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
 import { useTimeTrackingSettings } from '@/features/tasks/api/time-tracking-settings.api';
 import { TimeTrackingBar } from '@/features/tasks/components/TimeTrackingBar';
@@ -377,24 +378,29 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
 
   /* Time tracking: the estimate, and the time worked from task_work_logs + running timers. */
   const estimateMin = task.allocated_minutes || subs.reduce((n, s) => n + (s.allocated_minutes || 0), 0);
+  /* Jira's "Include sub-tasks": off shows only the parent's own time and estimate */
+  const [includeSubTasks, setIncludeSubTasks] = useIncludeSubTasks();
+  const ownOnly = hasKids && !includeSubTasks;
+  const barEstimates = rollupEstimates(task, subs, !ownOnly);
   const runningElapsedFor = (t: Pick<TaskDetailDto, 'is_timer_running' | 'timer_started_at'>) => {
     if (!t.is_timer_running || !t.timer_started_at) return 0;
     const start = new Date(t.timer_started_at).getTime();
     return !Number.isNaN(start) && now > start ? Math.floor((now - start) / 1000) : 0;
   };
   const spentSec = useMemo(() => {
+    const entries = ownOnly ? workLogEntries.filter((w) => w.task_id === task.task_id) : workLogEntries;
     const loggedSec =
       workLogEntries.length > 0
-        ? workLogEntries.reduce((n, w) => n + w.duration_minutes * 60, 0)
-        : (task.actual_minutes || 0) * 60;
+        ? entries.reduce((n, w) => n + w.duration_minutes * 60, 0)
+        : ((ownOnly ? task.own_actual_minutes : task.actual_minutes) || 0) * 60;
     const parentOwnRunning =
       subs.length === 0 ||
       Boolean((task as { timer_started_by?: number | null }).timer_started_by) ||
       (task.is_timer_running && subs.every((s) => !s.is_timer_running));
     const liveTaskSec = parentOwnRunning ? runningElapsedFor(task) : 0;
-    const liveSubSec = subs.reduce((n, s) => n + runningElapsedFor(s), 0);
+    const liveSubSec = ownOnly ? 0 : subs.reduce((n, s) => n + runningElapsedFor(s), 0);
     return loggedSec + liveTaskSec + liveSubSec;
-  }, [workLogEntries, task, subs, now]);
+  }, [workLogEntries, task, subs, now, ownOnly]);
 
   /* Time per person: finished sessions from task_work_logs, plus any running timer */
   const byPerson = useMemo(() => {
@@ -1404,25 +1410,20 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
             <div className="space-y-3 px-4 py-3.5 text-[14px]">
               <TimeTrackingBar
                 loggedMinutes={Math.floor(spentSec / 60)}
-                originalMinutes={estimateMin || null}
-                remainingEstimateMinutes={task.remaining_estimate_minutes ?? null}
+                originalMinutes={barEstimates.originalMinutes}
+                remainingEstimateMinutes={barEstimates.remainingMinutes}
                 qaEstimateMinutes={task.qa_estimate_minutes ?? null}
-                categories={workLogEntries.reduce(
-                  (acc, w) => {
-                    if (w.category === 'qa') acc.qa_minutes += w.duration_minutes;
-                    else if (w.category === 'bug_fix') acc.bug_fix_minutes += w.duration_minutes;
-                    else acc.development_minutes += w.duration_minutes;
-                    return acc;
-                  },
+                categories={
                   workLogEntries.length > 0
-                    ? { development_minutes: 0, qa_minutes: 0, bug_fix_minutes: 0 }
+                    ? splitByCategory(workLogEntries, ownOnly ? task.task_id : undefined)
                     : {
-                        development_minutes: task.category_totals?.development_minutes ?? 0,
-                        qa_minutes: task.category_totals?.qa_minutes ?? 0,
-                        bug_fix_minutes: task.category_totals?.bug_fix_minutes ?? 0,
-                      },
-                )}
+                        development_minutes: (ownOnly ? task.own_category_totals : task.category_totals)?.development_minutes ?? 0,
+                        qa_minutes: (ownOnly ? task.own_category_totals : task.category_totals)?.qa_minutes ?? 0,
+                        bug_fix_minutes: (ownOnly ? task.own_category_totals : task.category_totals)?.bug_fix_minutes ?? 0,
+                      }
+                }
                 hasSubTasks={hasKids}
+                subTasksIncluded={!ownOnly}
                 {...canEditTaskEstimatesUi({
                   currentEmpId,
                   isAdmin,
@@ -1442,6 +1443,17 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   onLabelsUpdated?.();
                 }}
               />
+              {hasKids && (
+                <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#42526E]">
+                  <input
+                    type="checkbox"
+                    checked={includeSubTasks}
+                    onChange={(e) => setIncludeSubTasks(e.target.checked)}
+                    className="h-3.5 w-3.5 cursor-pointer accent-[#0052CC]"
+                  />
+                  Include sub-tasks
+                </label>
+              )}
               {logWork && (
                 <LogWorkModal
                   taskId={task.task_id}

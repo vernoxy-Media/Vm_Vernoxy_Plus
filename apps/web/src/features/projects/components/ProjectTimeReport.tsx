@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Bug, ChevronDown, ChevronRight, Clock, Download, GitBranch, Check } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
+import { FilterButton } from '@/shared/ui/FilterButton';
+import type { WorkLogCategory } from '@/features/tasks/api/task-work-logs.api';
+import { WORK_LOG_CATEGORY_META } from '@/features/tasks/components/LogWorkModal';
 import type { ProjectBugItem, ProjectTaskItem, SprintItem } from '../types';
 
 /* ─────────────────────────────── helpers ─────────────────────────────── */
@@ -22,6 +25,12 @@ const STAGE: Record<string, { label: string; cls: string }> = {
 };
 
 const CARD = 'rounded-[3px] border border-[#DFE1E6] bg-white';
+
+const WORK_TYPES: WorkLogCategory[] = ['development', 'qa', 'bug_fix'];
+
+/** Seconds logged on a task, for one work type or in total. */
+const taskSeconds = (t: ProjectTaskItem, workType: WorkLogCategory | '') =>
+  workType ? (t.category_totals?.[`${workType}_minutes`] ?? 0) * 60 : t.logged_seconds ?? 0;
 const CARD_TITLE = 'flex items-center justify-between gap-2 border-b border-[#DFE1E6] px-4 py-3 text-[14px] font-semibold text-[#172B4D]';
 
 /** Logged against estimate: blue while within it, red once over. */
@@ -58,6 +67,7 @@ interface ProjectTimeReportProps {
  */
 export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectName, sprints, tasks, bugs, onOpenIssue }) => {
   const [open, setOpen] = useState<Set<number>>(new Set());
+  const [workType, setWorkType] = useState<WorkLogCategory | ''>('');
 
   const model = useMemo(() => {
     const roots = tasks.filter((t) => !t.parent_task_id);
@@ -65,19 +75,30 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
     tasks.forEach((t) => {
       if (t.parent_task_id) kids.set(t.parent_task_id, [...(kids.get(t.parent_task_id) ?? []), t]);
     });
-    const own = (t: ProjectTaskItem) => t.logged_seconds ?? 0;
+    const own = (t: ProjectTaskItem) => taskSeconds(t, workType);
     const rolled = (t: ProjectTaskItem) => own(t) + (kids.get(t.task_id) ?? []).reduce((n, k) => n + own(k), 0);
     const estimate = (t: ProjectTaskItem) => t.allocated_minutes ?? 0;
 
-    const rows = roots.map((t) => ({ task: t, logged: rolled(t), estimate: estimate(t) * 60, children: kids.get(t.task_id) ?? [] }));
+    const allRows = roots.map((t) => ({
+      task: t,
+      logged: rolled(t),
+      estimate: estimate(t) * 60,
+      // With a work type chosen, only sub-tasks that have time of that type
+      children: (kids.get(t.task_id) ?? []).filter((k) => !workType || own(k) > 0),
+    }));
+    // With a work type chosen, only the issues that have time of that type
+    const rows = workType ? allRows.filter((r) => r.logged > 0) : allRows;
     const estimated = rows.reduce((n, r) => n + r.estimate, 0);
     const logged = rows.reduce((n, r) => n + r.logged, 0);
+    const allLogged = tasks.reduce((n, t) => n + (t.logged_seconds ?? 0), 0);
 
     const people = new Map<number, { id: number; name: string; seconds: number; issues: number }>();
     tasks.forEach((t) =>
       (t.time_by_employee ?? []).forEach((e) => {
+        const sec = workType ? (e[`${workType}_seconds`] ?? 0) : e.seconds;
+        if (!(sec > 0)) return;
         const p = people.get(e.employee_id) ?? { id: e.employee_id, name: e.employee_name, seconds: 0, issues: 0 };
-        p.seconds += e.seconds;
+        p.seconds += sec;
         p.issues += 1;
         people.set(e.employee_id, p);
       }),
@@ -100,11 +121,12 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
       rows: [...rows].sort((a, b) => b.logged - a.logged),
       estimated,
       logged,
+      allLogged,
       people: [...people.values()].sort((a, b) => b.seconds - a.seconds),
       bySprint,
       bugSeconds: bugs.reduce((n, b) => n + (b.total_time_minutes || 0) * 60, 0),
     };
-  }, [tasks, bugs, sprints]);
+  }, [tasks, bugs, sprints, workType]);
 
   const topPerson = model.people[0]?.seconds || 0;
 
@@ -115,12 +137,12 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
       lines.push([t.task_code ?? '', t.title, parent, STAGE[t.stage ?? 'assigned']?.label ?? t.stage ?? '', (t.assignees ?? []).map((a) => a.name).join('; '), t.allocated_minutes ?? 0, Math.round(logged / 60)].map(esc).join(','));
     model.rows.forEach((r) => {
       add(r.task, '', r.logged);
-      r.children.forEach((c) => add(c, r.task.task_code ?? '', c.logged_seconds ?? 0));
+      r.children.forEach((c) => add(c, r.task.task_code ?? '', taskSeconds(c, workType)));
     });
     const blob = new Blob([`﻿${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${projectName.replace(/[^\w-]+/g, '_')}_time_log.csv`;
+    a.download = `${projectName.replace(/[^\w-]+/g, '_')}_time_log${workType ? `_${workType}` : ''}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -131,18 +153,36 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[20px] font-medium text-[#172B4D]">Time log</h3>
+        <div className="flex flex-wrap items-center gap-2">
+        <FilterButton
+          label="Work type"
+          value={workType}
+          onChange={(v) => setWorkType(v as WorkLogCategory | '')}
+          options={WORK_TYPES.map((c) => ({ value: c, label: WORK_LOG_CATEGORY_META[c].label }))}
+        />
         <button type="button" onClick={exportCsv} disabled={model.rows.length === 0} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] bg-[rgba(9,30,66,0.04)] px-3 text-[14px] font-medium text-[#42526E] transition hover:bg-[rgba(9,30,66,0.08)] disabled:cursor-not-allowed disabled:opacity-50">
           <Download className="h-4 w-4" /> Export CSV
         </button>
+        </div>
       </div>
 
       {/* Totals */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           { label: 'Estimated', value: dur(model.estimated), tone: '' },
-          { label: 'Logged', value: dur(model.logged), tone: 'text-[color:var(--ac-main,#0052CC)]' },
-          { label: remaining < 0 ? 'Over the estimate' : 'Remaining', value: dur(Math.abs(remaining)), tone: remaining < 0 ? 'text-[#BF2600]' : 'text-[#006644]' },
-          { label: 'Time on bugs', value: dur(model.bugSeconds), tone: '' },
+          {
+            label: workType ? `Logged as ${WORK_LOG_CATEGORY_META[workType].label}` : 'Logged',
+            value: dur(model.logged),
+            tone: 'text-[color:var(--ac-main,#0052CC)]',
+          },
+          workType
+            ? {
+                label: 'Share of all logged time',
+                value: `${model.allLogged ? Math.round((model.logged / model.allLogged) * 100) : 0}%`,
+                tone: '',
+              }
+            : { label: remaining < 0 ? 'Over the estimate' : 'Remaining', value: dur(Math.abs(remaining)), tone: remaining < 0 ? 'text-[#BF2600]' : 'text-[#006644]' },
+          { label: 'Time on bugs', value: workType ? '—' : dur(model.bugSeconds), tone: workType ? 'text-[#7A869A]' : '' },
         ].map((t) => (
           <div key={t.label} className={`${CARD} p-3.5`}>
             <p className="text-[12px] font-semibold text-[#5E6C84]">{t.label}</p>
@@ -191,7 +231,7 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
                     <p className="shrink-0 text-[13px] tabular-nums text-[#42526E]"><b className="font-semibold text-[#172B4D]">{dur(g.logged)}</b> / {dur(g.estimate)}</p>
                   </div>
                   <div className="mt-1.5"><Bar logged={g.logged} estimate={g.estimate} /></div>
-                  <p className="mt-1 text-[12px] text-[#5E6C84]">{g.done} of {g.issues} issue{g.issues === 1 ? '' : 's'} done · <Variance logged={g.logged} estimate={g.estimate} /></p>
+                  <p className="mt-1 text-[12px] text-[#5E6C84]">{g.done} of {g.issues} issue{g.issues === 1 ? '' : 's'} done{!workType && <> · <Variance logged={g.logged} estimate={g.estimate} /></>}</p>
                 </li>
               ))}
             </ul>
@@ -250,7 +290,7 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
                         <td className="px-3 py-2.5 text-right font-medium tabular-nums text-[#172B4D]">{dur(r.logged)}</td>
                         <td className="px-4 py-2.5">
                           <Bar logged={r.logged} estimate={r.estimate} />
-                          <p className="mt-1 text-[12px]"><Variance logged={r.logged} estimate={r.estimate} /></p>
+                          {!workType && <p className="mt-1 text-[12px]"><Variance logged={r.logged} estimate={r.estimate} /></p>}
                         </td>
                       </tr>
                       {isOpen &&
@@ -272,8 +312,8 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
                                 <div className="flex -space-x-1.5">{(c.assignees ?? []).slice(0, 3).map((a) => <JiraAvatar key={a.emp_id} name={a.name} id={a.emp_id} src={a.profile_picture} size={22} ring />)}</div>
                               </td>
                               <td className="px-3 py-2 text-right text-[13px] tabular-nums text-[#42526E]">{c.allocated_minutes ? dur(c.allocated_minutes * 60) : '—'}</td>
-                              <td className="px-3 py-2 text-right text-[13px] font-medium tabular-nums text-[#172B4D]">{dur(c.logged_seconds ?? 0)}</td>
-                              <td className="px-4 py-2"><Bar logged={c.logged_seconds ?? 0} estimate={(c.allocated_minutes ?? 0) * 60} /></td>
+                              <td className="px-3 py-2 text-right text-[13px] font-medium tabular-nums text-[#172B4D]">{dur(taskSeconds(c, workType))}</td>
+                              <td className="px-4 py-2"><Bar logged={taskSeconds(c, workType)} estimate={(c.allocated_minutes ?? 0) * 60} /></td>
                             </tr>
                           );
                         })}
@@ -288,6 +328,7 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
 
       <p className="flex items-center gap-1.5 text-[12px] text-[#5E6C84]">
         <Clock className="h-3.5 w-3.5" /> Time comes from the task work logs of each issue.
+        {workType && <span>Bug time is not split by work type, so it is hidden while a work type is chosen.</span>}
         {bugs.length > 0 && <span className="inline-flex items-center gap-1"><Bug className="h-3.5 w-3.5" /> Bug time is the time spent in development and QA.</span>}
       </p>
     </div>

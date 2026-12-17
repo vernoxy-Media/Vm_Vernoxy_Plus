@@ -1,6 +1,6 @@
 import { ReverseGeocoder } from '../infrastructure/geocoding/reverse-geocoder';
 import { buildAnalyticsRecords, DEFAULT_SHIFT, empCodeOf, todayInIst } from '../domain/services/attendance-analytics';
-import { TASK_TOKENS } from '../../tasks/public-api';
+import { TASK_TOKENS, TaskTimerUseCase } from '../../tasks/public-api';
 import type { TaskRepositoryPort } from '../../tasks/public-api';
 import {
   Controller,
@@ -116,6 +116,8 @@ export class AttendanceController {
     private readonly taskRepo?: TaskRepositoryPort,
     @Optional()
     private readonly notifications?: CreateNotificationUseCase,
+    @Optional()
+    private readonly taskTimers?: TaskTimerUseCase,
   ) {}
 
   private readonly logger = new Logger('AttendanceController');
@@ -163,8 +165,12 @@ export class AttendanceController {
   }
 
   /** Project BFD 3.4: Break and Clock-out pause the running task (it stays In Progress, timer stopped). */
-  private async pauseRunningTask(empId: number, reason: string) {
+  private async pauseRunningTask(empId: number, reason: string, kind: 'break' | 'punch_out') {
     try {
+      // Jira/Tempo style: stop the clock at the break or clock-out and remember why, so the
+      // person is offered a one-click resume when they come back.
+      await this.taskTimers?.pauseForAttendance(empId, '', new Date(), kind);
+      // Older timers that never recorded who started them.
       await this.taskRepo?.pauseRunningTasks(empId, reason);
     } catch (err: any) {
       this.logger.warn(`Could not pause the running task for emp #${empId}: ${err?.message}`);
@@ -222,7 +228,7 @@ export class AttendanceController {
     try {
       const empId = req.user!.emp_id;
       const res = await this.punchOutUseCase.execute(empId);
-      await this.pauseRunningTask(empId, 'Paused automatically at clock-out');
+      await this.pauseRunningTask(empId, 'Paused automatically at clock-out', 'punch_out');
       return res;
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);
@@ -277,7 +283,7 @@ export class AttendanceController {
     try {
       const empId = req.user!.emp_id;
       const res = await this.startBreakUseCase.execute(empId, dto?.break_type, dto?.reason);
-      await this.pauseRunningTask(empId, 'Paused automatically for a break');
+      await this.pauseRunningTask(empId, 'Paused automatically for a break', 'break');
       return res;
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);

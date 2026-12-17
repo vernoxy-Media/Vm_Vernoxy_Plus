@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { announceTimerChange } from '@/features/tasks/hooks/use-my-timer';
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import { Bug, CheckSquare, LayoutGrid, Zap } from 'lucide-react';
 import {
@@ -149,13 +150,14 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
     note?: string,
   ) => {
     try {
-      await trackSessionMutation.mutateAsync({
+      const res = await trackSessionMutation.mutateAsync({
         id: taskId,
         data: {
           action,
           note,
         },
       });
+      announceTimerChange(res);
       handleRefresh();
     } catch (err: unknown) {
       const e = err as { detail?: string; message?: string };
