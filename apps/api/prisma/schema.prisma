@@ -1122,6 +1122,9 @@ model tasks {
   other_task_type                             String?           @db.VarChar(100)
   started_at                                  DateTime?         @db.Timestamptz(6)
   actual_minutes                              Int               @default(0)
+  remaining_estimate_minutes                  Int?
+  qa_estimate_minutes                         Int?
+  overrun_notified_at                         DateTime?         @db.Timestamptz(6)
   is_timer_running                            Boolean           @default(false)
   timer_started_at                            DateTime?         @db.Timestamptz(6)
   timer_started_by                            Int?

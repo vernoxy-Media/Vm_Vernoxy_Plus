@@ -43,6 +43,11 @@ export interface TaskBoardCard {
   is_overdue: boolean;
   started_at?: Date | null;
   actual_minutes?: number;
+  remaining_estimate_minutes?: number | null;
+  effective_remaining_minutes?: number;
+  qa_estimate_minutes?: number | null;
+  overrun_notified_at?: Date | null;
+  is_over_estimate?: boolean;
   is_timer_running?: boolean;
   timer_started_at?: Date | null;
   requested_at: Date | null;
@@ -184,6 +189,15 @@ export interface UpdateTaskRepoInput {
   story_points_history_note?: string | null;
 }
 
+export interface UpdateTaskEstimatesRepoInput {
+  allocated_minutes?: number | null;
+  remaining_estimate_minutes?: number | null;
+  qa_estimate_minutes?: number | null;
+  overrun_notified_at?: Date | null;
+  actor_emp_id: number;
+  history_notes: string[];
+}
+
 export interface MoveStageRepoInput {
   target_stage: TaskStage;
   actor_emp_id: number;
@@ -205,6 +219,10 @@ export interface TaskRepositoryPort {
   findById(taskId: number): Promise<TaskEntity | null>;
   findByCode(taskCode: string): Promise<TaskEntity | null>;
   updateTask(taskId: number, input: UpdateTaskRepoInput): Promise<TaskEntity>;
+  updateTaskEstimates(
+    taskId: number,
+    input: UpdateTaskEstimatesRepoInput,
+  ): Promise<{ task: TaskEntity; updatedParent: TaskEntity | null }>;
   /**
    * Adds a sub-task to an existing task. The parent becomes a container: its estimate is the total of
    * its sub-tasks, the sub-task's employees join the parent, and a task already In Review goes back to In Progress.

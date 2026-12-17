@@ -36,6 +36,12 @@ export interface TaskWorkLogsResponse {
   totals: TaskCategoryTotals;
 }
 
+export interface UpdateTaskEstimatesPayload {
+  allocated_minutes?: number | null;
+  remaining_estimate_minutes?: number | null;
+  qa_estimate_minutes?: number | null;
+}
+
 export async function fetchTaskWorkLogs(
   taskId: number,
   includeSubTasks = true,
@@ -45,4 +51,19 @@ export async function fetchTaskWorkLogs(
     `/api/v1/tasks/${taskId}/work-logs${qs}`,
   );
   return (res as { data?: TaskWorkLogsResponse })?.data ?? (res as TaskWorkLogsResponse);
+}
+
+export async function updateTaskEstimates<T = unknown>(
+  taskId: number,
+  payload: UpdateTaskEstimatesPayload,
+): Promise<T> {
+  const res = await customFetch<T | { data: T }>(
+    `/api/v1/tasks/${taskId}/estimates`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return ((res as { data?: T })?.data ?? res) as T;
 }

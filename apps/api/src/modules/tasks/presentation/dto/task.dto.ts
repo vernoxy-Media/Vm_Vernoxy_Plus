@@ -433,6 +433,21 @@ export class TaskDetailDto {
   @ApiProperty({ type: Number, example: 0 })
   actual_minutes!: number;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 90 })
+  remaining_estimate_minutes?: number | null;
+
+  @ApiPropertyOptional({ type: Number, example: 90 })
+  effective_remaining_minutes?: number;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 60 })
+  qa_estimate_minutes?: number | null;
+
+  @ApiPropertyOptional({ type: Date, nullable: true })
+  overrun_notified_at?: Date | null;
+
+  @ApiPropertyOptional({ type: Boolean, example: false })
+  is_over_estimate?: boolean;
+
   @ApiProperty({ type: Boolean, example: false })
   is_timer_running!: boolean;
 

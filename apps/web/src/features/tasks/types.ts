@@ -24,6 +24,24 @@ export interface TaskIssueTypeFields {
   epic_name?: string | null;
   epic_color?: string | null;
   rank?: string | null;
+  remaining_estimate_minutes?: number | null;
+  effective_remaining_minutes?: number;
+  qa_estimate_minutes?: number | null;
+  overrun_notified_at?: string | null;
+  is_over_estimate?: boolean;
+  own_actual_minutes?: number;
+  category_totals?: {
+    development_minutes: number;
+    qa_minutes: number;
+    bug_fix_minutes: number;
+    total_minutes: number;
+  };
+  own_category_totals?: {
+    development_minutes: number;
+    qa_minutes: number;
+    bug_fix_minutes: number;
+    total_minutes: number;
+  };
 }
 
 export type TaskBoardCardDto = GeneratedTaskBoardCardDto & TaskIssueTypeFields;

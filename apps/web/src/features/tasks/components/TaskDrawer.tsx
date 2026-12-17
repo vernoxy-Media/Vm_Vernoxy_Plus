@@ -36,7 +36,13 @@ import { TaskHistoryTimeline } from './TaskHistoryTimeline';
 import { TaskLinksSection } from './TaskLinksSection';
 import { TaskWatchersPopover } from './TaskWatchersPopover';
 import { formatBlockerWarning } from '../utils/task-links';
-import { fetchTaskWorkLogs, type TaskWorkLogEntry } from '../api/task-work-logs.api';
+import {
+  fetchTaskWorkLogs,
+  updateTaskEstimates,
+  type TaskWorkLogEntry,
+} from '../api/task-work-logs.api';
+import { TimeTrackingBar } from './TimeTrackingBar';
+import { canEditTaskEstimatesUi } from './time-tracking-bar.utils';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
 export interface TaskDrawerProps {
@@ -52,6 +58,7 @@ export interface TaskDrawerProps {
   onTrackWorkSession?: (taskId: number, action: 'start' | 'pause' | 'finish', note?: string) => void | Promise<void>;
   onAddSubTask?: (taskId: number) => void;
   onSendMessage?: (taskId: number, message: string) => void | Promise<void>;
+  onUpdated?: () => void;
 }
 
 const STAGE_LABELS: Record<TaskStage, { label: string; badge: string }> = {
@@ -137,6 +144,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   onTrackWorkSession,
   onAddSubTask,
   onSendMessage,
+  onUpdated,
 }) => {
   const canApprove = canApproveProp ?? isAdmin;
   const { user } = useAuth();
@@ -146,6 +154,12 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   const [submittingAction, setSubmittingAction] = React.useState<string | null>(null);
   const [commentText, setCommentText] = React.useState<string>('');
   const [workLogEntries, setWorkLogEntries] = React.useState<TaskWorkLogEntry[]>([]);
+  const [estimateOverride, setEstimateOverride] = React.useState<{
+    taskId: number;
+    allocated_minutes?: number | null;
+    remaining_estimate_minutes?: number | null;
+    qa_estimate_minutes?: number | null;
+  } | null>(null);
 
   React.useEffect(() => {
     if (!isOpen || !task?.task_id) {
@@ -210,8 +224,6 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   const totalAllocatedMinutes =
     task.allocated_minutes ||
     (subTasks.length > 0 ? subTasks.reduce((sum, st) => sum + (st.allocated_minutes || 0), 0) : 0);
-  const totalAllocatedHoursStr =
-    totalAllocatedMinutes > 0 ? `${(totalAllocatedMinutes / 60).toFixed(1)} hrs` : '0.0 hrs';
 
   const mySubTaskAllocatedStr =
     mySubTask && mySubTask.allocated_minutes
@@ -553,42 +565,77 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 )}
               </div>
 
-              {/* Row 1: Allocated & Actual Spent */}
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">
-                    ALLOCATED
-                  </span>
-                  <div className="text-base font-bold text-slate-900 mt-0.5 tracking-tight">
-                    {totalAllocatedHoursStr}
-                  </div>
-                  {mySubTask && mySubTaskAllocatedStr && (
-                    <div className="text-[11px] text-slate-500 font-medium mt-0.5">
-                      Your sub-task: <span className="font-semibold text-slate-700">{mySubTaskAllocatedStr}</span>
-                    </div>
-                  )}
-                </div>
+              {/* Jira Time Tracking Bar & Estimates */}
+              <TimeTrackingBar
+                loggedMinutes={Math.floor(combinedTotalSec / 60)}
+                originalMinutes={
+                  estimateOverride?.taskId === task.task_id && estimateOverride.allocated_minutes !== undefined
+                    ? estimateOverride.allocated_minutes
+                    : totalAllocatedMinutes || null
+                }
+                remainingEstimateMinutes={
+                  estimateOverride?.taskId === task.task_id &&
+                  estimateOverride.remaining_estimate_minutes !== undefined
+                    ? estimateOverride.remaining_estimate_minutes
+                    : task.remaining_estimate_minutes ?? null
+                }
+                qaEstimateMinutes={
+                  estimateOverride?.taskId === task.task_id && estimateOverride.qa_estimate_minutes !== undefined
+                    ? estimateOverride.qa_estimate_minutes
+                    : task.qa_estimate_minutes ?? null
+                }
+                categories={workLogEntries.reduce(
+                  (acc, w) => {
+                    if (w.category === 'qa') acc.qa_minutes += w.duration_minutes;
+                    else if (w.category === 'bug_fix') acc.bug_fix_minutes += w.duration_minutes;
+                    else acc.development_minutes += w.duration_minutes;
+                    return acc;
+                  },
+                  workLogEntries.length > 0
+                    ? { development_minutes: 0, qa_minutes: 0, bug_fix_minutes: 0 }
+                    : {
+                        development_minutes: task.category_totals?.development_minutes ?? 0,
+                        qa_minutes: task.category_totals?.qa_minutes ?? 0,
+                        bug_fix_minutes: task.category_totals?.bug_fix_minutes ?? 0,
+                      },
+                )}
+                hasSubTasks={Boolean(task.has_sub_tasks || subTasks.length > 0)}
+                {...canEditTaskEstimatesUi({
+                  currentEmpId: user?.emp_id,
+                  isAdmin,
+                  isProjectManager:
+                    Boolean(canApprove) ||
+                    (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                  leadEmployeeId: task.lead_employee_id,
+                  assigneeIds: task.assignees?.map((a) => a.employee_id),
+                  qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
+                  isCompleted: stage === 'completed',
+                })}
+                isCompleted={stage === 'completed'}
+                onSaveEstimate={async (patch) => {
+                  const updated = await updateTaskEstimates<TaskDetailDto>(task.task_id, patch);
+                  setEstimateOverride({
+                    taskId: task.task_id,
+                    allocated_minutes: updated?.allocated_minutes ?? patch.allocated_minutes,
+                    remaining_estimate_minutes:
+                      updated?.remaining_estimate_minutes ?? patch.remaining_estimate_minutes,
+                    qa_estimate_minutes: updated?.qa_estimate_minutes ?? patch.qa_estimate_minutes,
+                  });
+                  onUpdated?.();
+                }}
+              />
 
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">
-                    ACTUAL SPENT
+              {mySubTask && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
+                  <span>
+                    Your sub-task: <strong className="text-slate-700">{mySubTask.task_code}</strong>
                   </span>
-                  <div className="text-base font-bold text-slate-900 mt-0.5 font-mono tracking-tight">
-                    {formatHMS(combinedTotalSec)}
-                  </div>
-                  {mySubTask && mySubTaskSec !== null && (
-                    <div className="text-[11px] text-slate-500 font-medium mt-0.5 flex items-center gap-1">
-                      <span>Your sub-task:</span>
-                      <span className="font-semibold text-emerald-700 font-mono">
-                        {formatHMS(mySubTaskSec)}
-                      </span>
-                      {mySubTask.is_timer_running && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      )}
-                    </div>
-                  )}
+                  <span className="font-mono font-semibold text-emerald-700">
+                    {mySubTaskAllocatedStr ? `${mySubTaskAllocatedStr} · ` : ''}
+                    {mySubTaskSec !== null ? formatHMS(mySubTaskSec) : '00:00:00'}
+                  </span>
                 </div>
-              </div>
+              )}
 
               {/* Row 2: Start Date & Due Date */}
               <div className="grid grid-cols-2 gap-4 pt-2.5 border-t border-slate-100">

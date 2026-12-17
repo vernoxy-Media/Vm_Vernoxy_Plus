@@ -186,3 +186,29 @@ export class DeleteTaskWorkLogDto {
   @MaxLength(500)
   reason?: string | null;
 }
+
+export class UpdateTaskEstimatesDto {
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Original estimate in minutes (1..14400) or null to clear' })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  @Min(1)
+  @Max(14400)
+  allocated_minutes?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Explicit remaining estimate in minutes (0..144000) or null to resume automatic calculation' })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  @Min(0)
+  @Max(144000)
+  remaining_estimate_minutes?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'QA estimate in minutes (0..14400) or null to clear' })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  @Min(0)
+  @Max(14400)
+  qa_estimate_minutes?: number | null;
+}

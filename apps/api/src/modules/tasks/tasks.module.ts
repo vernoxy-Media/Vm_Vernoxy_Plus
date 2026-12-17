@@ -41,6 +41,7 @@ import {
   ListVisibleLabelNamesUseCase,
 } from './application/use-cases/manage-task-labels.use-case';
 import { UpdateTaskStoryPointsUseCase } from './application/use-cases/update-task-story-points.use-case';
+import { UpdateTaskEstimatesUseCase } from './application/use-cases/update-task-estimates.use-case';
 import { UpdateTaskIssueTypeUseCase } from './application/use-cases/update-task-issue-type.use-case';
 import { UpdateTaskEpicUseCase } from './application/use-cases/update-task-epic.use-case';
 import { ReopenTaskUseCase } from './application/use-cases/reopen-task.use-case';
@@ -600,6 +601,12 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       useFactory: (getDetail: GetTaskDetailUseCase, workLogRepo: TaskWorkLogRepositoryPort) =>
         new GetTaskWorkLogsUseCase(getDetail, workLogRepo),
       inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWorkLogRepository],
+    },
+    {
+      provide: UpdateTaskEstimatesUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskRepositoryPort) =>
+        new UpdateTaskEstimatesUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository],
     },
   ],
   exports: [

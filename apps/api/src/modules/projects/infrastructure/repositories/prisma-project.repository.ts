@@ -1525,6 +1525,23 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       start_date: t.start_date ? t.start_date.toISOString().slice(0, 10) : null,
       due_date: t.due_date ? t.due_date.toISOString().slice(0, 10) : null,
       allocated_minutes: t.allocated_minutes,
+      remaining_estimate_minutes: (t as any).remaining_estimate_minutes ?? null,
+      effective_remaining_minutes: (() => {
+        const logged = loggedMinutesByTask.get(t.task_id) ?? 0;
+        const rem = (t as any).remaining_estimate_minutes;
+        if (rem != null) return Math.max(0, Number(rem));
+        if (t.allocated_minutes != null && t.allocated_minutes > 0) {
+          return Math.max(0, t.allocated_minutes - logged);
+        }
+        return 0;
+      })(),
+      qa_estimate_minutes: (t as any).qa_estimate_minutes ?? null,
+      overrun_notified_at: (t as any).overrun_notified_at ? new Date((t as any).overrun_notified_at).toISOString() : null,
+      is_over_estimate: Boolean(
+        t.allocated_minutes != null &&
+          t.allocated_minutes > 0 &&
+          (loggedMinutesByTask.get(t.task_id) ?? 0) > t.allocated_minutes,
+      ),
       story_points: (t as any).story_points != null ? Number((t as any).story_points) : null,
       ...resolveDerivedIssueType({
         parentTaskId: t.parent_task_id,

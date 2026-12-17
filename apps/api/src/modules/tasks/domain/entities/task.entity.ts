@@ -85,6 +85,11 @@ export interface TaskEntity {
   started_at: Date | null;
   actual_minutes: number;
   own_actual_minutes?: number;
+  remaining_estimate_minutes?: number | null;
+  effective_remaining_minutes?: number;
+  qa_estimate_minutes?: number | null;
+  overrun_notified_at?: Date | null;
+  is_over_estimate?: boolean;
   category_totals?: TaskCategoryTotals;
   own_category_totals?: TaskCategoryTotals;
   is_timer_running: boolean;

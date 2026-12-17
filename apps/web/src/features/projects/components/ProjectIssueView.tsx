@@ -65,8 +65,11 @@ import {
 } from '@/features/tasks/utils/task-labels';
 import {
   fetchTaskWorkLogs,
+  updateTaskEstimates,
   type TaskWorkLogEntry,
 } from '@/features/tasks/api/task-work-logs.api';
+import { TimeTrackingBar } from '@/features/tasks/components/TimeTrackingBar';
+import { canEditTaskEstimatesUi } from '@/features/tasks/components/time-tracking-bar.utils';
 import { mergeTaskActivity, type ActivityWorkLogEntry } from '@/features/tasks/utils/task-activity';
 import { formatBlockerWarning } from '@/features/tasks/utils/task-links';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
@@ -458,11 +461,6 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     const at = rework.from.get(l.code);
     return at !== undefined && +new Date(l.timestamp) >= at;
   };
-  const estimateSec = estimateMin * 60;
-  const remainingSec = Math.max(0, estimateSec - spentSec);
-  const overBy = Math.max(0, spentSec - estimateSec);
-  const pct = estimateSec ? Math.min(100, Math.round((spentSec / estimateSec) * 100)) : 0;
-
   const overdue = stage !== 'completed' && isPastDate(task.due_date);
   const doneSubs = subs.filter((s) => s.stage === 'completed').length;
 
@@ -1348,27 +1346,43 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
               {anyRunning && <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#006644]"><span className="h-2 w-2 animate-pulse rounded-full bg-[#36B37E]" />Running</span>}
             </h3>
             <div className="space-y-3 px-4 py-3.5 text-[14px]">
-              <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 shrink-0 text-[#5E6C84]" />
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#DFE1E6]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Time worked against the estimate">
-                  {(() => {
-                    const filled = estimateSec ? pct : spentSec ? 100 : 0;
-                    const reworkShare = spentSec ? Math.min(1, rework.sec / spentSec) : 0;
-                    const reworkW = rework.rounds > 0 ? filled * reworkShare : 0;
-                    return (
-                      <div className="flex h-full transition-all" style={{ width: `${filled}%` }}>
-                        <span className={`h-full ${overBy && rework.rounds === 0 ? 'bg-[#DE350B]' : 'bg-[color:var(--ac-main,#0052CC)]'}`} style={{ width: `${filled ? ((filled - reworkW) / filled) * 100 : 0}%` }} />
-                        {reworkW > 0 && <span className="h-full bg-[#DE350B]" style={{ width: `${(reworkW / filled) * 100}%` }} />}
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
-              <dl className="grid grid-cols-3 gap-2 text-center">
-                <div><dt className="text-[11px] text-[#5E6C84]">Logged</dt><dd className="font-semibold tabular-nums text-[#172B4D]">{dur(spentSec, anyRunning) || '0m'}</dd></div>
-                <div><dt className="text-[11px] text-[#5E6C84]">{overBy ? 'Over by' : 'Remaining'}</dt><dd className={`font-semibold tabular-nums ${overBy ? 'text-[#BF2600]' : 'text-[#172B4D]'}`}>{estimateSec ? dur(overBy || remainingSec) || '0m' : '—'}</dd></div>
-                <div><dt className="text-[11px] text-[#5E6C84]">Estimate</dt><dd className="font-semibold tabular-nums text-[#172B4D]">{estimateMin ? durMin(estimateMin) : '—'}</dd></div>
-              </dl>
+              <TimeTrackingBar
+                loggedMinutes={Math.floor(spentSec / 60)}
+                originalMinutes={estimateMin || null}
+                remainingEstimateMinutes={task.remaining_estimate_minutes ?? null}
+                qaEstimateMinutes={task.qa_estimate_minutes ?? null}
+                categories={workLogEntries.reduce(
+                  (acc, w) => {
+                    if (w.category === 'qa') acc.qa_minutes += w.duration_minutes;
+                    else if (w.category === 'bug_fix') acc.bug_fix_minutes += w.duration_minutes;
+                    else acc.development_minutes += w.duration_minutes;
+                    return acc;
+                  },
+                  workLogEntries.length > 0
+                    ? { development_minutes: 0, qa_minutes: 0, bug_fix_minutes: 0 }
+                    : {
+                        development_minutes: task.category_totals?.development_minutes ?? 0,
+                        qa_minutes: task.category_totals?.qa_minutes ?? 0,
+                        bug_fix_minutes: task.category_totals?.bug_fix_minutes ?? 0,
+                      },
+                )}
+                hasSubTasks={hasKids}
+                {...canEditTaskEstimatesUi({
+                  currentEmpId,
+                  isAdmin,
+                  isProjectManager: Boolean(canApprove || canManage),
+                  leadEmployeeId: task.lead_employee_id,
+                  assigneeIds: task.assignees?.map((a) => a.employee_id),
+                  qaAssigneeId: qa.qa_assignee_id,
+                  isCompleted: stage === 'completed',
+                })}
+                isCompleted={stage === 'completed'}
+                onSaveEstimate={async (patch) => {
+                  await updateTaskEstimates(task.task_id, patch);
+                  onStoryPointsUpdated?.();
+                  onLabelsUpdated?.();
+                }}
+              />
               {rework.rounds > 0 && (
                 <dl className="space-y-1.5 border-t border-[#DFE1E6] pt-3 text-[13px]" aria-label="Original work and rework">
                   <div className="flex items-center justify-between gap-2">

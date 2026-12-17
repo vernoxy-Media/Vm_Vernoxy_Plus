@@ -57,6 +57,7 @@ import { AddTaskWatcherDto, TaskWatcherListResponseDto } from '../dto/task-watch
 import { CreateTaskLinkDto, SearchTasksQueryDto, TaskLinkTypeDto } from '../dto/task-link.dto';
 import { UpdateTaskStoryPointsDto } from '../dto/task-story-points.dto';
 import { UpdateTaskStoryPointsUseCase } from '../../application/use-cases/update-task-story-points.use-case';
+import { UpdateTaskEstimatesUseCase } from '../../application/use-cases/update-task-estimates.use-case';
 import { UpdateTaskIssueTypeDto } from '../dto/task-issue-type.dto';
 import { UpdateTaskIssueTypeUseCase } from '../../application/use-cases/update-task-issue-type.use-case';
 import { UpdateTaskEpicDto } from '../dto/task-epic.dto';
@@ -64,7 +65,11 @@ import { UpdateTaskEpicUseCase } from '../../application/use-cases/update-task-e
 import { ReopenTaskDto } from '../dto/task.dto';
 import { ReopenTaskUseCase } from '../../application/use-cases/reopen-task.use-case';
 import { GetTaskWorkLogsUseCase } from '../../application/use-cases/get-task-work-logs.use-case';
-import { ListTaskWorkLogsQueryDto, TaskWorkLogsResponseDto } from '../dto/task-work-log.dto';
+import {
+  ListTaskWorkLogsQueryDto,
+  TaskWorkLogsResponseDto,
+  UpdateTaskEstimatesDto,
+} from '../dto/task-work-log.dto';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -101,6 +106,7 @@ export class TaskCollaborationController {
     private readonly updateTaskEpicUseCase?: UpdateTaskEpicUseCase,
     private readonly reopenTaskUseCase?: ReopenTaskUseCase,
     private readonly getTaskWorkLogsUseCase?: GetTaskWorkLogsUseCase,
+    private readonly updateTaskEstimatesUseCase?: UpdateTaskEstimatesUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -403,6 +409,47 @@ export class TaskCollaborationController {
       this.eventsService.emitToBoard('task:updated', task);
       if (task.project_id) this.eventsService.emitToProject(task.project_id, 'task:updated', task);
       return task;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Patch(':id/estimates')
+  @ApiOperation({
+    summary: 'Update task Original, Remaining, and/or QA estimates (with sub-task rollup & permissions)',
+  })
+  @ApiResponse({ status: 200, description: 'The updated task' })
+  async updateEstimates(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: UpdateTaskEstimatesDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const result = await this.updateTaskEstimatesUseCase!.execute({
+        taskId,
+        allocated_minutes: dto.allocated_minutes,
+        remaining_estimate_minutes: dto.remaining_estimate_minutes,
+        qa_estimate_minutes: dto.qa_estimate_minutes,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.eventsService.emitToBoard('task:updated', result.task);
+      if (result.task.project_id) {
+        this.eventsService.emitToProject(result.task.project_id, 'task:updated', result.task);
+      }
+      if (result.updatedParent) {
+        this.eventsService.emitToBoard('task:updated', result.updatedParent);
+        if (result.updatedParent.project_id) {
+          this.eventsService.emitToProject(
+            result.updatedParent.project_id,
+            'task:updated',
+            result.updatedParent,
+          );
+        }
+      }
+      return result.task;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

@@ -7,12 +7,18 @@ import {
   TaskSource,
   TaskStage,
 } from '../../domain/entities/task.entity';
-import { TaskNotFoundError } from '../../domain/errors/task.errors';
+import { AssigneeValidationError, TaskNotFoundError } from '../../domain/errors/task.errors';
 import { collectAutoWatcherIds } from '../../domain/services/task-watcher-rules';
 import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules';
 import { generateBalancedRanks, rankBetween } from '../../domain/services/lexorank';
 import { recordActiveSprintScopeEventTx } from './sprint-scope-event.helper';
 import { minutesAfter, phaseOf, stoppedNote, timerRunner } from '../../domain/services/work-time';
+import {
+  computeEffectiveRemainingMinutes,
+  isTaskOverEstimate,
+  MAX_ORIGINAL_ESTIMATE_MINUTES,
+} from '../../domain/services/time-tracking-rules';
+import { formatAllocatedMinutes } from '../../domain/services/task-rules';
 import type { TaskCategoryTotals, TaskWorkLogEntryEntity, WorkLogCategory, WorkLogSource } from '../../domain/entities/task-work-log.entity';
 import { recordTimerSessionTx } from './work-log-sync.helper';
 import {
@@ -25,6 +31,7 @@ import {
   TaskRepositoryPort,
   TaskSummaryResult,
   TrackWorkSessionRepoInput,
+  UpdateTaskEstimatesRepoInput,
   UpdateTaskRepoInput,
 } from '../../domain/ports/task.repository.port';
 
@@ -471,7 +478,14 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return this.prisma.$transaction(async (tx) => {
       const prev = await tx.tasks.findUnique({
         where: { task_id: taskId },
-        select: { parent_task_id: true, sprint_id: true, story_points: true },
+        select: {
+          parent_task_id: true,
+          sprint_id: true,
+          story_points: true,
+          allocated_minutes: true,
+          actual_minutes: true,
+          overrun_notified_at: true,
+        },
       });
       const data: any = {
         updated_by: input.updated_by,
@@ -489,7 +503,19 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       if (input.start_date !== undefined) {
         data.start_date = input.start_date ? new Date(input.start_date) : null;
       }
-      if (input.allocated_minutes !== undefined) data.allocated_minutes = input.allocated_minutes;
+      if (input.allocated_minutes !== undefined) {
+        data.allocated_minutes = input.allocated_minutes;
+        if (
+          prev &&
+          prev.overrun_notified_at != null &&
+          !isTaskOverEstimate({
+            allocated_minutes: input.allocated_minutes,
+            actual_minutes: prev.actual_minutes ?? 0,
+          })
+        ) {
+          data.overrun_notified_at = null;
+        }
+      }
       if (input.lead_employee_id !== undefined) data.lead_employee_id = input.lead_employee_id;
       if (input.other_task_type !== undefined) data.other_task_type = input.other_task_type;
       if (input.qa_assignee_id !== undefined) data.qa_assignee_id = input.qa_assignee_id;
@@ -672,9 +698,218 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           input.updated_by,
           updatedTask.stage === 'completed',
         );
+
+        if (
+          prev?.parent_task_id != null &&
+          input.allocated_minutes !== undefined &&
+          prev.allocated_minutes !== input.allocated_minutes
+        ) {
+          await this.syncParentAllocatedEstimateTx(
+            tx,
+            prev.parent_task_id,
+            updatedTask.task_code,
+            input.updated_by,
+          );
+        }
       }
 
       return this.fetchTaskEntity(taskId, tx);
+    });
+  }
+
+  private async syncParentAllocatedEstimateTx(
+    tx: any,
+    parentTaskId: number,
+    subTaskCode: string,
+    actorEmpId: number,
+  ): Promise<boolean> {
+    const parent = await tx.tasks.findFirst({
+      where: { task_id: parentTaskId, deleted_at: null },
+      select: {
+        task_id: true,
+        task_code: true,
+        title: true,
+        description: true,
+        due_date: true,
+        allocated_minutes: true,
+        actual_minutes: true,
+        overrun_notified_at: true,
+        lead_employee_id: true,
+        stage: true,
+      },
+    });
+    if (!parent) return false;
+
+    const children = await tx.tasks.findMany({
+      where: { parent_task_id: parentTaskId, deleted_at: null },
+      select: { allocated_minutes: true, actual_minutes: true },
+    });
+    const sumAllocated = children.reduce((sum: number, c: any) => sum + (c.allocated_minutes ?? 0), 0);
+    const nextParentAllocated = sumAllocated > 0 ? sumAllocated : null;
+    if (nextParentAllocated !== null && nextParentAllocated > MAX_ORIGINAL_ESTIMATE_MINUTES) {
+      throw new AssigneeValidationError(
+        `Combined sub-task estimates (${nextParentAllocated}m) cannot exceed ${MAX_ORIGINAL_ESTIMATE_MINUTES} minutes.`,
+      );
+    }
+
+    if (parent.allocated_minutes === nextParentAllocated) {
+      return false;
+    }
+
+    const rolledActual =
+      (parent.actual_minutes ?? 0) +
+      children.reduce((sum: number, c: any) => sum + (c.actual_minutes ?? 0), 0);
+    const updateData: any = {
+      allocated_minutes: nextParentAllocated,
+      updated_by: actorEmpId,
+      updated_at: new Date(),
+    };
+    if (
+      parent.overrun_notified_at != null &&
+      !isTaskOverEstimate({ allocated_minutes: nextParentAllocated, actual_minutes: rolledActual })
+    ) {
+      updateData.overrun_notified_at = null;
+    }
+
+    await tx.tasks.update({
+      where: { task_id: parentTaskId },
+      data: updateData,
+    });
+
+    const prevLabel = parent.allocated_minutes != null ? formatAllocatedMinutes(parent.allocated_minutes) : 'None';
+    const nextLabel = nextParentAllocated != null ? formatAllocatedMinutes(nextParentAllocated) : 'None';
+    const summary = `Original estimate updated from ${prevLabel} to ${nextLabel} (from sub-task ${subTaskCode})`;
+    await tx.activity_logs.create({
+      data: {
+        entity_type: 'TASK',
+        entity_id: parentTaskId,
+        event: 'edited',
+        summary,
+        details: {
+          note: summary,
+          old_allocated_minutes: parent.allocated_minutes,
+          new_allocated_minutes: nextParentAllocated,
+          triggered_by_sub_task_code: subTaskCode,
+        },
+        performed_by: actorEmpId,
+      },
+    });
+
+    const parentAssignees = await tx.task_assignees.findMany({
+      where: { task_id: parentTaskId, deleted_at: null },
+      select: { employee_id: true },
+    });
+    await this.syncTaskCalendarEvent(
+      tx,
+      parentTaskId,
+      parent.task_code,
+      parent.title,
+      parent.description,
+      parent.due_date,
+      nextParentAllocated,
+      parentAssignees.map((a: any) => a.employee_id),
+      parent.lead_employee_id,
+      actorEmpId,
+      parent.stage === 'completed',
+    );
+    return true;
+  }
+
+  async updateTaskEstimates(
+    taskId: number,
+    input: UpdateTaskEstimatesRepoInput,
+  ): Promise<{ task: TaskEntity; updatedParent: TaskEntity | null }> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        select: {
+          task_id: true,
+          task_code: true,
+          title: true,
+          description: true,
+          due_date: true,
+          lead_employee_id: true,
+          stage: true,
+          parent_task_id: true,
+          allocated_minutes: true,
+          remaining_estimate_minutes: true,
+          qa_estimate_minutes: true,
+          actual_minutes: true,
+          overrun_notified_at: true,
+        },
+      });
+      if (!existing) throw new TaskNotFoundError(taskId);
+
+      const data: any = {
+        updated_by: input.actor_emp_id,
+        updated_at: new Date(),
+      };
+      if (input.allocated_minutes !== undefined) data.allocated_minutes = input.allocated_minutes;
+      if (input.remaining_estimate_minutes !== undefined) {
+        data.remaining_estimate_minutes = input.remaining_estimate_minutes;
+      }
+      if (input.qa_estimate_minutes !== undefined) data.qa_estimate_minutes = input.qa_estimate_minutes;
+      if (input.overrun_notified_at !== undefined) data.overrun_notified_at = input.overrun_notified_at;
+
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data,
+      });
+
+      for (const note of input.history_notes) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: note,
+            details: { note },
+            performed_by: input.actor_emp_id,
+          },
+        });
+      }
+
+      if (input.allocated_minutes !== undefined && existing.allocated_minutes !== input.allocated_minutes) {
+        const assignees = await tx.task_assignees.findMany({
+          where: { task_id: taskId, deleted_at: null },
+          select: { employee_id: true },
+        });
+        await this.syncTaskCalendarEvent(
+          tx,
+          taskId,
+          existing.task_code,
+          existing.title,
+          existing.description,
+          existing.due_date,
+          input.allocated_minutes,
+          assignees.map((a: any) => a.employee_id),
+          existing.lead_employee_id,
+          input.actor_emp_id,
+          existing.stage === 'completed',
+        );
+      }
+
+      let updatedParent: TaskEntity | null = null;
+      if (
+        existing.parent_task_id != null &&
+        input.allocated_minutes !== undefined &&
+        existing.allocated_minutes !== input.allocated_minutes
+      ) {
+        const parentChanged = await this.syncParentAllocatedEstimateTx(
+          tx,
+          existing.parent_task_id,
+          existing.task_code,
+          input.actor_emp_id,
+        );
+        if (parentChanged) {
+          updatedParent = await this.fetchTaskEntity(existing.parent_task_id, tx);
+        }
+      }
+
+      return {
+        task: await this.fetchTaskEntity(taskId, tx),
+        updatedParent,
+      };
     });
   }
 
@@ -1804,6 +2039,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         t.rank,
         TO_CHAR(t.due_date, 'YYYY-MM-DD') AS due_date,
         t.allocated_minutes,
+        t.remaining_estimate_minutes,
+        t.qa_estimate_minutes,
+        t.overrun_notified_at,
         t.stage,
         t.source,
         t.hold_reason,
@@ -1950,6 +2188,18 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         rank: r.rank ?? null,
         due_date: r.due_date,
         allocated_minutes: r.allocated_minutes,
+        remaining_estimate_minutes: r.remaining_estimate_minutes ?? null,
+        effective_remaining_minutes: computeEffectiveRemainingMinutes({
+          allocated_minutes: r.allocated_minutes,
+          remaining_estimate_minutes: r.remaining_estimate_minutes ?? null,
+          actual_minutes: r.actual_minutes ?? 0,
+        }),
+        qa_estimate_minutes: r.qa_estimate_minutes ?? null,
+        overrun_notified_at: r.overrun_notified_at ? new Date(r.overrun_notified_at) : null,
+        is_over_estimate: isTaskOverEstimate({
+          allocated_minutes: r.allocated_minutes,
+          actual_minutes: r.actual_minutes ?? 0,
+        }),
         stage: r.stage,
         source: r.source || 'personal',
         hold_reason: r.hold_reason,
@@ -2274,6 +2524,18 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           started_at: cr.started_at,
           actual_minutes: cr.actual_minutes ?? 0,
           own_actual_minutes: cr.actual_minutes ?? 0,
+          remaining_estimate_minutes: cr.remaining_estimate_minutes ?? null,
+          effective_remaining_minutes: computeEffectiveRemainingMinutes({
+            allocated_minutes: cr.allocated_minutes,
+            remaining_estimate_minutes: cr.remaining_estimate_minutes ?? null,
+            actual_minutes: cr.actual_minutes ?? 0,
+          }),
+          qa_estimate_minutes: cr.qa_estimate_minutes ?? null,
+          overrun_notified_at: cr.overrun_notified_at ?? null,
+          is_over_estimate: isTaskOverEstimate({
+            allocated_minutes: cr.allocated_minutes,
+            actual_minutes: cr.actual_minutes ?? 0,
+          }),
           category_totals: totalsMap.get(cr.task_id) ?? zeroTotals(),
           own_category_totals: totalsMap.get(cr.task_id) ?? zeroTotals(),
           is_timer_running: Boolean(cr.is_timer_running),
@@ -2398,6 +2660,24 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         row.has_sub_tasks && subTasks && subTasks.length > 0
           ? (row.actual_minutes ?? 0) + subTasks.reduce((sum: number, st: any) => sum + (st.actual_minutes || 0), 0)
           : (row.actual_minutes ?? 0),
+      remaining_estimate_minutes: row.remaining_estimate_minutes ?? null,
+      effective_remaining_minutes: computeEffectiveRemainingMinutes({
+        allocated_minutes: row.allocated_minutes,
+        remaining_estimate_minutes: row.remaining_estimate_minutes ?? null,
+        actual_minutes:
+          row.has_sub_tasks && subTasks && subTasks.length > 0
+            ? (row.actual_minutes ?? 0) + subTasks.reduce((sum: number, st: any) => sum + (st.actual_minutes || 0), 0)
+            : (row.actual_minutes ?? 0),
+      }),
+      qa_estimate_minutes: row.qa_estimate_minutes ?? null,
+      overrun_notified_at: row.overrun_notified_at ?? null,
+      is_over_estimate: isTaskOverEstimate({
+        allocated_minutes: row.allocated_minutes,
+        actual_minutes:
+          row.has_sub_tasks && subTasks && subTasks.length > 0
+            ? (row.actual_minutes ?? 0) + subTasks.reduce((sum: number, st: any) => sum + (st.actual_minutes || 0), 0)
+            : (row.actual_minutes ?? 0),
+      }),
       own_category_totals: totalsMap.get(row.task_id) ?? zeroTotals(),
       category_totals: (() => {
         const own = totalsMap.get(row.task_id) ?? zeroTotals();
