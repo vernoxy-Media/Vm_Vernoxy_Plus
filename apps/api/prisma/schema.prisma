@@ -1128,6 +1128,9 @@ model tasks {
   is_timer_running                            Boolean           @default(false)
   timer_started_at                            DateTime?         @db.Timestamptz(6)
   timer_started_by                            Int?
+  timer_paused_reason                         String?           @db.VarChar(20)
+  timer_paused_at                             DateTime?         @db.Timestamptz(6)
+  timer_paused_by                             Int?
   work_logs                                   Json              @default("[]")
   sprint_id                                   Int?
   qa_assignee_id                              Int?

@@ -59,6 +59,14 @@ export class TrackWorkSessionUseCase {
       note: command.note,
     });
 
+    if (command.action === 'start' && this.workLogRepo && updated.paused_other_tasks?.length) {
+      // Starting this task paused the person's other timer: that session may push it over its estimate
+      for (const p of updated.paused_other_tasks) {
+        const overrun = await this.workLogRepo.claimOverrunAlerts(p.task_id).catch(() => [] as number[]);
+        if (overrun.length) notifyOverrun(this.taskRepo, this.createNotificationUseCase, overrun, command.actorEmpId).catch(() => {});
+      }
+    }
+
     if (command.action !== 'start' && this.workLogRepo) {
       // The stopped session may push the task (or its parent) over its estimate: alert once.
       const overrun = await this.workLogRepo.claimOverrunAlerts(updated.task_id).catch(() => [] as number[]);

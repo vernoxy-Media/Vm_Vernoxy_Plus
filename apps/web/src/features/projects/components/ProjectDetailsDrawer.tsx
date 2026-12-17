@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { announceTimerChange } from '@/features/tasks/hooks/use-my-timer';
 import {
   X,
   MessageSquare,
@@ -525,11 +526,12 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   };
 
   const trackSessionStrict = async (taskId: number, action: 'start' | 'pause' | 'finish', note?: string) => {
-    await customFetch(`${taskUrl(taskId)}/work-session`, {
+    const res = await customFetch(`${taskUrl(taskId)}/work-session`, {
       method: 'POST',
       body: JSON.stringify({ action, note }),
       headers: { 'Content-Type': 'application/json' },
     });
+    announceTimerChange(res);
     await refreshPlanning();
     if (selectedDrawerTaskId) await reloadTaskDetail(selectedDrawerTaskId);
   };

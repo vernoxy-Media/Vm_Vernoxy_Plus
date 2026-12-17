@@ -1,4 +1,5 @@
 import React, { useRef, useState, useMemo, useEffect } from 'react';
+import { announceTimerChange } from '@/features/tasks/hooks/use-my-timer';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -1292,10 +1293,12 @@ export const CalendarPage: React.FC = () => {
             queryClient.invalidateQueries({ queryKey: ['calendar-summary'] });
           }}
           onTrackWorkSession={async (taskId, action) => {
-            await trackSessionMutation.mutateAsync({
-              id: taskId,
-              data: { action: action as any },
-            });
+            announceTimerChange(
+              await trackSessionMutation.mutateAsync({
+                id: taskId,
+                data: { action: action as any },
+              }),
+            );
             refetchDetail();
             queryClient.invalidateQueries({ queryKey: ['calendar-month-tasks'] });
           }}

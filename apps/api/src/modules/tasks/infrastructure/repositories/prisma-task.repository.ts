@@ -21,6 +21,7 @@ import {
 import { formatAllocatedMinutes } from '../../domain/services/task-rules';
 import type { TaskCategoryTotals, TaskWorkLogEntryEntity, WorkLogCategory, WorkLogSource } from '../../domain/entities/task-work-log.entity';
 import { recordTimerSessionTx } from './work-log-sync.helper';
+import { pauseRunningTimerTx, TIMER_TASK_SELECT, type TimerTaskRow } from './timer-pause.helper';
 import {
   AddSubTaskRepoInput,
   CreateTaskRepoInput,
@@ -1360,10 +1361,23 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         updated_by: input.actor_emp_id,
         updated_at: now,
       };
+      const pausedOthers: Array<{ task_id: number; task_code: string; title: string; logged_minutes: number }> = [];
 
       if (input.action === 'start') {
         // A timer that is already running keeps running; starting again would throw its elapsed time away.
         if (existing.is_timer_running) return this.fetchTaskEntity(taskId, tx);
+
+        // One running timer per person (Jira / Tempo): starting this one pauses the others
+        const others = await tx.tasks.findMany({
+          where: { is_timer_running: true, timer_started_by: input.actor_emp_id, deleted_at: null, task_id: { not: taskId } },
+          select: TIMER_TASK_SELECT,
+        });
+        for (const other of others) {
+          const res = await pauseRunningTimerTx(tx, other as TimerTaskRow, { id: input.actor_emp_id, name: input.actor_name }, now, {
+            reason: 'switched',
+          });
+          pausedOthers.push({ task_id: other.task_id, task_code: other.task_code, title: other.title, logged_minutes: res.loggedMinutes });
+        }
 
         if (existing.stage === 'assigned') {
           updateData.stage = 'in_progress';
@@ -1371,6 +1385,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         updateData.is_timer_running = true;
         updateData.timer_started_at = now;
         updateData.timer_started_by = input.actor_emp_id;
+        updateData.timer_paused_reason = null;
+        updateData.timer_paused_at = null;
+        updateData.timer_paused_by = null;
         if (!existing.started_at) {
           updateData.started_at = now;
         }
@@ -1425,56 +1442,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         }
       } else if (input.action === 'pause') {
         if (!existing.is_timer_running) return this.fetchTaskEntity(taskId, tx);
-        let elapsedSeconds = 0;
-        if (existing.is_timer_running && existing.timer_started_at) {
-          elapsedSeconds = Math.max(
-            0,
-            Math.floor((now.getTime() - new Date(existing.timer_started_at).getTime()) / 1000),
-          );
-        }
-        const fallbackRunner = timerRunner(existing.work_logs);
-        const runnerId = existing.timer_started_by ?? fallbackRunner?.id ?? input.actor_emp_id;
-        const runner = runnerId ? { id: runnerId, name: fallbackRunner?.name || input.actor_name } : null;
-        const noteText = stoppedNote(input.note, runner, { id: input.actor_emp_id, name: input.actor_name });
-
-        const sessionRes = await recordTimerSessionTx(tx, {
-          taskId,
-          actorEmpId: input.actor_emp_id,
-          startedByEmpId: runnerId,
-          stage: existing.stage,
-          qaAssigneeId: existing.qa_assignee_id ?? null,
-          assigneeIds: existing.task_assignees.map((a) => a.employee_id),
-          leadEmployeeId: existing.lead_employee_id ?? null,
-          issueTypeCode: existing.issue_type_lookup?.code ?? null,
-          startedAt: existing.timer_started_at,
-          endedAt: now,
-          elapsedSeconds,
-          note: noteText,
-        });
-
-        updateData.actual_minutes = sessionRes.newActualMinutes;
-        updateData.is_timer_running = false;
-        updateData.timer_started_at = null;
-        updateData.timer_started_by = null;
-
-        await tx.tasks.update({
-          where: { task_id: taskId },
-          data: updateData,
-        });
-
-        const pauseSummary =
-          sessionRes.loggedMinutes > 0
-            ? `Work session paused (${sessionRes.loggedMinutes}m logged)`
-            : `Work session paused (${elapsedSeconds}s elapsed, < 30s not logged)`;
-        await tx.activity_logs.create({
-          data: {
-            entity_type: 'TASK',
-            entity_id: taskId,
-            event: 'edited',
-            summary: pauseSummary,
-            details: { note: pauseSummary },
-            performed_by: input.actor_emp_id,
-          },
+        await pauseRunningTimerTx(tx, existing as unknown as TimerTaskRow, { id: input.actor_emp_id, name: input.actor_name }, now, {
+          note: input.note,
         });
       } else if (input.action === 'finish') {
         let elapsedSeconds = 0;
@@ -1517,6 +1486,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         updateData.is_timer_running = false;
         updateData.timer_started_at = null;
         updateData.timer_started_by = null;
+        updateData.timer_paused_reason = null;
+        updateData.timer_paused_at = null;
+        updateData.timer_paused_by = null;
         // A task with a QA assignee goes to QA first; without one it is submitted for approval as before.
         const toQa = Boolean(existing.qa_assignee_id) && existing.stage !== 'in_qa';
         updateData.stage = toQa ? 'in_qa' : 'requested';
@@ -1577,7 +1549,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         }
       }
 
-      return this.fetchTaskEntity(taskId, tx);
+      const entity = await this.fetchTaskEntity(taskId, tx);
+      return pausedOthers.length ? { ...entity, paused_other_tasks: pausedOthers } : entity;
     });
   }
 

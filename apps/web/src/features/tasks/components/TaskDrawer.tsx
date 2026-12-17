@@ -822,6 +822,50 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               )}
             </div>
 
+            {/* QA TESTING: the tester tracks testing time on the task itself while it is In QA */}
+            {(task.stage as string) === 'in_qa' &&
+              onTrackWorkSession &&
+              (task as { qa_assignee_id?: number | null }).qa_assignee_id === user?.emp_id && (
+                <div
+                  className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 space-y-3 shadow-2xs"
+                  data-testid="qa-testing-actions"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-violet-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Activity className="w-4 h-4 text-violet-600" />
+                      QA testing
+                    </span>
+                    <span className="text-[11px] font-medium text-violet-700">
+                      {task.is_timer_running ? 'Testing in progress' : 'Testing paused'}
+                    </span>
+                  </div>
+                  {task.is_timer_running ? (
+                    <button
+                      type="button"
+                      disabled={submittingAction !== null}
+                      onClick={() => handleAction(task.task_id, 'pause')}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-sm transition-all cursor-pointer"
+                    >
+                      <Pause className="w-4 h-4 fill-white" />
+                      Pause testing
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={submittingAction !== null}
+                      onClick={() => handleAction(task.task_id, 'start')}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-sm transition-all cursor-pointer"
+                    >
+                      <Play className="w-4 h-4 fill-white" />
+                      Start testing
+                    </button>
+                  )}
+                  <p className="text-[11px] text-violet-800/80 leading-relaxed">
+                    Testing time is logged as QA work. Starting this pauses any other timer you have running.
+                  </p>
+                </div>
+              )}
+
             {/* WORKFLOW ACTIONS SECTION */}
             {activeTask ? (
               <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3 shadow-2xs">

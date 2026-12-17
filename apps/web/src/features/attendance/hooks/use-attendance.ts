@@ -313,6 +313,8 @@ export function usePunchActions({ month, onConflict, onAnnounce }: PunchMutation
       }
     );
     queryClient.invalidateQueries({ queryKey: [ATTENDANCE_QUERY_KEY] });
+    // A break or clock-out pauses the task timer on the server: refresh the top bar timer
+    queryClient.invalidateQueries({ queryKey: ['my-timer'] });
   };
 
   const handleConflict = (err: any) => {

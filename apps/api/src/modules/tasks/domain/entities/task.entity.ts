@@ -95,6 +95,8 @@ export interface TaskEntity {
   is_timer_running: boolean;
   timer_started_at: Date | null;
   timer_started_by?: number | null;
+  /** Set by "start" when the person had other timers running: those were paused (one timer per person). */
+  paused_other_tasks?: Array<{ task_id: number; task_code: string; title: string; logged_minutes: number }>;
   work_logs: TaskWorkLogItem[];
   requested_at: Date | null;
   completed_at: Date | null;

@@ -5,6 +5,7 @@ import { Sidebar } from './Sidebar';
 import { UserMenu } from './UserMenu';
 import { Menu, X, ShieldAlert, Calendar, Cake } from 'lucide-react';
 import { NotificationBell } from '@/features/notifications/components/NotificationBell';
+import { TimerChip } from '@/features/tasks/components/TimerChip';
 import { NotificationToaster } from '@/features/notifications/components/NotificationToaster';
 import { DesktopNotificationsPrompt } from '@/features/notifications/components/DesktopNotifications';
 import { ThemeMenu } from '@/shared/theme/ThemeMenu';
@@ -105,6 +106,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          <TimerChip compact />
           <ThemeMenu className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer" />
           <NotificationBell />
           <Link
@@ -176,6 +178,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
+            <TimerChip />
             <ThemeMenu className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900" />
             <NotificationBell />
             <Link

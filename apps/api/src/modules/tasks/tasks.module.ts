@@ -98,6 +98,11 @@ import { BulkTasksController } from './presentation/controllers/bulk-tasks.contr
 import { TaskCollaborationController } from './presentation/controllers/task-collaboration.controller';
 import { TimeTrackingSettingsController } from './presentation/controllers/time-tracking-settings.controller';
 import { TimesheetController } from './presentation/controllers/timesheet.controller';
+import { MyTimerController } from './presentation/controllers/my-timer.controller';
+import { TaskTimerUseCase } from './application/use-cases/task-timer.use-case';
+import { PrismaTaskTimerRepository } from './infrastructure/repositories/prisma-task-timer.repository';
+import { ForgottenTimerJob } from './infrastructure/jobs/forgotten-timer.job';
+import type { TaskTimerRepositoryPort } from './domain/ports/task-timer.repository.port';
 import { GetTimesheetUseCase } from './application/use-cases/get-timesheet.use-case';
 import { PrismaTimesheetRepository } from './infrastructure/repositories/prisma-timesheet.repository';
 import type { TimesheetRepositoryPort } from './domain/ports/timesheet.repository.port';
@@ -117,6 +122,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     TaskCollaborationController,
     TimeTrackingSettingsController,
     TimesheetController,
+    MyTimerController,
   ],
   providers: [
     TaskManagementGuard,
@@ -174,6 +180,25 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       useClass: PrismaTimeTrackingSettingsAdapter,
     },
     { provide: TASK_TOKENS.TimesheetRepository, useClass: PrismaTimesheetRepository },
+    { provide: TASK_TOKENS.TaskTimerRepository, useClass: PrismaTaskTimerRepository },
+    {
+      provide: TaskTimerUseCase,
+      useFactory: (
+        timers: TaskTimerRepositoryPort,
+        repo: TaskRepositoryPort,
+        notif: CreateNotificationUseCase,
+        workLogRepo: TaskWorkLogRepositoryPort,
+        settings: TimeTrackingSettingsPort,
+      ) => new TaskTimerUseCase(timers, repo, notif, workLogRepo, settings),
+      inject: [
+        TASK_TOKENS.TaskTimerRepository,
+        TASK_TOKENS.TaskRepository,
+        CreateNotificationUseCase,
+        TASK_TOKENS.TaskWorkLogRepository,
+        TASK_TOKENS.TimeTrackingSettings,
+      ],
+    },
+    ForgottenTimerJob,
     {
       provide: GetTimesheetUseCase,
       useFactory: (repo: TimesheetRepositoryPort, settings: TimeTrackingSettingsPort) => new GetTimesheetUseCase(repo, settings),
@@ -682,6 +707,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     },
   ],
   exports: [
+    TaskTimerUseCase,
     TASK_TOKENS.TaskRepository,
     TASK_TOKENS.TaskCommentRepository,
     TASK_TOKENS.TaskLabelRepository,
