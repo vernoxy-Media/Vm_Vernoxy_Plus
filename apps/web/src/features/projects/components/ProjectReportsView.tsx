@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BarChart2, Clock, Info, Loader2, TrendingDown } from 'lucide-react';
-import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { parseApiError } from '@/shared/utils/api-error';
 import { fetchSprintReport, fetchVelocityReport } from '../api/projects.api';
 import type {
@@ -14,6 +13,7 @@ import { BurndownChart } from './BurndownChart';
 import { SprintReportTable } from './SprintReportTable';
 import { VelocityChart } from './VelocityChart';
 import { ProjectTimeTrackingReport } from './ProjectTimeTrackingReport';
+import { SprintPicker } from './SprintPicker';
 
 interface ProjectReportsViewProps {
   projectId: number;
@@ -88,15 +88,6 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
     };
   }, [projectId, subReport, selectedSprintId, metric]);
 
-  const sprintOptions = useMemo(
-    () =>
-      sprints.map((s) => ({
-        value: String(s.sprint_id),
-        label: `${s.sprint_name} (${s.status === 'active' ? 'Active' : s.status === 'completed' ? 'Completed' : 'Planned'})`,
-      })),
-    [sprints],
-  );
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DFE1E6] pb-3">
@@ -151,15 +142,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
 
       {subReport === 'sprint' && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="w-full max-w-xs">
-            <SearchSelect
-              aria-label="Select sprint"
-              value={selectedSprintId}
-              onChange={(val) => setSelectedSprintId(String(val))}
-              options={sprintOptions}
-              placeholder="Select a sprint..."
-            />
-          </div>
+          <SprintPicker sprints={sprints} value={selectedSprintId} onChange={setSelectedSprintId} aria-label="Select sprint" />
 
           <div className="inline-flex rounded-[3px] border border-[#DFE1E6] bg-white p-0.5 text-[12px]">
             {([
