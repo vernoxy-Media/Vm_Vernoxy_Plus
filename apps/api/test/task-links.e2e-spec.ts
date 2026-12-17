@@ -334,6 +334,34 @@ describe('Task Links API (e2e)', () => {
       .expect(200);
     expect(secretSearchAsOutsider.body.some((t: any) => t.task_id === secretTaskId)).toBe(true);
 
+    // Member cannot see another member's task inside the same project (visibility.ts rule), while PM & Admin can
+    const peerOnlyTask = await prisma.tasks.create({
+      data: {
+        task_code: `TL-PEER-${Date.now()}`,
+        title: 'PeerOnlyHiddenTaskXYZ',
+        stage: 'assigned',
+        priority: 'medium',
+        project_id: project1Id,
+        source: 'project',
+        task_type_id: taskAId ? (await prisma.tasks.findUniqueOrThrow({ where: { task_id: taskAId } })).task_type_id : null,
+        allocated_minutes: 30,
+        created_by: adminEmpId,
+        task_assignees: { create: [{ employee_id: pmEmpId, created_by: adminEmpId }] },
+      },
+    });
+
+    const peerSearchAsMember = await request(app.getHttpServer())
+      .get('/api/v1/tasks/search?q=PeerOnlyHiddenTaskXYZ')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(200);
+    expect(peerSearchAsMember.body).toEqual([]);
+
+    const peerSearchAsPm = await request(app.getHttpServer())
+      .get('/api/v1/tasks/search?q=PeerOnlyHiddenTaskXYZ')
+      .set('Authorization', `Bearer ${pmToken}`)
+      .expect(200);
+    expect(peerSearchAsPm.body.map((t: any) => t.task_id)).toContain(peerOnlyTask.task_id);
+
     // PM sees visible cross-project tasks excluding exclude_id
     const visibleSearch = await request(app.getHttpServer())
       .get(`/api/v1/tasks/search?q=${encodeURIComponent(taskACode)}&exclude_id=${taskBId}`)

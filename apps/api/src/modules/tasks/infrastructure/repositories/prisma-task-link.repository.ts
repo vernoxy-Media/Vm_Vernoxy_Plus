@@ -506,25 +506,50 @@ export class PrismaTaskLinkRepository implements TaskLinkRepositoryPort {
       whereClause += ` AND (
         (proj.project_id IS NOT NULL AND (
           proj.project_manager_id = $${pIdx}
-          OR EXISTS (
-            SELECT 1 FROM project_members pm
-            WHERE pm.project_id = proj.project_id
-              AND pm.employee_id = $${pIdx}
-              AND pm.deleted_at IS NULL
+          OR (
+            EXISTS (
+              SELECT 1 FROM project_members pm
+              WHERE pm.project_id = proj.project_id
+                AND pm.employee_id = $${pIdx}
+                AND pm.deleted_at IS NULL
+            )
+            AND (
+              EXISTS (
+                SELECT 1 FROM task_assignees ta_v
+                WHERE ta_v.task_id = t.task_id AND ta_v.employee_id = $${pIdx} AND ta_v.deleted_at IS NULL
+              )
+              OR EXISTS (
+                SELECT 1 FROM tasks st_v
+                JOIN task_assignees sta_v ON sta_v.task_id = st_v.task_id AND sta_v.deleted_at IS NULL
+                WHERE st_v.parent_task_id = t.task_id AND st_v.deleted_at IS NULL AND sta_v.employee_id = $${pIdx}
+              )
+              OR t.lead_employee_id = $${pIdx}
+              OR t.qa_assignee_id = $${pIdx}
+              OR (t.source = 'quick' AND t.created_by = $${pIdx})
+              OR EXISTS (
+                SELECT 1 FROM task_watchers tw_v
+                WHERE tw_v.task_id = t.task_id AND tw_v.employee_id = $${pIdx} AND tw_v.deleted_at IS NULL
+              )
+            )
           )
         ))
-        OR EXISTS (
-          SELECT 1 FROM task_assignees ta_v
-          WHERE ta_v.task_id = t.task_id AND ta_v.employee_id = $${pIdx} AND ta_v.deleted_at IS NULL
-        )
-        OR EXISTS (
-          SELECT 1 FROM tasks st_v
-          JOIN task_assignees sta_v ON sta_v.task_id = st_v.task_id AND sta_v.deleted_at IS NULL
-          WHERE st_v.parent_task_id = t.task_id AND st_v.deleted_at IS NULL AND sta_v.employee_id = $${pIdx}
-        )
-        OR t.lead_employee_id = $${pIdx}
-        OR t.qa_assignee_id = $${pIdx}
-        OR (COALESCE(t.project_id, tp.project_id) IS NULL AND t.created_by = $${pIdx})
+        OR (COALESCE(t.project_id, tp.project_id) IS NULL AND (
+          t.created_by = $${pIdx}
+          OR EXISTS (
+            SELECT 1 FROM task_assignees ta_p
+            WHERE ta_p.task_id = t.task_id AND ta_p.employee_id = $${pIdx} AND ta_p.deleted_at IS NULL
+          )
+          OR EXISTS (
+            SELECT 1 FROM tasks st_p
+            JOIN task_assignees sta_p ON sta_p.task_id = st_p.task_id AND sta_p.deleted_at IS NULL
+            WHERE st_p.parent_task_id = t.task_id AND st_p.deleted_at IS NULL AND sta_p.employee_id = $${pIdx}
+          )
+          OR t.lead_employee_id = $${pIdx}
+          OR EXISTS (
+            SELECT 1 FROM task_watchers tw_p
+            WHERE tw_p.task_id = t.task_id AND tw_p.employee_id = $${pIdx} AND tw_p.deleted_at IS NULL
+          )
+        ))
       )`;
       params.push(input.actorEmpId);
       pIdx++;
