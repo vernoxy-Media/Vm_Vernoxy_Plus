@@ -6,6 +6,8 @@ import {
 } from '../../domain/errors/task.errors';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
+import type { TimeTrackingSettingsPort } from '../../domain/ports/time-tracking-settings.port';
+import { DEFAULT_WORKING_HOURS, parseJiraDuration } from '../../domain/services/duration-format';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange } from '../../domain/services/task-rules';
@@ -27,6 +29,7 @@ export interface UpdateTaskCommand {
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
+  allocated_duration?: string | null;
   story_points?: number | null;
   assignee_ids?: number[];
   lead_employee_id?: number | null;
@@ -44,6 +47,7 @@ export class UpdateTaskUseCase {
     private readonly watcherRepo?: TaskWatcherRepositoryPort,
     private readonly taskAudience?: TaskAudienceService,
     private readonly epicRepo?: ProjectEpicRepositoryPort,
+    private readonly timeTrackingSettings?: TimeTrackingSettingsPort,
   ) {}
 
   async execute(command: UpdateTaskCommand): Promise<TaskEntity> {
@@ -62,8 +66,24 @@ export class UpdateTaskUseCase {
       if (!t) throw new AssigneeValidationError('Please enter the Task Name.');
       if (t.length > 150) throw new AssigneeValidationError('Task Name cannot be longer than 150 characters.');
     }
-    if (command.allocated_minutes !== undefined) {
-      const m = Number(command.allocated_minutes || 0);
+    let nextAllocatedMinutes = command.allocated_minutes;
+    if (command.allocated_duration !== undefined && command.allocated_duration !== null && String(command.allocated_duration).trim() !== '') {
+      const cfg = this.timeTrackingSettings
+        ? await this.timeTrackingSettings.getSettings()
+        : DEFAULT_WORKING_HOURS;
+      const parsed = parseJiraDuration(command.allocated_duration, {
+        allowZero: false,
+        maxMinutes: 14400,
+        config: cfg,
+      });
+      if (!parsed.valid || !parsed.minutes) {
+        throw new AssigneeValidationError(
+          parsed.error ?? 'Allocated Time is mandatory and must be greater than zero.',
+        );
+      }
+      nextAllocatedMinutes = parsed.minutes;
+    } else if (nextAllocatedMinutes !== undefined) {
+      const m = Number(nextAllocatedMinutes || 0);
       if (!Number.isInteger(m) || m <= 0) throw new AssigneeValidationError('Allocated Time is mandatory and must be greater than zero.');
     }
     if (command.due_date !== undefined && parseDueDate(command.due_date) === undefined) {
@@ -202,7 +222,7 @@ export class UpdateTaskUseCase {
       ...(epicHistoryNote ? { epic_history_note: epicHistoryNote } : {}),
       start_date: command.start_date === undefined ? undefined : parseDueDate(command.start_date),
       due_date: command.due_date === undefined ? undefined : parseDueDate(command.due_date),
-      allocated_minutes: command.allocated_minutes,
+      allocated_minutes: nextAllocatedMinutes,
       ...(nextStoryPoints !== undefined ? { story_points: nextStoryPoints } : {}),
       ...(storyPointsHistoryNote ? { story_points_history_note: storyPointsHistoryNote } : {}),
       assignee_ids: cleanAssigneeIds,

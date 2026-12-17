@@ -100,5 +100,18 @@ export {
   parseDueDate,
   validateDateRange,
 } from './domain/services/task-rules';
-export { loggedSeconds, qaSeconds, timeByEmployee } from './domain/services/work-time';
-export type { EmployeeTime } from './domain/services/work-time';
+export {
+  loggedSeconds,
+  qaSeconds,
+  timeByEmployee,
+  timeByEmployeeFromRows,
+  roundTimerSecondsToMinutes,
+  defaultWorkLogCategory,
+} from './domain/services/work-time';
+export type { EmployeeTime, WorkLogMinuteRow, DefaultWorkLogCategoryInput } from './domain/services/work-time';
+export type {
+  WorkLogCategory,
+  WorkLogSource,
+  TaskWorkLogEntryEntity,
+  TaskCategoryTotals,
+} from './domain/entities/task-work-log.entity';

@@ -395,9 +395,14 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                       {/* Allocated Time */}
                       <td className="py-2 px-3 whitespace-nowrap">
                         {task.allocated_minutes ? (
-                          <span className="inline-flex items-center gap-1 text-[13px] text-[#42526E]">
+                          <span className="inline-flex items-center gap-1.5 text-[13px] text-[#42526E]">
                             <Clock className="w-3 h-3 text-[#7A869A]" />
                             {formatMinutesToHuman(task.allocated_minutes)}
+                            {(task.actual_minutes ?? 0) > task.allocated_minutes && (
+                              <span className="rounded-[3px] bg-[#FFEBE6] px-1 py-px text-[11px] font-semibold text-[#BF2600]">
+                                Over estimate
+                              </span>
+                            )}
                           </span>
                         ) : (
                           <span className="text-slate-400">-</span>

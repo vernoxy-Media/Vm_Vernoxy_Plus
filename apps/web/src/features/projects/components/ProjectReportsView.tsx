@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart2, Info, Loader2, TrendingDown } from 'lucide-react';
-import { SearchSelect } from '@/shared/ui/SearchSelect';
+import React, { useEffect, useState } from 'react';
+import { BarChart2, Clock, Info, Loader2, TrendingDown } from 'lucide-react';
 import { parseApiError } from '@/shared/utils/api-error';
 import { fetchSprintReport, fetchVelocityReport } from '../api/projects.api';
 import type {
@@ -13,6 +12,8 @@ import { pickDefaultReportSprint } from '../utils/sprint-reports';
 import { BurndownChart } from './BurndownChart';
 import { SprintReportTable } from './SprintReportTable';
 import { VelocityChart } from './VelocityChart';
+import { ProjectTimeTrackingReport } from './ProjectTimeTrackingReport';
+import { SprintPicker } from './SprintPicker';
 
 interface ProjectReportsViewProps {
   projectId: number;
@@ -25,7 +26,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
   sprints,
   onOpenTask,
 }) => {
-  const [subReport, setSubReport] = useState<'sprint' | 'velocity'>('sprint');
+  const [subReport, setSubReport] = useState<'sprint' | 'velocity' | 'time'>('sprint');
   const [selectedSprintId, setSelectedSprintId] = useState<string>(() => {
     const def = pickDefaultReportSprint(sprints);
     return def ? String(def.sprint_id) : '';
@@ -45,6 +46,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
   }, [sprints, selectedSprintId]);
 
   useEffect(() => {
+    if (subReport === 'time') return;
     if (subReport === 'sprint') {
       if (!selectedSprintId) {
         setSprintReport(null);
@@ -86,22 +88,13 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
     };
   }, [projectId, subReport, selectedSprintId, metric]);
 
-  const sprintOptions = useMemo(
-    () =>
-      sprints.map((s) => ({
-        value: String(s.sprint_id),
-        label: `${s.sprint_name} (${s.status === 'active' ? 'Active' : s.status === 'completed' ? 'Completed' : 'Planned'})`,
-      })),
-    [sprints],
-  );
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DFE1E6] pb-3">
         <div>
-          <h3 className="text-[18px] font-semibold text-[#172B4D]">Sprint Reports</h3>
+          <h3 className="text-[18px] font-semibold text-[#172B4D]">Reports</h3>
           <p className="text-[12px] text-[#5E6C84]">
-            Burndown, sprint completion, and team velocity (parent issues only).
+            Burndown, sprint completion, team velocity and time tracking.
           </p>
         </div>
 
@@ -131,21 +124,25 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
               <BarChart2 className="h-3.5 w-3.5" />
               Velocity Chart
             </button>
+            <button
+              type="button"
+              onClick={() => setSubReport('time')}
+              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[2px] px-2.5 text-[13px] font-medium transition ${
+                subReport === 'time'
+                  ? 'bg-white text-[color:var(--ac-main,#0052CC)] shadow-xs'
+                  : 'text-[#42526E] hover:text-[#172B4D]'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              Time Tracking
+            </button>
           </div>
         </div>
       </div>
 
       {subReport === 'sprint' && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="w-full max-w-xs">
-            <SearchSelect
-              aria-label="Select sprint"
-              value={selectedSprintId}
-              onChange={(val) => setSelectedSprintId(String(val))}
-              options={sprintOptions}
-              placeholder="Select a sprint..."
-            />
-          </div>
+          <SprintPicker sprints={sprints} value={selectedSprintId} onChange={setSelectedSprintId} aria-label="Select sprint" />
 
           <div className="inline-flex rounded-[3px] border border-[#DFE1E6] bg-white p-0.5 text-[12px]">
             {([
@@ -175,7 +172,9 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
         </div>
       )}
 
-      {loading ? (
+      {subReport === 'time' ? (
+        <ProjectTimeTrackingReport projectId={projectId} sprints={sprints} onOpenTask={onOpenTask} />
+      ) : loading ? (
         <div className="flex items-center justify-center py-12 text-[#5E6C84]">
           <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading report…
         </div>

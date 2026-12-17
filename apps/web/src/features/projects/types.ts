@@ -282,6 +282,11 @@ export interface ProjectTaskItem {
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
+  remaining_estimate_minutes?: number | null;
+  effective_remaining_minutes?: number;
+  qa_estimate_minutes?: number | null;
+  overrun_notified_at?: string | null;
+  is_over_estimate?: boolean;
   story_points?: number | null;
   issue_type_id?: number | null;
   issue_type_code?: string | null;

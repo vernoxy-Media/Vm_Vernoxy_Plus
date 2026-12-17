@@ -6,7 +6,10 @@ export const TASK_TOKENS = {
   ProjectEpicRepository: Symbol('ProjectEpicRepositoryPort'),
   TaskWatcherRepository: Symbol('TaskWatcherRepositoryPort'),
   TaskLinkRepository: Symbol('TaskLinkRepositoryPort'),
+  TaskWorkLogRepository: Symbol('TaskWorkLogRepositoryPort'),
   EmployeeDirectory: Symbol('EmployeeDirectoryPort'),
   ApproverResolver: Symbol('ApproverResolverPort'),
   Clock: Symbol('TaskClockPort'),
+  TimeTrackingSettings: Symbol('TimeTrackingSettingsPort'),
+  TimesheetRepository: Symbol('TimesheetRepositoryPort'),
 } as const;

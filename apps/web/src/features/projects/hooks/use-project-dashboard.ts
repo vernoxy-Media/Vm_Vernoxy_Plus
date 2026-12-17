@@ -66,6 +66,11 @@ export function useProjectDashboardData() {
             actual_hours: round1((t.logged_seconds || 0) / 3600),
             assigned_employee_id: t.assignees?.[0]?.emp_id,
             assigned_employee_name: t.assignees?.[0]?.name,
+            time_by_employee: (t.time_by_employee ?? []).map((e) => ({
+              employee_id: e.employee_id,
+              employee_name: e.employee_name,
+              hours: round1((e.seconds || 0) / 3600),
+            })),
           }));
 
           const bugs: ProjectBugDetail[] = (rawBugs || []).map((b) => {

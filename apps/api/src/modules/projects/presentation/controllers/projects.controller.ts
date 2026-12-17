@@ -17,9 +17,42 @@ import {
   NotFoundException,
   Inject,
   Logger,
+  Res,
+  StreamableFile,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import { projectTimeReportXlsx } from '../time-report-xlsx';
+import type { TimeCategory, TimeReportFilters } from '../../domain/services/time-report';
+
+/** from / to = YYYY-MM-DD (to is inclusive), employee_id, category, sprint_id. */
+function parseTimeReportQuery(q: Record<string, string>): TimeReportFilters {
+  const day = (v: string | undefined, plusDays = 0): Date | null => {
+    if (!v) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new BadRequestException('Dates must be YYYY-MM-DD.');
+    const d = new Date(`${v}T00:00:00`);
+    if (Number.isNaN(d.getTime())) throw new BadRequestException('Invalid date.');
+    d.setDate(d.getDate() + plusDays);
+    return d;
+  };
+  const int = (v: string | undefined): number | null => {
+    if (!v) return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n <= 0) throw new BadRequestException('Ids must be positive integers.');
+    return n;
+  };
+  const category = q.category || null;
+  if (category && !['development', 'qa', 'bug_fix'].includes(category)) {
+    throw new BadRequestException('Category must be development, qa or bug_fix.');
+  }
+  return {
+    from: day(q.from),
+    to: day(q.to, 1),
+    employeeId: int(q.employee_id),
+    category: category as TimeCategory | null,
+    sprintId: int(q.sprint_id),
+  };
+}
 import { JwtAuthGuard } from '../../../auth/public-api';
 import {
   PROJECT_TOKENS,
@@ -480,6 +513,32 @@ export class ProjectsController {
     return this.getSprintReportUseCase
       ? this.getSprintReportUseCase.execute(id, sprintId, metric)
       : this.projectRepo.getSprintReport(id, sprintId, metric);
+  }
+
+  @Get(':id/reports/time')
+  @ApiOperation({ summary: 'Time tracking report: estimate vs logged per issue, epic, sprint and person (Dev / QA / Bug-fix)' })
+  async getTimeReport(@Req() req: Request, @Param('id', ParseIntPipe) id: number, @Query() query: Record<string, string>) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    return this.projectRepo.getTimeReport(id, parseTimeReportQuery(query));
+  }
+
+  @Get(':id/reports/time/export')
+  @ApiOperation({ summary: 'Time tracking report as an Excel file' })
+  async exportTimeReport(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: Record<string, string>,
+  ) {
+    const role = await this.access.assertMember(id, req.user!.emp_id);
+    const report = await this.projectRepo.getTimeReport(id, parseTimeReportQuery(query));
+    const buffer = await projectTimeReportXlsx(report, role.project.project_name);
+    const safe = role.project.project_name.replace(/[^\w-]+/g, '-').slice(0, 40) || 'project';
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${safe}-time-report.xlsx"`,
+    });
+    return new StreamableFile(buffer);
   }
 
   @Get(':id/reports/velocity')

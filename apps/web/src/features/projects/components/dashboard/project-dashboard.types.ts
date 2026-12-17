@@ -60,6 +60,11 @@ export interface ProjectTaskDetail {
   actual_hours: number;
   assigned_employee_id?: number;
   assigned_employee_name?: string;
+  time_by_employee?: Array<{
+    employee_id: number;
+    employee_name: string;
+    hours: number;
+  }>;
 }
 
 export interface ProjectFinancials {

@@ -12,6 +12,8 @@ import { TaskCommentRepositoryPort } from './domain/ports/task-comment.repositor
 import { TaskLabelRepositoryPort } from './domain/ports/task-label.repository.port';
 import { ProjectEpicRepositoryPort } from './domain/ports/project-epic.repository.port';
 import { TaskLinkRepositoryPort } from './domain/ports/task-link.repository.port';
+import { TaskWorkLogRepositoryPort } from './domain/ports/task-work-log.repository.port';
+import { TimeTrackingSettingsPort } from './domain/ports/time-tracking-settings.port';
 import { TaskWatcherRepositoryPort } from './domain/ports/task-watcher.repository.port';
 import { TaskRepositoryPort } from './domain/ports/task.repository.port';
 import { TASK_TOKENS } from './domain/ports/tokens';
@@ -22,6 +24,8 @@ import { PrismaTaskCommentRepository } from './infrastructure/repositories/prism
 import { PrismaTaskLabelRepository } from './infrastructure/repositories/prisma-task-label.repository';
 import { PrismaProjectEpicRepository } from './infrastructure/repositories/prisma-project-epic.repository';
 import { PrismaTaskLinkRepository } from './infrastructure/repositories/prisma-task-link.repository';
+import { PrismaTaskWorkLogRepository } from './infrastructure/repositories/prisma-task-work-log.repository';
+import { PrismaTimeTrackingSettingsAdapter } from './infrastructure/adapters/prisma-time-tracking-settings.adapter';
 import { PrismaTaskWatcherRepository } from './infrastructure/repositories/prisma-task-watcher.repository';
 import { PrismaTaskRepository } from './infrastructure/repositories/prisma-task.repository';
 import { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
@@ -39,6 +43,12 @@ import {
   ListVisibleLabelNamesUseCase,
 } from './application/use-cases/manage-task-labels.use-case';
 import { UpdateTaskStoryPointsUseCase } from './application/use-cases/update-task-story-points.use-case';
+import { UpdateTaskEstimatesUseCase } from './application/use-cases/update-task-estimates.use-case';
+import {
+  GetTimeTrackingSettingsHistoryUseCase,
+  GetTimeTrackingSettingsUseCase,
+  UpdateTimeTrackingSettingsUseCase,
+} from './application/use-cases/manage-time-tracking-settings.use-case';
 import { UpdateTaskIssueTypeUseCase } from './application/use-cases/update-task-issue-type.use-case';
 import { UpdateTaskEpicUseCase } from './application/use-cases/update-task-epic.use-case';
 import { ReopenTaskUseCase } from './application/use-cases/reopen-task.use-case';
@@ -74,16 +84,23 @@ import { GetMySummaryUseCase } from './application/use-cases/get-my-summary.use-
 import { GetPendingRequestsCountUseCase } from './application/use-cases/get-pending-requests-count.use-case';
 import { GetTaskCommentsUseCase } from './application/use-cases/get-task-comments.use-case';
 import { GetTaskDetailUseCase } from './application/use-cases/get-task-detail.use-case';
+import { GetTaskWorkLogsUseCase } from './application/use-cases/get-task-work-logs.use-case';
 import { GetTaskMentionableUseCase } from './application/use-cases/get-task-mentionable.use-case';
 import { GetSubTasksUseCase } from './application/use-cases/get-sub-tasks.use-case';
 import { MoveTaskStageUseCase } from './application/use-cases/move-task-stage.use-case';
 import { ToggleCommentReactionUseCase } from './application/use-cases/toggle-comment-reaction.use-case';
 import { TrackWorkSessionUseCase } from './application/use-cases/track-work-session.use-case';
+import { ManageTaskWorkLogsUseCase } from './application/use-cases/manage-task-work-logs.use-case';
 import { UpdateTaskUseCase } from './application/use-cases/update-task.use-case';
 import { UpdateTaskCommentUseCase } from './application/use-cases/update-task-comment.use-case';
 import { BulkTasksUseCase } from './application/use-cases/bulk-tasks.use-case';
 import { BulkTasksController } from './presentation/controllers/bulk-tasks.controller';
 import { TaskCollaborationController } from './presentation/controllers/task-collaboration.controller';
+import { TimeTrackingSettingsController } from './presentation/controllers/time-tracking-settings.controller';
+import { TimesheetController } from './presentation/controllers/timesheet.controller';
+import { GetTimesheetUseCase } from './application/use-cases/get-timesheet.use-case';
+import { PrismaTimesheetRepository } from './infrastructure/repositories/prisma-timesheet.repository';
+import type { TimesheetRepositoryPort } from './domain/ports/timesheet.repository.port';
 import { TasksController } from './presentation/controllers/tasks.controller';
 import { MyTasksController } from './presentation/controllers/my-tasks.controller';
 import { TaskManagementGuard } from './presentation/guards/task-management.guard';
@@ -93,7 +110,14 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
 
 @Module({
   imports: [PrismaModule, AuthModule, NotificationsModule, StorageModule],
-  controllers: [TasksController, MyTasksController, BulkTasksController, TaskCollaborationController],
+  controllers: [
+    TasksController,
+    MyTasksController,
+    BulkTasksController,
+    TaskCollaborationController,
+    TimeTrackingSettingsController,
+    TimesheetController,
+  ],
   providers: [
     TaskManagementGuard,
     {
@@ -142,6 +166,36 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       useClass: PrismaTaskLinkRepository,
     },
     {
+      provide: TASK_TOKENS.TaskWorkLogRepository,
+      useClass: PrismaTaskWorkLogRepository,
+    },
+    {
+      provide: TASK_TOKENS.TimeTrackingSettings,
+      useClass: PrismaTimeTrackingSettingsAdapter,
+    },
+    { provide: TASK_TOKENS.TimesheetRepository, useClass: PrismaTimesheetRepository },
+    {
+      provide: GetTimesheetUseCase,
+      useFactory: (repo: TimesheetRepositoryPort, settings: TimeTrackingSettingsPort) => new GetTimesheetUseCase(repo, settings),
+      inject: [TASK_TOKENS.TimesheetRepository, TASK_TOKENS.TimeTrackingSettings],
+    },
+    {
+      provide: GetTimeTrackingSettingsUseCase,
+      useFactory: (settings: TimeTrackingSettingsPort) => new GetTimeTrackingSettingsUseCase(settings),
+      inject: [TASK_TOKENS.TimeTrackingSettings],
+    },
+    {
+      provide: UpdateTimeTrackingSettingsUseCase,
+      useFactory: (settings: TimeTrackingSettingsPort) => new UpdateTimeTrackingSettingsUseCase(settings),
+      inject: [TASK_TOKENS.TimeTrackingSettings],
+    },
+    {
+      provide: GetTimeTrackingSettingsHistoryUseCase,
+      useFactory: (settings: TimeTrackingSettingsPort) =>
+        new GetTimeTrackingSettingsHistoryUseCase(settings),
+      inject: [TASK_TOKENS.TimeTrackingSettings],
+    },
+    {
       provide: CreateTaskUseCase,
       useFactory: (
         repo: TaskRepositoryPort,
@@ -149,13 +203,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         clock: TaskClockPort,
         notif: CreateNotificationUseCase,
         epicRepo: ProjectEpicRepositoryPort,
-      ) => new CreateTaskUseCase(repo, dir, clock, notif, epicRepo),
+        timeSettings: TimeTrackingSettingsPort,
+      ) => new CreateTaskUseCase(repo, dir, clock, notif, epicRepo, timeSettings),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
         TASK_TOKENS.Clock,
         CreateNotificationUseCase,
         TASK_TOKENS.ProjectEpicRepository,
+        TASK_TOKENS.TimeTrackingSettings,
       ],
     },
     {
@@ -183,7 +239,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         watcherRepo: TaskWatcherRepositoryPort,
         audience: TaskAudienceService,
         epicRepo: ProjectEpicRepositoryPort,
-      ) => new UpdateTaskUseCase(repo, dir, notif, watcherRepo, audience, epicRepo),
+        timeSettings: TimeTrackingSettingsPort,
+      ) => new UpdateTaskUseCase(repo, dir, notif, watcherRepo, audience, epicRepo, timeSettings),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
@@ -191,6 +248,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TASK_TOKENS.TaskWatcherRepository,
         TaskAudienceService,
         TASK_TOKENS.ProjectEpicRepository,
+        TASK_TOKENS.TimeTrackingSettings,
       ],
     },
     {
@@ -218,13 +276,32 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         notif: CreateNotificationUseCase,
         watcherRepo: TaskWatcherRepositoryPort,
         audience: TaskAudienceService,
-      ) => new TrackWorkSessionUseCase(repo, resolver, notif, watcherRepo, audience),
+        workLogRepo: TaskWorkLogRepositoryPort,
+      ) => new TrackWorkSessionUseCase(repo, resolver, notif, watcherRepo, audience, workLogRepo),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.ApproverResolver,
         CreateNotificationUseCase,
         TASK_TOKENS.TaskWatcherRepository,
         TaskAudienceService,
+        TASK_TOKENS.TaskWorkLogRepository,
+      ],
+    },
+    {
+      provide: ManageTaskWorkLogsUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        workLogRepo: TaskWorkLogRepositoryPort,
+        repo: TaskRepositoryPort,
+        notif: CreateNotificationUseCase,
+        timeSettings: TimeTrackingSettingsPort,
+      ) => new ManageTaskWorkLogsUseCase(getDetail, workLogRepo, repo, notif, timeSettings),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.TaskWorkLogRepository,
+        TASK_TOKENS.TaskRepository,
+        CreateNotificationUseCase,
+        TASK_TOKENS.TimeTrackingSettings,
       ],
     },
     {
@@ -588,6 +665,21 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TASK_TOKENS.ProjectEpicRepository,
       ],
     },
+    {
+      provide: GetTaskWorkLogsUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, workLogRepo: TaskWorkLogRepositoryPort) =>
+        new GetTaskWorkLogsUseCase(getDetail, workLogRepo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWorkLogRepository],
+    },
+    {
+      provide: UpdateTaskEstimatesUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskRepositoryPort,
+        timeSettings: TimeTrackingSettingsPort,
+      ) => new UpdateTaskEstimatesUseCase(getDetail, repo, timeSettings),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository, TASK_TOKENS.TimeTrackingSettings],
+    },
   ],
   exports: [
     TASK_TOKENS.TaskRepository,
@@ -596,6 +688,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     TASK_TOKENS.ProjectEpicRepository,
     TASK_TOKENS.TaskWatcherRepository,
     TASK_TOKENS.TaskLinkRepository,
+    TASK_TOKENS.TaskWorkLogRepository,
+    TASK_TOKENS.TimeTrackingSettings,
     CreateTaskUseCase,
     AddSubTaskUseCase,
     ListProjectLabelsUseCase,

@@ -297,6 +297,51 @@ describe('Project Management Dashboard: US01 - US10 Acceptance Criteria', () => 
       const allPersons = computePersonWiseWorkHours(MOCK_PROJECTS, 'All');
       assert.ok(allPersons.length >= 4);
     });
+
+    it('Attributes actual hours from time_by_employee work logs instead of assignees[0]', () => {
+      const sample: any[] = [
+        {
+          project_id: 99,
+          project_no: 'PRJ-99',
+          project_name: 'Split Work',
+          project_type: 'client',
+          category: 'crm',
+          project_status: 'in_progress',
+          start_date: '2026-01-01',
+          deadline: '2026-12-31',
+          project_manager_id: 1,
+          project_manager_name: 'PM',
+          members: [],
+          total_tasks_count: 1,
+          completed_tasks_count: 0,
+          progress_percentage: 0,
+          estimated_hours: 10,
+          actual_hours: 8,
+          tasks: [
+            {
+              task_id: 1,
+              title: 'Shared task',
+              stage: 'in_progress',
+              allocated_hours: 10,
+              actual_hours: 8,
+              assigned_employee_id: 101,
+              assigned_employee_name: 'Dev One',
+              time_by_employee: [
+                { employee_id: 101, employee_name: 'Dev One', hours: 5 },
+                { employee_id: 102, employee_name: 'QA Two', hours: 3 },
+              ],
+            },
+          ],
+          financials: {},
+          bugs: [],
+        },
+      ];
+      const persons = computePersonWiseWorkHours(sample, '99');
+      const dev = persons.find((p) => p.employeeId === 101);
+      const qa = persons.find((p) => p.employeeId === 102);
+      assert.equal(dev?.actualHours, 5);
+      assert.equal(qa?.actualHours, 3);
+    });
   });
 
   describe('US08: Bug Resolution Time: Development vs QA (Line Chart)', () => {

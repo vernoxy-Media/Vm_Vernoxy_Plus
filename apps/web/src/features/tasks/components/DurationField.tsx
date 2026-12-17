@@ -1,5 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Clock } from 'lucide-react';
+import { useTimeTrackingSettings } from '../api/time-tracking-settings.api';
+import {
+  DEFAULT_WORKING_HOURS,
+  formatJiraDuration,
+  parseJiraDuration,
+  type WorkingHoursConfig,
+} from '@/shared/utils/duration-format';
 
 export interface DurationFieldProps {
   value?: number | null;
@@ -7,126 +14,143 @@ export interface DurationFieldProps {
   id?: string;
   name?: string;
   label?: string;
-  error?: string;
+  required?: boolean;
   disabled?: boolean;
+  error?: string;
+  helperText?: string;
+  maxMinutes?: number;
+  allowZero?: boolean;
 }
 
-export function formatMinutesToHuman(minutes?: number | null): string {
+const PRESETS_MINUTES = [30, 60, 120, 240, 480];
+
+export function formatMinutesToHuman(
+  minutes?: number | null,
+  config?: Partial<WorkingHoursConfig> | null,
+): string {
   if (minutes == null || minutes <= 0) return '';
-  const hours = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
-  if (hours > 0) return `${hours}h`;
-  return `${mins}m`;
+  return formatJiraDuration(minutes, config ?? DEFAULT_WORKING_HOURS, true);
 }
 
-export function parseDurationInput(raw: string): number | null {
-  if (!raw || !raw.trim()) return null;
-  const str = raw.trim().toLowerCase();
-
-  const hourMatch = str.match(/(\d+(?:\.\d+)?)\s*h/);
-  const minMatch = str.match(/(\d+)\s*m/);
-
-  if (hourMatch || minMatch) {
-    const hours = hourMatch ? parseFloat(hourMatch[1]) : 0;
-    const mins = minMatch ? parseInt(minMatch[1], 10) : 0;
-    const total = Math.round(hours * 60 + mins);
-    return total > 0 ? total : null;
-  }
-
-  const plain = parseFloat(str);
-  if (!isNaN(plain) && plain > 0) {
-    return Math.round(plain);
-  }
-  return null;
+export function parseDurationInput(
+  raw: string,
+  config?: Partial<WorkingHoursConfig> | null,
+): number | null {
+  const res = parseJiraDuration(raw, {
+    allowZero: false,
+    maxMinutes: 144000,
+    config: config ?? DEFAULT_WORKING_HOURS,
+  });
+  return res.valid ? res.minutes : null;
 }
 
 export const DurationField: React.FC<DurationFieldProps> = ({
   value,
   onChange,
   id = 'duration-field',
+  name = 'duration',
   label = 'Allocated Duration',
-  error,
+  required = false,
   disabled = false,
+  error,
+  helperText,
+  maxMinutes = 14400,
+  allowZero = false,
 }) => {
-  const [text, setText] = useState<string>(formatMinutesToHuman(value));
+  const { config } = useTimeTrackingSettings();
+  const [text, setText] = useState<string>(formatMinutesToHuman(value, config));
+  const [parseError, setParseError] = useState<string | null>(null);
 
   useEffect(() => {
-    setText(formatMinutesToHuman(value));
-  }, [value]);
+    setText(formatMinutesToHuman(value, config));
+    setParseError(null);
+  }, [value, config.working_hours_per_day, config.working_days_per_week]);
 
   const handleBlur = () => {
     if (!text.trim()) {
+      setParseError(null);
       onChange(null);
       return;
     }
-    const mins = parseDurationInput(text);
-    if (mins != null && mins <= 14400) {
-      onChange(mins);
-      setText(formatMinutesToHuman(mins));
-    } else if (mins != null && mins > 14400) {
-      onChange(14400);
-      setText('240h');
-    } else {
-      onChange(null);
-      setText('');
+    const res = parseJiraDuration(text, {
+      allowZero,
+      maxMinutes,
+      config,
+    });
+    if (!res.valid) {
+      setParseError(res.error ?? 'Enter a valid duration (e.g. 1w 2d 3h 30m, 1.5h, 90m).');
+      return;
     }
+    setParseError(null);
+    onChange(res.minutes);
+    setText(res.minutes === 0 ? '0m' : formatMinutesToHuman(res.minutes, config));
   };
 
-  const setPreset = (mins: number) => {
+  const applyPreset = (mins: number) => {
+    if (disabled) return;
+    setParseError(null);
     onChange(mins);
-    setText(formatMinutesToHuman(mins));
+    setText(formatMinutesToHuman(mins, config));
   };
+
+  const shownError = error || parseError;
 
   return (
     <div className="space-y-1.5">
-      {label && (
-        <label htmlFor={id} className="block text-[12px] font-semibold text-[#5E6C84]">
-          {label}
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="block text-sm font-medium text-slate-700">
+          {label} {required && <span className="text-rose-500">*</span>}
         </label>
-      )}
+        <span className="text-[11px] font-medium text-slate-400">
+          e.g. 1w 2d 3h 30m · {config.working_hours_per_day}h/d, {config.working_days_per_week}d/w
+        </span>
+      </div>
+
       <div className="relative">
-        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#7A869A]">
-          <Clock className="h-4 w-4" />
-        </div>
+        <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
-          type="text"
           id={id}
-          disabled={disabled}
+          name={name}
+          type="text"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          disabled={disabled}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (parseError) setParseError(null);
+          }}
           onBlur={handleBlur}
-          placeholder="e.g. 2h 30m, 45m"
-          className={`block w-full rounded-[3px] border-2 bg-[#FAFBFC] py-1.5 pl-9 pr-3 text-[14px] leading-5 transition-colors hover:bg-[#EBECF0] focus:bg-white focus:outline-none ${
-            error
-              ? 'border-[#FF8F73] text-[#172B4D] focus:border-[#DE350B]'
-              : 'border-[#DFE1E6] text-[#172B4D] focus:border-[color:var(--ac-400,#4C9AFF)]'
-          } ${disabled ? 'cursor-not-allowed bg-[#F4F5F7] opacity-75' : ''}`}
+          placeholder="e.g. 2h 30m, 1.5h, 90m, 1d"
+          aria-invalid={Boolean(shownError)}
+          className={`w-full pl-9 pr-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
+            shownError
+              ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-200'
+              : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-100'
+          } ${disabled ? 'bg-slate-50 text-slate-400 cursor-not-allowed' : 'bg-white text-slate-900'}`}
         />
       </div>
 
-      {/* Preset pills */}
-      <div className="flex items-center gap-1.5 pt-0.5">
-        {[
-          { label: '30m', mins: 30 },
-          { label: '1h', mins: 60 },
-          { label: '2h', mins: 120 },
-          { label: '4h', mins: 240 },
-          { label: '8h', mins: 480 },
-        ].map((p) => (
-          <button
-            key={p.mins}
-            type="button"
-            onClick={() => setPreset(p.mins)}
-            disabled={disabled}
-            className="cursor-pointer rounded-[3px] bg-[rgba(9,30,66,0.04)] px-2 py-0.5 text-[12px] font-medium text-[#42526E] transition-colors hover:bg-[rgba(9,30,66,0.08)]"
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
+      {!disabled && (
+        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+          <span className="text-[11px] text-slate-400 mr-0.5">Quick:</span>
+          {PRESETS_MINUTES.map((mins) => (
+            <button
+              key={mins}
+              type="button"
+              onClick={() => applyPreset(mins)}
+              className={`px-2 py-0.5 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
+                value === mins
+                  ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {formatMinutesToHuman(mins, config)}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {error && <p role="alert" className="mt-1 text-[12px] text-[#BF2600]">{error}</p>}
+      {shownError && <p className="text-xs text-rose-600">{shownError}</p>}
+      {!shownError && helperText && <p className="text-xs text-slate-500">{helperText}</p>}
     </div>
   );
 };
