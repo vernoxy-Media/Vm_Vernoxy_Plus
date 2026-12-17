@@ -622,6 +622,12 @@ export class CreateTaskDto {
   @Max(14400)
   allocated_minutes?: number;
 
+  @ApiPropertyOptional({ type: String, example: '1w 2d', description: 'Jira duration string for Original estimate' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  allocated_duration?: string;
+
   @ApiPropertyOptional({ type: [Number], example: [1, 2], description: 'List of active employee IDs' })
   @IsOptional()
   @IsArray()
@@ -749,6 +755,12 @@ export class UpdateTaskDto {
   @Min(1)
   @Max(14400)
   allocated_minutes?: number;
+
+  @ApiPropertyOptional({ type: String, example: '2h 30m', description: 'Jira duration string for Original estimate' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  allocated_duration?: string;
 
   @ApiPropertyOptional({ type: [Number], description: 'Optional new list of 1 to 50 active employee IDs' })
   @IsOptional()

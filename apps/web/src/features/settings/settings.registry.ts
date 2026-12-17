@@ -58,6 +58,11 @@ const SettingsCustomerTypesSection = React.lazy(() =>
 const SettingsTaskTypesSection = React.lazy(() =>
   import('./sections/SettingsTaskTypesSection').then((m) => ({ default: m.SettingsTaskTypesSection }))
 );
+const SettingsTimeTrackingSection = React.lazy(() =>
+  import('./sections/SettingsTimeTrackingSection').then((m) => ({
+    default: m.SettingsTimeTrackingSection,
+  })),
+);
 const SettingsTaskPrioritiesSection = React.lazy(() =>
   import('./sections/SettingsTaskMastersSections').then((m) => ({ default: m.SettingsTaskPrioritiesSection }))
 );
@@ -432,6 +437,15 @@ export const SETTINGS_SECTIONS: SettingsSectionConfig[] = [
     path: '/admin/settings/task-stages',
     icon: Layers,
     component: SettingsTaskStagesSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Tasks',
+  },
+  {
+    id: 'time-tracking',
+    label: 'Time Tracking',
+    path: '/admin/settings/time-tracking',
+    icon: Clock,
+    component: SettingsTimeTrackingSection,
     isVisible: (user) => Boolean(user?.access?.can_manage_organization),
     group: 'Tasks',
   },

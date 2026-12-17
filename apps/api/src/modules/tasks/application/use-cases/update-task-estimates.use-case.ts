@@ -5,7 +5,13 @@ import {
   TaskPermissionDeniedError,
 } from '../../domain/errors/task.errors';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
-import { formatAllocatedMinutes } from '../../domain/services/task-rules';
+import type { TimeTrackingSettingsPort } from '../../domain/ports/time-tracking-settings.port';
+import {
+  DEFAULT_WORKING_HOURS,
+  formatJiraDuration,
+  parseJiraDuration,
+  type WorkingHoursConfig,
+} from '../../domain/services/duration-format';
 import {
   canEditTaskEstimates,
   isTaskOverEstimate,
@@ -18,22 +24,29 @@ import { GetTaskDetailUseCase } from './get-task-detail.use-case';
 export interface UpdateTaskEstimatesCommand {
   taskId: number;
   allocated_minutes?: number | null;
+  allocated_duration?: string | null;
   remaining_estimate_minutes?: number | null;
+  remaining_duration?: string | null;
   qa_estimate_minutes?: number | null;
+  qa_duration?: string | null;
   actorEmpId: number;
   isAdmin: boolean;
 }
 
-function formatEstimateForHistory(minutes: number | null | undefined): string {
+function formatEstimateForHistory(
+  minutes: number | null | undefined,
+  cfg: WorkingHoursConfig,
+): string {
   if (minutes === null || minutes === undefined) return 'None';
   if (minutes === 0) return '0m';
-  return formatAllocatedMinutes(minutes) || `${minutes}m`;
+  return formatJiraDuration(minutes, cfg);
 }
 
 export class UpdateTaskEstimatesUseCase {
   constructor(
     private readonly getTaskDetailUseCase: GetTaskDetailUseCase,
     private readonly taskRepo: TaskRepositoryPort,
+    private readonly timeTrackingSettings?: TimeTrackingSettingsPort,
   ) {}
 
   async execute(
@@ -43,6 +56,10 @@ export class UpdateTaskEstimatesUseCase {
     if (task.stage === 'completed') {
       throw new TaskCompletedLockedError(cmd.taskId);
     }
+
+    const settings: WorkingHoursConfig = this.timeTrackingSettings
+      ? await this.timeTrackingSettings.getSettings()
+      : DEFAULT_WORKING_HOURS;
 
     const assigneeIds = task.assignees.map((a) => a.employee_id);
     const projectManagerId = task.project_manager_id ?? null;
@@ -55,7 +72,7 @@ export class UpdateTaskEstimatesUseCase {
     let nextQa: number | null | undefined = undefined;
     let nextOverrunNotifiedAt: Date | null | undefined = undefined;
 
-    if (cmd.allocated_minutes !== undefined) {
+    if (cmd.allocated_duration !== undefined || cmd.allocated_minutes !== undefined) {
       if (
         !canEditTaskEstimates({
           actorEmpId: cmd.actorEmpId,
@@ -78,7 +95,17 @@ export class UpdateTaskEstimatesUseCase {
         );
       }
 
-      if (cmd.allocated_minutes !== null) {
+      if (cmd.allocated_duration !== undefined) {
+        const parsed = parseJiraDuration(cmd.allocated_duration, {
+          allowZero: false,
+          maxMinutes: MAX_ORIGINAL_ESTIMATE_MINUTES,
+          config: settings,
+        });
+        if (!parsed.valid) {
+          throw new AssigneeValidationError(parsed.error ?? 'Invalid Original estimate duration.');
+        }
+        nextAllocated = parsed.minutes;
+      } else if (cmd.allocated_minutes !== null) {
         const val = Number(cmd.allocated_minutes);
         if (!Number.isInteger(val) || val < 1 || val > MAX_ORIGINAL_ESTIMATE_MINUTES) {
           throw new AssigneeValidationError(
@@ -92,7 +119,7 @@ export class UpdateTaskEstimatesUseCase {
 
       if (nextAllocated !== (task.allocated_minutes ?? null)) {
         historyNotes.push(
-          `Original estimate updated from ${formatEstimateForHistory(task.allocated_minutes)} to ${formatEstimateForHistory(nextAllocated)}`,
+          `Original estimate updated from ${formatEstimateForHistory(task.allocated_minutes, settings)} to ${formatEstimateForHistory(nextAllocated, settings)}`,
         );
         if (
           task.overrun_notified_at != null &&
@@ -106,7 +133,7 @@ export class UpdateTaskEstimatesUseCase {
       }
     }
 
-    if (cmd.remaining_estimate_minutes !== undefined) {
+    if (cmd.remaining_duration !== undefined || cmd.remaining_estimate_minutes !== undefined) {
       if (
         !canEditTaskEstimates({
           actorEmpId: cmd.actorEmpId,
@@ -123,7 +150,17 @@ export class UpdateTaskEstimatesUseCase {
         );
       }
 
-      if (cmd.remaining_estimate_minutes !== null) {
+      if (cmd.remaining_duration !== undefined) {
+        const parsed = parseJiraDuration(cmd.remaining_duration, {
+          allowZero: true,
+          maxMinutes: MAX_REMAINING_ESTIMATE_MINUTES,
+          config: settings,
+        });
+        if (!parsed.valid) {
+          throw new AssigneeValidationError(parsed.error ?? 'Invalid Remaining estimate duration.');
+        }
+        nextRemaining = parsed.minutes;
+      } else if (cmd.remaining_estimate_minutes !== null) {
         const val = Number(cmd.remaining_estimate_minutes);
         if (!Number.isInteger(val) || val < 0 || val > MAX_REMAINING_ESTIMATE_MINUTES) {
           throw new AssigneeValidationError(
@@ -137,12 +174,12 @@ export class UpdateTaskEstimatesUseCase {
 
       if (nextRemaining !== (task.remaining_estimate_minutes ?? null)) {
         historyNotes.push(
-          `Remaining estimate updated from ${formatEstimateForHistory(task.remaining_estimate_minutes)} to ${formatEstimateForHistory(nextRemaining)}`,
+          `Remaining estimate updated from ${formatEstimateForHistory(task.remaining_estimate_minutes, settings)} to ${formatEstimateForHistory(nextRemaining, settings)}`,
         );
       }
     }
 
-    if (cmd.qa_estimate_minutes !== undefined) {
+    if (cmd.qa_duration !== undefined || cmd.qa_estimate_minutes !== undefined) {
       if (
         !canEditTaskEstimates({
           actorEmpId: cmd.actorEmpId,
@@ -159,7 +196,17 @@ export class UpdateTaskEstimatesUseCase {
         );
       }
 
-      if (cmd.qa_estimate_minutes !== null) {
+      if (cmd.qa_duration !== undefined) {
+        const parsed = parseJiraDuration(cmd.qa_duration, {
+          allowZero: true,
+          maxMinutes: MAX_QA_ESTIMATE_MINUTES,
+          config: settings,
+        });
+        if (!parsed.valid) {
+          throw new AssigneeValidationError(parsed.error ?? 'Invalid QA estimate duration.');
+        }
+        nextQa = parsed.minutes;
+      } else if (cmd.qa_estimate_minutes !== null) {
         const val = Number(cmd.qa_estimate_minutes);
         if (!Number.isInteger(val) || val < 0 || val > MAX_QA_ESTIMATE_MINUTES) {
           throw new AssigneeValidationError(
@@ -173,7 +220,7 @@ export class UpdateTaskEstimatesUseCase {
 
       if (nextQa !== (task.qa_estimate_minutes ?? null)) {
         historyNotes.push(
-          `QA estimate updated from ${formatEstimateForHistory(task.qa_estimate_minutes)} to ${formatEstimateForHistory(nextQa)}`,
+          `QA estimate updated from ${formatEstimateForHistory(task.qa_estimate_minutes, settings)} to ${formatEstimateForHistory(nextQa, settings)}`,
         );
       }
     }

@@ -196,6 +196,12 @@ export class UpdateTaskEstimatesDto {
   @Max(14400)
   allocated_minutes?: number | null;
 
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Original estimate Jira duration string (e.g. "2h 30m", "1w 2d") or empty to clear' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  allocated_duration?: string | null;
+
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'Explicit remaining estimate in minutes (0..144000) or null to resume automatic calculation' })
   @IsOptional()
   @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
@@ -204,6 +210,12 @@ export class UpdateTaskEstimatesDto {
   @Max(144000)
   remaining_estimate_minutes?: number | null;
 
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Remaining estimate Jira duration string (e.g. "1d 2h", "0m") or empty to resume auto' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  remaining_duration?: string | null;
+
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'QA estimate in minutes (0..14400) or null to clear' })
   @IsOptional()
   @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
@@ -211,4 +223,10 @@ export class UpdateTaskEstimatesDto {
   @Min(0)
   @Max(14400)
   qa_estimate_minutes?: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'QA estimate Jira duration string (e.g. "1h 30m") or empty to clear' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  qa_duration?: string | null;
 }

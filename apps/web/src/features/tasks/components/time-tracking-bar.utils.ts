@@ -1,3 +1,5 @@
+import { formatJiraDuration, parseJiraDuration } from '../../../shared/utils/duration-format';
+
 export interface CategoryBreakdownMinutes {
   development_minutes: number;
   qa_minutes: number;
@@ -23,96 +25,24 @@ export function formatMinutesJiraCompact(
   hoursPerDay = 8,
   daysPerWeek = 5,
 ): string {
-  if (minutes == null || !Number.isFinite(minutes)) return '0m';
-  const rounded = Math.max(0, Math.round(minutes));
-  if (rounded === 0) return '0m';
-
-  const minsPerDay = Math.max(1, hoursPerDay) * 60;
-  const minsPerWeek = Math.max(1, daysPerWeek) * minsPerDay;
-
-  let rem = rounded;
-  const w = Math.floor(rem / minsPerWeek);
-  rem %= minsPerWeek;
-  const d = Math.floor(rem / minsPerDay);
-  rem %= minsPerDay;
-  const h = Math.floor(rem / 60);
-  const m = rem % 60;
-
-  const parts: string[] = [];
-  if (w > 0) parts.push(`${w}w`);
-  if (d > 0) parts.push(`${d}d`);
-  if (h > 0) parts.push(`${h}h`);
-  if (m > 0) parts.push(`${m}m`);
-  return parts.join(' ') || '0m';
+  return formatJiraDuration(minutes, {
+    working_hours_per_day: hoursPerDay,
+    working_days_per_week: daysPerWeek,
+  });
 }
 
 export function parseQuickDurationMinutes(
   raw: string,
   options?: { allowZero?: boolean; maxMinutes?: number; hoursPerDay?: number; daysPerWeek?: number },
 ): { valid: boolean; minutes: number | null; error?: string } {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { valid: true, minutes: null };
-  }
-
-  const hoursPerDay = options?.hoursPerDay ?? 8;
-  const daysPerWeek = options?.daysPerWeek ?? 5;
-  const allowZero = options?.allowZero ?? false;
-  const maxMinutes = options?.maxMinutes ?? 14400;
-
-  // Reject negative numbers or anything with unexpected characters
-  if (/^-/.test(trimmed)) {
-    return { valid: false, minutes: null, error: 'Duration cannot be negative.' };
-  }
-
-  // Plain integer/decimal -> treat as minutes when no unit suffix? Wait: in Jira plain digits default to minutes or hours;
-  // follow "90m", "1.5h", "2h 30m", "1w 2d 3h 30m" and bare integer -> minutes
-  if (/^\d+$/.test(trimmed)) {
-    const mins = Number(trimmed);
-    if (!allowZero && mins === 0) {
-      return { valid: false, minutes: null, error: 'Estimate must be greater than 0m.' };
-    }
-    if (mins > maxMinutes) {
-      return { valid: false, minutes: null, error: `Estimate cannot exceed ${maxMinutes}m.` };
-    }
-    return { valid: true, minutes: mins };
-  }
-
-  const normalized = trimmed.toLowerCase().replace(/,/g, ' ');
-  const tokenRe = /(\d+(?:\.\d+)?)\s*([wdhm])/g;
-  let total = 0;
-  let consumed = '';
-  let match: RegExpExecArray | null;
-  while ((match = tokenRe.exec(normalized)) !== null) {
-    const num = Number(match[1]);
-    const unit = match[2];
-    if (!Number.isFinite(num) || num < 0) {
-      return { valid: false, minutes: null, error: 'Enter a valid duration such as 1h 30m or 2d.' };
-    }
-    if (unit === 'w') total += num * daysPerWeek * hoursPerDay * 60;
-    else if (unit === 'd') total += num * hoursPerDay * 60;
-    else if (unit === 'h') total += num * 60;
-    else total += num;
-    consumed += match[0];
-  }
-
-  const leftover = normalized.replace(tokenRe, '').trim();
-  if (!consumed || leftover.length > 0) {
-    return {
-      valid: false,
-      minutes: null,
-      error: 'Use formats like "1w 2d 3h 30m", "2h 30m", "90m", or "1.5h".',
-    };
-  }
-
-  const rounded = Math.round(total);
-  if (!allowZero && rounded <= 0) {
-    return { valid: false, minutes: null, error: 'Estimate must be greater than 0m.' };
-  }
-  if (rounded > maxMinutes) {
-    return { valid: false, minutes: null, error: `Estimate cannot exceed ${maxMinutes}m.` };
-  }
-  return { valid: true, minutes: rounded };
+  return parseJiraDuration(raw, {
+    allowZero: options?.allowZero,
+    maxMinutes: options?.maxMinutes,
+    config: {
+      working_hours_per_day: options?.hoursPerDay ?? 8,
+      working_days_per_week: options?.daysPerWeek ?? 5,
+    },
+  });
 }
 
 export function computeTimeTrackingBarModel(params: {

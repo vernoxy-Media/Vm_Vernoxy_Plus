@@ -41,6 +41,7 @@ import {
   updateTaskEstimates,
   type TaskWorkLogEntry,
 } from '../api/task-work-logs.api';
+import { useTimeTrackingSettings } from '../api/time-tracking-settings.api';
 import { TimeTrackingBar } from './TimeTrackingBar';
 import { canEditTaskEstimatesUi } from './time-tracking-bar.utils';
 import { useAuth } from '@/features/auth/context/AuthContext';
@@ -148,6 +149,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
 }) => {
   const canApprove = canApproveProp ?? isAdmin;
   const { user } = useAuth();
+  const { config: ttConfig } = useTimeTrackingSettings();
   const [nowMs, setNowMs] = React.useState<number>(Date.now());
   const [expandedLogs, setExpandedLogs] = React.useState<boolean>(false);
   const [expandedSubTaskLogs, setExpandedSubTaskLogs] = React.useState<Record<number, boolean>>({});
@@ -612,6 +614,8 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   isCompleted: stage === 'completed',
                 })}
                 isCompleted={stage === 'completed'}
+                hoursPerDay={ttConfig.working_hours_per_day}
+                daysPerWeek={ttConfig.working_days_per_week}
                 onSaveEstimate={async (patch) => {
                   const updated = await updateTaskEstimates<TaskDetailDto>(task.task_id, patch);
                   setEstimateOverride({

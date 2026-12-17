@@ -68,6 +68,7 @@ import {
   updateTaskEstimates,
   type TaskWorkLogEntry,
 } from '@/features/tasks/api/task-work-logs.api';
+import { useTimeTrackingSettings } from '@/features/tasks/api/time-tracking-settings.api';
 import { TimeTrackingBar } from '@/features/tasks/components/TimeTrackingBar';
 import { canEditTaskEstimatesUi } from '@/features/tasks/components/time-tracking-bar.utils';
 import { mergeTaskActivity, type ActivityWorkLogEntry } from '@/features/tasks/utils/task-activity';
@@ -228,6 +229,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   onStoryPointsUpdated,
 }) => {
   const { socket } = useSocket();
+  const { config: ttConfig } = useTimeTrackingSettings();
   const [box, boxWidth] = useContainerWidth<HTMLDivElement>();
   const twoColumns = boxWidth >= 760;
   const [tab, setTab] = useState<'all' | 'comments' | 'history' | 'worklog'>('comments');
@@ -1377,6 +1379,8 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   isCompleted: stage === 'completed',
                 })}
                 isCompleted={stage === 'completed'}
+                hoursPerDay={ttConfig.working_hours_per_day}
+                daysPerWeek={ttConfig.working_days_per_week}
                 onSaveEstimate={async (patch) => {
                   await updateTaskEstimates(task.task_id, patch);
                   onStoryPointsUpdated?.();

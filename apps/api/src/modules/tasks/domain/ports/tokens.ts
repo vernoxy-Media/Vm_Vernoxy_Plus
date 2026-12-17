@@ -10,4 +10,5 @@ export const TASK_TOKENS = {
   EmployeeDirectory: Symbol('EmployeeDirectoryPort'),
   ApproverResolver: Symbol('ApproverResolverPort'),
   Clock: Symbol('TaskClockPort'),
+  TimeTrackingSettings: Symbol('TimeTrackingSettingsPort'),
 } as const;

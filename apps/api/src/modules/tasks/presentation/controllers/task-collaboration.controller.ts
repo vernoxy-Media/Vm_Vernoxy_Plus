@@ -430,8 +430,11 @@ export class TaskCollaborationController {
       const result = await this.updateTaskEstimatesUseCase!.execute({
         taskId,
         allocated_minutes: dto.allocated_minutes,
+        allocated_duration: dto.allocated_duration,
         remaining_estimate_minutes: dto.remaining_estimate_minutes,
+        remaining_duration: dto.remaining_duration,
         qa_estimate_minutes: dto.qa_estimate_minutes,
+        qa_duration: dto.qa_duration,
         actorEmpId: empId,
         isAdmin,
       });

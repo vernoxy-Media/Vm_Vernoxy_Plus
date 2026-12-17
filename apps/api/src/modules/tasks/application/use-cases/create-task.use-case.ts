@@ -3,6 +3,8 @@ import { AssigneeValidationError } from '../../domain/errors/task.errors';
 import { TaskClockPort } from '../../domain/ports/clock.port';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
+import type { TimeTrackingSettingsPort } from '../../domain/ports/time-tracking-settings.port';
+import { DEFAULT_WORKING_HOURS, parseJiraDuration } from '../../domain/services/duration-format';
 import { CreateSubTaskRepoInput, TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { parseDueDate, validateAssigneeIds, validateDateRange, validateSubTasks } from '../../domain/services/task-rules';
 import { parseStoryPoints } from '../../domain/services/story-points';
@@ -18,6 +20,7 @@ export interface CreateTaskCommand {
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
+  allocated_duration?: string | null;
   assignee_ids: number[];
   creator_emp_id: number;
   source?: TaskSource;
@@ -48,6 +51,7 @@ export class CreateTaskUseCase {
     private readonly clock: TaskClockPort,
     private readonly createNotificationUseCase: CreateNotificationUseCase,
     private readonly epicRepo?: ProjectEpicRepositoryPort,
+    private readonly timeTrackingSettings?: TimeTrackingSettingsPort,
   ) {}
 
   async execute(command: CreateTaskCommand): Promise<TaskEntity> {
@@ -63,7 +67,20 @@ export class CreateTaskUseCase {
     const optionalEstimate = isQuick || Boolean(command.allow_optional_estimate);
 
     let allocated: number | null = null;
-    if (command.allocated_minutes !== undefined && command.allocated_minutes !== null) {
+    if (command.allocated_duration !== undefined && command.allocated_duration !== null && String(command.allocated_duration).trim() !== '') {
+      const cfg = this.timeTrackingSettings
+        ? await this.timeTrackingSettings.getSettings()
+        : DEFAULT_WORKING_HOURS;
+      const parsed = parseJiraDuration(command.allocated_duration, {
+        allowZero: false,
+        maxMinutes: 14400,
+        config: cfg,
+      });
+      if (!parsed.valid || !parsed.minutes) {
+        fail(parsed.error ?? 'Allocated Time is mandatory and must be greater than zero.');
+      }
+      allocated = parsed.minutes;
+    } else if (command.allocated_minutes !== undefined && command.allocated_minutes !== null) {
       const parsedAlloc = Number(command.allocated_minutes);
       if (!Number.isInteger(parsedAlloc) || parsedAlloc <= 0 || parsedAlloc > 14400) {
         fail('Allocated Time is mandatory and must be greater than zero.');
