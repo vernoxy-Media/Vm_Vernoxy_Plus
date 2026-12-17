@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/features/auth/context/AuthContext';
 import { SocketProvider } from '@/shared/socket/SocketContext';
@@ -55,6 +55,7 @@ const PerformancePage = lazy(() => import('@/features/performance/pages/Performa
 const ProjectsPage = lazy(() => import('@/features/projects/pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const MyTasksPage = lazy(() => import('@/features/tasks/pages/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
 const TimesheetPage = lazy(() => import('@/features/tasks/pages/TimesheetPage').then((m) => ({ default: m.TimesheetPage })));
+const IssuesPage = lazy(() => import('@/features/tasks/pages/IssuesPage').then((m) => ({ default: m.IssuesPage })));
 const DepartmentsPage = lazy(() => import('@/features/organization/pages/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
 const SalesCompaniesListPage = lazy(() => import('@/features/sales/pages/CompaniesListPage').then((m) => ({ default: m.CompaniesListPage })));
 const SalesClientsListPage = lazy(() => import('@/features/sales/pages/ClientsListPage').then((m) => ({ default: m.ClientsListPage })));
@@ -73,6 +74,37 @@ const CampaignsPage = lazy(() => import('@/features/sales/pages/CampaignsPage').
 const CampaignFormPage = lazy(() => import('@/features/sales/pages/CampaignFormPage').then((m) => ({ default: m.CampaignFormPage })));
 const CampaignDetailPage = lazy(() => import('@/features/sales/pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
 const HomeDashboardPage = lazy(() => import('@/features/home-dashboard/pages/HomeDashboardPage').then((m) => ({ default: m.HomeDashboardPage })));
+
+/** Pressing '/' anywhere while signed in jumps to /issues and focuses its search box. */
+function GlobalIssueSearchShortcut() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!user) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+          return;
+        }
+      }
+      e.preventDefault();
+      if (location.pathname === '/issues') {
+        window.dispatchEvent(new CustomEvent('vernoxy:focus-issues-search'));
+      } else {
+        navigate('/issues?focus=1');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user, location.pathname, navigate]);
+
+  return null;
+}
 
 /** Shown for a moment while the page you opened is being fetched. */
 const RouteFallback: React.FC = () => (
@@ -125,6 +157,7 @@ export const App: React.FC = () => {
             <MessengerProvider>
             <MeetingReminders />
             <PrefetchPages />
+            <GlobalIssueSearchShortcut />
             <Suspense fallback={<RouteFallback />}>
             <Routes>
               {/* Public Routes */}
@@ -360,6 +393,16 @@ export const App: React.FC = () => {
                   <ProtectedRoute>
                     <AppLayout fluid>
                       <ProjectsPage />
+                    </AppLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/issues"
+                element={
+                  <ProtectedRoute>
+                    <AppLayout fluid>
+                      <IssuesPage />
                     </AppLayout>
                   </ProtectedRoute>
                 }

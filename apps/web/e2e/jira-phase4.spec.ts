@@ -1,0 +1,235 @@
+import { test, expect, type Page } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
+import { Client } from 'pg';
+import * as dotenv from 'dotenv';
+import * as argon2 from 'argon2';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '../../..');
+
+dotenv.config({ path: path.resolve(ROOT_DIR, '.env.test'), override: true });
+
+const TEST_PASSWORD = 'PlaywrightP4ss!';
+const SHOTS = path.join(ROOT_DIR, 'apps/web/test-results/phase4-shots');
+
+function assertSafeTestDbUrl(url: string) {
+  let dbName = '';
+  try {
+    dbName = new URL(url).pathname.replace(/^\//, '');
+  } catch {
+    throw new Error(`Invalid DATABASE_URL: ${url}`);
+  }
+  if (!dbName.endsWith('_test')) {
+    throw new Error(`Refusing to run E2E seed on non-test DB "${dbName}"`);
+  }
+}
+
+async function loginViaUi(page: Page, email: string, password: string) {
+  await page.context().clearCookies();
+  await page.goto('/login');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/login');
+
+  const loginResPromise = page.waitForResponse(
+    (res) => res.url().includes('/api/v1/auth/login') && res.request().method() === 'POST',
+  );
+  await page.fill('#email', email);
+  await page.fill('#password', password);
+  await page.click('button[type="submit"]');
+
+  const loginRes = await loginResPromise;
+  expect(loginRes.status()).toBe(200);
+  const body = await loginRes.json();
+
+  if (body.otp_code) {
+    await expect(page).toHaveURL(/\/login\/verify/);
+    await page.fill('#otp-code-input', body.otp_code);
+    await page.click('#verify-submit-button');
+  }
+  await expect(page).toHaveURL(/\/(dashboard)?$/);
+}
+
+interface Phase4Seed {
+  ts: number;
+  pmEmail: string;
+  memberEmail: string;
+  memberEmpId: number;
+  projectId: number;
+  projectNo: string;
+  projectName: string;
+  visibleTaskTitle: string;
+  visibleTaskCode: string;
+  secretTaskTitle: string;
+}
+
+async function seedPhase4Data(): Promise<Phase4Seed> {
+  const dbUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
+  if (!dbUrl) throw new Error('DIRECT_URL / DATABASE_URL missing in .env.test');
+  assertSafeTestDbUrl(dbUrl);
+
+  const client = new Client({ connectionString: dbUrl });
+  await client.connect();
+  try {
+    const ts = Date.now();
+    const passHash = await argon2.hash(TEST_PASSWORD, {
+      type: argon2.argon2id,
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
+    });
+
+    const depRes = await client.query(
+      `INSERT INTO departments (name, is_active) VALUES ($1, true) RETURNING dep_id`,
+      [`PW4_Dept_${ts}`],
+    );
+    const depId: number = depRes.rows[0].dep_id;
+
+    const staffRoleRes = await client.query(
+      `INSERT INTO roles (role_name, dep_id, is_admin, is_active) VALUES ($1, $2, false, true) RETURNING role_id`,
+      [`PW4_Staff_${ts}`, depId],
+    );
+    const staffRoleId: number = staffRoleRes.rows[0].role_id;
+
+    const createEmp = async (name: string, email: string) => {
+      const mob = `+9198${Math.floor(10000000 + Math.random() * 90000000)}`;
+      const res = await client.query(
+        `INSERT INTO employees (name, email, mob, dep_id, role_id, status, joining_date)
+         VALUES ($1, $2, $3, $4, $5, 'Active', '2026-01-01') RETURNING emp_id`,
+        [name, email, mob, depId, staffRoleId],
+      );
+      const empId: number = res.rows[0].emp_id;
+      await client.query(
+        `INSERT INTO employee_credentials (emp_id, password_hash) VALUES ($1, $2)`,
+        [empId, passHash],
+      );
+      return empId;
+    };
+
+    const pmEmail = `pw4_pm_${ts}@vernoxy.com`;
+    const memberEmail = `pw4_mem_${ts}@vernoxy.com`;
+    const otherEmail = `pw4_other_${ts}@vernoxy.com`;
+
+    const pmEmpId = await createEmp(`PW4 PM ${ts}`, pmEmail);
+    const memberEmpId = await createEmp(`PW4 Member ${ts}`, memberEmail);
+    const otherEmpId = await createEmp(`PW4 Other ${ts}`, otherEmail);
+
+    const projectNo = `PRJ-PW4-${ts.toString().slice(-6)}`;
+    const projectName = `Phase4 Search Project ${ts}`;
+    const projRes = await client.query(
+      `INSERT INTO projects (project_no, project_name, project_type, category, project_status, start_date, deadline, project_manager_id, created_by)
+       VALUES ($1, $2, 'Fixed Price', 'Web', 'in_progress', '2026-01-01', '2027-01-01', $3, $3) RETURNING project_id`,
+      [projectNo, projectName, pmEmpId],
+    );
+    const projectId: number = projRes.rows[0].project_id;
+
+    await client.query(
+      `INSERT INTO project_members (project_id, employee_id, role_in_project, created_by)
+       VALUES ($1, $2, 'developer', $3), ($1, $4, 'developer', $3)`,
+      [projectId, memberEmpId, pmEmpId, otherEmpId],
+    );
+
+    const ttRes = await client.query(
+      `SELECT lookup_id FROM master_lookup WHERE lookup_type = 'task_type' AND is_active = true AND deleted_at IS NULL LIMIT 1`,
+    );
+    const taskTypeId: number | null = ttRes.rows[0]?.lookup_id ?? null;
+
+    const visibleTaskCode = `PW4-${ts.toString().slice(-5)}-1`;
+    const visibleTaskTitle = `Searchable Checkout Alert ${ts}`;
+
+    await client.query('BEGIN');
+    await client.query('SET CONSTRAINTS ALL DEFERRED');
+    const t1Res = await client.query(
+      `INSERT INTO tasks (task_code, title, priority, stage, project_id, source, task_type_id, created_by)
+       VALUES ($1, $2, 'high', 'in_progress', $3, 'project', $4, $5) RETURNING task_id`,
+      [visibleTaskCode, visibleTaskTitle, projectId, taskTypeId, pmEmpId],
+    );
+    await client.query(
+      `INSERT INTO task_assignees (task_id, employee_id, created_by) VALUES ($1, $2, $3)`,
+      [t1Res.rows[0].task_id, memberEmpId, pmEmpId],
+    );
+
+    const secretTaskTitle = `Hidden Teammate Issue ${ts}`;
+    const t2Res = await client.query(
+      `INSERT INTO tasks (task_code, title, priority, stage, project_id, source, task_type_id, created_by)
+       VALUES ($1, $2, 'low', 'assigned', $3, 'project', $4, $5) RETURNING task_id`,
+      [`PW4-${ts.toString().slice(-5)}-2`, secretTaskTitle, projectId, taskTypeId, pmEmpId],
+    );
+    await client.query(
+      `INSERT INTO task_assignees (task_id, employee_id, created_by) VALUES ($1, $2, $3)`,
+      [t2Res.rows[0].task_id, otherEmpId, pmEmpId],
+    );
+    await client.query('COMMIT');
+
+    return {
+      ts,
+      pmEmail,
+      memberEmail,
+      memberEmpId,
+      projectId,
+      projectNo,
+      projectName,
+      visibleTaskTitle,
+      visibleTaskCode,
+      secretTaskTitle,
+    };
+  } finally {
+    await client.end();
+  }
+}
+
+test.describe('Jira Parity Phase 4 E2E', () => {
+  test.describe.configure({ mode: 'serial', timeout: 180000 });
+  let seed: Phase4Seed;
+
+  test.beforeAll(async () => {
+    fs.mkdirSync(SHOTS, { recursive: true });
+    seed = await seedPhase4Data();
+  });
+
+  test('2.1 Issues search, "/" shortcut, save & star shared filter, shared link & mobile view', async ({ page }) => {
+    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
+
+    // Wait for dashboard shell to settle, then press '/' to navigate to /issues and focus search box
+    await expect(page.getByRole('link', { name: 'Issues' })).toBeVisible();
+    await page.keyboard.press('/');
+    await expect(page).toHaveURL(/\/issues/);
+    await expect(page.locator('#issues-search-input')).toBeFocused();
+
+    // Search for the seeded visible task and save a project-shared filter
+    await page.fill('#issues-search-input', `Checkout Alert ${seed.ts}`);
+    await expect(page.getByRole('table').getByText(seed.visibleTaskTitle)).toBeVisible({ timeout: 15000 });
+
+    const savedName = `Checkout Bugs ${seed.ts}`;
+    await page.getByRole('button', { name: /Save filter/i }).click();
+    await page.fill('#saved-filter-name', savedName);
+    await page.getByRole('button', { name: /^Project$/i }).click();
+    await page.getByRole('button', { name: /Select a project/i }).click();
+    await page.getByText(`${seed.projectNo} — ${seed.projectName}`).click();
+    await page.locator('form button[type="submit"]').click();
+
+    await expect(page.getByRole('heading', { name: savedName })).toBeVisible();
+    await page.getByRole('button', { name: `Star ${savedName}` }).click();
+    const sharedUrl = page.url();
+
+    await page.screenshot({ path: path.join(SHOTS, '2.1-issues-search-desktop.png'), fullPage: false });
+
+    // Open shared link as project member: sees visibleTaskTitle, never secretTaskTitle
+    await loginViaUi(page, seed.memberEmail, TEST_PASSWORD);
+    await page.goto(sharedUrl);
+    await expect(page.getByRole('table').getByText(seed.visibleTaskTitle)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(seed.secretTaskTitle)).toHaveCount(0);
+
+    // Check 375px mobile viewport with zero horizontal overflow
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.getByRole('button', { name: /Filters/i })).toBeVisible();
+    await expect(page.locator('p').filter({ hasText: seed.visibleTaskTitle })).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: path.join(SHOTS, '2.1-issues-search-mobile.png'), fullPage: false });
+  });
+});

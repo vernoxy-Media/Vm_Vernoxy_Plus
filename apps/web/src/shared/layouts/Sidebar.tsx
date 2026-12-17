@@ -42,8 +42,12 @@ import {
   BadgeCheck,
   FilePlus,
   Award,
+  Star,
   type LucideIcon,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { fetchSavedFilters } from '@/features/tasks/api/issue-search.api';
+import { serializeIssueSearchParams } from '@/features/tasks/utils/issue-search-params';
 import { useSalesRights } from '@/features/sales/hooks/useSalesRights';
 import { useFollowUpCounters } from '@/features/sales/hooks/useFollowUpCounters';
 import { useAssignedCandidatesCountQuery } from '@/features/recruitment/hooks/use-recruitment';
@@ -156,6 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, onToggleC
     entry('Dashboard', '/dashboard', LayoutDashboard, exact('/dashboard'), 'dashboard'),
     entry('Attendance', '/attendance', Clock, starts('/attendance')),
     entry('Tasks', '/my-tasks', CheckSquare, own(starts('/my-tasks', '/tasks'), taskAdmin), 'my-tasks'),
+    entry('Issues', '/issues', Search, starts('/issues'), 'issues'),
     entry('Projects', '/projects', FolderKanban, starts('/projects')),
     entry('Timesheet', '/timesheet', Timer, starts('/timesheet'), 'timesheet'),
     entry('Leaves', '/leave', CalendarOff, own(starts('/leave'), leaveAdmin), 'leave'),
@@ -172,7 +177,31 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, onToggleC
     entry('Support', '/support', LifeBuoy, starts('/support')),
   ];
 
+  const { data: savedFilters = [] } = useQuery({
+    queryKey: ['saved-filters'],
+    queryFn: fetchSavedFilters,
+    staleTime: 60_000,
+  });
+  const starredFilters = savedFilters.filter((f) => f.is_starred);
+
   const groups: NavGroup[] = [{ label: 'Common', entries: common }];
+  if (starredFilters.length > 0) {
+    groups.push({
+      label: 'Starred filters',
+      entries: starredFilters.slice(0, 6).map((sf) => {
+        const sp = serializeIssueSearchParams(sf.criteria);
+        sp.set('filter_id', String(sf.filter_id));
+        const target = `/issues?${sp.toString()}`;
+        return entry(
+          sf.name,
+          target,
+          Star,
+          (path, search) => path === '/issues' && new URLSearchParams(search).get('filter_id') === String(sf.filter_id),
+          `saved-filter-${sf.filter_id}`,
+        );
+      }),
+    });
+  }
 
   // Sales people see the sales screens as their own group; admins get them inside Admin
   if (canAccessSales && !showAdmin) {
