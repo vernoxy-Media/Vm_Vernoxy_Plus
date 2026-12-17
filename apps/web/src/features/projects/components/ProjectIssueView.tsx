@@ -30,6 +30,7 @@ import {
 import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
 import { IssueTypePicker } from '@/features/tasks/components/IssueTypePicker';
 import { EpicPicker } from '@/features/tasks/components/EpicPicker';
+import { FixVersionPicker } from './FixVersionPicker';
 import type { TaskDetailDto, TaskStage } from '@/features/tasks/types';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { useContainerWidth } from '@/shared/ui/useContainerWidth';
@@ -1337,6 +1338,33 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   }}
                 />
               </Row>
+              {task.project_id != null && (
+                <Row label="Fix version">
+                  <FixVersionPicker
+                    taskId={task.task_id}
+                    projectId={task.project_id}
+                    parentTaskId={task.parent_task_id}
+                    value={(task as { fix_version_id?: number | null }).fix_version_id}
+                    versionName={(task as { fix_version_name?: string | null }).fix_version_name}
+                    disabled={
+                      stage === 'completed' ||
+                      !canEditStoryPointsRole({
+                        isAdmin,
+                        isProjectManager: Boolean(canApprove || canManage),
+                        currentEmpId,
+                        assigneeIds: task.assignees?.map((a) => a.employee_id),
+                        leadEmployeeId: task.lead_employee_id,
+                        qaAssigneeId: qa.qa_assignee_id,
+                        stage,
+                      })
+                    }
+                    onUpdated={() => {
+                      onStoryPointsUpdated?.();
+                      onLabelsUpdated?.();
+                    }}
+                  />
+                </Row>
+              )}
               <Row label="Work type"><span>{task.other_task_type || task.task_type_label || 'General'}</span></Row>
               {canShowTaskLabels(task.project_id) && (
                 <Row label="Labels">

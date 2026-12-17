@@ -295,6 +295,8 @@ export interface ProjectTaskItem {
   epic_key?: string | null;
   epic_name?: string | null;
   epic_color?: string | null;
+  fix_version_id?: number | null;
+  fix_version_name?: string | null;
   rank?: string | null;
   sprint_id?: number | null;
   parent_task_id?: number | null;

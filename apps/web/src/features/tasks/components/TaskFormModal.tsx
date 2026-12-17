@@ -11,6 +11,7 @@ import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { fetchProjectSprints } from '@/features/projects/api/projects.api';
 import { findDefaultTaskIssueTypeId } from '../utils/issue-type';
 import { fetchProjectEpics } from '../api/project-epics.api';
+import { fetchProjectVersions } from '@/features/projects/api/versions.api';
 import { fetchAccessibleProjects } from '../api/task-reopen-quick.api';
 import {
   STORY_POINTS_MAX,
@@ -123,6 +124,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [taskTypeId, setTaskTypeId] = useState<number | undefined>(undefined);
   const [issueTypeId, setIssueTypeId] = useState<number | undefined>(undefined);
   const [epicId, setEpicId] = useState<number | null | undefined>(undefined);
+  const [fixVersionId, setFixVersionId] = useState<number | null | undefined>(undefined);
   const [otherTaskType, setOtherTaskType] = useState('');
   const [subTasks, setSubTasks] = useState<SubTaskDraft[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -149,6 +151,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setTaskTypeId(d?.task_type_id || undefined);
     setIssueTypeId(d?.issue_type_id ?? undefined);
     setEpicId(d?.epic_id ?? (defaultEpicId ?? undefined));
+    setFixVersionId((d as { fix_version_id?: number | null } | undefined)?.fix_version_id ?? undefined);
     setOtherTaskType(d?.other_task_type || '');
     setSubTasks([]);
     setErrors({});
@@ -186,6 +189,12 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const { data: projectEpics = [] } = useQuery({
     queryKey: ['project-epics', activeProjectId],
     queryFn: () => fetchProjectEpics(activeProjectId!),
+    enabled: Boolean(isOpen && activeProjectId != null && initialData?.parent_task_id == null),
+    staleTime: 30_000,
+  });
+  const { data: projectVersions = [] } = useQuery({
+    queryKey: ['project-versions', activeProjectId],
+    queryFn: () => fetchProjectVersions(activeProjectId!),
     enabled: Boolean(isOpen && activeProjectId != null && initialData?.parent_task_id == null),
     staleTime: 30_000,
   });
@@ -310,6 +319,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         task_type_id: taskTypeId ?? undefined,
         ...(initialData?.parent_task_id == null && issueTypeId !== undefined ? { issue_type_id: issueTypeId } : {}),
         ...(initialData?.parent_task_id == null && activeProjectId != null && epicId !== undefined ? { epic_id: epicId } : {}),
+        ...(initialData?.parent_task_id == null && activeProjectId != null && fixVersionId !== undefined ? { fix_version_id: fixVersionId } : {}),
         other_task_type: isOther(taskTypeId) ? otherTaskType.trim() : undefined,
       };
       if (isQuick && !isEdit) {
@@ -460,6 +470,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                 setProjectId(nextId);
                 setSprintId(undefined);
                 setEpicId(undefined);
+                setFixVersionId(undefined);
                 if (nextId && currentUser?.emp_id) {
                   const chosen = accessibleProjects.find((p) => p.project_id === nextId);
                   if (chosen?.member_ids.includes(currentUser.emp_id)) {
@@ -683,6 +694,26 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             }))}
             placeholder="No epic"
             searchPlaceholder="Search epics…"
+            clearable
+            buttonClassName={INPUT}
+          />
+        </div>
+      )}
+      {activeProjectId != null && initialData?.parent_task_id == null && projectVersions.length > 0 && (
+        <div>
+          <label className={LABEL}>Fix version</label>
+          <SearchSelect
+            aria-label="Fix version"
+            value={fixVersionId ? String(fixVersionId) : ''}
+            onChange={(v) => setFixVersionId(v ? Number(v) : null)}
+            options={projectVersions
+              .filter((v) => v.status !== 'archived')
+              .map((v) => ({
+                value: String(v.version_id),
+                label: v.name,
+              }))}
+            placeholder="No fix version"
+            searchPlaceholder="Search versions…"
             clearable
             buttonClassName={INPUT}
           />

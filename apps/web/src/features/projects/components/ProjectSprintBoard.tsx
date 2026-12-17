@@ -45,7 +45,9 @@ import {
   Tag,
   X,
   Zap,
+  Package,
 } from 'lucide-react';
+import { fetchProjectVersions } from '../api/versions.api';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { FilterButton } from '@/shared/ui/FilterButton';
 import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
@@ -252,7 +254,7 @@ const BoardCard: React.FC<{
       }`}
     >
       <p className={`text-[14px] font-medium leading-5 ${JIRA.text}`}>{task.title}</p>
-      {(task.epic_name || (task.labels && task.labels.length > 0)) && (
+      {(task.epic_name || task.fix_version_name || (task.labels && task.labels.length > 0)) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {task.epic_name && (
             <EpicChip
@@ -262,6 +264,12 @@ const BoardCard: React.FC<{
               compact
               onClick={task.epic_id != null && onOpenEpic ? () => onOpenEpic(task.epic_id!) : undefined}
             />
+          )}
+          {task.fix_version_name && (
+            <span className="inline-flex items-center gap-1 rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1.5 py-0.5 text-[10px] font-semibold text-[color:var(--ac-dark,#0747A6)]">
+              <Package className="h-2.5 w-2.5" />
+              {task.fix_version_name}
+            </span>
           )}
           {task.labels && task.labels.length > 0 && (
             <TaskLabelChips labels={task.labels} max={2} />
@@ -594,6 +602,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [labelFilter, setLabelFilter] = useState<string>('all');
   const [issueTypeFilter, setIssueTypeFilter] = useState<string>('all');
   const [epicFilter, setEpicFilter] = useState<string>('all');
+  const [versionFilter, setVersionFilter] = useState<string>('all');
   const [epicsPanelOpen, setEpicsPanelOpen] = useState(true);
   const [mobileEpicsOpen, setMobileEpicsOpen] = useState(false);
   const [createEpicOpen, setCreateEpicOpen] = useState(false);
@@ -605,6 +614,12 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const { data: projectEpics = [] } = useQuery({
     queryKey: ['project-epics', projectId],
     queryFn: () => fetchProjectEpics(projectId!),
+    enabled: projectId != null,
+    staleTime: 30_000,
+  });
+  const { data: projectVersions = [] } = useQuery({
+    queryKey: ['project-versions', projectId],
+    queryFn: () => fetchProjectVersions(projectId!),
     enabled: projectId != null,
     staleTime: 30_000,
   });
@@ -673,13 +688,14 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         const effectiveCode = t.parent_task_id != null ? 'subtask' : (t.issue_type_code || 'task');
         if (effectiveCode !== issueTypeFilter) return false;
       }
+      if (versionFilter !== 'all' && String(t.fix_version_id ?? '') !== versionFilter) return false;
       if (q && !`${t.task_code ?? ''} ${t.title}`.toLowerCase().includes(q)) return false;
       return true;
     });
     const byLabel = filterTasksByLabelId(byCore, labelFilter);
     const byEpic = filterTasksByEpicId(byLabel, epicFilter);
     return filterBlockedTasks(byEpic, blockedOnly);
-  }, [effectiveTasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, blockedOnly, search]);
+  }, [effectiveTasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, versionFilter, blockedOnly, search]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -694,8 +710,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return { topLevel: sortTasksByRank(top), subsOf: subs };
   }, [visible]);
 
-  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
-  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || versionFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || versionFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
 
   const sprintPointsSummary = useMemo(() => {
     if (!sprint) return null;
@@ -1020,6 +1036,12 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             onClick={task.epic_id != null ? () => setDetailEpicId(task.epic_id!) : undefined}
           />
         )}
+        {task.fix_version_name && (
+          <span className="inline-flex items-center gap-1 rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1.5 py-0.5 text-[10px] font-semibold text-[color:var(--ac-dark,#0747A6)]">
+            <Package className="h-2.5 w-2.5" />
+            {task.fix_version_name}
+          </span>
+        )}
         {task.labels && task.labels.length > 0 && (
           <div className="hidden lg:block">
             <TaskLabelChips labels={task.labels} max={2} />
@@ -1291,6 +1313,14 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               options={projectLabels.map((l) => ({ value: String(l.label_id), label: l.name }))}
             />
           )}
+          {(projectVersions.length > 0 || versionFilter !== 'all') && (
+            <FilterButton
+              label="Version"
+              value={versionFilter === 'all' ? '' : versionFilter}
+              onChange={(v) => setVersionFilter(v || 'all')}
+              options={projectVersions.map((v) => ({ value: String(v.version_id), label: v.name }))}
+            />
+          )}
           <FilterButton
             label="Type"
             value={issueTypeFilter === 'all' ? '' : issueTypeFilter}
@@ -1337,7 +1367,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             </button>
           )}
           {hasFilters && (
-            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setEpicFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setEpicFilter('all'); setVersionFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
               Clear filters
             </button>
           )}
@@ -1693,6 +1723,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                 canDelete={canManage}
                 sprints={sprints}
                 epics={projectEpics}
+                versions={projectVersions}
                 labels={projectLabels}
                 employees={
                   members.length > 0

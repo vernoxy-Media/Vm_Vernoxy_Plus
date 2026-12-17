@@ -27,6 +27,7 @@ export interface BulkEditModalProps {
   canDelete?: boolean;
   sprints?: Array<{ sprint_id: number; sprint_name: string; status: string }>;
   epics?: Array<{ epic_id: number; epic_key: string; name: string }>;
+  versions?: Array<{ version_id: number; name: string }>;
   labels?: TaskLabel[];
   employees?: Array<{ emp_id: number; name: string }>;
   onClose: () => void;
@@ -42,6 +43,7 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
   canDelete = true,
   sprints = [],
   epics = [],
+  versions = [],
   labels = [],
   employees = [],
   onClose,
@@ -56,6 +58,7 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
   const [note, setNote] = useState('');
   const [sprintId, setSprintId] = useState<string>(NO_CHANGE);
   const [epicId, setEpicId] = useState<string>(NO_CHANGE);
+  const [fixVersionId, setFixVersionId] = useState<string>(NO_CHANGE);
   const [issueTypeId, setIssueTypeId] = useState<string>(NO_CHANGE);
   const [assigneeId, setAssigneeId] = useState<string>(NO_CHANGE);
   const [storyPointsMode, setStoryPointsMode] = useState<'keep' | 'clear' | 'set'>('keep');
@@ -99,6 +102,10 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
     }
     if (epicId !== NO_CHANGE) {
       updates.epic_id = epicId === CLEAR_VAL ? null : Number(epicId);
+      hasAny = true;
+    }
+    if (fixVersionId !== NO_CHANGE) {
+      updates.fix_version_id = fixVersionId === CLEAR_VAL ? null : Number(fixVersionId);
       hasAny = true;
     }
     if (issueTypeId !== NO_CHANGE) {
@@ -421,6 +428,25 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
                         ...epics.map((ep) => ({
                           value: String(ep.epic_id),
                           label: `${ep.epic_key} · ${ep.name}`,
+                        })),
+                      ]}
+                    />
+                  </div>
+                )}
+
+                {versions.length > 0 && (
+                  <div>
+                    <label className={J_LABEL}>Fix version</label>
+                    <SearchSelect
+                      aria-label="Bulk fix version"
+                      value={fixVersionId}
+                      onChange={setFixVersionId}
+                      options={[
+                        { value: NO_CHANGE, label: 'Leave unchanged' },
+                        { value: CLEAR_VAL, label: 'Clear fix version' },
+                        ...versions.map((v) => ({
+                          value: String(v.version_id),
+                          label: v.name,
                         })),
                       ]}
                     />

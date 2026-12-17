@@ -232,4 +232,57 @@ test.describe('Jira Parity Phase 4 E2E', () => {
     expect(overflow).toBeLessThanOrEqual(1);
     await page.screenshot({ path: path.join(SHOTS, '2.1-issues-search-mobile.png'), fullPage: false });
   });
+
+  test('2.2 Releases: create versions, set fix version, release with move, and view release notes', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
+    await page.goto(`/projects/${seed.projectId}`);
+
+    // Navigate to Releases section
+    await page.getByRole('button', { name: 'Releases' }).click();
+    await expect(page.getByRole('heading', { name: 'Releases' })).toBeVisible();
+
+    // Create overdue unreleased v1.0 and future v1.1
+    await page.getByRole('button', { name: /Create version/i }).click();
+    await page.fill('#version-name-input', 'v1.0.0');
+    await page.fill('#version-release-date', '2026-11-01');
+    await page.locator('form button[type="submit"]').click();
+    await expect(page.locator('table').getByText('v1.0.0')).toBeVisible();
+    await expect(page.locator('table').getByText('OVERDUE')).toBeVisible();
+
+    await page.getByRole('button', { name: /Create version/i }).click();
+    await page.fill('#version-name-input', 'v1.1.0');
+    await page.fill('#version-release-date', '2027-02-01');
+    await page.locator('form button[type="submit"]').click();
+    await expect(page.locator('table').getByText('v1.1.0')).toBeVisible();
+
+    // Go to Backlog, open task, set Fix version = v1.0.0
+    await page.getByRole('button', { name: /Backlog/i }).first().click();
+    await page.getByText(seed.visibleTaskTitle).click();
+    const fixRow = page.locator('dt', { hasText: /^Fix version$/ }).locator('..');
+    await fixRow.waitFor({ state: 'visible' });
+    await fixRow.locator('dd button').first().click();
+    await fixRow.getByRole('button', { name: /v1\.0\.0/ }).click();
+    await expect(fixRow.getByText('v1.0.0')).toBeVisible();
+
+    // Switch back to Releases
+    await page.getByRole('button', { name: 'Releases' }).click();
+    await expect(page.locator('table').getByText('0/1 done')).toBeVisible();
+
+    // Release v1.0.0 moving unresolved issue to v1.1.0
+    const v1Row = page.locator('tr', { hasText: 'v1.0.0' });
+    await v1Row.getByRole('button', { name: /^Release$/i }).click();
+    await expect(page.getByText(/1 unresolved issue remains/i)).toBeVisible();
+    await page.locator('form button[type="submit"]').click();
+
+    await expect(page.locator('tr', { hasText: 'v1.0.0' }).getByText('RELEASED')).toBeVisible();
+    await expect(page.locator('tr', { hasText: 'v1.1.0' }).getByText('0/1 done')).toBeVisible();
+    await page.screenshot({ path: path.join(SHOTS, '2.2-releases-list.png'), fullPage: false });
+
+    // Open Release Notes on v1.1.0
+    await page.locator('tr', { hasText: 'v1.1.0' }).getByRole('button', { name: /^Notes$/i }).click();
+    await expect(page.getByRole('heading', { name: /Release notes/i })).toBeVisible();
+    await expect(page.getByText(seed.visibleTaskCode)).toBeVisible();
+    await page.screenshot({ path: path.join(SHOTS, '2.2-release-notes.png'), fullPage: false });
+  });
 });
