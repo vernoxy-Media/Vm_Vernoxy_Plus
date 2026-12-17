@@ -96,6 +96,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [lastAnchorId, setLastAnchorId] = useState<number | null>(null);
   const [bulkModalMode, setBulkModalMode] = useState<'update' | 'delete' | null>(null);
+  const [bulkModalTaskIds, setBulkModalTaskIds] = useState<number[]>([]);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
   const allTasks: TaskBoardCardDto[] = [
@@ -758,8 +759,14 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
       <BulkActionBar
         selectedCount={visibleSelectedIds.length}
         canDelete={true}
-        onEdit={() => setBulkModalMode('update')}
-        onDelete={() => setBulkModalMode('delete')}
+        onEdit={() => {
+          setBulkModalTaskIds(visibleSelectedIds);
+          setBulkModalMode('update');
+        }}
+        onDelete={() => {
+          setBulkModalTaskIds(visibleSelectedIds);
+          setBulkModalMode('delete');
+        }}
         onClear={() => {
           setSelectedIds(new Set());
           setLastAnchorId(null);
@@ -767,12 +774,15 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
         }}
       />
 
-      {bulkModalMode !== null && visibleSelectedIds.length > 0 && (
+      {bulkModalMode !== null && bulkModalTaskIds.length > 0 && (
         <BulkEditModal
-          taskIds={visibleSelectedIds}
+          taskIds={bulkModalTaskIds}
           initialAction={bulkModalMode}
           canDelete={true}
-          onClose={() => setBulkModalMode(null)}
+          onClose={() => {
+            setBulkModalMode(null);
+            setBulkModalTaskIds([]);
+          }}
           onCompleted={() => {
             setSelectedIds(new Set());
             setLastAnchorId(null);

@@ -623,6 +623,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [lastAnchorId, setLastAnchorId] = useState<number | null>(null);
   const [bulkModalMode, setBulkModalMode] = useState<'update' | 'delete' | null>(null);
+  const [bulkModalTaskIds, setBulkModalTaskIds] = useState<number[]>([]);
   const [optimisticOrder, setOptimisticOrder] = useState<Record<string, number[]> | null>(null);
   const [optimisticSprints, setOptimisticSprints] = useState<Record<number, number | null> | null>(null);
 
@@ -1696,17 +1697,23 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               <BulkActionBar
                 selectedCount={activeSelectedIds.length}
                 canDelete={canManage}
-                onEdit={() => setBulkModalMode('update')}
-                onDelete={() => setBulkModalMode('delete')}
+                onEdit={() => {
+                  setBulkModalTaskIds(activeSelectedIds);
+                  setBulkModalMode('update');
+                }}
+                onDelete={() => {
+                  setBulkModalTaskIds(activeSelectedIds);
+                  setBulkModalMode('delete');
+                }}
                 onClear={() => {
                   setSelectedIds(new Set());
                   setLastAnchorId(null);
                 }}
               />
             )}
-            {bulkModalMode !== null && activeSelectedIds.length > 0 && (
+            {bulkModalMode !== null && bulkModalTaskIds.length > 0 && (
               <BulkEditModal
-                taskIds={activeSelectedIds}
+                taskIds={bulkModalTaskIds}
                 initialAction={bulkModalMode}
                 canDelete={canManage}
                 sprints={sprints}
@@ -1717,7 +1724,10 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                     ? members.map((m) => ({ emp_id: m.employee_id, name: m.name }))
                     : people.map((p) => ({ emp_id: p.emp_id, name: p.name }))
                 }
-                onClose={() => setBulkModalMode(null)}
+                onClose={() => {
+                  setBulkModalMode(null);
+                  setBulkModalTaskIds([]);
+                }}
                 onCompleted={() => {
                   setSelectedIds(new Set());
                   setLastAnchorId(null);
