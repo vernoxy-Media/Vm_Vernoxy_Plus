@@ -13,6 +13,7 @@ import {
   IsBoolean,
   Min,
   Max,
+  ValidateIf,
 } from 'class-validator';
 import { CreateSubTaskDto } from '../../../tasks/presentation/dto/task.dto';
 import { Transform, Type } from 'class-transformer';
@@ -470,6 +471,36 @@ export class UpdateSprintDto {
   status?: 'planned' | 'active' | 'completed';
 }
 
+export class StartSprintDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  sprint_name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  start_date?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  end_date?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  sprint_goal?: string;
+}
+
+export class SprintReportQueryDto {
+  @ApiPropertyOptional({ enum: ['points', 'count'], default: 'points' })
+  @IsOptional()
+  @IsEnum(['points', 'count'])
+  metric?: 'points' | 'count';
+}
+
 /** Same fields and rules as Create Task in the Task Module, plus Sprint (Project BFD 2.7). */
 export class CreateProjectTaskDto {
   @ApiProperty({ example: 'Design Homepage UI' })
@@ -484,12 +515,13 @@ export class CreateProjectTaskDto {
   @MaxLength(10000)
   description?: string;
 
-  @ApiProperty({ example: 180 })
-  @Type(() => Number)
+  @ApiPropertyOptional({ example: 180, nullable: true })
+  @ValidateIf((o) => !o.is_quick_create || (o.allocated_minutes !== undefined && o.allocated_minutes !== null))
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt({ message: 'Allocated Time is mandatory and must be greater than zero.' })
   @Min(1, { message: 'Allocated Time is mandatory and must be greater than zero.' })
   @Max(14400)
-  allocated_minutes!: number;
+  allocated_minutes?: number | null;
 
   @ApiProperty({ type: [Number], example: [1] })
   @IsArray()
@@ -519,10 +551,28 @@ export class CreateProjectTaskDto {
   @IsEnum(['low', 'medium', 'high'], { message: 'Please select the Priority: High, Medium or Low.' })
   priority?: 'low' | 'medium' | 'high';
 
-  @ApiProperty({ example: 1 })
-  @Type(() => Number)
+  @ApiPropertyOptional({ example: 1, nullable: true })
+  @ValidateIf((o) => !o.is_quick_create || (o.task_type_id !== undefined && o.task_type_id !== null))
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt({ message: 'Please select the Task Type.' })
-  task_type_id!: number;
+  task_type_id?: number | null;
+
+  @ApiPropertyOptional({ description: 'Compact inline + Create mode makes allocated_minutes and task_type_id optional' })
+  @IsOptional()
+  @IsBoolean()
+  is_quick_create?: boolean;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 10 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  issue_type_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 5 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  epic_id?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -536,11 +586,11 @@ export class CreateProjectTaskDto {
   @IsInt()
   qa_assignee_id?: number;
 
-  @ApiPropertyOptional({ example: 1 })
+  @ApiPropertyOptional({ example: 1, nullable: true })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt()
-  sprint_id?: number;
+  sprint_id?: number | null;
 
   @ApiPropertyOptional({ example: '2026-11-10', description: 'Start date (YYYY-MM-DD)' })
   @IsOptional()
@@ -710,6 +760,44 @@ export class MoveTaskSprintDto {
   @Type(() => Number)
   @IsInt()
   sprint_id?: number | null;
+}
+
+export class RankProjectTaskDto {
+  @ApiProperty({ type: Number, example: 42 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  task_id!: number;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Target sprint id; null moves to backlog; omitted keeps current sprint',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  sprint_id?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Place the moved task immediately before (above) this task ID',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  before_task_id?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Place the moved task immediately after (below) this task ID',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  after_task_id?: number | null;
 }
 
 export class CompleteSprintDto {

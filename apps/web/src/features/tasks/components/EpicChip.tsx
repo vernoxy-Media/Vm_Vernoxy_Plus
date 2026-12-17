@@ -1,0 +1,81 @@
+import React from 'react';
+import { Zap } from 'lucide-react';
+import { epicBadgeColors } from '../utils/epic';
+
+export const EpicIcon: React.FC<{ color?: string | null; size?: number; title?: string }> = ({
+  color = '#6554C0',
+  size = 16,
+  title = 'Epic',
+}) => {
+  const iconPx = Math.max(9, Math.round(size * 0.65));
+  const { dot } = epicBadgeColors(color);
+  return (
+    <span
+      title={title}
+      style={{ width: size, height: size, backgroundColor: dot }}
+      className="inline-flex shrink-0 items-center justify-center rounded-[3px] text-white"
+    >
+      <Zap style={{ width: iconPx, height: iconPx }} className="fill-white text-white" strokeWidth={2.5} />
+    </span>
+  );
+};
+
+export interface EpicChipProps {
+  epicKey?: string | null;
+  name?: string | null;
+  color?: string | null;
+  compact?: boolean;
+  onClick?: (e: React.MouseEvent) => void;
+  className?: string;
+}
+
+export const EpicChip: React.FC<EpicChipProps> = ({
+  epicKey,
+  name,
+  color,
+  compact = false,
+  onClick,
+  className = '',
+}) => {
+  if (!name && !epicKey) return null;
+  const { bg, border, dot } = epicBadgeColors(color);
+  const label = compact ? (name || epicKey || '') : epicKey && name ? `${epicKey} · ${name}` : name || epicKey || '';
+
+  const baseClass = `inline-flex max-w-[165px] items-center gap-1 rounded-[3px] border px-1.5 py-px text-[11px] font-bold uppercase tracking-[0.02em] ${
+    onClick ? 'cursor-pointer transition-opacity hover:opacity-85' : ''
+  } ${className}`;
+
+  const content = (
+    <>
+      <Zap style={{ color: dot }} className="h-3 w-3 shrink-0 fill-current" strokeWidth={2.2} />
+      <span className="truncate text-[#172B4D]">{label}</span>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick(e);
+        }}
+        title={epicKey && name ? `${epicKey} — ${name}` : label}
+        style={{ backgroundColor: bg, borderColor: border }}
+        className={baseClass}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <span
+      title={epicKey && name ? `${epicKey} — ${name}` : label}
+      style={{ backgroundColor: bg, borderColor: border }}
+      className={baseClass}
+    >
+      {content}
+    </span>
+  );
+};

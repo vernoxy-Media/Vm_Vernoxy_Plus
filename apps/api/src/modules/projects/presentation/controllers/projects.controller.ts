@@ -34,8 +34,14 @@ import { CreateSprintUseCase } from '../../application/use-cases/create-sprint.u
 import { GetProjectBacklogSummaryUseCase } from '../../application/use-cases/get-project-backlog-summary.use-case';
 import { GetProjectSprintsUseCase } from '../../application/use-cases/get-project-sprints.use-case';
 import { UpdateSprintUseCase } from '../../application/use-cases/update-sprint.use-case';
+import { StartSprintUseCase } from '../../application/use-cases/start-sprint.use-case';
+import {
+  GetSprintReportUseCase,
+  GetVelocityReportUseCase,
+} from '../../application/use-cases/get-sprint-reports.use-case';
 import { CreateProjectTaskUseCase } from '../../application/use-cases/create-project-task.use-case';
 import { GetSprintTasksUseCase } from '../../application/use-cases/get-sprint-tasks.use-case';
+import { RankProjectTaskUseCase } from '../../application/use-cases/rank-project-task.use-case';
 import { UpdateProjectUseCase } from '../../application/use-cases/update-project.use-case';
 import {
   AddBugCommentDto,
@@ -46,7 +52,10 @@ import {
   CompleteSprintDto,
   CreateSprintDto,
   MoveTaskSprintDto,
+  RankProjectTaskDto,
   ProjectsFilterDto,
+  SprintReportQueryDto,
+  StartSprintDto,
   UpdateBugDatesDto,
   UpdateBugStatusDto,
   UpdateProjectDto,
@@ -66,6 +75,13 @@ import {
   TaskLabelDto,
   UpdateProjectLabelDto,
   UpdateProjectLabelUseCase,
+  CreateProjectEpicDto,
+  UpdateProjectEpicDto,
+  ListProjectEpicsUseCase,
+  GetProjectEpicDetailUseCase,
+  CreateProjectEpicUseCase,
+  UpdateProjectEpicUseCase,
+  DeleteProjectEpicUseCase,
   parseDueDate,
   validateDateRange,
 } from '../../../tasks/public-api';
@@ -132,6 +148,15 @@ export class ProjectsController {
     private readonly updateProjectLabelUseCase: UpdateProjectLabelUseCase,
     private readonly deleteProjectLabelUseCase: DeleteProjectLabelUseCase,
     private readonly getProjectBacklogSummaryUseCase?: GetProjectBacklogSummaryUseCase,
+    private readonly listProjectEpicsUseCase?: ListProjectEpicsUseCase,
+    private readonly getProjectEpicDetailUseCase?: GetProjectEpicDetailUseCase,
+    private readonly createProjectEpicUseCase?: CreateProjectEpicUseCase,
+    private readonly updateProjectEpicUseCase?: UpdateProjectEpicUseCase,
+    private readonly deleteProjectEpicUseCase?: DeleteProjectEpicUseCase,
+    private readonly rankProjectTaskUseCase?: RankProjectTaskUseCase,
+    private readonly startSprintUseCase?: StartSprintUseCase,
+    private readonly getSprintReportUseCase?: GetSprintReportUseCase,
+    private readonly getVelocityReportUseCase?: GetVelocityReportUseCase,
   ) {}
 
   private readonly logger = new Logger(ProjectsController.name);
@@ -401,6 +426,31 @@ export class ProjectsController {
     return sprint;
   }
 
+  @Post(':id/sprints/:sprintId/start')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Start a planned sprint (Admin and PM): sets started_at and records baseline scope' })
+  async startSprint(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('sprintId', ParseIntPipe) sprintId: number,
+    @Body() dto: StartSprintDto,
+  ) {
+    const user = req.user!;
+    const role = await this.access.assertManager(id, user.emp_id);
+    const current: any = (await this.getProjectSprintsUseCase.execute(id)).find((x: any) => x.sprint_id === sprintId);
+    if (!current) throw new NotFoundException('Sprint not found in this project.');
+    this.assertSprintDates(
+      role.project,
+      dto.start_date ?? String(current.start_date).slice(0, 10),
+      dto.end_date ?? String(current.end_date).slice(0, 10),
+    );
+    const sprint = await (this.startSprintUseCase
+      ? this.startSprintUseCase.execute(id, sprintId, { ...dto, actor_emp_id: user.emp_id })
+      : this.projectRepo.startSprint(id, sprintId, { ...dto, actor_emp_id: user.emp_id }));
+    this.eventsService.emitToProject(id, 'sprint:updated', sprint);
+    return sprint;
+  }
+
   @Post(':id/sprints/:sprintId/complete')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Complete a sprint; unfinished tasks move to another sprint or the backlog' })
@@ -417,6 +467,33 @@ export class ProjectsController {
     return res;
   }
 
+  @Get(':id/reports/sprint/:sprintId')
+  @ApiOperation({ summary: 'Get Burndown & Sprint Report for a sprint (read-only for all project members)' })
+  async getSprintReport(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('sprintId', ParseIntPipe) sprintId: number,
+    @Query() query: SprintReportQueryDto,
+  ) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    const metric = query.metric ?? 'points';
+    return this.getSprintReportUseCase
+      ? this.getSprintReportUseCase.execute(id, sprintId, metric)
+      : this.projectRepo.getSprintReport(id, sprintId, metric);
+  }
+
+  @Get(':id/reports/velocity')
+  @ApiOperation({ summary: 'Get Velocity chart across up to the last 7 completed sprints (read-only for all project members)' })
+  async getVelocityReport(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    return this.getVelocityReportUseCase
+      ? this.getVelocityReportUseCase.execute(id)
+      : this.projectRepo.getVelocityReport(id);
+  }
+
   @Patch(':id/tasks/:taskId/sprint')
   @ApiOperation({ summary: 'Move a task into a sprint, or back to the backlog' })
   async moveTaskToSprint(
@@ -429,6 +506,28 @@ export class ProjectsController {
     await this.projectRepo.moveTaskToSprint(id, taskId, dto.sprint_id ?? null, req.user!.emp_id);
     this.eventsService.emitToProject(id, 'task:updated', { project_id: id, task_id: taskId });
     return { task_id: taskId, sprint_id: dto.sprint_id ?? null };
+  }
+
+  @Post(':id/tasks/rank')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reorder a task inside a sprint/backlog or move it to an exact position (Admin or PM)' })
+  async rankProjectTask(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RankProjectTaskDto,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    const res = await this.rankProjectTaskUseCase!.execute({
+      project_id: id,
+      task_id: dto.task_id,
+      sprint_id: dto.sprint_id,
+      before_task_id: dto.before_task_id,
+      after_task_id: dto.after_task_id,
+      actor_emp_id: req.user!.emp_id,
+    });
+    this.eventsService.emitToProject(id, 'task:ranked', { project_id: id, ...res });
+    this.eventsService.emitToProject(id, 'task:updated', { project_id: id, task_id: res.task_id });
+    return res;
   }
 
   @Post(':id/tasks/:taskId/sub-tasks')
@@ -487,7 +586,12 @@ export class ProjectsController {
     if (role.isAdmin || role.isPM) return tasks;
     // BFD 3.3: an employee sees only their own tasks in the project, and the tasks they are the QA tester of.
     const me: Viewer = { empId, isAdmin: false, isPM: false };
-    return tasks.filter((t: any) => (t.assignees || []).some((a: any) => (a.emp_id ?? a.employee_id) === empId) || isTesterOf(me, t));
+    return tasks.filter(
+      (t: any) =>
+        (t.assignees || []).some((a: any) => (a.emp_id ?? a.employee_id) === empId) ||
+        isTesterOf(me, t) ||
+        t.created_by === empId,
+    );
   }
 
   @Post(':id/tasks')
@@ -524,6 +628,7 @@ export class ProjectsController {
         project_id: id,
         sprint_id: dto.sprint_id ?? null,
         creator_emp_id: user.emp_id,
+        allow_optional_estimate: Boolean(dto.is_quick_create),
       });
     } catch (err) {
       throw mapTaskErrorToHttp(err);
@@ -624,6 +729,122 @@ export class ProjectsController {
       });
       this.eventsService.emitToProject(id, 'project:labels_updated', { project_id: id });
       return { deleted: true, label_id: labelId };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get(':id/epics')
+  @ApiOperation({ summary: 'List active epics of a project with rolled-up counts' })
+  async getProjectEpics(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    try {
+      return await this.listProjectEpicsUseCase!.execute(id);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get(':id/epics/:epicId')
+  @ApiOperation({ summary: 'Get project epic detail and visible child issues' })
+  async getProjectEpicDetail(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('epicId', ParseIntPipe) epicId: number,
+  ) {
+    const empId = req.user!.emp_id;
+    const role = await this.access.assertMember(id, empId);
+    try {
+      return await this.getProjectEpicDetailUseCase!.execute({
+        projectId: id,
+        epicId,
+        viewerEmpId: empId,
+        seesEverything: Boolean(role.isAdmin || role.isPM),
+      });
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/epics')
+  @ApiOperation({ summary: 'Create a project epic (Admin or Project Manager)' })
+  async createProjectEpic(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreateProjectEpicDto,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      const epic = await this.createProjectEpicUseCase!.execute({
+        projectId: id,
+        name: dto.name,
+        summary: dto.summary,
+        color: dto.color,
+        start_date: dto.start_date,
+        due_date: dto.due_date,
+        status_category: dto.status_category,
+        owner_emp_id: dto.owner_emp_id,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:epics_updated', { project_id: id });
+      return epic;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Patch(':id/epics/:epicId')
+  @ApiOperation({ summary: 'Update a project epic (Admin or Project Manager)' })
+  async updateProjectEpic(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('epicId', ParseIntPipe) epicId: number,
+    @Body() dto: UpdateProjectEpicDto,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      const epic = await this.updateProjectEpicUseCase!.execute({
+        projectId: id,
+        epicId,
+        name: dto.name,
+        summary: dto.summary,
+        color: dto.color,
+        start_date: dto.start_date,
+        due_date: dto.due_date,
+        status_category: dto.status_category,
+        owner_emp_id: dto.owner_emp_id,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:epics_updated', { project_id: id });
+      return epic;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Delete(':id/epics/:epicId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Soft-delete a project epic and unlink its issues (Admin or Project Manager)' })
+  async deleteProjectEpic(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('epicId', ParseIntPipe) epicId: number,
+  ) {
+    await this.access.assertManager(id, req.user!.emp_id);
+    try {
+      const res = await this.deleteProjectEpicUseCase!.execute({
+        projectId: id,
+        epicId,
+        actorEmpId: req.user!.emp_id,
+      });
+      this.eventsService.emitToProject(id, 'project:epics_updated', { project_id: id });
+      if (res.unlinked_task_ids.length > 0) {
+        this.eventsService.emitToProject(id, 'task:updated', {
+          project_id: id,
+          task_ids: res.unlinked_task_ids,
+        });
+      }
+      return res;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

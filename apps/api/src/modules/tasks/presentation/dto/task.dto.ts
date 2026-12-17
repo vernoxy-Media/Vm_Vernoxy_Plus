@@ -82,6 +82,30 @@ export class TaskBoardCardDto {
   @ApiPropertyOptional({ type: String, example: 'Development', nullable: true })
   task_type_label!: string | null;
 
+  @ApiPropertyOptional({ type: Number, example: 10, nullable: true })
+  issue_type_id!: number | null;
+
+  @ApiPropertyOptional({ enum: ['story', 'task', 'bug', 'subtask'], example: 'task' })
+  issue_type_code!: string;
+
+  @ApiPropertyOptional({ type: String, example: 'Task' })
+  issue_type_label!: string;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  epic_id!: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_key!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_name!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_color!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  rank!: string | null;
+
   @ApiPropertyOptional({ type: String, example: '2026-10-25', nullable: true })
   due_date!: string | null;
 
@@ -162,6 +186,12 @@ export class TaskBoardCardDto {
 
   @ApiProperty({ type: Date })
   created_at!: Date;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  created_by?: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  created_by_name?: string | null;
 
   @ApiPropertyOptional({ description: 'The viewer only tests this task (not working on it); shown so they can plan the testing' })
   as_tester?: boolean;
@@ -315,6 +345,30 @@ export class TaskDetailDto {
 
   @ApiPropertyOptional({ type: String, nullable: true })
   task_type_label!: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  issue_type_id!: number | null;
+
+  @ApiPropertyOptional({ enum: ['story', 'task', 'bug', 'subtask'] })
+  issue_type_code!: string;
+
+  @ApiPropertyOptional({ type: String })
+  issue_type_label!: string;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  epic_id!: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_key!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_name!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  epic_color!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  rank!: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true })
   due_date!: string | null;
@@ -523,6 +577,18 @@ export class CreateTaskDto {
   @IsInt()
   task_type_id?: number;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 10 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  issue_type_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 5 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  epic_id?: number | null;
+
   @ApiPropertyOptional({ type: String, example: '2026-10-31' })
   @IsOptional()
   @IsString()
@@ -639,6 +705,18 @@ export class UpdateTaskDto {
   @IsInt()
   task_type_id?: number;
 
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  issue_type_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  epic_id?: number | null;
+
   @ApiPropertyOptional({ type: String })
   @IsOptional()
   @IsString()
@@ -728,6 +806,23 @@ export class TaskBoardQueryDto {
   @IsInt()
   task_type_id?: number;
 
+  @ApiPropertyOptional({ type: Number })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  issue_type_id?: number;
+
+  @ApiPropertyOptional({ enum: ['story', 'task', 'bug', 'subtask'] })
+  @IsOptional()
+  @IsEnum(['story', 'task', 'bug', 'subtask'])
+  issue_type?: 'story' | 'task' | 'bug' | 'subtask';
+
+  @ApiPropertyOptional({ type: Number, description: 'Filter by epic ID' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  epic_id?: number;
+
   @ApiPropertyOptional({ type: Number, description: 'Filter by assignee employee ID' })
   @IsOptional()
   @Type(() => Number)
@@ -798,4 +893,79 @@ export class TrackWorkSessionDto {
   @IsOptional()
   @IsString()
   note?: string | null;
+}
+
+export class AccessibleProjectMemberDto {
+  @ApiProperty({ type: Number, example: 2 })
+  emp_id!: number;
+
+  @ApiProperty({ type: String, example: 'Jane Doe' })
+  name!: string;
+}
+
+export class AccessibleProjectDto {
+  @ApiProperty({ type: Number, example: 3 })
+  project_id!: number;
+
+  @ApiProperty({ type: String, example: 'VM-IN003' })
+  project_no!: string;
+
+  @ApiProperty({ type: String, example: 'Vernoxy Pulse' })
+  project_name!: string;
+
+  @ApiProperty({ type: Boolean, example: false })
+  is_pm!: boolean;
+
+  @ApiProperty({ type: [Number] })
+  member_ids!: number[];
+
+  @ApiProperty({ type: [AccessibleProjectMemberDto] })
+  members!: AccessibleProjectMemberDto[];
+}
+
+export class CreateQuickTaskDto extends CreateTaskDto {
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Optional project to attach this quick task to' })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  project_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Optional sprint when project_id is provided' })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  sprint_id?: number | null;
+}
+
+export class ConvertQuickTaskDto {
+  @ApiProperty({ type: Number, example: 3 })
+  @Transform(({ value }) => (value === null || value === '' ? undefined : Number(value)))
+  @IsInt({ message: 'Please select a project.' })
+  project_id!: number;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  issue_type_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  epic_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  sprint_id?: number | null;
+}
+
+export class ReopenTaskDto {
+  @ApiProperty({ type: String, example: 'Regression found in staging tests', maxLength: 500 })
+  @IsString({ message: 'Please enter a reason for reopening this task.' })
+  @IsNotEmpty({ message: 'Please enter a reason for reopening this task.' })
+  @MaxLength(500, { message: 'Reopen reason cannot exceed 500 characters.' })
+  reason!: string;
 }

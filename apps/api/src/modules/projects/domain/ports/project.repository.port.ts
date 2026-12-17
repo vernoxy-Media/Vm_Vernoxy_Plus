@@ -137,6 +137,31 @@ export interface CreateProjectTaskInput {
   created_by: number;
 }
 
+export interface RankProjectTaskInput {
+  project_id: number;
+  task_id: number;
+  sprint_id?: number | null;
+  before_task_id?: number | null;
+  after_task_id?: number | null;
+  actor_emp_id: number;
+}
+
+export interface RankProjectTaskResult {
+  task_id: number;
+  sprint_id: number | null;
+  rank: string;
+  rebalanced: boolean;
+  moved_sprint: boolean;
+}
+
+export interface StartSprintInput {
+  sprint_name?: string;
+  start_date?: string;
+  end_date?: string;
+  sprint_goal?: string;
+  actor_emp_id: number;
+}
+
 export interface ProjectRepositoryPort {
   createProject(input: CreateProjectInput): Promise<ProjectEntity>;
   getProjects(filter: ProjectsFilter): Promise<ProjectEntity[]>;
@@ -152,8 +177,20 @@ export interface ProjectRepositoryPort {
   createSprint(input: CreateSprintInput): Promise<SprintEntity>;
   getSprints(projectId: number): Promise<SprintEntity[]>;
   updateSprint(sprintId: number, input: UpdateSprintInput): Promise<SprintEntity>;
+  /** Transitions a planned sprint to active, sets started_at, and snapshots initial scope events. */
+  startSprint(projectId: number, sprintId: number, input: StartSprintInput): Promise<SprintEntity>;
+  /** Computes Jira-style Burndown + Sprint Report buckets (parent tasks only). */
+  getSprintReport(
+    projectId: number,
+    sprintId: number,
+    metric: import('../services/sprint-reports').SprintReportMetric,
+  ): Promise<import('../services/sprint-reports').SprintReportResult>;
+  /** Computes Jira-style Velocity chart data for up to the last 7 completed sprints (parent tasks only). */
+  getVelocityReport(projectId: number): Promise<import('../services/sprint-reports').VelocityReportResult>;
   /** Moves a task (and its sub-tasks) into a sprint, or back to the backlog when sprintId is null. */
   moveTaskToSprint(projectId: number, taskId: number, sprintId: number | null, actorId: number): Promise<void>;
+  /** Ranks a top-level task inside a sprint or backlog, optionally moving across sprints atomically. */
+  rankTask(input: RankProjectTaskInput): Promise<RankProjectTaskResult>;
   /** Completes a sprint; unfinished tasks go to moveToSprintId, or to the backlog when it is null. */
   completeSprint(projectId: number, sprintId: number, moveToSprintId: number | null, actorId: number): Promise<{ sprint: SprintEntity; moved_tasks: number }>;
   createProjectTask(input: CreateProjectTaskInput): Promise<ProjectTaskEntity>;

@@ -20,6 +20,9 @@ export interface TaskLinkCounterpartSummary {
   title: string;
   stage: string;
   priority: string;
+  issue_type_id?: number | null;
+  issue_type_code?: string | null;
+  issue_type_label?: string | null;
   project_id: number | null;
   project_no: string | null;
   project_name: string | null;
@@ -56,6 +59,9 @@ export interface TaskSearchResultEntity {
   title: string;
   stage: string;
   priority: string;
+  issue_type_id?: number | null;
+  issue_type_code?: string | null;
+  issue_type_label?: string | null;
   project_id: number | null;
   project_no: string | null;
   project_name: string | null;

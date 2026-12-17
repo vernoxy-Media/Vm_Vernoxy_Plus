@@ -1,11 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Loader2, Plus, Trash2, GitBranch, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, J_LABEL, JBanner, JiraModal } from '@/shared/ui/JiraModal';
-import { CreateTaskDto, TaskDetailDto } from '@vernoxy-pulse/api-client';
-import type { TaskPriority } from '../types';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
+import type { CreateTaskDto, TaskDetailDto, TaskPriority } from '../types';
 import { DurationField, formatMinutesToHuman } from './DurationField';
 import { MultiEmployeeSelect, AssignableEmployee } from '@/shared/ui/MultiEmployeeSelect';
+import { useAuth } from '@/features/auth/context/AuthContext';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
+import { fetchProjectSprints } from '@/features/projects/api/projects.api';
+import { findDefaultTaskIssueTypeId } from '../utils/issue-type';
+import { fetchProjectEpics } from '../api/project-epics.api';
+import { fetchAccessibleProjects } from '../api/task-reopen-quick.api';
 import {
   STORY_POINTS_MAX,
   STORY_POINTS_MIN,
@@ -28,6 +34,8 @@ export interface TaskFormModalProps {
   initialData?: TaskDetailDto | null;
   title: string;
   mode?: 'admin' | 'quick' | 'project';
+  projectId?: number | null;
+  defaultEpicId?: number | null;
   sprintOptions?: Array<{ id: number; label: string }>;
   defaultSprintId?: number | null;
   /** Deadline of the project, shown beside the due date so nobody plans past it. */
@@ -76,6 +84,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   initialData,
   title,
   mode = 'admin',
+  projectId: propProjectId,
+  defaultEpicId,
   sprintOptions = [],
   defaultSprintId,
   projectDeadline,
@@ -83,6 +93,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
 }) => {
   const { data: priorityLookups = [] } = useLookupsQuery('task_priority');
   const { data: typeLookups = [] } = useLookupsQuery('task_type');
+  const { data: issueTypeLookups = [] } = useLookupsQuery('issue_type');
   const typeOptions = useMemo(
     () =>
       typeLookups.length
@@ -94,6 +105,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
 
   const isEdit = Boolean(initialData);
   const isQuick = mode === 'quick';
+  const { user: currentUser } = useAuth();
 
   const [taskTitle, setTaskTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -109,6 +121,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [qaId, setQaId] = useState<number | undefined>(undefined);
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [taskTypeId, setTaskTypeId] = useState<number | undefined>(undefined);
+  const [issueTypeId, setIssueTypeId] = useState<number | undefined>(undefined);
+  const [epicId, setEpicId] = useState<number | null | undefined>(undefined);
   const [otherTaskType, setOtherTaskType] = useState('');
   const [subTasks, setSubTasks] = useState<SubTaskDraft[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -133,6 +147,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setQaId(d?.qa_assignee_id || undefined);
     setPriority((d?.priority as TaskPriority) || 'medium');
     setTaskTypeId(d?.task_type_id || undefined);
+    setIssueTypeId(d?.issue_type_id ?? undefined);
+    setEpicId(d?.epic_id ?? (defaultEpicId ?? undefined));
     setOtherTaskType(d?.other_task_type || '');
     setSubTasks([]);
     setErrors({});
@@ -147,13 +163,54 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialData, defaultSprintId]);
 
+  useEffect(() => {
+    if (!isOpen || isEdit || issueTypeId !== undefined || !issueTypeLookups.length) return;
+    const defId = findDefaultTaskIssueTypeId(issueTypeLookups);
+    if (defId) setIssueTypeId(defId);
+  }, [isOpen, isEdit, issueTypeId, issueTypeLookups]);
+
   // The chosen project's team, plus whoever is already on the task being edited
+  const activeProjectId = initialData?.project_id ?? propProjectId ?? projectId;
+  const { data: accessibleProjects = [] } = useQuery({
+    queryKey: ['my-accessible-projects'],
+    queryFn: fetchAccessibleProjects,
+    enabled: Boolean(isOpen && isQuick && !isEdit),
+    staleTime: 30_000,
+  });
+  const { data: quickProjectSprints = [] } = useQuery({
+    queryKey: ['quick-task-project-sprints', activeProjectId],
+    queryFn: () => fetchProjectSprints(activeProjectId!),
+    enabled: Boolean(isOpen && isQuick && !isEdit && activeProjectId != null),
+    staleTime: 30_000,
+  });
+  const { data: projectEpics = [] } = useQuery({
+    queryKey: ['project-epics', activeProjectId],
+    queryFn: () => fetchProjectEpics(activeProjectId!),
+    enabled: Boolean(isOpen && activeProjectId != null && initialData?.parent_task_id == null),
+    staleTime: 30_000,
+  });
+
+  const selectedQuickProject = useMemo(
+    () => accessibleProjects.find((p) => p.project_id === projectId) ?? null,
+    [accessibleProjects, projectId],
+  );
+
   const employees = useMemo(() => {
+    if (isQuick && selectedQuickProject) {
+      return selectedQuickProject.members.map((m) => ({
+        emp_id: m.emp_id,
+        name: m.name,
+        email: '',
+        avatar_url: null,
+        role_name: '',
+        department_name: '',
+      }));
+    }
     if (!projectOptions) return allEmployees;
     const team = new Set(projectOptions.find((p) => p.id === projectId)?.memberIds ?? []);
     initialData?.assignees?.forEach((a) => team.add(a.employee_id));
     return allEmployees.filter((e) => team.has(e.emp_id));
-  }, [allEmployees, projectOptions, projectId, initialData]);
+  }, [isQuick, selectedQuickProject, allEmployees, projectOptions, projectId, initialData]);
 
   const qaOptions = useMemo(() => employees.filter((e) => !assigneeIds.includes(e.emp_id)), [employees, assigneeIds]);
   const mainEmployees = useMemo(() => employees.filter((e) => assigneeIds.includes(e.emp_id)), [employees, assigneeIds]);
@@ -185,7 +242,11 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     const e: Record<string, string> = {};
     if (!taskTitle.trim()) e.title = 'Please enter the Task Name.';
     else if (taskTitle.trim().length > 150) e.title = 'Task Name cannot be longer than 150 characters.';
-    if (!allocatedMinutes || allocatedMinutes <= 0) e.allocated = 'Allocated Time is mandatory and must be greater than zero.';
+    if (!isQuick && (!allocatedMinutes || allocatedMinutes <= 0)) {
+      e.allocated = 'Allocated Time is mandatory and must be greater than zero.';
+    } else if (allocatedMinutes != null && allocatedMinutes <= 0) {
+      e.allocated = 'Allocated Time must be greater than zero.';
+    }
     if (!isQuick) {
       const parsedSp = parseStoryPointsInput(storyPoints);
       if (!parsedSp.valid && parsedSp.error) e.storyPoints = parsedSp.error;
@@ -200,7 +261,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     }
     if (qaId && assigneeIds.includes(qaId)) e.qa = 'QA must be a different person from the developer.';
     if (!priority) e.priority = 'Please select the Priority.';
-    if (!taskTypeId) e.taskType = 'Please select the Task Type.';
+    if (!isQuick && !taskTypeId) e.taskType = 'Please select the Task Type.';
     if (isOther(taskTypeId)) {
       if (!otherTaskType.trim()) e.other = 'Please enter the Other Task Type.';
       else if (otherTaskType.trim().length > 100) e.other = 'Other Task Type cannot be longer than 100 characters.';
@@ -246,10 +307,20 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         start_date: startDate || (isEdit ? null : undefined),
         due_date: dueDate || (isEdit ? null : undefined),
         priority,
-        task_type_id: taskTypeId,
+        task_type_id: taskTypeId ?? undefined,
+        ...(initialData?.parent_task_id == null && issueTypeId !== undefined ? { issue_type_id: issueTypeId } : {}),
+        ...(initialData?.parent_task_id == null && activeProjectId != null && epicId !== undefined ? { epic_id: epicId } : {}),
         other_task_type: isOther(taskTypeId) ? otherTaskType.trim() : undefined,
       };
-      if (!isQuick) payload.assignee_ids = assigneeIds;
+      if (isQuick && !isEdit) {
+        if (projectId) {
+          payload.project_id = projectId;
+          if (sprintId) payload.sprint_id = sprintId;
+          if (assigneeIds.length) payload.assignee_ids = assigneeIds;
+        }
+      } else if (!isQuick) {
+        payload.assignee_ids = assigneeIds;
+      }
       if (mode === 'project') {
         payload.sprint_id = sprintId || undefined;
         // Editing may remove the QA step, so an empty field is sent as null there
@@ -377,6 +448,80 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         </div>
       )}
 
+      {isQuick && !isEdit && accessibleProjects.length > 0 && (
+        <div className="space-y-3 rounded-[3px] border border-[#DFE1E6] bg-[#FAFBFC] p-3">
+          <div>
+            <label className={LABEL}>Project (optional)</label>
+            <SearchSelect
+              aria-label="Quick task project"
+              value={projectId ? String(projectId) : ''}
+              onChange={(v) => {
+                const nextId = v ? Number(v) : undefined;
+                setProjectId(nextId);
+                setSprintId(undefined);
+                setEpicId(undefined);
+                if (nextId && currentUser?.emp_id) {
+                  const chosen = accessibleProjects.find((p) => p.project_id === nextId);
+                  if (chosen?.member_ids.includes(currentUser.emp_id)) {
+                    setAssigneeIds([currentUser.emp_id]);
+                  } else if (chosen?.member_ids[0]) {
+                    setAssigneeIds([chosen.member_ids[0]]);
+                  } else {
+                    setAssigneeIds([]);
+                  }
+                } else {
+                  setAssigneeIds([]);
+                }
+              }}
+              options={accessibleProjects.map((p) => ({
+                value: String(p.project_id),
+                label: `${p.project_no} · ${p.project_name}`,
+              }))}
+              placeholder="Personal quick task (no project)"
+              clearable
+              buttonClassName={INPUT}
+            />
+          </div>
+          {projectId != null && selectedQuickProject && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className={LABEL}>Assigned To</label>
+                <SearchSelect
+                  aria-label="Quick task assignee"
+                  value={assigneeIds[0] ? String(assigneeIds[0]) : ''}
+                  onChange={(v) => setAssigneeIds(v ? [Number(v)] : [])}
+                  options={selectedQuickProject.members.map((m) => ({
+                    value: String(m.emp_id),
+                    label: m.name,
+                  }))}
+                  placeholder="Select project member"
+                  buttonClassName={INPUT}
+                />
+              </div>
+              {quickProjectSprints.filter((s) => s.status !== 'completed').length > 0 && (
+                <div>
+                  <label className={LABEL}>Sprint</label>
+                  <SearchSelect
+                    aria-label="Quick task sprint"
+                    value={sprintId ? String(sprintId) : ''}
+                    onChange={(v) => setSprintId(v ? Number(v) : undefined)}
+                    options={quickProjectSprints
+                      .filter((s) => s.status !== 'completed')
+                      .map((s) => ({
+                        value: String(s.sprint_id),
+                        label: `${s.sprint_name} (${s.status})`,
+                      }))}
+                    placeholder="Backlog"
+                    clearable
+                    buttonClassName={INPUT}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <div>
         <label className={LABEL}>
           Task Name <Req />
@@ -391,7 +536,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <DurationField label="Allocated Time *" value={allocatedMinutes} onChange={setAllocatedMinutes} error={errors.allocated} />
+        <DurationField label={isQuick ? 'Allocated Time (optional)' : 'Allocated Time *'} value={allocatedMinutes} onChange={setAllocatedMinutes} error={errors.allocated} />
         <div>
           <label className={LABEL} htmlFor="task-start">Start date</label>
           <input id="task-start" type="date" value={startDate} max={dueDate || undefined} onChange={(e) => setStartDate(e.target.value)} className={INPUT} />
@@ -510,6 +655,40 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         </div>
       )}
 
+      {initialData?.parent_task_id == null && issueTypeLookups.length > 0 && (
+        <div>
+          <label className={LABEL}>Issue Type</label>
+          <SearchSelect
+            aria-label="Issue Type"
+            value={issueTypeId ? String(issueTypeId) : ''}
+            onChange={(v) => setIssueTypeId(v ? Number(v) : undefined)}
+            options={issueTypeLookups.map((opt) => ({ value: String(opt.id), label: opt.label }))}
+            placeholder="Task"
+            searchPlaceholder="Search issue type…"
+            buttonClassName={INPUT}
+          />
+        </div>
+      )}
+
+      {initialData?.parent_task_id == null && activeProjectId != null && projectEpics.length > 0 && (
+        <div>
+          <label className={LABEL}>Epic</label>
+          <SearchSelect
+            aria-label="Epic"
+            value={epicId ? String(epicId) : ''}
+            onChange={(v) => setEpicId(v ? Number(v) : null)}
+            options={projectEpics.map((ep) => ({
+              value: String(ep.epic_id),
+              label: `${ep.epic_key} · ${ep.name}`,
+            }))}
+            placeholder="No epic"
+            searchPlaceholder="Search epics…"
+            clearable
+            buttonClassName={INPUT}
+          />
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className={LABEL}>
@@ -520,7 +699,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         </div>
         <div>
           <label className={LABEL}>
-            Task Type <Req />
+            Task Type {!isQuick && <Req />}
           </label>
           {typeSelect(taskTypeId, setTaskTypeId)}
           <Err text={errors.taskType} />

@@ -13,6 +13,27 @@ export {
   UpdateProjectLabelUseCase,
   DeleteProjectLabelUseCase,
 } from './application/use-cases/manage-project-labels.use-case';
+export {
+  CreateProjectEpicDto,
+  UpdateProjectEpicDto,
+} from './presentation/dto/task-epic.dto';
+export {
+  ListProjectEpicsUseCase,
+  GetProjectEpicDetailUseCase,
+  CreateProjectEpicUseCase,
+  UpdateProjectEpicUseCase,
+  DeleteProjectEpicUseCase,
+} from './application/use-cases/manage-project-epics.use-case';
+export type {
+  EpicStatusCategory,
+  ProjectEpicEntity,
+  ProjectEpicSummary,
+  ProjectEpicDetailEntity,
+} from './domain/entities/project-epic.entity';
+export {
+  ProjectEpicNotFoundError,
+  ProjectEpicValidationError,
+} from './domain/errors/task.errors';
 export type { TaskLabelEntity } from './domain/entities/task-label.entity';
 export type {
   TaskWatcherEntity,
@@ -22,7 +43,15 @@ export {
   TaskWatcherValidationError,
 } from './domain/errors/task.errors';
 export { canEditIssueCollaborationFields } from './domain/services/issue-collaboration-policy';
+export { resolveDerivedIssueType } from './domain/services/issue-type-rules';
+export type { ResolvedIssueType } from './domain/services/issue-type-rules';
+export { generateBalancedRanks, rankBetween } from './domain/services/lexorank';
 export { computeStoryPointsSummary } from './domain/services/story-points';
+export { recordActiveSprintScopeEventTx } from './infrastructure/repositories/sprint-scope-event.helper';
+export type {
+  SprintScopeEventType,
+  RecordSprintScopeEventParams,
+} from './infrastructure/repositories/sprint-scope-event.helper';
 export type { StoryPointsSummary } from './domain/services/story-points';
 export type { IssueCollaborationContext } from './domain/services/issue-collaboration-policy';
 export {

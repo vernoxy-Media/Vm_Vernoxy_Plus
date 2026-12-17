@@ -13,3 +13,4 @@ export * from './RowActionsMenu';
 export * from './Pagination';
 export * from './SuggestInput';
 export * from './SearchSelect';
+export * from './FilterButton';

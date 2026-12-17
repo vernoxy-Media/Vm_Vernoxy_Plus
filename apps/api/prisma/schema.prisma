@@ -522,6 +522,11 @@ model employees {
   project_labels_project_labels_created_byToemployees                                        project_labels[]                  @relation("project_labels_created_byToemployees")
   project_labels_project_labels_deleted_byToemployees                                        project_labels[]                  @relation("project_labels_deleted_byToemployees")
   project_labels_project_labels_updated_byToemployees                                        project_labels[]                  @relation("project_labels_updated_byToemployees")
+  project_epics_project_epics_owner_emp_idToemployees                                        project_epics[]                   @relation("project_epics_owner_emp_idToemployees")
+  project_epics_project_epics_created_byToemployees                                          project_epics[]                   @relation("project_epics_created_byToemployees")
+  project_epics_project_epics_deleted_byToemployees                                          project_epics[]                   @relation("project_epics_deleted_byToemployees")
+  project_epics_project_epics_updated_byToemployees                                          project_epics[]                   @relation("project_epics_updated_byToemployees")
+  sprint_scope_events                                                                        sprint_scope_events[]
   task_label_assignments_task_label_assignments_created_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_created_byToemployees")
   task_label_assignments_task_label_assignments_deleted_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_deleted_byToemployees")
   task_label_assignments_task_label_assignments_updated_byToemployees                        task_label_assignments[]          @relation("task_label_assignments_updated_byToemployees")
@@ -680,7 +685,8 @@ model master_lookup {
   software_license_assignments                          software_license_assignments[]
   software_licenses                                     software_licenses[]
   task_links                                            task_links[]
-  tasks                                                 tasks[]
+  tasks_tasks_task_type_idTomaster_lookup               tasks[]                        @relation("tasks_task_type_idTomaster_lookup")
+  tasks_tasks_issue_type_idTomaster_lookup              tasks[]                        @relation("tasks_issue_type_idTomaster_lookup")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1116,6 +1122,9 @@ model tasks {
   sprint_id                                   Int?
   qa_assignee_id                              Int?
   story_points                                Decimal?          @db.Decimal(5, 1)
+  issue_type_id                               Int?
+  epic_id                                     Int?
+  rank                                        String?           @db.VarChar(64)
   calendar_events                             calendar_events[]
   project_bugs                                project_bugs[]
   task_assignees                              task_assignees[]
@@ -1132,8 +1141,11 @@ model tasks {
   other_tasks                                 tasks[]           @relation("tasksTotasks")
   projects                                    projects?         @relation(fields: [project_id], references: [project_id], onUpdate: NoAction, map: "fk_tasks_project_id")
   project_sprints                             project_sprints?  @relation(fields: [sprint_id], references: [sprint_id], onUpdate: NoAction, map: "fk_tasks_sprint_id")
-  master_lookup                               master_lookup?    @relation(fields: [task_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_task_type_id")
-  employees_tasks_updated_byToemployees       employees?        @relation("tasks_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_updated_by")
+  master_lookup                               master_lookup?    @relation("tasks_task_type_idTomaster_lookup", fields: [task_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_task_type_id")
+  issue_type_lookup                           master_lookup?    @relation("tasks_issue_type_idTomaster_lookup", fields: [issue_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_issue_type_id")
+  project_epics                               project_epics?        @relation(fields: [epic_id], references: [epic_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_epic_id")
+  sprint_scope_events                         sprint_scope_events[]
+  employees_tasks_updated_byToemployees       employees?            @relation("tasks_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_updated_by")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1343,17 +1355,20 @@ model project_sprints {
   start_date                                      DateTime      @db.Date
   end_date                                        DateTime      @db.Date
   sprint_goal                                     String?
-  status                                          sprint_status @default(planned)
-  created_at                                      DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  status                                          sprint_status         @default(planned)
+  started_at                                      DateTime?             @db.Timestamptz(6)
+  completed_at                                    DateTime?             @db.Timestamptz(6)
+  created_at                                      DateTime              @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   created_by                                      Int?
-  updated_at                                      DateTime?     @db.Timestamptz(6)
+  updated_at                                      DateTime?             @db.Timestamptz(6)
   updated_by                                      Int?
-  deleted_at                                      DateTime?     @db.Timestamptz(6)
+  deleted_at                                      DateTime?             @db.Timestamptz(6)
   deleted_by                                      Int?
-  employees_project_sprints_created_byToemployees employees?    @relation("project_sprints_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_sprints_created_by")
-  employees_project_sprints_deleted_byToemployees employees?    @relation("project_sprints_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_sprints_deleted_by")
-  projects                                        projects      @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_sprints_project_id")
-  employees_project_sprints_updated_byToemployees employees?    @relation("project_sprints_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_sprints_updated_by")
+  employees_project_sprints_created_byToemployees employees?            @relation("project_sprints_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_sprints_created_by")
+  employees_project_sprints_deleted_byToemployees employees?            @relation("project_sprints_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_sprints_deleted_by")
+  projects                                        projects              @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_sprints_project_id")
+  employees_project_sprints_updated_byToemployees employees?            @relation("project_sprints_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_sprints_updated_by")
+  sprint_scope_events                             sprint_scope_events[]
   tasks                                           tasks[]
 }
 
@@ -1395,6 +1410,7 @@ model projects {
   project_credentials                              project_credentials[]
   project_deployments                              project_deployments?
   project_discussions                              project_discussions[]
+  project_epics                                    project_epics[]
   project_labels                                   project_labels[]
   project_members                                  project_members[]
   project_sprints                                  project_sprints[]
@@ -3207,6 +3223,33 @@ model project_labels {
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model project_epics {
+  epic_id                                       Int        @id(map: "pk_project_epics") @default(autoincrement())
+  project_id                                    Int
+  epic_key                                      String     @db.VarChar(30)
+  name                                          String     @db.VarChar(150)
+  summary                                       String?
+  color                                         String     @default("#6554C0") @db.VarChar(20)
+  start_date                                    DateTime?  @db.Date
+  due_date                                      DateTime?  @db.Date
+  status_category                               String     @default("todo") @db.VarChar(20)
+  owner_emp_id                                  Int?
+  row_version                                   Int        @default(1)
+  created_at                                    DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                    Int?
+  updated_at                                    DateTime?  @db.Timestamptz(6)
+  updated_by                                    Int?
+  deleted_at                                    DateTime?  @db.Timestamptz(6)
+  deleted_by                                    Int?
+  employees_project_epics_owner_emp_idToemployees employees? @relation("project_epics_owner_emp_idToemployees", fields: [owner_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_epics_owner")
+  employees_project_epics_created_byToemployees   employees? @relation("project_epics_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_epics_created_by")
+  employees_project_epics_deleted_byToemployees   employees? @relation("project_epics_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_epics_deleted_by")
+  projects                                      projects   @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_epics_project")
+  employees_project_epics_updated_byToemployees   employees? @relation("project_epics_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_epics_updated_by")
+  tasks                                         tasks[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model task_label_assignments {
   assignment_id                                          Int            @id(map: "pk_task_label_assignments") @default(autoincrement())
   task_id                                                Int
@@ -3543,4 +3586,21 @@ model client_users {
   updated_by           Int?
   deleted_at           DateTime? @db.Timestamptz(6)
   deleted_by           Int?
+}
+
+model sprint_scope_events {
+  event_id        BigInt          @id(map: "pk_sprint_scope_events") @default(autoincrement())
+  sprint_id       Int
+  task_id         Int
+  event_type      String          @db.VarChar(30)
+  old_points      Decimal?        @db.Decimal(5, 1)
+  new_points      Decimal?        @db.Decimal(5, 1)
+  occurred_at     DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor_emp_id    Int?
+  project_sprints project_sprints @relation(fields: [sprint_id], references: [sprint_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_sprint_scope_events_sprint")
+  tasks           tasks           @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_sprint_scope_events_task")
+  employees       employees?      @relation(fields: [actor_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_sprint_scope_events_actor")
+
+  @@index([sprint_id, occurred_at, event_id], map: "ix_sprint_scope_events_sprint_time")
+  @@index([task_id, occurred_at], map: "ix_sprint_scope_events_task")
 }

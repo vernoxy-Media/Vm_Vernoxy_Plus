@@ -11,6 +11,8 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -21,9 +23,12 @@ import { GetMySummaryUseCase } from '../../application/use-cases/get-my-summary.
 import { GetTaskDetailUseCase } from '../../application/use-cases/get-task-detail.use-case';
 import { GetSubTasksUseCase } from '../../application/use-cases/get-sub-tasks.use-case';
 import { MoveTaskStageUseCase } from '../../application/use-cases/move-task-stage.use-case';
+import { ConvertQuickTaskUseCase } from '../../application/use-cases/convert-quick-task.use-case';
 import { TrackWorkSessionUseCase } from '../../application/use-cases/track-work-session.use-case';
 import {
-  CreateTaskDto,
+  AccessibleProjectDto,
+  ConvertQuickTaskDto,
+  CreateQuickTaskDto,
   ManagedProjectDto,
   MoveTaskStageDto,
   TaskBoardQueryDto,
@@ -53,6 +58,7 @@ export class MyTasksController {
     private readonly createTaskUseCase: CreateTaskUseCase,
     private readonly trackWorkSessionUseCase: TrackWorkSessionUseCase,
     private readonly managerScope: ManagerScopeService,
+    private readonly convertQuickTaskUseCase?: ConvertQuickTaskUseCase,
   ) {}
 
   @Get('board')
@@ -90,28 +96,95 @@ export class MyTasksController {
     return this.managerScope.listManagedProjects(req.user!.emp_id);
   }
 
+  @Get('projects')
+  @ApiOperation({ summary: 'Active projects accessible to the signed-in employee for quick create' })
+  @ApiResponse({ status: 200, type: [AccessibleProjectDto] })
+  async getAccessibleProjects(@Req() req: Request): Promise<AccessibleProjectDto[]> {
+    const empId = req.user!.emp_id;
+    const isAdmin = await this.accessPolicy.canManageTasks(empId);
+    return this.managerScope.listAccessibleProjects(empId, isAdmin);
+  }
+
   @Post('quick-task')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create a quick task for the current employee (Section 3.5 BFD)' })
+  @ApiOperation({ summary: 'Create a quick task (personal or scoped to an accessible project)' })
   @ApiResponse({ status: 201, type: TaskDetailDto })
   async createQuickTask(
     @Req() req: Request,
-    @Body() dto: CreateTaskDto,
+    @Body() dto: CreateQuickTaskDto,
   ): Promise<any> {
     try {
       const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const projectId = dto.project_id ?? null;
+
+      let assigneeIds = [empId];
+      if (projectId !== null) {
+        const proj = await this.managerScope.getAccessibleProject(projectId, empId, isAdmin);
+        if (!proj) {
+          throw new ForbiddenException('You do not have access to this project.');
+        }
+        const requested = dto.assignee_ids?.length
+          ? Array.from(new Set(dto.assignee_ids.map(Number)))
+          : [empId];
+        if (requested.some((id) => !proj.member_ids.includes(id))) {
+          throw new BadRequestException(
+            'Quick tasks inside a project can only be assigned to active members of that project.',
+          );
+        }
+        assigneeIds = requested;
+      }
+
       const res = await this.createTaskUseCase.execute({
         ...dto,
         creator_emp_id: empId,
         source: 'quick',
-        assignee_ids: [empId],
+        project_id: projectId,
+        sprint_id: dto.sprint_id ?? null,
+        assignee_ids: assigneeIds,
+        allow_optional_estimate: true,
       });
       this.eventsService.emitToBoard('task:created', res);
-      this.eventsService.emitToUser(empId, 'task:assigned', res);
+      for (const aId of assigneeIds) {
+        this.eventsService.emitToUser(aId, 'task:assigned', res);
+      }
       if ((res as any)?.project_id) {
         this.eventsService.emitToProject((res as any).project_id, 'task:created', res);
       }
       return res;
+    } catch (err) {
+      if (err instanceof ForbiddenException || err instanceof BadRequestException) throw err;
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/convert')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Convert a personal quick task into a project task' })
+  @ApiResponse({ status: 200, type: TaskDetailDto })
+  async convertQuickTask(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ConvertQuickTaskDto,
+  ): Promise<any> {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const task = await this.convertQuickTaskUseCase!.execute({
+        taskId: id,
+        project_id: dto.project_id,
+        issue_type_id: dto.issue_type_id,
+        epic_id: dto.epic_id,
+        sprint_id: dto.sprint_id,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.eventsService.emitToBoard('task:updated', task);
+      if (task.project_id) {
+        this.eventsService.emitToProject(task.project_id, 'task:created', task);
+        this.eventsService.emitToProject(task.project_id, 'task:updated', task);
+      }
+      return task;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

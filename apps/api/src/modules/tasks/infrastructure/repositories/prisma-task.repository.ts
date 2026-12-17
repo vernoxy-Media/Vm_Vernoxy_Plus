@@ -9,6 +9,9 @@ import {
 } from '../../domain/entities/task.entity';
 import { TaskNotFoundError } from '../../domain/errors/task.errors';
 import { collectAutoWatcherIds } from '../../domain/services/task-watcher-rules';
+import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules';
+import { generateBalancedRanks, rankBetween } from '../../domain/services/lexorank';
+import { recordActiveSprintScopeEventTx } from './sprint-scope-event.helper';
 import { minutesAfter, phaseOf, stoppedNote, timerRunner } from '../../domain/services/work-time';
 import {
   AddSubTaskRepoInput,
@@ -50,6 +53,19 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
   async createTask(input: CreateTaskRepoInput): Promise<TaskEntity> {
     return this.prisma.$transaction(async (tx) => {
+      const tailRows: Array<{ rank: string | null }> = await tx.$queryRaw`
+        SELECT rank FROM tasks
+        WHERE deleted_at IS NULL
+          AND parent_task_id IS NULL
+          AND project_id IS NOT DISTINCT FROM ${input.project_id ?? null}
+          AND sprint_id IS NOT DISTINCT FROM ${input.sprint_id ?? null}
+          AND rank IS NOT NULL
+        ORDER BY rank DESC NULLS LAST, task_id DESC
+        LIMIT 1
+        FOR UPDATE;
+      `;
+      const parentRank = rankBetween(tailRows[0]?.rank ?? null, null).rank;
+
       const created = await tx.tasks.create({
         data: {
           task_code: input.task_code,
@@ -57,6 +73,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           description: input.description ?? null,
           priority: input.priority ?? 'medium',
           task_type_id: input.task_type_id ?? null,
+          issue_type_id: input.issue_type_id ?? null,
+          epic_id: input.epic_id ?? null,
+          rank: parentRank,
           due_date: input.due_date ? new Date(input.due_date) : null,
           start_date: input.start_date ? new Date(input.start_date) : null,
           allocated_minutes: input.allocated_minutes ?? null,
@@ -104,6 +123,15 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         },
       });
 
+      await recordActiveSprintScopeEventTx(tx, {
+        sprintId: input.sprint_id ?? null,
+        taskId: created.task_id,
+        parentTaskId: input.parent_task_id ?? null,
+        eventType: 'added',
+        newPoints: input.story_points != null ? Number(input.story_points) : null,
+        actorEmpId: input.created_by,
+      });
+
       // Automatically place task on assigned employees' calendars
       await this.syncTaskCalendarEvent(
         tx,
@@ -121,6 +149,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
       // Handle child sub tasks if provided
       if (input.has_sub_tasks && input.sub_tasks && input.sub_tasks.length > 0) {
+        const subRanks = generateBalancedRanks(input.sub_tasks.length);
         for (let idx = 0; idx < input.sub_tasks.length; idx++) {
           const st = input.sub_tasks[idx]!;
           const subCode = `${input.task_code}-${String(idx + 1).padStart(2, '0')}`;
@@ -135,6 +164,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
               other_task_type: st.task_type_id ? (st.other_task_type ?? null) : (input.other_task_type ?? null),
               allocated_minutes: st.allocated_minutes ?? null,
               story_points: st.story_points ?? null,
+              rank: subRanks[idx] ?? null,
               due_date: st.due_date ? new Date(st.due_date) : null,
               start_date: st.start_date ? new Date(st.start_date) : null,
               created_by: input.created_by,
@@ -339,6 +369,16 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return rows[0]?.code ?? null;
   }
 
+  async getIssueTypeOption(
+    issueTypeId: number,
+  ): Promise<{ lookup_id: number; code: string; label: string } | null> {
+    const rows: any[] = await this.prisma.$queryRaw`
+      SELECT lookup_id, code, label FROM master_lookup
+      WHERE lookup_id = ${issueTypeId} AND lookup_type = 'issue_type' AND is_active = true AND deleted_at IS NULL;
+    `;
+    return rows[0] ?? null;
+  }
+
   /** BFD Project 3.4: Break or Clock-out pauses the running task; it stays In Progress with the timer stopped. */
   async pauseRunningTasks(empId: number, reason: string): Promise<number[]> {
     const now = new Date();
@@ -393,6 +433,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
   async updateTask(taskId: number, input: UpdateTaskRepoInput): Promise<TaskEntity> {
     return this.prisma.$transaction(async (tx) => {
+      const prev = await tx.tasks.findUnique({
+        where: { task_id: taskId },
+        select: { parent_task_id: true, sprint_id: true, story_points: true },
+      });
       const data: any = {
         updated_by: input.updated_by,
         updated_at: new Date(),
@@ -401,6 +445,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       if (input.description !== undefined) data.description = input.description;
       if (input.priority !== undefined) data.priority = input.priority;
       if (input.task_type_id !== undefined) data.task_type_id = input.task_type_id;
+      if (input.issue_type_id !== undefined) data.issue_type_id = input.issue_type_id;
+      if (input.epic_id !== undefined) data.epic_id = input.epic_id;
       if (input.due_date !== undefined) {
         data.due_date = input.due_date ? new Date(input.due_date) : null;
       }
@@ -417,6 +463,22 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         where: { task_id: taskId },
         data,
       });
+
+      if (input.story_points !== undefined && prev && prev.parent_task_id == null && prev.sprint_id != null) {
+        const oldPts = prev.story_points != null ? Number(prev.story_points) : null;
+        const newPts = input.story_points != null ? Number(input.story_points) : null;
+        if (oldPts !== newPts) {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: prev.sprint_id,
+            taskId,
+            parentTaskId: null,
+            eventType: 'points_changed',
+            oldPoints: oldPts,
+            newPoints: newPts,
+            actorEmpId: input.updated_by,
+          });
+        }
+      }
 
       if (input.assignee_ids !== undefined) {
         const currentAssignees = await tx.task_assignees.findMany({
@@ -487,7 +549,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         input.qa_assignee_id !== undefined ||
         input.assignee_ids !== undefined;
 
-      if (hasOtherChanges || !input.story_points_history_note) {
+      if (hasOtherChanges || (!input.story_points_history_note && !input.issue_type_history_note && !input.epic_history_note)) {
         await tx.activity_logs.create({
           data: {
             entity_type: 'TASK',
@@ -508,6 +570,32 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             event: 'edited',
             summary: input.story_points_history_note,
             details: { note: input.story_points_history_note },
+            performed_by: input.updated_by,
+          },
+        });
+      }
+
+      if (input.issue_type_history_note) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: input.issue_type_history_note,
+            details: { note: input.issue_type_history_note },
+            performed_by: input.updated_by,
+          },
+        });
+      }
+
+      if (input.epic_history_note) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: input.epic_history_note,
+            details: { note: input.epic_history_note },
             performed_by: input.updated_by,
           },
         });
@@ -561,6 +649,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         select: {
           stage: true,
           parent_task_id: true,
+          sprint_id: true,
           task_code: true,
           is_timer_running: true,
           timer_started_at: true,
@@ -700,6 +789,26 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         data: updateData,
       });
 
+      if (existing.parent_task_id == null && existing.sprint_id != null) {
+        if (toStage === 'completed' && fromStage !== 'completed') {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: existing.sprint_id,
+            taskId,
+            parentTaskId: null,
+            eventType: 'completed',
+            actorEmpId: input.actor_emp_id,
+          });
+        } else if (fromStage === 'completed' && toStage !== 'completed') {
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: existing.sprint_id,
+            taskId,
+            parentTaskId: null,
+            eventType: 'reopened',
+            actorEmpId: input.actor_emp_id,
+          });
+        }
+      }
+
       await tx.activity_logs.create({
         data: {
           entity_type: 'TASK',
@@ -729,7 +838,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       if (existing.parent_task_id) {
         const parent = await tx.tasks.findUnique({
           where: { task_id: existing.parent_task_id },
-          select: { task_id: true, stage: true, task_code: true, qa_assignee_id: true },
+          select: { task_id: true, stage: true, task_code: true, qa_assignee_id: true, sprint_id: true },
         });
 
         if (parent && parent.stage !== 'completed') {
@@ -751,6 +860,13 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
                   updated_by: input.actor_emp_id,
                   updated_at: new Date(),
                 },
+              });
+              await recordActiveSprintScopeEventTx(tx, {
+                sprintId: parent.sprint_id,
+                taskId: existing.parent_task_id,
+                parentTaskId: null,
+                eventType: 'completed',
+                actorEmpId: input.actor_emp_id,
               });
               await tx.activity_logs.create({
                 data: {
@@ -1304,6 +1420,211 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return Promise.all(rows.map((r: any) => this.fetchTaskEntity(r.task_id, this.prisma)));
   }
 
+  async getProjectActiveMemberIds(projectId: number): Promise<number[]> {
+    const [proj, members] = await Promise.all([
+      this.prisma.projects.findUnique({
+        where: { project_id: projectId },
+        select: { project_manager_id: true, deleted_at: true },
+      }),
+      this.prisma.project_members.findMany({
+        where: {
+          project_id: projectId,
+          deleted_at: null,
+          employees_project_members_employee_idToemployees: {
+            deleted_at: null,
+            status: 'Active',
+          },
+        },
+        select: { employee_id: true },
+      }),
+    ]);
+    if (!proj || proj.deleted_at) return [];
+    const ids = new Set<number>();
+    if (proj.project_manager_id) ids.add(proj.project_manager_id);
+    members.forEach((m) => ids.add(m.employee_id));
+    return Array.from(ids);
+  }
+
+  async getSprintInfo(
+    sprintId: number,
+  ): Promise<{ sprint_id: number; project_id: number; sprint_name: string; status: string } | null> {
+    const sp = await this.prisma.project_sprints.findUnique({
+      where: { sprint_id: sprintId },
+      select: { sprint_id: true, project_id: true, sprint_name: true, status: true, deleted_at: true },
+    });
+    if (!sp || sp.deleted_at) return null;
+    return {
+      sprint_id: sp.sprint_id,
+      project_id: sp.project_id,
+      sprint_name: sp.sprint_name,
+      status: sp.status,
+    };
+  }
+
+  async moveTaskSprint(taskId: number, sprintId: number | null, actorEmpId: number): Promise<TaskEntity> {
+    return this.prisma.$transaction(async (tx) => {
+      const task = await tx.tasks.findUnique({ where: { task_id: taskId } });
+      if (!task || task.deleted_at) {
+        throw new TaskNotFoundError(taskId);
+      }
+      if (task.parent_task_id != null) {
+        throw new Error('Sub-tasks move together with their parent task.');
+      }
+      if (task.project_id == null) {
+        throw new Error('Personal or quick tasks cannot be moved into a sprint.');
+      }
+      if (task.stage === 'completed') {
+        throw new Error('Completed tasks cannot be moved between sprints or backlog.');
+      }
+
+      if (task.sprint_id === sprintId) {
+        return this.fetchTaskEntity(taskId, tx);
+      }
+
+      if (task.sprint_id != null) {
+        const src = await tx.project_sprints.findUnique({ where: { sprint_id: task.sprint_id } });
+        if (src && !src.deleted_at && src.status === 'completed') {
+          throw new Error('Tasks cannot be moved out of a completed sprint.');
+        }
+      }
+
+      let targetName = 'Backlog';
+      if (sprintId != null) {
+        const dst = await tx.project_sprints.findUnique({ where: { sprint_id: sprintId } });
+        if (!dst || dst.deleted_at || dst.project_id !== task.project_id) {
+          throw new Error('Selected sprint does not belong to this task project.');
+        }
+        if (dst.status === 'completed') {
+          throw new Error('Tasks cannot be moved into a completed sprint.');
+        }
+        targetName = dst.sprint_name;
+      }
+
+      const pts = task.story_points != null ? Number(task.story_points) : null;
+      if (task.sprint_id != null) {
+        await recordActiveSprintScopeEventTx(tx, {
+          sprintId: task.sprint_id,
+          taskId,
+          parentTaskId: null,
+          eventType: 'removed',
+          oldPoints: pts,
+          actorEmpId,
+        });
+      }
+      if (sprintId != null) {
+        await recordActiveSprintScopeEventTx(tx, {
+          sprintId,
+          taskId,
+          parentTaskId: null,
+          eventType: 'added',
+          newPoints: pts,
+          actorEmpId,
+        });
+      }
+
+      const tailRows: Array<{ rank: string | null }> = await tx.$queryRawUnsafe(
+        `SELECT rank FROM tasks
+         WHERE deleted_at IS NULL AND parent_task_id IS NULL
+           AND project_id = $1 AND sprint_id IS NOT DISTINCT FROM $2
+           AND task_id <> $3
+         ORDER BY rank DESC NULLS LAST, created_at ASC, task_id ASC
+         LIMIT 1 FOR UPDATE;`,
+        task.project_id,
+        sprintId,
+        taskId,
+      );
+      const nextRank = rankBetween(tailRows[0]?.rank ?? null, null).rank;
+
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data: { sprint_id: sprintId, rank: nextRank, updated_at: new Date(), updated_by: actorEmpId },
+      });
+      await tx.tasks.updateMany({
+        where: { parent_task_id: taskId, deleted_at: null },
+        data: { sprint_id: sprintId, updated_at: new Date(), updated_by: actorEmpId },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'PROJECT',
+          entity_id: task.project_id,
+          event: 'task_sprint_changed',
+          summary: `Task ${task.task_code} was moved to ${targetName}.`,
+          performed_by: actorEmpId,
+        },
+      });
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: taskId,
+          event: 'edited',
+          summary: `Sprint updated to ${targetName}`,
+          details: { note: `Sprint updated to ${targetName}` },
+          performed_by: actorEmpId,
+        },
+      });
+
+      return this.fetchTaskEntity(taskId, tx);
+    });
+  }
+
+  async softDeleteTask(taskId: number, actorEmpId: number): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const task = await tx.tasks.findUnique({ where: { task_id: taskId } });
+      if (!task || task.deleted_at) {
+        throw new TaskNotFoundError(taskId);
+      }
+      if (task.stage === 'completed') {
+        throw new Error('Completed tasks cannot be deleted.');
+      }
+
+      if (task.parent_task_id == null && task.sprint_id != null) {
+        await recordActiveSprintScopeEventTx(tx, {
+          sprintId: task.sprint_id,
+          taskId,
+          parentTaskId: null,
+          eventType: 'removed',
+          oldPoints: task.story_points != null ? Number(task.story_points) : null,
+          actorEmpId,
+        });
+      }
+
+      const now = new Date();
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data: {
+          deleted_at: now,
+          deleted_by: actorEmpId,
+          is_timer_running: false,
+          timer_started_at: null,
+        },
+      });
+      await tx.tasks.updateMany({
+        where: { parent_task_id: taskId, deleted_at: null },
+        data: {
+          deleted_at: now,
+          deleted_by: actorEmpId,
+          is_timer_running: false,
+          timer_started_at: null,
+        },
+      });
+      await tx.calendar_events.updateMany({
+        where: { task_id: taskId, deleted_at: null },
+        data: { deleted_at: now, deleted_by: actorEmpId },
+      });
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: taskId,
+          event: 'deleted',
+          summary: `Task ${task.task_code} was deleted`,
+          details: { note: `Task ${task.task_code} was deleted` },
+          performed_by: actorEmpId,
+        },
+      });
+    });
+  }
+
   private async queryBoardCards(
     forEmpId?: number,
     filters?: TaskBoardFilters,
@@ -1405,6 +1726,29 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       params.push(filters.task_type_id);
     }
 
+    if (filters?.issue_type_id) {
+      whereClause += ` AND t.parent_task_id IS NULL AND (t.issue_type_id = $${pIdx} OR (t.issue_type_id IS NULL AND EXISTS (SELECT 1 FROM master_lookup ml_f WHERE ml_f.lookup_id = $${pIdx} AND ml_f.lookup_type = 'issue_type' AND ml_f.code = 'task' AND ml_f.deleted_at IS NULL)))`;
+      params.push(filters.issue_type_id);
+      pIdx++;
+    }
+
+    if (filters?.issue_type) {
+      const code = filters.issue_type.trim().toLowerCase();
+      if (code === 'subtask') {
+        whereClause += ` AND t.parent_task_id IS NOT NULL`;
+      } else if (code === 'task') {
+        whereClause += ` AND t.parent_task_id IS NULL AND (ml_it.code = 'task' OR t.issue_type_id IS NULL)`;
+      } else {
+        whereClause += ` AND t.parent_task_id IS NULL AND ml_it.code = $${pIdx++}`;
+        params.push(code);
+      }
+    }
+
+    if (filters?.epic_id) {
+      whereClause += ` AND COALESCE(t.epic_id, t_p.epic_id) = $${pIdx++}`;
+      params.push(filters.epic_id);
+    }
+
     if (filters?.stage) {
       whereClause += ` AND t.stage = $${pIdx++}::task_stage`;
       params.push(filters.stage);
@@ -1445,6 +1789,14 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         t.priority,
         t.task_type_id,
         ml.label AS task_type_label,
+        t.issue_type_id,
+        ml_it.code AS issue_type_code,
+        ml_it.label AS issue_type_label,
+        ep.epic_id AS epic_id,
+        ep.epic_key AS epic_key,
+        ep.name AS epic_name,
+        ep.color AS epic_color,
+        t.rank,
         TO_CHAR(t.due_date, 'YYYY-MM-DD') AS due_date,
         t.allocated_minutes,
         t.stage,
@@ -1479,6 +1831,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         t.requested_at,
         t.completed_at,
         t.created_at,
+        t.created_by,
+        e_cre.name AS created_by_name,
         t.qa_assignee_id,
         t.story_points,
         (t.qa_assignee_id = ${viewerParam} AND t.lead_employee_id IS DISTINCT FROM ${viewerParam} AND NOT EXISTS (
@@ -1545,15 +1899,24 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       LEFT JOIN tasks t_p ON t.parent_task_id = t_p.task_id AND t_p.deleted_at IS NULL
       LEFT JOIN projects proj ON proj.project_id = COALESCE(t.project_id, t_p.project_id) AND proj.deleted_at IS NULL
       LEFT JOIN master_lookup ml ON t.task_type_id = ml.lookup_id AND ml.deleted_at IS NULL
+      LEFT JOIN master_lookup ml_it ON t.issue_type_id = ml_it.lookup_id AND ml_it.deleted_at IS NULL
+      LEFT JOIN project_epics ep ON ep.epic_id = COALESCE(t.epic_id, t_p.epic_id) AND ep.deleted_at IS NULL
       LEFT JOIN employees e_lead ON t.lead_employee_id = e_lead.emp_id AND e_lead.deleted_at IS NULL
+      LEFT JOIN employees e_cre ON t.created_by = e_cre.emp_id AND e_cre.deleted_at IS NULL
       WHERE ${whereClause}
-      ORDER BY t.created_at DESC, t.task_id DESC;
+      ORDER BY t.rank ASC NULLS LAST, t.created_at DESC, t.task_id DESC;
     `;
 
     const rows: any[] = await this.prisma.$queryRawUnsafe(sql, ...params);
 
     return rows.map((r) => {
       const blockedCodes: string[] = Array.isArray(r.blocked_by_codes) ? r.blocked_by_codes : [];
+      const resolvedIssueType = resolveDerivedIssueType({
+        parentTaskId: r.parent_task_id ?? null,
+        issueTypeId: r.issue_type_id ?? null,
+        lookupCode: r.issue_type_code ?? null,
+        lookupLabel: r.issue_type_label ?? null,
+      });
       return {
         task_id: r.task_id,
         task_code: r.task_code,
@@ -1562,6 +1925,12 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         priority: r.priority,
         task_type_id: r.task_type_id,
         task_type_label: r.task_type_label,
+        ...resolvedIssueType,
+        epic_id: r.epic_id ?? null,
+        epic_key: r.epic_key ?? null,
+        epic_name: r.epic_name ?? null,
+        epic_color: r.epic_color ?? null,
+        rank: r.rank ?? null,
         due_date: r.due_date,
         allocated_minutes: r.allocated_minutes,
         stage: r.stage,
@@ -1586,6 +1955,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         requested_at: r.requested_at ? new Date(r.requested_at) : null,
         completed_at: r.completed_at ? new Date(r.completed_at) : null,
         created_at: new Date(r.created_at),
+        created_by: r.created_by ?? null,
+        created_by_name: r.created_by_name ?? null,
         qa_assignee_id: r.qa_assignee_id ?? null,
         story_points: r.story_points != null ? Number(r.story_points) : null,
         as_tester: Boolean(r.as_tester),
@@ -1754,6 +2125,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       where: { task_id: taskId },
       include: {
         master_lookup: true,
+        issue_type_lookup: true,
+        project_epics: { select: { epic_id: true, epic_key: true, name: true, color: true, deleted_at: true } },
         employees_tasks_completed_byToemployees: true,
         employees_tasks_created_byToemployees: true,
         employees_tasks_lead_employee_idToemployees: true,
@@ -1779,9 +2152,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     if (row.has_sub_tasks) {
       childRows = await tx.tasks.findMany({
         where: { parent_task_id: taskId, deleted_at: null },
-        orderBy: { task_id: 'asc' },
+        orderBy: [{ rank: { sort: 'asc', nulls: 'last' } }, { task_id: 'asc' }],
         include: {
           master_lookup: true,
+          issue_type_lookup: true,
           employees_tasks_completed_byToemployees: true,
           employees_tasks_created_byToemployees: true,
           employees_tasks_lead_employee_idToemployees: true,
@@ -1816,6 +2190,17 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           priority: cr.priority,
           task_type_id: cr.task_type_id,
           task_type_label: cr.master_lookup?.label ?? null,
+          ...resolveDerivedIssueType({
+            parentTaskId: cr.parent_task_id ?? null,
+            issueTypeId: cr.issue_type_id ?? null,
+            lookupCode: cr.issue_type_lookup?.code ?? null,
+            lookupLabel: cr.issue_type_lookup?.label ?? null,
+          }),
+          epic_id: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.epic_id : null,
+          epic_key: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.epic_key : null,
+          epic_name: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.name : null,
+          epic_color: row.project_epics && row.project_epics.deleted_at == null ? row.project_epics.color : null,
+          rank: cr.rank ?? null,
           start_date: cr.start_date ? cr.start_date.toISOString().slice(0, 10) : null,
           due_date: cr.due_date ? cr.due_date.toISOString().slice(0, 10) : null,
           allocated_minutes: cr.allocated_minutes,
@@ -1877,18 +2262,27 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
     let parentTaskCode: string | null = null;
     let parentTaskTitle: string | null = null;
+    let parentEpic: { epic_id: number; epic_key: string; name: string; color: string; deleted_at: Date | null } | null = null;
     let projectId: number | null = row.project_id ?? null;
     if (row.parent_task_id) {
       const p = await tx.tasks.findUnique({
         where: { task_id: row.parent_task_id },
-        select: { task_code: true, title: true, project_id: true },
+        select: {
+          task_code: true,
+          title: true,
+          project_id: true,
+          project_epics: { select: { epic_id: true, epic_key: true, name: true, color: true, deleted_at: true } },
+        },
       });
       if (p) {
         parentTaskCode = p.task_code;
         parentTaskTitle = p.title;
         projectId = projectId ?? p.project_id ?? null;
+        parentEpic = p.project_epics ?? null;
       }
     }
+    const activeEpicRaw = row.parent_task_id ? parentEpic : row.project_epics;
+    const activeEpic = activeEpicRaw && activeEpicRaw.deleted_at == null ? activeEpicRaw : null;
     const project = projectId
       ? await tx.projects.findUnique({
           where: { project_id: projectId },
@@ -1907,6 +2301,17 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       priority: row.priority,
       task_type_id: row.task_type_id,
       task_type_label: row.master_lookup?.label ?? null,
+      ...resolveDerivedIssueType({
+        parentTaskId: row.parent_task_id ?? null,
+        issueTypeId: row.issue_type_id ?? null,
+        lookupCode: row.issue_type_lookup?.code ?? null,
+        lookupLabel: row.issue_type_lookup?.label ?? null,
+      }),
+      epic_id: activeEpic?.epic_id ?? null,
+      epic_key: activeEpic?.epic_key ?? null,
+      epic_name: activeEpic?.name ?? null,
+      epic_color: activeEpic?.color ?? null,
+      rank: row.rank ?? null,
       start_date: row.start_date ? row.start_date.toISOString().slice(0, 10) : null,
       due_date: row.due_date ? row.due_date.toISOString().slice(0, 10) : null,
       allocated_minutes: row.allocated_minutes,
@@ -1920,6 +2325,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       project_id: project?.project_id ?? null,
       project_no: project?.project_no ?? null,
       project_name: project?.project_name ?? null,
+      sprint_id: row.sprint_id ?? null,
       project_manager_id: project?.project_manager_id ?? null,
       lead_employee_id: row.lead_employee_id,
       lead_employee_name: row.employees_tasks_lead_employee_idToemployees?.name ?? null,
@@ -2158,6 +2564,235 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         AND e.status = 'Active'
       ON CONFLICT (task_id, employee_id) WHERE deleted_at IS NULL DO NOTHING;
     `;
+  }
+
+  async reopenTask(
+    taskId: number,
+    input: { reason: string; actor_emp_id: number; actor_name: string },
+  ): Promise<{ task: TaskEntity; reopenedParent: TaskEntity | null }> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        include: {
+          task_assignees: {
+            where: { deleted_at: null },
+            select: { employee_id: true },
+          },
+        },
+      });
+      if (!existing) {
+        throw new Error(`Task ${taskId} not found`);
+      }
+
+      const reason = input.reason.trim();
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data: {
+          stage: 'in_progress',
+          completed_at: null,
+          completed_by: null,
+          self_approved: false,
+          review_note: reason,
+          updated_at: new Date(),
+          updated_by: input.actor_emp_id,
+        },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: taskId,
+          event: 'reopened',
+          summary: `Task reopened by ${input.actor_name}: "${reason}"`,
+          details: { from_stage: 'completed', to_stage: 'in_progress', note: reason },
+          performed_by: input.actor_emp_id,
+        },
+      });
+
+      await recordActiveSprintScopeEventTx(tx, {
+        sprintId: existing.sprint_id,
+        taskId,
+        parentTaskId: existing.parent_task_id,
+        eventType: 'reopened',
+        actorEmpId: input.actor_emp_id,
+      });
+
+      await this.syncTaskCalendarEvent(
+        tx,
+        taskId,
+        existing.task_code,
+        existing.title,
+        existing.description,
+        existing.due_date,
+        existing.allocated_minutes,
+        existing.task_assignees.map((a) => a.employee_id),
+        existing.lead_employee_id,
+        input.actor_emp_id,
+        false,
+      );
+
+      let reopenedParentId: number | null = null;
+      if (existing.parent_task_id !== null) {
+        const parent = await tx.tasks.findFirst({
+          where: { task_id: existing.parent_task_id, deleted_at: null },
+          include: {
+            task_assignees: {
+              where: { deleted_at: null },
+              select: { employee_id: true },
+            },
+          },
+        });
+        if (parent && parent.stage === 'completed') {
+          reopenedParentId = parent.task_id;
+          await tx.tasks.update({
+            where: { task_id: parent.task_id },
+            data: {
+              stage: 'in_progress',
+              completed_at: null,
+              completed_by: null,
+              self_approved: false,
+              review_note: reason,
+              updated_at: new Date(),
+              updated_by: input.actor_emp_id,
+            },
+          });
+
+          await tx.activity_logs.create({
+            data: {
+              entity_type: 'TASK',
+              entity_id: parent.task_id,
+              event: 'reopened',
+              summary: `Reopened because sub-task ${existing.task_code} was reopened: "${reason}"`,
+              details: {
+                from_stage: 'completed',
+                to_stage: 'in_progress',
+                note: reason,
+                triggered_by_sub_task_id: taskId,
+              },
+              performed_by: input.actor_emp_id,
+            },
+          });
+
+          await recordActiveSprintScopeEventTx(tx, {
+            sprintId: parent.sprint_id,
+            taskId: parent.task_id,
+            parentTaskId: parent.parent_task_id,
+            eventType: 'reopened',
+            actorEmpId: input.actor_emp_id,
+          });
+
+          await this.syncTaskCalendarEvent(
+            tx,
+            parent.task_id,
+            parent.task_code,
+            parent.title,
+            parent.description,
+            parent.due_date,
+            parent.allocated_minutes,
+            parent.task_assignees.map((a) => a.employee_id),
+            parent.lead_employee_id,
+            input.actor_emp_id,
+            false,
+          );
+        }
+      }
+
+      const task = await this.fetchTaskEntity(taskId, tx);
+      const reopenedParent = reopenedParentId ? await this.fetchTaskEntity(reopenedParentId, tx) : null;
+      return { task, reopenedParent };
+    });
+  }
+
+  async convertQuickTask(
+    taskId: number,
+    input: {
+      project_id: number;
+      issue_type_id?: number | null;
+      epic_id?: number | null;
+      sprint_id?: number | null;
+      actor_emp_id: number;
+    },
+  ): Promise<TaskEntity> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        select: {
+          task_id: true,
+          task_code: true,
+          title: true,
+          parent_task_id: true,
+          story_points: true,
+        },
+      });
+      if (!existing) throw new Error(`Task ${taskId} not found`);
+
+      const targetSprintId = input.sprint_id ?? null;
+      const tailRows: Array<{ rank: string | null }> = await tx.$queryRaw`
+        SELECT rank FROM tasks
+        WHERE deleted_at IS NULL
+          AND parent_task_id IS NULL
+          AND project_id = ${input.project_id}
+          AND sprint_id IS NOT DISTINCT FROM ${targetSprintId}
+          AND rank IS NOT NULL
+        ORDER BY rank DESC NULLS LAST, task_id DESC
+        LIMIT 1
+        FOR UPDATE;
+      `;
+      const tailRank = rankBetween(tailRows[0]?.rank ?? null, null).rank;
+
+      const updateData: any = {
+        source: 'project',
+        project_id: input.project_id,
+        sprint_id: targetSprintId,
+        rank: tailRank,
+        updated_at: new Date(),
+        updated_by: input.actor_emp_id,
+      };
+      if (input.issue_type_id !== undefined) updateData.issue_type_id = input.issue_type_id;
+      if (input.epic_id !== undefined) updateData.epic_id = input.epic_id;
+
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data: updateData,
+      });
+
+      const proj = await tx.projects.findUnique({
+        where: { project_id: input.project_id },
+        select: { project_no: true, project_name: true },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: taskId,
+          event: 'edited',
+          summary: `Converted quick task to project ${proj?.project_no ?? input.project_id}`,
+          details: { project_id: input.project_id, sprint_id: targetSprintId },
+          performed_by: input.actor_emp_id,
+        },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'PROJECT',
+          entity_id: input.project_id,
+          event: 'task_created',
+          summary: `Quick task ${existing.task_code} ("${existing.title}") was moved into project.`,
+          performed_by: input.actor_emp_id,
+        },
+      });
+
+      await recordActiveSprintScopeEventTx(tx, {
+        sprintId: targetSprintId,
+        taskId,
+        parentTaskId: existing.parent_task_id,
+        eventType: 'added',
+        newPoints: existing.story_points != null ? Number(existing.story_points) : null,
+        actorEmpId: input.actor_emp_id,
+      });
+
+      return this.fetchTaskEntity(taskId, tx);
+    });
   }
 }
 

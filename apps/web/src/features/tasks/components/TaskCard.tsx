@@ -20,14 +20,16 @@ import {
   FlaskConical,
   X,
 } from 'lucide-react';
-import { TaskBoardCardDto } from '@vernoxy-pulse/api-client';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
-import type { TaskPriority, TaskStage } from '../types';
+import type { TaskBoardCardDto, TaskPriority, TaskStage } from '../types';
 import type { TaskLabel } from '../api/task-labels.api';
+import { IssueTypeIcon } from './IssueTypeIcon';
+import { EpicChip } from './EpicChip';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
+import { canReporterApprove } from '../utils/task-quick-reopen';
 import { formatMinutesToHuman } from './DurationField';
 import { formatDisplayDate } from '@/shared/utils/date.utils';
 import { dueLabel, dueStatus, minutesOverEstimate } from '@/shared/utils/schedule.utils';
@@ -79,7 +81,17 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   const inQa = String(task.stage) === 'in_qa';
   const overBy = minutesOverEstimate(task.allocated_minutes, task.actual_minutes);
   const isAssignee = task.assignees?.some((a) => a.employee_id === user?.emp_id);
-  const isApproverMove = isAdmin && stage === 'requested';
+  const canApproveCard =
+    isAdmin ||
+    canReporterApprove({
+      currentEmpId: user?.emp_id,
+      createdBy: (task as { created_by?: number | null }).created_by,
+      projectId: task.project_id,
+      source: task.source,
+      assigneeIds: task.assignees?.map((a) => a.employee_id),
+      leadEmployeeId: task.lead_employee_id,
+    });
+  const isApproverMove = canApproveCard && stage === 'requested';
   const canDrag = isCompleted ? false : isApproverMove || Boolean(isAssignee);
   const pr = PRIORITY[task.priority as TaskPriority] ?? PRIORITY.medium;
   const PriorityIcon = pr.icon;
@@ -101,7 +113,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   }
 
   const hasActions =
-    (isAdmin && stage === 'requested') ||
+    (canApproveCard && stage === 'requested') ||
     (isAssignee && stage === 'assigned' && onStart) ||
     (isAssignee && stage === 'in_progress' && (onHold || onRequestReview)) ||
     (isAssignee && stage === 'hold' && onResume);
@@ -201,18 +213,30 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </p>
       )}
 
-      {(task as { labels?: TaskLabel[] }).labels?.length ? (
-        <div className="mt-2">
-          <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={3} />
+      {(task as { labels?: TaskLabel[] }).labels?.length || task.epic_name ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {task.epic_name && (
+            <EpicChip
+              epicKey={task.epic_key}
+              name={task.epic_name}
+              color={task.epic_color}
+              compact
+            />
+          )}
+          {(task as { labels?: TaskLabel[] }).labels?.length ? (
+            <TaskLabelChips labels={(task as { labels?: TaskLabel[] }).labels} max={3} />
+          ) : null}
         </div>
       ) : null}
 
       {/* Issue type, key, priority and assignee */}
       <div className="mt-2.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] bg-[#4BADE8] text-white">
-            {task.parent_task_id ? <GitBranch className="h-2.5 w-2.5" strokeWidth={3} /> : <Check className="h-3 w-3" strokeWidth={3.5} />}
-          </span>
+          <IssueTypeIcon
+            code={task.issue_type_code}
+            label={task.issue_type_label}
+            parentTaskId={task.parent_task_id}
+          />
           <span className={`truncate text-[12px] font-medium text-[#5E6C84] ${isCompleted ? 'line-through' : ''}`}>{task.task_code}</span>
           {isCompleted && <Lock className="h-3 w-3 shrink-0 text-[#36B37E]" aria-label="Done, locked" />}
         </div>
@@ -239,7 +263,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
       {/* Quick moves, for whoever may make them */}
       {hasActions && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#DFE1E6] pt-2" onClick={(e) => e.stopPropagation()}>
-          {isAdmin && stage === 'requested' && (
+          {canApproveCard && stage === 'requested' && (
             <>
               <button type="button" onClick={() => onApprove?.(task.task_id)} title="Approve and mark Done" className={`${ACTION} bg-[#E3FCEF] text-[#006644] hover:bg-[#ABF5D1]`}>
                 <Check className="h-3.5 w-3.5" /> Approve

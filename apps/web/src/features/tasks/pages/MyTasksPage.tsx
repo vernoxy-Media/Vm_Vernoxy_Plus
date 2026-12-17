@@ -25,6 +25,7 @@ import { TaskListView } from '../components/TaskListView';
 import { TaskIssuePanel } from '../components/TaskIssuePanel';
 import { PRIMARY_BUTTON, TaskPageHeader, TaskStatStrip, UnderlineTabs, ViewSwitch } from '../components/TaskPageChrome';
 import { QuickTaskModal } from '../components/QuickTaskModal';
+import { QuickCreateInline } from '../components/QuickCreateInline';
 import { MyBugsView } from '../components/MyBugsView';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/features/auth/context/AuthContext';
@@ -242,6 +243,8 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
         taskTypeOptions={taskTypeLookups.map((l) => ({ id: l.id, label: l.label }))}
         showSource
       />
+
+      <QuickCreateInline onCreated={handleRefresh} buttonLabel="Create" />
 
       {/* Main View: Kanban or List */}
       <div className={isBoardFetching && board ? 'opacity-60 transition-opacity' : 'transition-opacity'}>

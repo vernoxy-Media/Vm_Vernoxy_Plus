@@ -1,5 +1,5 @@
 import { AssigneeValidationError, TaskNotFoundError, TaskPermissionDeniedError } from '../../domain/errors/task.errors';
-import { ManagedProject, ProjectScopePort } from '../../domain/ports/project-scope.port';
+import { AccessibleProject, ManagedProject, ProjectScopePort } from '../../domain/ports/project-scope.port';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 
 export interface ScopedPeople {
@@ -31,6 +31,14 @@ export class ManagerScopeService {
 
   listManagedProjects(empId: number): Promise<ManagedProject[]> {
     return this.projectScope.listManagedProjects(empId);
+  }
+
+  listAccessibleProjects(empId: number, isAdmin: boolean): Promise<AccessibleProject[]> {
+    return this.projectScope.listAccessibleProjects(empId, isAdmin);
+  }
+
+  getAccessibleProject(projectId: number, empId: number, isAdmin: boolean): Promise<AccessibleProject | null> {
+    return this.projectScope.getAccessibleProject(projectId, empId, isAdmin);
   }
 
   /** A subtask belongs to its parent's project. A task without a project is outside every manager's scope. */

@@ -24,9 +24,11 @@ import {
   AtSign,
   Send,
 } from 'lucide-react';
-import { TaskDetailDto } from '@vernoxy-pulse/api-client';
-import type { TaskStage, TaskPriority } from '../types';
+import type { TaskDetailDto, TaskStage, TaskPriority } from '../types';
 import { Avatar } from '@/shared/ui/Avatar';
+import { IssueTypeIcon } from './IssueTypeIcon';
+import { IssueTypePicker } from './IssueTypePicker';
+import { EpicPicker } from './EpicPicker';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsField } from './StoryPointsField';
 import { canEditStoryPointsRole } from '../utils/story-points';
@@ -346,6 +348,11 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
       {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
             <div className="flex items-center gap-2.5">
+              <IssueTypeIcon
+                code={task.issue_type_code}
+                label={task.issue_type_label}
+                parentTaskId={task.parent_task_id}
+              />
               <span className="font-mono font-bold text-sm text-slate-800 tracking-tight">
                 {task.task_code}
               </span>
@@ -455,27 +462,82 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               </div>
             </div>
 
-            {/* Story Points */}
-            <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                STORY POINT ESTIMATE
-              </span>
-              <StoryPointsField
-                taskId={task.task_id}
-                value={(task as TaskDetailDto & { story_points?: number | null }).story_points}
-                canEdit={canEditStoryPointsRole({
-                  isAdmin,
-                  isProjectManager:
-                    Boolean(canApprove) ||
-                    (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
-                  currentEmpId: user?.emp_id,
-                  assigneeIds: task.assignees?.map((a) => a.employee_id),
-                  leadEmployeeId: task.lead_employee_id,
-                  qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
-                  stage,
-                })}
-              />
+            {/* Issue Type & Story Points */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  ISSUE TYPE
+                </span>
+                <IssueTypePicker
+                  taskId={task.task_id}
+                  parentTaskId={task.parent_task_id}
+                  issueTypeId={task.issue_type_id}
+                  issueTypeCode={task.issue_type_code}
+                  issueTypeLabel={task.issue_type_label}
+                  canEdit={canEditStoryPointsRole({
+                    isAdmin,
+                    isProjectManager:
+                      Boolean(canApprove) ||
+                      (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                    currentEmpId: user?.emp_id,
+                    assigneeIds: task.assignees?.map((a) => a.employee_id),
+                    leadEmployeeId: task.lead_employee_id,
+                    qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
+                    stage,
+                  })}
+                  disabled={stage === 'completed'}
+                />
+              </div>
+              <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  STORY POINT ESTIMATE
+                </span>
+                <StoryPointsField
+                  taskId={task.task_id}
+                  value={(task as TaskDetailDto & { story_points?: number | null }).story_points}
+                  canEdit={canEditStoryPointsRole({
+                    isAdmin,
+                    isProjectManager:
+                      Boolean(canApprove) ||
+                      (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                    currentEmpId: user?.emp_id,
+                    assigneeIds: task.assignees?.map((a) => a.employee_id),
+                    leadEmployeeId: task.lead_employee_id,
+                    qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
+                    stage,
+                  })}
+                />
+              </div>
             </div>
+
+            {task.project_id != null && (
+              <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  EPIC
+                </span>
+                <EpicPicker
+                  taskId={task.task_id}
+                  projectId={task.project_id}
+                  parentTaskId={task.parent_task_id}
+                  epicId={task.epic_id}
+                  epicKey={task.epic_key}
+                  epicName={task.epic_name}
+                  epicColor={task.epic_color}
+                  canEdit={canEditStoryPointsRole({
+                    isAdmin,
+                    isProjectManager:
+                      Boolean(canApprove) ||
+                      (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                    currentEmpId: user?.emp_id,
+                    assigneeIds: task.assignees?.map((a) => a.employee_id),
+                    leadEmployeeId: task.lead_employee_id,
+                    qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
+                    stage,
+                  })}
+                  disabled={stage === 'completed'}
+                />
+              </div>
+            )}
 
             {/* TIME PRECISION ENGINE CARD */}
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs space-y-3">

@@ -12,6 +12,7 @@ import { Type, Transform } from 'class-transformer';
 
 export const ALLOWED_LOOKUP_TYPES = [
   'task_type',
+  'issue_type',
   // Task Module and Project Management BFD dropdowns
   'task_priority',
   'task_stage',

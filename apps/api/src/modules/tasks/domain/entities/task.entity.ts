@@ -46,6 +46,14 @@ export interface TaskEntity {
   priority: TaskPriority;
   task_type_id: number | null;
   task_type_label: string | null;
+  issue_type_id?: number | null;
+  issue_type_code?: string | null;
+  issue_type_label?: string | null;
+  epic_id?: number | null;
+  epic_key?: string | null;
+  epic_name?: string | null;
+  epic_color?: string | null;
+  rank?: string | null;
   start_date: string | null;
   due_date: string | null;
   allocated_minutes: number | null;
@@ -60,6 +68,7 @@ export interface TaskEntity {
   project_id?: number | null;
   project_no?: string | null;
   project_name?: string | null;
+  sprint_id?: number | null;
   /** Manager of the task's project; may approve or send back its submitted tasks. */
   project_manager_id?: number | null;
   lead_employee_id: number | null;

@@ -21,6 +21,8 @@ import {
   TaskNotFoundError,
   TaskPermissionDeniedError,
   TaskWatcherValidationError,
+  ProjectEpicNotFoundError,
+  ProjectEpicValidationError,
 } from '../domain/errors/task.errors';
 
 export function mapTaskErrorToHttp(err: unknown): HttpException {
@@ -28,7 +30,8 @@ export function mapTaskErrorToHttp(err: unknown): HttpException {
     err instanceof TaskNotFoundError ||
     err instanceof TaskCommentNotFoundError ||
     err instanceof TaskLabelNotFoundError ||
-    err instanceof TaskLinkNotFoundError
+    err instanceof TaskLinkNotFoundError ||
+    err instanceof ProjectEpicNotFoundError
   ) {
     return new NotFoundException(err.message);
   }
@@ -38,7 +41,8 @@ export function mapTaskErrorToHttp(err: unknown): HttpException {
     err instanceof TaskCommentValidationError ||
     err instanceof TaskLabelValidationError ||
     err instanceof TaskWatcherValidationError ||
-    err instanceof TaskLinkValidationError
+    err instanceof TaskLinkValidationError ||
+    err instanceof ProjectEpicValidationError
   ) {
     return new BadRequestException(err.message);
   }

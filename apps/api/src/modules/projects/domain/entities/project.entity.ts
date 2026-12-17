@@ -98,6 +98,8 @@ export interface SprintEntity {
   end_date: string;
   sprint_goal?: string | null;
   status: SprintStatus;
+  started_at?: string | null;
+  completed_at?: string | null;
   total_tasks_count: number;
   completed_tasks_count: number;
   points_total?: number;
@@ -135,6 +137,14 @@ export interface ProjectTaskEntity {
   due_date?: string | null;
   allocated_minutes?: number | null;
   story_points?: number | null;
+  issue_type_id?: number | null;
+  issue_type_code?: string | null;
+  issue_type_label?: string | null;
+  epic_id?: number | null;
+  epic_key?: string | null;
+  epic_name?: string | null;
+  epic_color?: string | null;
+  rank?: string | null;
   /** Tester a finished task goes to before approval; null when the task has no QA step. */
   qa_assignee_id?: number | null;
   qa_assignee_name?: string | null;
@@ -161,4 +171,6 @@ export interface ProjectTaskEntity {
   blocked_by_count?: number;
   blocked_by_codes?: string[];
   created_at: string;
+  created_by?: number | null;
+  created_by_name?: string | null;
 }

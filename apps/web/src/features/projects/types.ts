@@ -145,6 +145,8 @@ export interface SprintItem {
   end_date: string;
   sprint_goal?: string | null;
   status: SprintStatus;
+  started_at?: string | null;
+  completed_at?: string | null;
   total_tasks_count: number;
   completed_tasks_count: number;
   progress_percentage: number;
@@ -171,6 +173,104 @@ export interface CreateSprintPayload {
   status?: SprintStatus;
 }
 
+export interface StartSprintPayload {
+  sprint_name?: string;
+  start_date?: string;
+  end_date?: string;
+  sprint_goal?: string;
+}
+
+export type SprintReportMetric = 'points' | 'count';
+
+export interface SprintReportIssueItem {
+  task_id: number;
+  task_code: string;
+  title: string;
+  priority: string;
+  stage: string;
+  story_points: number | null;
+  issue_type_id: number | null;
+  issue_type_code: string;
+  issue_type_label: string;
+  epic_id: number | null;
+  epic_key: string | null;
+  epic_name: string | null;
+  epic_color: string | null;
+  assignees: Array<{
+    emp_id: number;
+    name: string;
+    email: string;
+    profile_picture?: string | null;
+  }>;
+  added_after_start: boolean;
+}
+
+export interface BurndownPoint {
+  date: string;
+  label: string;
+  is_non_working: boolean;
+  non_working_reason: string | null;
+  ideal_remaining: number;
+  actual_remaining: number | null;
+  scope_change: number;
+  completed_on_day: number;
+}
+
+export interface SprintReportResult {
+  sprint: {
+    sprint_id: number;
+    project_id: number;
+    sprint_name: string;
+    sprint_goal: string | null;
+    status: SprintStatus;
+    start_date: string;
+    end_date: string;
+    started_at: string | null;
+    completed_at: string | null;
+  };
+  metric: SprintReportMetric;
+  has_historical_events: boolean;
+  reports_available_from: string | null;
+  summary: {
+    committed_points: number;
+    completed_points: number;
+    not_completed_points: number;
+    removed_points: number;
+    added_points: number;
+    committed_count: number;
+    completed_count: number;
+    not_completed_count: number;
+    removed_count: number;
+    added_count: number;
+    completion_pct: number;
+  };
+  burndown: BurndownPoint[];
+  buckets: {
+    completed: SprintReportIssueItem[];
+    not_completed: SprintReportIssueItem[];
+    removed: SprintReportIssueItem[];
+  };
+}
+
+export interface VelocitySprintEntry {
+  sprint_id: number;
+  sprint_name: string;
+  start_date: string;
+  end_date: string;
+  completed_at: string | null;
+  committed_points: number;
+  completed_points: number;
+  committed_count: number;
+  completed_count: number;
+  has_historical_events: boolean;
+}
+
+export interface VelocityReportResult {
+  sprints: VelocitySprintEntry[];
+  average_velocity_points: number;
+  has_partial_history: boolean;
+}
+
 export interface ProjectTaskItem {
   task_id: number;
   task_code?: string;
@@ -183,6 +283,14 @@ export interface ProjectTaskItem {
   due_date?: string | null;
   allocated_minutes?: number | null;
   story_points?: number | null;
+  issue_type_id?: number | null;
+  issue_type_code?: string | null;
+  issue_type_label?: string | null;
+  epic_id?: number | null;
+  epic_key?: string | null;
+  epic_name?: string | null;
+  epic_color?: string | null;
+  rank?: string | null;
   sprint_id?: number | null;
   parent_task_id?: number | null;
   project_id: number;
@@ -227,6 +335,8 @@ export interface CreateProjectTaskPayload {
   sprint_id?: number;
   assignee_ids: number[];
   task_type_id?: number;
+  issue_type_id?: number | null;
+  epic_id?: number | null;
   other_task_type?: string;
   /** Optional QA step: who tests the issue after the developer finishes it. */
   qa_assignee_id?: number;
