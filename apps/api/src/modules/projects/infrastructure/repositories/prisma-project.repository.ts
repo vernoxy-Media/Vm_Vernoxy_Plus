@@ -4,11 +4,9 @@ import { computeBugTimes, totalBugSeconds, type BugStatusMove } from '../../doma
 import {
   computeStoryPointsSummary,
   generateBalancedRanks,
-  loggedSeconds,
   rankBetween,
   recordActiveSprintScopeEventTx,
   resolveDerivedIssueType,
-  timeByEmployee,
 } from '../../../tasks/public-api';
 import {
   buildSprintReport,
@@ -77,19 +75,30 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     const out = new Map<number, { estimated: number; actual: number; overdue: number }>();
     if (projectIds.length === 0) return out;
     const today = new Date().toISOString().slice(0, 10);
-    const rows = await this.prisma.tasks.findMany({
-      where: { project_id: { in: projectIds }, deleted_at: null },
-      select: { project_id: true, parent_task_id: true, stage: true, due_date: true, allocated_minutes: true, actual_minutes: true, work_logs: true },
-    });
+    const [rows, loggedRows] = await Promise.all([
+      this.prisma.tasks.findMany({
+        where: { project_id: { in: projectIds }, deleted_at: null, parent_task_id: null },
+        select: { project_id: true, stage: true, due_date: true, allocated_minutes: true },
+      }),
+      this.prisma.$queryRaw<Array<{ project_id: number; minutes: number }>>`
+        SELECT t.project_id::int AS project_id, COALESCE(SUM(w.duration_minutes), 0)::int AS minutes
+        FROM task_work_logs w
+        JOIN tasks t ON t.task_id = w.task_id AND t.deleted_at IS NULL
+        WHERE w.deleted_at IS NULL AND t.project_id = ANY(${projectIds}::int[])
+        GROUP BY t.project_id
+      `,
+    ]);
     for (const r of rows) {
       if (r.project_id == null) continue;
       const acc = out.get(r.project_id) ?? { estimated: 0, actual: 0, overdue: 0 };
-      acc.actual += Math.round((loggedSeconds(r.work_logs) || (r.actual_minutes || 0) * 60) / 60);
-      if (!r.parent_task_id) {
-        acc.estimated += r.allocated_minutes || 0;
-        if (r.stage !== 'completed' && r.due_date && r.due_date.toISOString().slice(0, 10) < today) acc.overdue += 1;
-      }
+      acc.estimated += r.allocated_minutes || 0;
+      if (r.stage !== 'completed' && r.due_date && r.due_date.toISOString().slice(0, 10) < today) acc.overdue += 1;
       out.set(r.project_id, acc);
+    }
+    for (const lr of loggedRows) {
+      const acc = out.get(lr.project_id) ?? { estimated: 0, actual: 0, overdue: 0 };
+      acc.actual = lr.minutes;
+      out.set(lr.project_id, acc);
     }
     return out;
   }
@@ -1415,28 +1424,55 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
 
     const rowIds = rows.map((t) => t.task_id);
     const blockedByMap = new Map<number, string[]>();
+    const timeByTaskMap = new Map<number, Array<{ employee_id: number; employee_name: string; seconds: number }>>();
+    const loggedMinutesByTask = new Map<number, number>();
+    const categoryTotalsByTask = new Map<number, { development_minutes: number; qa_minutes: number; bug_fix_minutes: number; total_minutes: number }>();
     if (rowIds.length > 0) {
-      const blockerRows = await this.prisma.task_links.findMany({
-        where: {
-          target_task_id: { in: rowIds },
-          deleted_at: null,
-          master_lookup: {
-            lookup_type: 'task_link_type',
-            code: 'blocks',
+      const [blockerRows, workLogByEmpRows, workLogCatRows] = await Promise.all([
+        this.prisma.task_links.findMany({
+          where: {
+            target_task_id: { in: rowIds },
             deleted_at: null,
+            master_lookup: {
+              lookup_type: 'task_link_type',
+              code: 'blocks',
+              deleted_at: null,
+            },
+            tasks_task_links_source_task_idTotasks: {
+              deleted_at: null,
+              stage: { not: 'completed' },
+            },
           },
-          tasks_task_links_source_task_idTotasks: {
-            deleted_at: null,
-            stage: { not: 'completed' },
+          select: {
+            target_task_id: true,
+            tasks_task_links_source_task_idTotasks: {
+              select: { task_code: true },
+            },
           },
-        },
-        select: {
-          target_task_id: true,
-          tasks_task_links_source_task_idTotasks: {
-            select: { task_code: true },
-          },
-        },
-      });
+        }),
+        this.prisma.$queryRaw<Array<{ task_id: number; employee_id: number; employee_name: string; minutes: number }>>`
+          SELECT
+            w.task_id::int AS task_id,
+            w.employee_id::int AS employee_id,
+            e.name AS employee_name,
+            COALESCE(SUM(w.duration_minutes), 0)::int AS minutes
+          FROM task_work_logs w
+          JOIN employees e ON e.emp_id = w.employee_id
+          WHERE w.deleted_at IS NULL AND w.task_id = ANY(${rowIds}::int[])
+          GROUP BY w.task_id, w.employee_id, e.name
+        `,
+        this.prisma.$queryRaw<Array<{ task_id: number; development_minutes: number; qa_minutes: number; bug_fix_minutes: number; total_minutes: number }>>`
+          SELECT
+            task_id::int AS task_id,
+            COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'development'), 0)::int AS development_minutes,
+            COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'qa'), 0)::int AS qa_minutes,
+            COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'bug_fix'), 0)::int AS bug_fix_minutes,
+            COALESCE(SUM(duration_minutes), 0)::int AS total_minutes
+          FROM task_work_logs
+          WHERE deleted_at IS NULL AND task_id = ANY(${rowIds}::int[])
+          GROUP BY task_id
+        `,
+      ]);
       for (const b of blockerRows) {
         const list = blockedByMap.get(b.target_task_id) ?? [];
         const code = b.tasks_task_links_source_task_idTotasks?.task_code;
@@ -1445,6 +1481,25 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       }
       for (const list of blockedByMap.values()) {
         list.sort();
+      }
+      for (const w of workLogByEmpRows) {
+        if (!(w.minutes > 0)) continue;
+        const list = timeByTaskMap.get(w.task_id) ?? [];
+        list.push({
+          employee_id: w.employee_id,
+          employee_name: w.employee_name ?? '',
+          seconds: w.minutes * 60,
+        });
+        timeByTaskMap.set(w.task_id, list);
+      }
+      for (const c of workLogCatRows) {
+        loggedMinutesByTask.set(c.task_id, c.total_minutes);
+        categoryTotalsByTask.set(c.task_id, {
+          development_minutes: c.development_minutes,
+          qa_minutes: c.qa_minutes,
+          bug_fix_minutes: c.bug_fix_minutes,
+          total_minutes: c.total_minutes,
+        });
       }
     }
 
@@ -1487,8 +1542,14 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       qa_assignee_name: t.qa_assignee_id != null ? empNames.get(t.qa_assignee_id) ?? null : null,
       created_by: t.created_by ?? null,
       created_by_name: t.created_by != null ? empNames.get(t.created_by) ?? null : null,
-      logged_seconds: loggedSeconds(t.work_logs) || (t.actual_minutes || 0) * 60,
-      time_by_employee: timeByEmployee(t.work_logs),
+      logged_seconds: (loggedMinutesByTask.get(t.task_id) ?? 0) * 60,
+      time_by_employee: timeByTaskMap.get(t.task_id) ?? [],
+      category_totals: categoryTotalsByTask.get(t.task_id) ?? {
+        development_minutes: 0,
+        qa_minutes: 0,
+        bug_fix_minutes: 0,
+        total_minutes: 0,
+      },
       assignees: t.task_assignees.map((a) => {
         const emp = a.employees_task_assignees_employee_idToemployees;
         return {
@@ -1519,23 +1580,29 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
   async getDeliveryCounts(projectId: number): Promise<import('../../domain/services/delivery').DeliveryCounts> {
     const today = new Date(new Date().toISOString().slice(0, 10));
     const rootOpen = { project_id: projectId, deleted_at: null, parent_task_id: null, stage: { not: 'completed' as const } };
-    const [openSprints, openIssues, openBugs, overdueIssues, rows] = await Promise.all([
+    const [openSprints, openIssues, openBugs, overdueIssues, rows, loggedRows] = await Promise.all([
       this.prisma.project_sprints.count({ where: { project_id: projectId, deleted_at: null, status: { not: 'completed' } } }),
       this.prisma.tasks.count({ where: rootOpen }),
       this.prisma.project_bugs.count({ where: { project_id: projectId, deleted_at: null, status: { notIn: ['done', 'not_a_bug'] as any } } }),
       this.prisma.tasks.count({ where: { ...rootOpen, due_date: { lt: today } } }),
       this.prisma.tasks.findMany({
-        where: { project_id: projectId, deleted_at: null },
-        select: { parent_task_id: true, allocated_minutes: true, actual_minutes: true, work_logs: true },
+        where: { project_id: projectId, deleted_at: null, parent_task_id: null },
+        select: { allocated_minutes: true },
       }),
+      this.prisma.$queryRaw<Array<{ minutes: number }>>`
+        SELECT COALESCE(SUM(w.duration_minutes), 0)::int AS minutes
+        FROM task_work_logs w
+        JOIN tasks t ON t.task_id = w.task_id AND t.deleted_at IS NULL
+        WHERE w.deleted_at IS NULL AND t.project_id = ${projectId}
+      `,
     ]);
     return {
       openSprints,
       openIssues,
       openBugs,
       overdueIssues,
-      estimatedMinutes: rows.filter((r) => !r.parent_task_id).reduce((n, r) => n + (r.allocated_minutes || 0), 0),
-      loggedSeconds: rows.reduce((n, r) => n + (loggedSeconds(r.work_logs) || (r.actual_minutes || 0) * 60), 0),
+      estimatedMinutes: rows.reduce((n, r) => n + (r.allocated_minutes || 0), 0),
+      loggedSeconds: (loggedRows[0]?.minutes ?? 0) * 60,
     };
   }
 

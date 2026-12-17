@@ -36,6 +36,7 @@ import { TaskHistoryTimeline } from './TaskHistoryTimeline';
 import { TaskLinksSection } from './TaskLinksSection';
 import { TaskWatchersPopover } from './TaskWatchersPopover';
 import { formatBlockerWarning } from '../utils/task-links';
+import { fetchTaskWorkLogs, type TaskWorkLogEntry } from '../api/task-work-logs.api';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
 export interface TaskDrawerProps {
@@ -73,18 +74,9 @@ function computeSeconds(
   isRunning: boolean = false,
   timerStartedAt?: string | Date | null,
   currentNow: number = Date.now(),
-  workLogs?: any[],
+  _workLogs?: any[],
 ): number {
   let sec = (actualMinutes || 0) * 60;
-  if (Array.isArray(workLogs) && workLogs.length > 0) {
-    const loggedSeconds = workLogs.reduce(
-      (acc, l) => acc + (typeof l.duration_seconds === 'number' ? l.duration_seconds : 0),
-      0,
-    );
-    if (loggedSeconds > 0) {
-      sec = loggedSeconds;
-    }
-  }
   if (isRunning && timerStartedAt) {
     const start = new Date(timerStartedAt).getTime();
     if (!isNaN(start) && currentNow > start) {
@@ -153,6 +145,23 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   const [expandedSubTaskLogs, setExpandedSubTaskLogs] = React.useState<Record<number, boolean>>({});
   const [submittingAction, setSubmittingAction] = React.useState<string | null>(null);
   const [commentText, setCommentText] = React.useState<string>('');
+  const [workLogEntries, setWorkLogEntries] = React.useState<TaskWorkLogEntry[]>([]);
+
+  React.useEffect(() => {
+    if (!isOpen || !task?.task_id) {
+      setWorkLogEntries([]);
+      return;
+    }
+    let cancelled = false;
+    fetchTaskWorkLogs(task.task_id, true)
+      .then((res) => {
+        if (!cancelled) setWorkLogEntries(res.items ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, task?.task_id, task?.actual_minutes, task?.is_timer_running]);
 
   const subTasks = task?.sub_tasks || [];
   // If task has sub-tasks, check if the current user is assigned to one of them
@@ -209,37 +218,34 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
       ? `${(mySubTask.allocated_minutes / 60).toFixed(1)} hrs`
       : null;
 
-  // 2. Total working time of all sub-tasks (combinedTotalSec) - strictly 1x real-time speed
+  // 2. Total working time of task + sub-tasks (combinedTotalSec) - strictly 1x real-time speed
   let combinedTotalSec = 0;
   if (subTasks.length > 0) {
-    const baseSubSec = subTasks.reduce((sum, st) => {
-      let sec = (st.actual_minutes || 0) * 60;
-      if (Array.isArray(st.work_logs) && st.work_logs.length > 0) {
-        const logged = st.work_logs.reduce(
-          (acc, l) => acc + (typeof l.duration_seconds === 'number' ? l.duration_seconds : 0),
-          0,
-        );
-        if (logged > 0) sec = logged;
-      }
-      return sum + sec;
-    }, 0);
+    const baseLoggedSec =
+      workLogEntries.length > 0
+        ? workLogEntries.reduce((sum, w) => sum + w.duration_minutes * 60, 0)
+        : (task.actual_minutes || 0) * 60;
 
     const runningSts = subTasks.filter((st) => st.is_timer_running && st.timer_started_at);
-    let liveElapsed = 0;
-    if (runningSts.length > 0) {
-      const earliest = Math.min(...runningSts.map((st) => new Date(st.timer_started_at!).getTime()));
-      if (!isNaN(earliest) && nowMs > earliest) {
-        liveElapsed = Math.floor((nowMs - earliest) / 1000);
-      }
+    let liveElapsed = runningSts.reduce((sum, st) => {
+      const start = new Date(st.timer_started_at!).getTime();
+      return !isNaN(start) && nowMs > start ? sum + Math.floor((nowMs - start) / 1000) : sum;
+    }, 0);
+    if (
+      task.is_timer_running &&
+      task.timer_started_at &&
+      (Boolean((task as { timer_started_by?: number | null }).timer_started_by) || runningSts.length === 0)
+    ) {
+      const pStart = new Date(task.timer_started_at).getTime();
+      if (!isNaN(pStart) && nowMs > pStart) liveElapsed += Math.floor((nowMs - pStart) / 1000);
     }
-    combinedTotalSec = baseSubSec + liveElapsed;
+    combinedTotalSec = baseLoggedSec + liveElapsed;
   } else {
     combinedTotalSec = computeSeconds(
       task.actual_minutes,
       task.is_timer_running,
       task.timer_started_at,
       nowMs,
-      task.work_logs,
     );
   }
 
@@ -250,7 +256,6 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
         mySubTask.is_timer_running,
         mySubTask.timer_started_at,
         nowMs,
-        mySubTask.work_logs,
       )
     : null;
 
@@ -296,29 +301,18 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
     note?: string | null;
   }
 
-  const allLogs: UnifiedLog[] = [];
-  if (Array.isArray(task.work_logs)) {
-    for (const l of task.work_logs) {
-      allLogs.push({
-        ...l,
-        task_code: task.task_code,
-        task_title: task.title,
-      });
-    }
-  }
-  for (const st of subTasks) {
-    if (Array.isArray(st.work_logs)) {
-      for (const sl of st.work_logs) {
-        allLogs.push({
-          ...sl,
-          task_code: st.task_code,
-          task_title: st.title,
-        });
-      }
-    }
-  }
-  // Sort logs descending by timestamp
-  allLogs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  const allLogs: UnifiedLog[] = workLogEntries
+    .map((w) => ({
+      log_id: String(w.work_log_id),
+      task_code: w.task_code ?? task.task_code,
+      task_title: w.task_title ?? task.title,
+      employee_name: w.employee_name,
+      action: w.source === 'timer' ? 'timer' : w.source === 'manual' ? 'manual' : 'legacy',
+      timestamp: w.started_at,
+      duration_seconds: w.duration_minutes * 60,
+      note: w.description,
+    }))
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
   const handleAction = async (taskId: number, action: 'start' | 'pause' | 'finish', note?: string) => {
     if (!onTrackWorkSession) return;
@@ -657,14 +651,10 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 </div>
                 <div className="bg-slate-50/70 p-3 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                    TOTAL PAUSE TIME
+                    TOTAL LOGGED TIME
                   </span>
-                  <span className="text-xs font-semibold text-amber-700 font-mono block mt-1">
-                    {formatHMS(
-                      (task.work_logs || [])
-                        .filter((l: any) => l.action === 'pause' && typeof l.duration_seconds === 'number')
-                        .reduce((acc: number, l: any) => acc + l.duration_seconds, 0)
-                    )}
+                  <span className="text-xs font-semibold text-blue-700 font-mono block mt-1">
+                    {formatHMS(combinedTotalSec)}
                   </span>
                 </div>
               </div>
@@ -1075,7 +1065,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                               )}
 
                               {/* Toggle logs */}
-                              {Array.isArray(st.work_logs) && st.work_logs.length > 0 && (
+                              {workLogEntries.some((w) => w.task_id === st.task_id) && (
                                 <button
                                   type="button"
                                   onClick={() => toggleSubTaskLogs(st.task_id)}
@@ -1093,38 +1083,32 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                           </div>
 
                           {/* Subtask Work Logs dropdown */}
-                          {isStLogsOpen && Array.isArray(st.work_logs) && (
+                          {isStLogsOpen && (
                             <div className="pt-2 border-t border-slate-100 space-y-1.5 text-[11px]">
                               <span className="font-bold text-slate-500 uppercase tracking-wider block text-[10px]">
-                                Sub-task Work Session Logs
+                                Sub-task Work Logs
                               </span>
-                              {st.work_logs.map((log: any, idx: number) => (
-                                <div
-                                  key={log.log_id || idx}
-                                  className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-100 text-slate-700"
-                                >
-                                  <div className="flex items-center gap-1.5">
-                                    <span
-                                      className={`capitalize font-bold text-[10px] px-1.5 py-0.5 rounded ${
-                                        log.action === 'finish'
-                                          ? 'bg-purple-100 text-purple-700'
-                                          : log.action === 'pause'
-                                          ? 'bg-amber-100 text-amber-700'
-                                          : 'bg-emerald-100 text-emerald-700'
-                                      }`}
-                                    >
-                                      {log.action}
-                                    </span>
-                                    <span className="font-medium text-slate-800">
-                                      {log.employee_name}
-                                    </span>
+                              {workLogEntries
+                                .filter((w) => w.task_id === st.task_id)
+                                .map((log) => (
+                                  <div
+                                    key={log.work_log_id}
+                                    className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-100 text-slate-700"
+                                  >
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="capitalize font-bold text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
+                                        {log.category === 'bug_fix' ? 'Bug-fix' : log.category.toUpperCase()}
+                                      </span>
+                                      <span className="font-medium text-slate-800">
+                                        {log.employee_name}
+                                      </span>
+                                    </div>
+                                    <div className="text-right text-[10px] text-slate-400">
+                                      {`${log.duration_minutes}m • `}
+                                      {formatDateTimeDisplay(log.started_at)}
+                                    </div>
                                   </div>
-                                  <div className="text-right text-[10px] text-slate-400">
-                                    {log.duration_seconds ? `${Math.floor(log.duration_seconds / 60)}m ${log.duration_seconds % 60}s • ` : ''}
-                                    {formatDateTimeDisplay(log.timestamp)}
-                                  </div>
-                                </div>
-                              ))}
+                                ))}
                             </div>
                           )}
                         </div>

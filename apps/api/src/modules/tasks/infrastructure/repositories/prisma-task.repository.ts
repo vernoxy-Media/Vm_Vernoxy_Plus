@@ -13,6 +13,8 @@ import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules'
 import { generateBalancedRanks, rankBetween } from '../../domain/services/lexorank';
 import { recordActiveSprintScopeEventTx } from './sprint-scope-event.helper';
 import { minutesAfter, phaseOf, stoppedNote, timerRunner } from '../../domain/services/work-time';
+import type { TaskCategoryTotals, TaskWorkLogEntryEntity, WorkLogCategory, WorkLogSource } from '../../domain/entities/task-work-log.entity';
+import { recordTimerSessionTx } from './work-log-sync.helper';
 import {
   AddSubTaskRepoInput,
   CreateTaskRepoInput,
@@ -379,7 +381,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return rows[0] ?? null;
   }
 
-  /** BFD Project 3.4: Break or Clock-out pauses the running task; it stays In Progress with the timer stopped. */
+  /** BFD Project 3.4: Break or Clock-out pauses the actor's running tasks; stays In Progress / In QA with timer stopped. */
   async pauseRunningTasks(empId: number, reason: string): Promise<number[]> {
     const now = new Date();
     const running = await this.prisma.tasks.findMany({
@@ -387,35 +389,69 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         deleted_at: null,
         stage: { not: 'completed' }, // a completed task is locked by the DB and cannot be updated
         is_timer_running: true,
-        task_assignees: { some: { employee_id: empId, deleted_at: null } },
+        OR: [
+          { timer_started_by: empId },
+          {
+            timer_started_by: null,
+            OR: [
+              { task_assignees: { some: { employee_id: empId, deleted_at: null } } },
+              { stage: 'in_qa', qa_assignee_id: empId },
+            ],
+          },
+        ],
       },
-      select: { task_id: true, timer_started_at: true, actual_minutes: true, work_logs: true },
+      select: {
+        task_id: true,
+        stage: true,
+        qa_assignee_id: true,
+        lead_employee_id: true,
+        timer_started_at: true,
+        timer_started_by: true,
+        work_logs: true,
+        issue_type_lookup: { select: { code: true } },
+        task_assignees: { where: { deleted_at: null }, select: { employee_id: true } },
+      },
     });
+    const pausedIds: number[] = [];
     for (const t of running) {
-      const elapsed = t.timer_started_at ? Math.max(0, Math.floor((now.getTime() - new Date(t.timer_started_at).getTime()) / 1000)) : 0;
-      const addMins = elapsed > 0 ? Math.max(1, Math.round(elapsed / 60)) : 0;
-      const logs = Array.isArray(t.work_logs) ? [...(t.work_logs as any[])] : [];
-      logs.push({
-        log_id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        employee_id: empId,
-        action: 'pause',
-        timestamp: now.toISOString(),
-        duration_seconds: elapsed,
-        note: reason,
+      const fallbackRunner = timerRunner(t.work_logs);
+      const runnerId = t.timer_started_by ?? fallbackRunner?.id ?? null;
+      if (runnerId !== null && runnerId !== empId) continue;
+
+      const elapsed = t.timer_started_at
+        ? Math.max(0, Math.floor((now.getTime() - new Date(t.timer_started_at).getTime()) / 1000))
+        : 0;
+
+      await this.prisma.$transaction(async (tx) => {
+        const res = await recordTimerSessionTx(tx, {
+          taskId: t.task_id,
+          actorEmpId: empId,
+          startedByEmpId: runnerId ?? empId,
+          stage: t.stage,
+          qaAssigneeId: t.qa_assignee_id ?? null,
+          assigneeIds: t.task_assignees.map((a) => a.employee_id),
+          leadEmployeeId: t.lead_employee_id ?? null,
+          issueTypeCode: t.issue_type_lookup?.code ?? null,
+          startedAt: t.timer_started_at,
+          endedAt: now,
+          elapsedSeconds: elapsed,
+          note: reason,
+        });
+        await tx.tasks.update({
+          where: { task_id: t.task_id },
+          data: {
+            actual_minutes: res.newActualMinutes,
+            is_timer_running: false,
+            timer_started_at: null,
+            timer_started_by: null,
+            updated_by: empId,
+            updated_at: now,
+          },
+        });
       });
-      await this.prisma.tasks.update({
-        where: { task_id: t.task_id },
-        data: {
-          actual_minutes: (t.actual_minutes || 0) + addMins,
-          is_timer_running: false,
-          timer_started_at: null,
-          work_logs: logs,
-          updated_by: empId,
-          updated_at: now,
-        },
-      });
+      pausedIds.push(t.task_id);
     }
-    return running.map((t) => t.task_id);
+    return pausedIds;
   }
 
   async findById(taskId: number): Promise<TaskEntity | null> {
@@ -651,10 +687,15 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           parent_task_id: true,
           sprint_id: true,
           task_code: true,
+          qa_assignee_id: true,
+          lead_employee_id: true,
           is_timer_running: true,
           timer_started_at: true,
+          timer_started_by: true,
           actual_minutes: true,
           work_logs: true,
+          issue_type_lookup: { select: { code: true } },
+          task_assignees: { where: { deleted_at: null }, select: { employee_id: true } },
         },
       });
       if (!existing) throw new Error(`Task #${taskId} not found`);
@@ -745,22 +786,26 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         const elapsed = existing.timer_started_at
           ? Math.max(0, Math.floor((stopNow.getTime() - new Date(existing.timer_started_at).getTime()) / 1000))
           : 0;
-        const stopLogs = Array.isArray(existing.work_logs) ? [...(existing.work_logs as any[])] : [];
-        const runner = timerRunner(stopLogs);
-        updateData.actual_minutes = minutesAfter(stopLogs, existing.actual_minutes, elapsed);
+        const fallbackRunner = timerRunner(existing.work_logs);
+        const startedByEmpId = existing.timer_started_by ?? fallbackRunner?.id ?? input.actor_emp_id;
+        const res = await recordTimerSessionTx(tx, {
+          taskId,
+          actorEmpId: input.actor_emp_id,
+          startedByEmpId,
+          stage: fromStage,
+          qaAssigneeId: existing.qa_assignee_id ?? null,
+          assigneeIds: existing.task_assignees.map((a) => a.employee_id),
+          leadEmployeeId: existing.lead_employee_id ?? null,
+          issueTypeCode: existing.issue_type_lookup?.code ?? null,
+          startedAt: existing.timer_started_at,
+          endedAt: stopNow,
+          elapsedSeconds: elapsed,
+          note: `Timer stopped automatically: task moved to ${toStage}`,
+        });
+        updateData.actual_minutes = res.newActualMinutes;
         updateData.is_timer_running = false;
         updateData.timer_started_at = null;
-        stopLogs.push({
-          log_id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          employee_id: runner?.id ?? input.actor_emp_id,
-          employee_name: runner?.name || 'Employee',
-          action: toStage === 'hold' ? 'pause' : 'finish',
-          timestamp: stopNow.toISOString(),
-          duration_seconds: elapsed,
-          note: `Timer stopped automatically: task moved to ${toStage}`,
-          ...(phaseOf(fromStage) ? { phase: 'qa' } : {}),
-        });
-        updateData.work_logs = stopLogs;
+        updateData.timer_started_by = null;
       }
 
       if (toStage === 'hold') {
@@ -1023,22 +1068,28 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
   async trackWorkSession(taskId: number, input: TrackWorkSessionRepoInput): Promise<TaskEntity> {
     return this.prisma.$transaction(async (tx) => {
+      const taskSelect = {
+        task_id: true,
+        task_code: true,
+        title: true,
+        stage: true,
+        parent_task_id: true,
+        has_sub_tasks: true,
+        started_at: true,
+        actual_minutes: true,
+        is_timer_running: true,
+        timer_started_at: true,
+        timer_started_by: true,
+        work_logs: true,
+        qa_assignee_id: true,
+        lead_employee_id: true,
+        issue_type_lookup: { select: { code: true } },
+        task_assignees: { where: { deleted_at: null }, select: { employee_id: true } },
+      } as const;
+
       let existing = await tx.tasks.findUnique({
         where: { task_id: taskId },
-        select: {
-          task_id: true,
-          task_code: true,
-          title: true,
-          stage: true,
-          parent_task_id: true,
-          has_sub_tasks: true,
-          started_at: true,
-          actual_minutes: true,
-          is_timer_running: true,
-          timer_started_at: true,
-          work_logs: true,
-          qa_assignee_id: true,
-        },
+        select: taskSelect,
       });
       if (!existing) throw new Error(`Task #${taskId} not found`);
 
@@ -1054,20 +1105,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
               some: { employee_id: input.actor_emp_id, deleted_at: null },
             },
           },
-          select: {
-            task_id: true,
-            task_code: true,
-            title: true,
-            stage: true,
-            parent_task_id: true,
-            has_sub_tasks: true,
-            started_at: true,
-            actual_minutes: true,
-            is_timer_running: true,
-            timer_started_at: true,
-            work_logs: true,
-            qa_assignee_id: true,
-          },
+          select: taskSelect,
         });
 
         if (callerSubTask) {
@@ -1078,8 +1116,11 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         }
       }
 
+      if (existing.stage === 'completed') {
+        throw new Error('Timers cannot run on completed tasks.');
+      }
+
       const now = new Date();
-      const existingLogs = Array.isArray(existing.work_logs) ? [...existing.work_logs] : [];
       const updateData: any = {
         updated_by: input.actor_emp_id,
         updated_at: now,
@@ -1089,81 +1130,15 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         // A timer that is already running keeps running; starting again would throw its elapsed time away.
         if (existing.is_timer_running) return this.fetchTaskEntity(taskId, tx);
 
-        // Enforce Section 3.4 Task Working Rules: Only one task can be running (In Progress) at a time.
-        // If employee has any other task currently running with active timer, pause it.
-        const otherRunningTasks = !AUTO_PAUSE_OTHER_TASKS ? [] : await tx.tasks.findMany({
-          where: {
-            task_id: { not: taskId },
-            deleted_at: null,
-            stage: { not: 'completed' }, // a completed task is locked by the DB and cannot be updated
-            is_timer_running: true,
-            task_assignees: {
-              some: { employee_id: input.actor_emp_id, deleted_at: null },
-            },
-          },
-          select: {
-            task_id: true,
-            timer_started_at: true,
-            actual_minutes: true,
-            work_logs: true,
-          },
-        });
-
-        for (const other of otherRunningTasks) {
-          // A teammate's timer on a shared task is theirs to stop, not ours
-          const startedBy = timerRunner(other.work_logs);
-          if (startedBy && startedBy.id !== input.actor_emp_id) continue;
-          let elapsedSeconds = 0;
-          if (other.timer_started_at) {
-            elapsedSeconds = Math.max(
-              0,
-              Math.floor((now.getTime() - new Date(other.timer_started_at).getTime()) / 1000),
-            );
-          }
-          const otherLogs = Array.isArray(other.work_logs) ? [...other.work_logs] : [];
-          const otherMinutes = minutesAfter(otherLogs, other.actual_minutes, elapsedSeconds);
-          otherLogs.push({
-            log_id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            employee_id: input.actor_emp_id,
-            employee_name: input.actor_name,
-            action: 'pause',
-            timestamp: now.toISOString(),
-            duration_seconds: elapsedSeconds,
-            note: 'Automatically paused because another task was started (Section 3.4)',
-          });
-
-          await tx.tasks.update({
-            where: { task_id: other.task_id },
-            data: {
-              actual_minutes: otherMinutes,
-              is_timer_running: false,
-              timer_started_at: null,
-              work_logs: otherLogs,
-              updated_by: input.actor_emp_id,
-              updated_at: now,
-            },
-          });
-        }
-
         if (existing.stage === 'assigned') {
           updateData.stage = 'in_progress';
         }
         updateData.is_timer_running = true;
         updateData.timer_started_at = now;
+        updateData.timer_started_by = input.actor_emp_id;
         if (!existing.started_at) {
           updateData.started_at = now;
         }
-
-        existingLogs.push({
-          log_id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          employee_id: input.actor_emp_id,
-          employee_name: input.actor_name,
-          action: existing.started_at ? 'resume' : 'start',
-          timestamp: now.toISOString(),
-          note: input.note || null,
-          ...(phaseOf(existing.stage) ? { phase: 'qa' } : {}),
-        });
-        updateData.work_logs = existingLogs;
 
         await tx.tasks.update({
           where: { task_id: taskId },
@@ -1222,37 +1197,47 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             Math.floor((now.getTime() - new Date(existing.timer_started_at).getTime()) / 1000),
           );
         }
-        const runner = existing.is_timer_running ? timerRunner(existingLogs) : null;
-        updateData.actual_minutes = minutesAfter(existingLogs, existing.actual_minutes, elapsedSeconds);
+        const fallbackRunner = timerRunner(existing.work_logs);
+        const runnerId = existing.timer_started_by ?? fallbackRunner?.id ?? input.actor_emp_id;
+        const runner = runnerId ? { id: runnerId, name: fallbackRunner?.name || input.actor_name } : null;
+        const noteText = stoppedNote(input.note, runner, { id: input.actor_emp_id, name: input.actor_name });
+
+        const sessionRes = await recordTimerSessionTx(tx, {
+          taskId,
+          actorEmpId: input.actor_emp_id,
+          startedByEmpId: runnerId,
+          stage: existing.stage,
+          qaAssigneeId: existing.qa_assignee_id ?? null,
+          assigneeIds: existing.task_assignees.map((a) => a.employee_id),
+          leadEmployeeId: existing.lead_employee_id ?? null,
+          issueTypeCode: existing.issue_type_lookup?.code ?? null,
+          startedAt: existing.timer_started_at,
+          endedAt: now,
+          elapsedSeconds,
+          note: noteText,
+        });
+
+        updateData.actual_minutes = sessionRes.newActualMinutes;
         updateData.is_timer_running = false;
         updateData.timer_started_at = null;
-
-        existingLogs.push({
-          log_id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          employee_id: runner?.id ?? input.actor_emp_id,
-          employee_name: runner?.name || input.actor_name,
-          action: 'pause',
-          timestamp: now.toISOString(),
-          duration_seconds: elapsedSeconds,
-          note: stoppedNote(input.note, runner, { id: input.actor_emp_id, name: input.actor_name }),
-          ...(phaseOf(existing.stage) ? { phase: 'qa' } : {}),
-        });
-        updateData.work_logs = existingLogs;
+        updateData.timer_started_by = null;
 
         await tx.tasks.update({
           where: { task_id: taskId },
           data: updateData,
         });
 
+        const pauseSummary =
+          sessionRes.loggedMinutes > 0
+            ? `Work session paused (${sessionRes.loggedMinutes}m logged)`
+            : `Work session paused (${elapsedSeconds}s elapsed, < 30s not logged)`;
         await tx.activity_logs.create({
           data: {
             entity_type: 'TASK',
             entity_id: taskId,
             event: 'edited',
-            summary: `Work session paused (${Math.floor(elapsedSeconds / 60)}m ${elapsedSeconds % 60}s elapsed)`,
-            details: {
-              note: `Work session paused (${Math.floor(elapsedSeconds / 60)}m ${elapsedSeconds % 60}s elapsed)`,
-            },
+            summary: pauseSummary,
+            details: { note: pauseSummary },
             performed_by: input.actor_emp_id,
           },
         });
@@ -1264,26 +1249,44 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             Math.floor((now.getTime() - new Date(existing.timer_started_at).getTime()) / 1000),
           );
         }
-        const runner = existing.is_timer_running ? timerRunner(existingLogs) : null;
-        updateData.actual_minutes = minutesAfter(existingLogs, existing.actual_minutes, elapsedSeconds);
+        const fallbackRunner = timerRunner(existing.work_logs);
+        const runnerId = existing.timer_started_by ?? fallbackRunner?.id ?? input.actor_emp_id;
+        const runner = existing.is_timer_running
+          ? { id: runnerId, name: fallbackRunner?.name || input.actor_name }
+          : null;
+        const noteText = stoppedNote(input.note, runner, { id: input.actor_emp_id, name: input.actor_name });
+
+        const sessionRes = existing.is_timer_running
+          ? await recordTimerSessionTx(tx, {
+              taskId,
+              actorEmpId: input.actor_emp_id,
+              startedByEmpId: runnerId,
+              stage: existing.stage,
+              qaAssigneeId: existing.qa_assignee_id ?? null,
+              assigneeIds: existing.task_assignees.map((a) => a.employee_id),
+              leadEmployeeId: existing.lead_employee_id ?? null,
+              issueTypeCode: existing.issue_type_lookup?.code ?? null,
+              startedAt: existing.timer_started_at,
+              endedAt: now,
+              elapsedSeconds,
+              note: noteText,
+            })
+          : {
+              loggedMinutes: 0,
+              workLogId: null,
+              category: 'development' as const,
+              newActualMinutes: existing.actual_minutes ?? 0,
+            };
+
+        updateData.actual_minutes = sessionRes.newActualMinutes;
         updateData.is_timer_running = false;
         updateData.timer_started_at = null;
+        updateData.timer_started_by = null;
         // A task with a QA assignee goes to QA first; without one it is submitted for approval as before.
         const toQa = Boolean(existing.qa_assignee_id) && existing.stage !== 'in_qa';
         updateData.stage = toQa ? 'in_qa' : 'requested';
         updateData.review_note = null; // finished again, so an earlier rework note is closed
         if (!toQa) updateData.requested_at = now;
-
-        existingLogs.push({
-          log_id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          employee_id: runner?.id ?? input.actor_emp_id,
-          employee_name: runner?.name || input.actor_name,
-          action: 'finish',
-          timestamp: now.toISOString(),
-          duration_seconds: elapsedSeconds,
-          note: stoppedNote(input.note, runner, { id: input.actor_emp_id, name: input.actor_name }),
-        });
-        updateData.work_logs = existingLogs;
 
         await tx.tasks.update({
           where: { task_id: taskId },
@@ -1597,6 +1600,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           deleted_by: actorEmpId,
           is_timer_running: false,
           timer_started_at: null,
+          timer_started_by: null,
         },
       });
       await tx.tasks.updateMany({
@@ -1606,6 +1610,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           deleted_by: actorEmpId,
           is_timer_running: false,
           timer_started_at: null,
+          timer_started_by: null,
         },
       });
       await tx.calendar_events.updateMany({
@@ -1815,19 +1820,31 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         (t.stage <> 'completed' AND t.due_date IS NOT NULL AND t.due_date < CURRENT_DATE) AS is_overdue,
         t.started_at,
         CASE
-          WHEN t.has_sub_tasks = true THEN COALESCE(
+          WHEN t.has_sub_tasks = true THEN COALESCE(t.actual_minutes, 0) + COALESCE(
             (SELECT SUM(st.actual_minutes)::int FROM tasks st WHERE st.parent_task_id = t.task_id AND st.deleted_at IS NULL),
             0
           )
           ELSE COALESCE(t.actual_minutes, 0)
         END AS actual_minutes,
         CASE
-          WHEN t.has_sub_tasks = true THEN EXISTS(
-            SELECT 1 FROM tasks st WHERE st.parent_task_id = t.task_id AND st.deleted_at IS NULL AND st.is_timer_running = true
+          WHEN t.has_sub_tasks = true THEN (
+            COALESCE(t.is_timer_running, false) OR EXISTS(
+              SELECT 1 FROM tasks st WHERE st.parent_task_id = t.task_id AND st.deleted_at IS NULL AND st.is_timer_running = true
+            )
           )
           ELSE COALESCE(t.is_timer_running, false)
         END AS is_timer_running,
-        t.timer_started_at,
+        COALESCE(
+          t.timer_started_at,
+          CASE
+            WHEN t.has_sub_tasks = true THEN (
+              SELECT st.timer_started_at FROM tasks st
+              WHERE st.parent_task_id = t.task_id AND st.deleted_at IS NULL AND st.is_timer_running = true
+              ORDER BY st.timer_started_at ASC LIMIT 1
+            )
+            ELSE NULL
+          END
+        ) AS timer_started_at,
         t.requested_at,
         t.completed_at,
         t.created_at,
@@ -2120,6 +2137,34 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return map;
   }
 
+  private async loadTaskWorkLogTotalsMap(
+    tx: any,
+    taskIds: number[],
+  ): Promise<Map<number, TaskCategoryTotals>> {
+    const map = new Map<number, TaskCategoryTotals>();
+    if (taskIds.length === 0) return map;
+    const rows: any[] = await tx.$queryRaw`
+      SELECT
+        task_id,
+        COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'development'), 0)::int AS development_minutes,
+        COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'qa'), 0)::int AS qa_minutes,
+        COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'bug_fix'), 0)::int AS bug_fix_minutes,
+        COALESCE(SUM(duration_minutes), 0)::int AS total_minutes
+      FROM task_work_logs
+      WHERE deleted_at IS NULL AND task_id = ANY(${taskIds}::int[])
+      GROUP BY task_id
+    `;
+    for (const r of rows) {
+      map.set(Number(r.task_id), {
+        development_minutes: Number(r.development_minutes ?? 0),
+        qa_minutes: Number(r.qa_minutes ?? 0),
+        bug_fix_minutes: Number(r.bug_fix_minutes ?? 0),
+        total_minutes: Number(r.total_minutes ?? 0),
+      });
+    }
+    return map;
+  }
+
   private async fetchTaskEntity(taskId: number, tx: any): Promise<TaskEntity> {
     const row = await tx.tasks.findUnique({
       where: { task_id: taskId },
@@ -2173,10 +2218,17 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       });
     }
 
-    const blockedMap = await this.loadBlockedByCodesMap(tx, [
-      taskId,
-      ...childRows.map((c: any) => c.task_id),
+    const allIds = [taskId, ...childRows.map((c: any) => c.task_id)];
+    const [blockedMap, totalsMap] = await Promise.all([
+      this.loadBlockedByCodesMap(tx, allIds),
+      this.loadTaskWorkLogTotalsMap(tx, allIds),
     ]);
+    const zeroTotals = (): TaskCategoryTotals => ({
+      development_minutes: 0,
+      qa_minutes: 0,
+      bug_fix_minutes: 0,
+      total_minutes: 0,
+    });
 
     if (row.has_sub_tasks) {
       subTasksCount = childRows.length;
@@ -2221,8 +2273,12 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           sub_tasks: [],
           started_at: cr.started_at,
           actual_minutes: cr.actual_minutes ?? 0,
+          own_actual_minutes: cr.actual_minutes ?? 0,
+          category_totals: totalsMap.get(cr.task_id) ?? zeroTotals(),
+          own_category_totals: totalsMap.get(cr.task_id) ?? zeroTotals(),
           is_timer_running: Boolean(cr.is_timer_running),
           timer_started_at: cr.timer_started_at,
+          timer_started_by: cr.timer_started_by ?? null,
           work_logs: (cr.work_logs as any) || [],
           requested_at: cr.requested_at,
           completed_at: cr.completed_at,
@@ -2337,18 +2393,36 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       sub_tasks_count: subTasksCount,
       sub_tasks: subTasks,
       started_at: row.started_at,
+      own_actual_minutes: row.actual_minutes ?? 0,
       actual_minutes:
         row.has_sub_tasks && subTasks && subTasks.length > 0
-          ? subTasks.reduce((sum: number, st: any) => sum + (st.actual_minutes || 0), 0)
+          ? (row.actual_minutes ?? 0) + subTasks.reduce((sum: number, st: any) => sum + (st.actual_minutes || 0), 0)
           : (row.actual_minutes ?? 0),
+      own_category_totals: totalsMap.get(row.task_id) ?? zeroTotals(),
+      category_totals: (() => {
+        const own = totalsMap.get(row.task_id) ?? zeroTotals();
+        if (!row.has_sub_tasks || !subTasks || subTasks.length === 0) return own;
+        return subTasks.reduce<TaskCategoryTotals>(
+          (acc, st) => ({
+            development_minutes: acc.development_minutes + (st.category_totals?.development_minutes ?? 0),
+            qa_minutes: acc.qa_minutes + (st.category_totals?.qa_minutes ?? 0),
+            bug_fix_minutes: acc.bug_fix_minutes + (st.category_totals?.bug_fix_minutes ?? 0),
+            total_minutes: acc.total_minutes + (st.category_totals?.total_minutes ?? 0),
+          }),
+          { ...own },
+        );
+      })(),
       is_timer_running:
         row.has_sub_tasks && subTasks && subTasks.length > 0
-          ? subTasks.some((st: any) => st.is_timer_running)
+          ? Boolean(row.is_timer_running) || subTasks.some((st: any) => st.is_timer_running)
           : Boolean(row.is_timer_running),
       timer_started_at:
         row.has_sub_tasks && subTasks && subTasks.length > 0
-          ? subTasks.find((st: any) => st.is_timer_running)?.timer_started_at ?? null
+          ? (row.is_timer_running
+              ? row.timer_started_at
+              : subTasks.find((st: any) => st.is_timer_running)?.timer_started_at ?? null)
           : row.timer_started_at,
+      timer_started_by: row.timer_started_by ?? null,
       work_logs: (row.work_logs as any) || [],
       requested_at: row.requested_at,
       completed_at: row.completed_at,

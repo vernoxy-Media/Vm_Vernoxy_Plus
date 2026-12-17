@@ -63,6 +63,8 @@ import { UpdateTaskEpicDto } from '../dto/task-epic.dto';
 import { UpdateTaskEpicUseCase } from '../../application/use-cases/update-task-epic.use-case';
 import { ReopenTaskDto } from '../dto/task.dto';
 import { ReopenTaskUseCase } from '../../application/use-cases/reopen-task.use-case';
+import { GetTaskWorkLogsUseCase } from '../../application/use-cases/get-task-work-logs.use-case';
+import { ListTaskWorkLogsQueryDto, TaskWorkLogsResponseDto } from '../dto/task-work-log.dto';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -98,6 +100,7 @@ export class TaskCollaborationController {
     private readonly updateTaskIssueTypeUseCase?: UpdateTaskIssueTypeUseCase,
     private readonly updateTaskEpicUseCase?: UpdateTaskEpicUseCase,
     private readonly reopenTaskUseCase?: ReopenTaskUseCase,
+    private readonly getTaskWorkLogsUseCase?: GetTaskWorkLogsUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -723,6 +726,28 @@ export class TaskCollaborationController {
         added: result.added,
         reactions: result.reactions,
       };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get(':id/work-logs')
+  @ApiOperation({ summary: 'List task work logs from task_work_logs table (newest first)' })
+  @ApiResponse({ status: 200, type: TaskWorkLogsResponseDto })
+  async listWorkLogs(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Query() query: ListTaskWorkLogsQueryDto,
+    @Req() req: Request,
+  ): Promise<TaskWorkLogsResponseDto> {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      return await this.getTaskWorkLogsUseCase!.execute(
+        taskId,
+        empId,
+        isAdmin,
+        Boolean(query.include_subtasks),
+      );
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

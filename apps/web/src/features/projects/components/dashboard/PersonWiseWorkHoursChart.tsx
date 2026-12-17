@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Info, Users2, ArrowUpRight } from 'lucide-react';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
 import {
   computePersonWiseWorkHours,
   PersonWorkHoursItem,
@@ -47,18 +48,19 @@ export const PersonWiseWorkHoursChart: React.FC<PersonWiseWorkHoursChartProps> =
 
         <div className="flex items-center gap-2">
           {/* Project Control Selector */}
-          <select
+          <SearchSelect
+            aria-label="Filter person-wise hours by project"
             value={selectedProjectId}
-            onChange={(e) => setSelectedProjectId(e.target.value)}
-            className="text-[11px] font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 max-w-[110px] truncate focus:outline-none"
-          >
-            <option value="All">All Projects</option>
-            {projects.map((p) => (
-              <option key={p.project_id} value={String(p.project_id)}>
-                {p.project_name}
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedProjectId}
+            options={[
+              { value: 'All', label: 'All Projects' },
+              ...projects.map((p) => ({
+                value: String(p.project_id),
+                label: p.project_name,
+              })),
+            ]}
+            buttonClassName="h-7 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 max-w-[140px]"
+          />
 
           <button
             type="button"

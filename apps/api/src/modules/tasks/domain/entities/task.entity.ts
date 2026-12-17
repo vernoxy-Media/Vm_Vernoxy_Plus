@@ -1,4 +1,5 @@
 import { TaskLabelEntity } from './task-label.entity';
+import type { TaskCategoryTotals } from './task-work-log.entity';
 
 export type TaskStage = 'assigned' | 'in_progress' | 'in_qa' | 'hold' | 'requested' | 'completed';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'critical';
@@ -83,8 +84,12 @@ export interface TaskEntity {
   sub_tasks?: TaskEntity[];
   started_at: Date | null;
   actual_minutes: number;
+  own_actual_minutes?: number;
+  category_totals?: TaskCategoryTotals;
+  own_category_totals?: TaskCategoryTotals;
   is_timer_running: boolean;
   timer_started_at: Date | null;
+  timer_started_by?: number | null;
   work_logs: TaskWorkLogItem[];
   requested_at: Date | null;
   completed_at: Date | null;

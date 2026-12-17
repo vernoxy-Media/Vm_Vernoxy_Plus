@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
-import { timeByEmployee } from '../../../tasks/public-api';
 import {
   allocateOffice,
   employeeCost,
@@ -34,14 +33,19 @@ export class ProjectFinancialsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async compute(filter: { clientId?: number; projectId?: number } = {}) {
-    const [projects, clients, tasks, shift, direct, office] = await Promise.all([
+    const [projects, clients, workLogTotals, shift, direct, office] = await Promise.all([
       this.prisma.projects.findMany({
         where: { deleted_at: null },
         select: { project_id: true, project_no: true, project_name: true, client_id: true, client_name: true, project_revenue: true },
         orderBy: { project_name: 'asc' },
       }),
       this.prisma.clients.findMany({ where: { deleted_at: null }, select: { client_id: true, project_revenue: true } }),
-      this.prisma.tasks.findMany({ where: { deleted_at: null, project_id: { not: null } }, select: { project_id: true, work_logs: true } }),
+      this.prisma.$queryRaw<Array<{ project_id: number; employee_id: number; minutes: number }>>`
+        SELECT t.project_id::int AS project_id, w.employee_id::int AS employee_id, COALESCE(SUM(w.duration_minutes), 0)::int AS minutes
+        FROM task_work_logs w
+        JOIN tasks t ON t.task_id = w.task_id AND t.deleted_at IS NULL
+        WHERE w.deleted_at IS NULL AND t.project_id IS NOT NULL
+        GROUP BY t.project_id, w.employee_id`,
       this.prisma.attendance_shifts.findFirst({ where: { is_default: true, deleted_at: null }, select: { full_day_hours: true, weekly_off_days: true } }),
       this.prisma.$queryRaw<Array<{ project_id: number; total: number }>>`
         SELECT project_id, COALESCE(SUM(amount), 0)::float8 AS total FROM expense_claims
@@ -52,14 +56,13 @@ export class ProjectFinancialsService {
         WHERE expense_type = 'Office Expense' AND status = ANY(${COUNTED}) AND deleted_at IS NULL`,
     ]);
 
-    // Seconds each employee worked on each project.
+    // Seconds each employee worked on each project (from task_work_logs).
     const secs = new Map<number, Map<number, number>>(); // project -> employee -> seconds
-    for (const t of tasks) {
-      for (const e of timeByEmployee(t.work_logs)) {
-        const m = secs.get(t.project_id!) ?? new Map<number, number>();
-        m.set(e.employee_id, (m.get(e.employee_id) ?? 0) + e.seconds);
-        secs.set(t.project_id!, m);
-      }
+    for (const row of workLogTotals) {
+      if (!(row.minutes > 0)) continue;
+      const m = secs.get(row.project_id) ?? new Map<number, number>();
+      m.set(row.employee_id, (m.get(row.employee_id) ?? 0) + row.minutes * 60);
+      secs.set(row.project_id, m);
     }
 
     const empIds = [...new Set([...secs.values()].flatMap((m) => [...m.keys()]))];

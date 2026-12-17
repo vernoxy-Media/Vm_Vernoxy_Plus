@@ -432,13 +432,29 @@ export function computePersonWiseWorkHours(
   for (const proj of targetProjects) {
     if (proj.tasks && proj.tasks.length > 0) {
       for (const t of proj.tasks) {
-        if (!t.assigned_employee_id || t.stage === 'cancelled') continue;
-        const empId = t.assigned_employee_id;
-        const empName = t.assigned_employee_name || 'Team Member';
-        const curr = personMap.get(empId) || { name: empName, estimated: 0, actual: 0 };
-        curr.estimated += t.allocated_hours || 0;
-        curr.actual += t.actual_hours || 0;
-        personMap.set(empId, curr);
+        if (t.stage === 'cancelled') continue;
+        if (t.assigned_employee_id) {
+          const empId = t.assigned_employee_id;
+          const empName = t.assigned_employee_name || 'Team Member';
+          const curr = personMap.get(empId) || { name: empName, estimated: 0, actual: 0 };
+          curr.estimated += t.allocated_hours || 0;
+          if (!t.time_by_employee || t.time_by_employee.length === 0) {
+            curr.actual += t.actual_hours || 0;
+          }
+          personMap.set(empId, curr);
+        }
+        if (t.time_by_employee && t.time_by_employee.length > 0) {
+          for (const w of t.time_by_employee) {
+            if (!(w.hours > 0)) continue;
+            const curr = personMap.get(w.employee_id) || {
+              name: w.employee_name || 'Team Member',
+              estimated: 0,
+              actual: 0,
+            };
+            curr.actual = Math.round((curr.actual + w.hours) * 10) / 10;
+            personMap.set(w.employee_id, curr);
+          }
+        }
       }
     } else {
       // Fallback from members

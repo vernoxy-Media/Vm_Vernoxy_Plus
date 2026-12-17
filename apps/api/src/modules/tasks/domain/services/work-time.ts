@@ -1,8 +1,7 @@
+import type { WorkLogCategory } from '../entities/task-work-log.entity';
+
 /**
- * Time-tracking arithmetic for the work log of a task. Pure functions, so the rules are easy to test.
- *
- * A task keeps one log entry per action. "pause" and "finish" entries carry the exact seconds of the
- * session that just ended; that sum is the truth, and minutes are only ever derived from it.
+ * Time-tracking arithmetic for tasks and work logs. Pure functions, so the rules are easy to test.
  */
 
 export interface WorkLogLike {
@@ -14,7 +13,79 @@ export interface WorkLogLike {
   phase?: string | null;
 }
 
+export interface WorkLogMinuteRow {
+  employee_id: number;
+  employee_name?: string | null;
+  category?: string | null;
+  duration_minutes: number;
+}
+
 const asLogs = (logs: unknown): WorkLogLike[] => (Array.isArray(logs) ? (logs as WorkLogLike[]) : []);
+
+/**
+ * Rounding rule for stopping/pausing a timer:
+ * - Under 30 seconds -> 0 minutes (no task_work_logs row created).
+ * - 30 seconds and up -> nearest whole minute, minimum 1m.
+ */
+export function roundTimerSecondsToMinutes(elapsedSeconds: number): number {
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 30) return 0;
+  return Math.max(1, Math.round(elapsedSeconds / 60));
+}
+
+export interface DefaultWorkLogCategoryInput {
+  stage?: string | null;
+  qaAssigneeId?: number | null;
+  actorEmpId: number;
+  assigneeIds?: number[];
+  leadEmployeeId?: number | null;
+  issueTypeCode?: string | null;
+  hasQaFailHistory?: boolean;
+  hasReopenHistory?: boolean;
+}
+
+/**
+ * Default category order (Correction E):
+ * 1) actor is the task's QA assignee and stage is in_qa -> qa
+ * 2) actor is the QA assignee and NOT an assignee or lead -> qa
+ * 3) issue type Bug, or task has a QA fail or reopen in history -> bug_fix
+ * 4) otherwise development
+ */
+export function defaultWorkLogCategory(input: DefaultWorkLogCategoryInput): WorkLogCategory {
+  const isQaAssignee = input.qaAssigneeId != null && input.qaAssigneeId === input.actorEmpId;
+  if (isQaAssignee && input.stage === 'in_qa') {
+    return 'qa';
+  }
+  const isDev =
+    Boolean(input.assigneeIds?.includes(input.actorEmpId)) ||
+    (input.leadEmployeeId != null && input.leadEmployeeId === input.actorEmpId);
+  if (isQaAssignee && !isDev) {
+    return 'qa';
+  }
+  if (
+    input.issueTypeCode?.toLowerCase() === 'bug' ||
+    Boolean(input.hasQaFailHistory) ||
+    Boolean(input.hasReopenHistory)
+  ) {
+    return 'bug_fix';
+  }
+  return 'development';
+}
+
+/** Aggregate per-employee seconds from relational task_work_logs rows. */
+export function timeByEmployeeFromRows(rows: WorkLogMinuteRow[]): EmployeeTime[] {
+  const map = new Map<number, EmployeeTime>();
+  for (const r of rows) {
+    if (!Number.isInteger(r.employee_id) || !(r.duration_minutes > 0)) continue;
+    const row = map.get(r.employee_id) ?? {
+      employee_id: r.employee_id,
+      employee_name: r.employee_name ?? '',
+      seconds: 0,
+    };
+    row.seconds += r.duration_minutes * 60;
+    map.set(r.employee_id, row);
+  }
+  return [...map.values()];
+}
 
 /** Exact seconds recorded in the log so far. */
 export function loggedSeconds(logs: unknown): number {

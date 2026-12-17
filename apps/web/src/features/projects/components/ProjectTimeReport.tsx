@@ -287,7 +287,7 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
       </section>
 
       <p className="flex items-center gap-1.5 text-[12px] text-[#5E6C84]">
-        <Clock className="h-3.5 w-3.5" /> Time comes from the Start, Pause and Finish work logs of each issue.
+        <Clock className="h-3.5 w-3.5" /> Time comes from the task work logs of each issue.
         {bugs.length > 0 && <span className="inline-flex items-center gap-1"><Bug className="h-3.5 w-3.5" /> Bug time is the time spent in development and QA.</span>}
       </p>
     </div>

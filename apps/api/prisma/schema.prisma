@@ -542,7 +542,13 @@ model employees {
   tasks_tasks_created_byToemployees                                                          tasks[]                           @relation("tasks_created_byToemployees")
   tasks_tasks_deleted_byToemployees                                                          tasks[]                           @relation("tasks_deleted_byToemployees")
   tasks_tasks_lead_employee_idToemployees                                                    tasks[]                           @relation("tasks_lead_employee_idToemployees")
+  tasks_tasks_timer_started_byToemployees                                                    tasks[]                           @relation("tasks_timer_started_byToemployees")
   tasks_tasks_updated_byToemployees                                                          tasks[]                           @relation("tasks_updated_byToemployees")
+  task_work_logs_task_work_logs_employee_idToemployees                                       task_work_logs[]                  @relation("task_work_logs_employee_idToemployees")
+  task_work_logs_task_work_logs_edited_byToemployees                                         task_work_logs[]                  @relation("task_work_logs_edited_byToemployees")
+  task_work_logs_task_work_logs_created_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_created_byToemployees")
+  task_work_logs_task_work_logs_updated_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_updated_byToemployees")
+  task_work_logs_task_work_logs_deleted_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_deleted_byToemployees")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1118,6 +1124,7 @@ model tasks {
   actual_minutes                              Int               @default(0)
   is_timer_running                            Boolean           @default(false)
   timer_started_at                            DateTime?         @db.Timestamptz(6)
+  timer_started_by                            Int?
   work_logs                                   Json              @default("[]")
   sprint_id                                   Int?
   qa_assignee_id                              Int?
@@ -1145,7 +1152,39 @@ model tasks {
   issue_type_lookup                           master_lookup?    @relation("tasks_issue_type_idTomaster_lookup", fields: [issue_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_issue_type_id")
   project_epics                               project_epics?        @relation(fields: [epic_id], references: [epic_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_epic_id")
   sprint_scope_events                         sprint_scope_events[]
+  task_work_logs                              task_work_logs[]
+  employees_tasks_timer_started_byToemployees employees?            @relation("tasks_timer_started_byToemployees", fields: [timer_started_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_timer_started_by")
   employees_tasks_updated_byToemployees       employees?            @relation("tasks_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_updated_by")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_work_logs {
+  work_log_id                                    Int        @id(map: "pk_task_work_logs") @default(autoincrement())
+  task_id                                        Int
+  employee_id                                    Int
+  category                                       String     @db.VarChar(20)
+  started_at                                     DateTime   @db.Timestamptz(6)
+  duration_minutes                               Int
+  description                                    String?
+  source                                         String     @db.VarChar(20)
+  edited_at                                      DateTime?  @db.Timestamptz(6)
+  edited_by                                      Int?
+  created_at                                     DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                     Int?
+  updated_at                                     DateTime?  @db.Timestamptz(6)
+  updated_by                                     Int?
+  deleted_at                                     DateTime?  @db.Timestamptz(6)
+  deleted_by                                     Int?
+  tasks                                          tasks      @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_work_logs_task_id")
+  employees_task_work_logs_employee_idToemployees employees  @relation("task_work_logs_employee_idToemployees", fields: [employee_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_work_logs_employee_id")
+  employees_task_work_logs_edited_byToemployees   employees? @relation("task_work_logs_edited_byToemployees", fields: [edited_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_work_logs_edited_by")
+  employees_task_work_logs_created_byToemployees  employees? @relation("task_work_logs_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_work_logs_created_by")
+  employees_task_work_logs_updated_byToemployees  employees? @relation("task_work_logs_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_work_logs_updated_by")
+  employees_task_work_logs_deleted_byToemployees  employees? @relation("task_work_logs_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_work_logs_deleted_by")
+
+  @@index([task_id], map: "ix_task_work_logs_task_id")
+  @@index([employee_id, started_at], map: "ix_task_work_logs_emp_started")
+  @@index([category], map: "ix_task_work_logs_category")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

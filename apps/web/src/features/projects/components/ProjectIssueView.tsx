@@ -63,7 +63,11 @@ import {
   canManageProjectLabelsRole,
   canShowTaskLabels,
 } from '@/features/tasks/utils/task-labels';
-import { mergeTaskActivity } from '@/features/tasks/utils/task-activity';
+import {
+  fetchTaskWorkLogs,
+  type TaskWorkLogEntry,
+} from '@/features/tasks/api/task-work-logs.api';
+import { mergeTaskActivity, type ActivityWorkLogEntry } from '@/features/tasks/utils/task-activity';
 import { formatBlockerWarning } from '@/features/tasks/utils/task-links';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
 import { StoryPointsField } from '@/features/tasks/components/StoryPointsField';
@@ -112,13 +116,13 @@ const PriorityBadge: React.FC<{ priority?: string }> = ({ priority }) => {
 
 /* ─────────────────────────────── Time helpers ─────────────────────────────── */
 
-type WorkLog = NonNullable<TaskDetailDto['work_logs']>[number];
-
-/** Seconds worked on one task: stored logs when present, else stored minutes, plus the running session. */
-function secondsFor(t: Pick<TaskDetailDto, 'actual_minutes' | 'is_timer_running' | 'timer_started_at' | 'work_logs'>, now: number): number {
-  let sec = (t.actual_minutes || 0) * 60;
-  const logged = (t.work_logs ?? []).reduce((a, l) => a + (typeof l.duration_seconds === 'number' ? l.duration_seconds : 0), 0);
-  if (logged > 0) sec = logged;
+function secondsFor(
+  t: Pick<TaskDetailDto, 'actual_minutes' | 'is_timer_running' | 'timer_started_at'> & { own_actual_minutes?: number },
+  now: number,
+  useOwnOnly = false,
+): number {
+  const baseMinutes = useOwnOnly ? (t.own_actual_minutes ?? 0) : (t.actual_minutes || 0);
+  let sec = baseMinutes * 60;
   if (t.is_timer_running && t.timer_started_at) {
     const start = new Date(t.timer_started_at).getTime();
     if (!Number.isNaN(start) && now > start) sec += Math.floor((now - start) / 1000);
@@ -140,18 +144,24 @@ const fmtDateTime = (d?: string | null) =>
   d ? new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
-const WORK_ACTION: Record<string, string> = { start: 'started work', resume: 'resumed work', pause: 'paused work', finish: 'finished work' };
-const QA_ACTION: Record<string, string> = { start: 'started testing', resume: 'resumed testing', pause: 'paused testing', finish: 'finished testing' };
-
-/** Seconds the tester spent on one task: QA sessions in the log, plus the QA session running now. */
-function qaSecondsFor(t: Pick<TaskDetailDto, 'stage' | 'is_timer_running' | 'timer_started_at' | 'work_logs'>, now: number): number {
-  let sec = (t.work_logs ?? []).reduce((a, l) => a + ((l as { phase?: string }).phase === 'qa' && typeof l.duration_seconds === 'number' ? l.duration_seconds : 0), 0);
-  if ((t.stage as string) === 'in_qa' && t.is_timer_running && t.timer_started_at) {
-    const start = new Date(t.timer_started_at).getTime();
-    if (!Number.isNaN(start) && now > start) sec += Math.floor((now - start) / 1000);
-  }
-  return Math.max(0, sec);
-}
+const WORK_ACTION: Record<string, string> = {
+  start: 'started work',
+  resume: 'resumed work',
+  pause: 'paused work',
+  finish: 'finished work',
+  timer: 'logged work (timer)',
+  manual: 'logged work',
+  legacy: 'logged work',
+};
+const QA_ACTION: Record<string, string> = {
+  start: 'started testing',
+  resume: 'resumed testing',
+  pause: 'paused testing',
+  finish: 'finished testing',
+  timer: 'logged QA testing (timer)',
+  manual: 'logged QA testing',
+  legacy: 'logged QA testing',
+};
 
 /* ───────────────────────────────── View ───────────────────────────────── */
 
@@ -220,6 +230,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [tab, setTab] = useState<'all' | 'comments' | 'history' | 'worklog'>('comments');
   const [taskComments, setTaskComments] = useState<TaskComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
+  const [workLogEntries, setWorkLogEntries] = useState<TaskWorkLogEntry[]>([]);
   const [taskLabels, setTaskLabels] = useState<TaskLabel[]>(() => ((task as TaskDetailDto & { labels?: TaskLabel[] }).labels ?? []));
   const [projectLabels, setProjectLabels] = useState<TaskLabel[]>([]);
   const [mentionablePeople, setMentionablePeople] = useState<TaskMentionableEmployee[]>(() =>
@@ -331,12 +342,37 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     return () => window.clearInterval(id);
   }, [anyRunning]);
 
-  /* Time tracking: the estimate, and the time worked. Like Jira, it is the sum of what every person logged
-     on this issue and its sub-tasks, plus every timer that is running right now. */
-  const estimateMin = task.allocated_minutes || subs.reduce((n, s) => n + (s.allocated_minutes || 0), 0);
-  const spentSec = useMemo(() => [task, ...subs].reduce((n, t) => n + secondsFor(t, now), 0), [task, subs, now]);
+  const loadWorkLogs = React.useCallback(async () => {
+    try {
+      const data = await fetchTaskWorkLogs(task.task_id, true);
+      setWorkLogEntries(data.items ?? []);
+    } catch {
+      // keep existing state on transient error
+    }
+  }, [task.task_id]);
 
-  /* Time per person: finished sessions from the log, and the session running now for whoever started it */
+  /* Time tracking: the estimate, and the time worked from task_work_logs + running timers. */
+  const estimateMin = task.allocated_minutes || subs.reduce((n, s) => n + (s.allocated_minutes || 0), 0);
+  const runningElapsedFor = (t: Pick<TaskDetailDto, 'is_timer_running' | 'timer_started_at'>) => {
+    if (!t.is_timer_running || !t.timer_started_at) return 0;
+    const start = new Date(t.timer_started_at).getTime();
+    return !Number.isNaN(start) && now > start ? Math.floor((now - start) / 1000) : 0;
+  };
+  const spentSec = useMemo(() => {
+    const loggedSec =
+      workLogEntries.length > 0
+        ? workLogEntries.reduce((n, w) => n + w.duration_minutes * 60, 0)
+        : (task.actual_minutes || 0) * 60;
+    const parentOwnRunning =
+      subs.length === 0 ||
+      Boolean((task as { timer_started_by?: number | null }).timer_started_by) ||
+      (task.is_timer_running && subs.every((s) => !s.is_timer_running));
+    const liveTaskSec = parentOwnRunning ? runningElapsedFor(task) : 0;
+    const liveSubSec = subs.reduce((n, s) => n + runningElapsedFor(s), 0);
+    return loggedSec + liveTaskSec + liveSubSec;
+  }, [workLogEntries, task, subs, now]);
+
+  /* Time per person: finished sessions from task_work_logs, plus any running timer */
   const byPerson = useMemo(() => {
     const map = new Map<number, { id: number; name: string; seconds: number; running: boolean }>();
     const credit = (id: number, name: string, sec: number, running = false) => {
@@ -345,29 +381,55 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
       row.running = row.running || running;
       map.set(id, row);
     };
-    [task, ...subs].forEach((t) => {
-      const logs = t.work_logs ?? [];
-      logs.forEach((l) => {
-        if (typeof l.duration_seconds === 'number' && l.duration_seconds > 0) credit(l.employee_id, l.employee_name, l.duration_seconds);
-      });
-      if (t.is_timer_running && t.timer_started_at) {
-        const starter = [...logs].reverse().find((l) => l.action === 'start' || l.action === 'resume');
-        const started = new Date(t.timer_started_at).getTime();
-        if (starter && !Number.isNaN(started) && now > started) credit(starter.employee_id, starter.employee_name, Math.floor((now - started) / 1000), true);
+    for (const w of workLogEntries) {
+      if (w.duration_minutes > 0) credit(w.employee_id, w.employee_name, w.duration_minutes * 60);
+    }
+    const resolveRunner = (t: any): { id: number; name: string } | null => {
+      const runnerId: number | null = t.timer_started_by ?? null;
+      if (!runnerId) return null;
+      const fromAssignee = (t.assignees ?? []).find((a: any) => a.employee_id === runnerId);
+      if (fromAssignee) return { id: runnerId, name: fromAssignee.name };
+      if (t.qa_assignee_id === runnerId && t.qa_assignee_name) return { id: runnerId, name: t.qa_assignee_name };
+      const fromMember = members.find((m) => m.employee_id === runnerId);
+      if (fromMember) return { id: runnerId, name: fromMember.name };
+      const fromLog = workLogEntries.find((w) => w.employee_id === runnerId);
+      return { id: runnerId, name: fromLog?.employee_name ?? 'Team Member' };
+    };
+    const runningTargets =
+      subs.length === 0
+        ? [task]
+        : [
+            ...(Boolean((task as { timer_started_by?: number | null }).timer_started_by) ||
+            (task.is_timer_running && subs.every((s) => !s.is_timer_running))
+              ? [task]
+              : []),
+            ...subs,
+          ];
+    runningTargets.forEach((t) => {
+      const elapsed = runningElapsedFor(t);
+      if (elapsed > 0) {
+        const runner = resolveRunner(t);
+        if (runner) credit(runner.id, runner.name, elapsed, true);
       }
     });
     return [...map.values()].sort((a, b) => b.seconds - a.seconds);
-  }, [task, subs, now]);
+  }, [workLogEntries, task, subs, members, now]);
   const topPerson = byPerson[0]?.seconds || 0;
   /* Testing time is kept apart from development time, so the board shows how long QA took */
-  const qaSec = useMemo(() => [task, ...subs].reduce((n, t) => n + qaSecondsFor(t, now), 0), [task, subs, now]);
+  const qaSec = useMemo(() => {
+    const loggedQa = workLogEntries.reduce((n, w) => n + (w.category === 'qa' ? w.duration_minutes * 60 : 0), 0);
+    const liveQa = [task, ...subs].reduce(
+      (n, t) => n + ((t.stage as string) === 'in_qa' ? runningElapsedFor(t) : 0),
+      0,
+    );
+    return loggedQa + liveQa;
+  }, [workLogEntries, task, subs, now]);
   const devSec = Math.max(0, spentSec - qaSec);
   const qaRunning = [task, ...subs].some((t) => (t.stage as string) === 'in_qa' && t.is_timer_running);
   /** The tester times their own testing on a task that is In QA. */
   const isTesterOf = (t: { stage?: unknown; qa_assignee_id?: number | null }) => t.stage === 'in_qa' && currentEmpId != null && t.qa_assignee_id === currentEmpId;
 
-  /* Rework: every send-back (QA fail, or the approver returning it) is a "rejected" event in the history. Work logged
-     after the first one is rework, the way Jira's "time spent" is read against the original estimate. */
+  /* Rework: every send-back (QA fail, or the approver returning it) is a "rejected" event in the history. */
   const rework = useMemo(() => {
     const from = new Map<string, number>(); // task code -> when its first rework began
     let sec = 0;
@@ -379,9 +441,11 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
       if (!sent.length) return;
       rounds += sent.length;
       from.set(t.task_code, sent[0]);
-      (t.work_logs ?? []).forEach((l) => {
-        if (typeof l.duration_seconds === 'number' && +new Date(l.timestamp) >= sent[0]) sec += l.duration_seconds;
-      });
+      workLogEntries
+        .filter((w) => w.task_id === t.task_id && +new Date(w.started_at) >= sent[0])
+        .forEach((w) => {
+          sec += w.duration_minutes * 60;
+        });
       if (t.is_timer_running && t.timer_started_at) {
         const begin = Math.max(+new Date(t.timer_started_at), sent[0]);
         if (now > begin) sec += Math.floor((now - begin) / 1000);
@@ -389,7 +453,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
       }
     });
     return { sec, rounds, running, from };
-  }, [task, subs, now]);
+  }, [workLogEntries, task, subs, now]);
   const isReworkLog = (l: { code: string; timestamp: string }) => {
     const at = rework.from.get(l.code);
     return at !== undefined && +new Date(l.timestamp) >= at;
@@ -416,13 +480,25 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   };
   const session = (t: { task_id: number }, action: 'start' | 'pause' | 'finish') => run(`${t.task_id}_${action}`, () => onTrackWorkSession(t.task_id, action));
 
-  /* Work log and history feeds */
-  const worklog = useMemo(() => {
-    const rows: Array<WorkLog & { code: string; title: string }> = [];
-    (task.work_logs ?? []).forEach((l) => rows.push({ ...l, code: task.task_code, title: task.title }));
-    subs.forEach((s) => (s.work_logs ?? []).forEach((l) => rows.push({ ...l, code: s.task_code, title: s.title })));
-    return rows.sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp));
-  }, [task, subs]);
+  /* Work log and history feeds (from task_work_logs table) */
+  const worklog = useMemo<Array<ActivityWorkLogEntry & { code: string; title: string }>>(
+    () =>
+      workLogEntries
+        .map((w) => ({
+          log_id: String(w.work_log_id),
+          employee_id: w.employee_id,
+          employee_name: w.employee_name,
+          action: w.source,
+          timestamp: w.started_at,
+          duration_seconds: w.duration_minutes * 60,
+          note: w.description,
+          phase: w.category === 'qa' ? 'qa' : null,
+          code: w.task_code ?? task.task_code,
+          title: w.task_title ?? task.title,
+        }))
+        .sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp)),
+    [workLogEntries, task.task_code, task.title],
+  );
   const history = useMemo(() => [...(task.history ?? [])].sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at)), [task.history]);
 
   const loadComments = React.useCallback(async () => {
@@ -460,12 +536,13 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   useEffect(() => {
     setCommentsLoading(true);
     loadComments();
+    loadWorkLogs();
     fetchTaskMentionable(task.task_id)
       .then((list) => {
         if (list.length > 0) setMentionablePeople(list);
       })
       .catch(() => {});
-  }, [task.task_id, loadComments]);
+  }, [task.task_id, task.actual_minutes, task.is_timer_running, loadComments, loadWorkLogs]);
 
   useEffect(() => {
     if (!socket) return;
@@ -493,12 +570,19 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         onLabelsUpdated?.();
       }
     };
+    const onWorkLogSocket = (payload: { task_id?: number; taskId?: number }) => {
+      const tid = Number(payload?.task_id ?? payload?.taskId);
+      if (tid === task.task_id || subs.some((s) => s.task_id === tid)) {
+        loadWorkLogs();
+      }
+    };
     socket.on('task:comment_added', onCommentSocket);
     socket.on('task:comment_updated', onCommentSocket);
     socket.on('task:comment_deleted', onCommentSocket);
     socket.on('task:labels_updated', onTaskLabelsSocket);
     socket.on('project:labels_updated', onProjectLabelsSocket);
     socket.on('task:links-changed', onTaskLinksSocket);
+    socket.on('task:work_log_updated', onWorkLogSocket);
     return () => {
       socket.off('task:comment_added', onCommentSocket);
       socket.off('task:comment_updated', onCommentSocket);
@@ -506,8 +590,9 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
       socket.off('task:labels_updated', onTaskLabelsSocket);
       socket.off('project:labels_updated', onProjectLabelsSocket);
       socket.off('task:links-changed', onTaskLinksSocket);
+      socket.off('task:work_log_updated', onWorkLogSocket);
     };
-  }, [socket, task.task_id, task.project_id, loadComments, loadProjectLabels, onLabelsUpdated]);
+  }, [socket, task.task_id, task.project_id, subs, loadComments, loadWorkLogs, loadProjectLabels, onLabelsUpdated]);
 
   const handleAttachLabel = async (labelId: number) => {
     const next = await attachTaskLabel(task.task_id, labelId);

@@ -12,6 +12,7 @@ import { TaskCommentRepositoryPort } from './domain/ports/task-comment.repositor
 import { TaskLabelRepositoryPort } from './domain/ports/task-label.repository.port';
 import { ProjectEpicRepositoryPort } from './domain/ports/project-epic.repository.port';
 import { TaskLinkRepositoryPort } from './domain/ports/task-link.repository.port';
+import { TaskWorkLogRepositoryPort } from './domain/ports/task-work-log.repository.port';
 import { TaskWatcherRepositoryPort } from './domain/ports/task-watcher.repository.port';
 import { TaskRepositoryPort } from './domain/ports/task.repository.port';
 import { TASK_TOKENS } from './domain/ports/tokens';
@@ -22,6 +23,7 @@ import { PrismaTaskCommentRepository } from './infrastructure/repositories/prism
 import { PrismaTaskLabelRepository } from './infrastructure/repositories/prisma-task-label.repository';
 import { PrismaProjectEpicRepository } from './infrastructure/repositories/prisma-project-epic.repository';
 import { PrismaTaskLinkRepository } from './infrastructure/repositories/prisma-task-link.repository';
+import { PrismaTaskWorkLogRepository } from './infrastructure/repositories/prisma-task-work-log.repository';
 import { PrismaTaskWatcherRepository } from './infrastructure/repositories/prisma-task-watcher.repository';
 import { PrismaTaskRepository } from './infrastructure/repositories/prisma-task.repository';
 import { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
@@ -74,6 +76,7 @@ import { GetMySummaryUseCase } from './application/use-cases/get-my-summary.use-
 import { GetPendingRequestsCountUseCase } from './application/use-cases/get-pending-requests-count.use-case';
 import { GetTaskCommentsUseCase } from './application/use-cases/get-task-comments.use-case';
 import { GetTaskDetailUseCase } from './application/use-cases/get-task-detail.use-case';
+import { GetTaskWorkLogsUseCase } from './application/use-cases/get-task-work-logs.use-case';
 import { GetTaskMentionableUseCase } from './application/use-cases/get-task-mentionable.use-case';
 import { GetSubTasksUseCase } from './application/use-cases/get-sub-tasks.use-case';
 import { MoveTaskStageUseCase } from './application/use-cases/move-task-stage.use-case';
@@ -140,6 +143,10 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     {
       provide: TASK_TOKENS.TaskLinkRepository,
       useClass: PrismaTaskLinkRepository,
+    },
+    {
+      provide: TASK_TOKENS.TaskWorkLogRepository,
+      useClass: PrismaTaskWorkLogRepository,
     },
     {
       provide: CreateTaskUseCase,
@@ -588,6 +595,12 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TASK_TOKENS.ProjectEpicRepository,
       ],
     },
+    {
+      provide: GetTaskWorkLogsUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, workLogRepo: TaskWorkLogRepositoryPort) =>
+        new GetTaskWorkLogsUseCase(getDetail, workLogRepo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskWorkLogRepository],
+    },
   ],
   exports: [
     TASK_TOKENS.TaskRepository,
@@ -596,6 +609,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     TASK_TOKENS.ProjectEpicRepository,
     TASK_TOKENS.TaskWatcherRepository,
     TASK_TOKENS.TaskLinkRepository,
+    TASK_TOKENS.TaskWorkLogRepository,
     CreateTaskUseCase,
     AddSubTaskUseCase,
     ListProjectLabelsUseCase,
