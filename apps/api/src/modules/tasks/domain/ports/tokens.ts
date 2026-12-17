@@ -11,4 +11,5 @@ export const TASK_TOKENS = {
   ApproverResolver: Symbol('ApproverResolverPort'),
   Clock: Symbol('TaskClockPort'),
   TimeTrackingSettings: Symbol('TimeTrackingSettingsPort'),
+  TimesheetRepository: Symbol('TimesheetRepositoryPort'),
 } as const;

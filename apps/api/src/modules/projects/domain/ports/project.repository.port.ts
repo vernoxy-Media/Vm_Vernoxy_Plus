@@ -187,6 +187,11 @@ export interface ProjectRepositoryPort {
   ): Promise<import('../services/sprint-reports').SprintReportResult>;
   /** Computes Jira-style Velocity chart data for up to the last 7 completed sprints (parent tasks only). */
   getVelocityReport(projectId: number): Promise<import('../services/sprint-reports').VelocityReportResult>;
+  /** Time tracking report: estimate vs logged per issue (sub-tasks rolled up), epics, sprints, people. */
+  getTimeReport(
+    projectId: number,
+    filters: import('../services/time-report').TimeReportFilters,
+  ): Promise<import('../services/time-report').ProjectTimeReport>;
   /** Moves a task (and its sub-tasks) into a sprint, or back to the backlog when sprintId is null. */
   moveTaskToSprint(projectId: number, taskId: number, sprintId: number | null, actorId: number): Promise<void>;
   /** Ranks a top-level task inside a sprint or backlog, optionally moving across sprints atomically. */

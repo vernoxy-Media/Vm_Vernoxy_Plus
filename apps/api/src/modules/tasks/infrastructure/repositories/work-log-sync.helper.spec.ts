@@ -12,6 +12,7 @@ function makeTx(options?: {
   let sumTotal = options?.sumTotal ?? 0;
 
   const tx: any = {
+    $executeRaw: jest.fn(async () => 1),
     $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
       const sql = strings.join(' ');
       if (sql.includes('activity_logs')) {

@@ -18,6 +18,12 @@ import {
   type VelocityReportResult,
 } from '../../domain/services/sprint-reports';
 import {
+  buildProjectTimeReport,
+  type ProjectTimeReport,
+  type TimeReportFilters,
+  type TimeReportIssueRow,
+} from '../../domain/services/time-report';
+import {
   AssignableEmployee,
   CreateProjectInput,
   CreateProjectTaskInput,
@@ -2455,6 +2461,109 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         name: h.name,
       })),
     });
+  }
+
+  async getTimeReport(projectId: number, filters: TimeReportFilters): Promise<ProjectTimeReport> {
+    const from = filters.from ?? null;
+    const to = filters.to ?? null;
+    const emp = filters.employeeId ?? null;
+    const cat = filters.category ?? null;
+    const sprint = filters.sprintId ?? null;
+    // Logs are filtered (date / person / category); estimate and remaining compare with ALL time logged.
+    const issueRows: any[] = await this.prisma.$queryRaw`
+      WITH logs AS (
+        SELECT COALESCE(t.parent_task_id, t.task_id) AS root_id, w.category, w.duration_minutes
+        FROM task_work_logs w
+        JOIN tasks t ON t.task_id = w.task_id AND t.deleted_at IS NULL
+        WHERE w.deleted_at IS NULL
+          AND t.project_id = ${projectId}
+          AND (${from}::timestamptz IS NULL OR w.started_at >= ${from}::timestamptz)
+          AND (${to}::timestamptz IS NULL OR w.started_at < ${to}::timestamptz)
+          AND (${emp}::int IS NULL OR w.employee_id = ${emp}::int)
+          AND (${cat}::text IS NULL OR w.category = ${cat}::text)
+      ),
+      agg AS (
+        SELECT root_id,
+               SUM(duration_minutes)::int AS logged,
+               COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'development'), 0)::int AS dev,
+               COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'qa'), 0)::int AS qa,
+               COALESCE(SUM(duration_minutes) FILTER (WHERE category = 'bug_fix'), 0)::int AS bug
+        FROM logs GROUP BY root_id
+      ),
+      all_time AS (
+        SELECT COALESCE(parent_task_id, task_id) AS root_id, SUM(actual_minutes)::int AS total
+        FROM tasks WHERE project_id = ${projectId} AND deleted_at IS NULL
+        GROUP BY 1
+      )
+      SELECT r.task_id, r.task_code, r.title, r.stage::text AS stage, r.sprint_id, s.sprint_name,
+             r.epic_id, e.epic_key, e.name AS epic_name, e.color AS epic_color,
+             COALESCE(r.allocated_minutes, 0)::int AS estimate,
+             COALESCE(at.total, 0)::int AS total_logged,
+             COALESCE(r.remaining_estimate_minutes, GREATEST(COALESCE(r.allocated_minutes, 0) - COALESCE(at.total, 0), 0))::int AS remaining,
+             COALESCE(a.logged, 0) AS logged, COALESCE(a.dev, 0) AS dev, COALESCE(a.qa, 0) AS qa, COALESCE(a.bug, 0) AS bug
+      FROM tasks r
+      LEFT JOIN agg a ON a.root_id = r.task_id
+      LEFT JOIN all_time at ON at.root_id = r.task_id
+      LEFT JOIN project_sprints s ON s.sprint_id = r.sprint_id
+      LEFT JOIN project_epics e ON e.epic_id = r.epic_id
+      WHERE r.project_id = ${projectId}
+        AND r.deleted_at IS NULL
+        AND r.parent_task_id IS NULL
+        AND (${sprint}::int IS NULL OR r.sprint_id = ${sprint}::int)
+    `;
+    const people: any[] = await this.prisma.$queryRaw`
+      SELECT w.employee_id, e.name,
+             SUM(w.duration_minutes)::int AS logged,
+             COALESCE(SUM(w.duration_minutes) FILTER (WHERE w.category = 'development'), 0)::int AS dev,
+             COALESCE(SUM(w.duration_minutes) FILTER (WHERE w.category = 'qa'), 0)::int AS qa,
+             COALESCE(SUM(w.duration_minutes) FILTER (WHERE w.category = 'bug_fix'), 0)::int AS bug
+      FROM task_work_logs w
+      JOIN tasks t ON t.task_id = w.task_id AND t.deleted_at IS NULL
+      LEFT JOIN tasks p ON p.task_id = t.parent_task_id
+      JOIN employees e ON e.emp_id = w.employee_id
+      WHERE w.deleted_at IS NULL
+        AND t.project_id = ${projectId}
+        AND (${from}::timestamptz IS NULL OR w.started_at >= ${from}::timestamptz)
+        AND (${to}::timestamptz IS NULL OR w.started_at < ${to}::timestamptz)
+        AND (${emp}::int IS NULL OR w.employee_id = ${emp}::int)
+        AND (${cat}::text IS NULL OR w.category = ${cat}::text)
+        AND (${sprint}::int IS NULL OR COALESCE(p.sprint_id, t.sprint_id) = ${sprint}::int)
+      GROUP BY w.employee_id, e.name
+    `;
+    const issues: TimeReportIssueRow[] = issueRows.map((r) => ({
+      task_id: Number(r.task_id),
+      task_code: String(r.task_code),
+      title: String(r.title),
+      stage: String(r.stage),
+      sprint_id: r.sprint_id != null ? Number(r.sprint_id) : null,
+      sprint_name: r.sprint_name ?? null,
+      epic_id: r.epic_id != null ? Number(r.epic_id) : null,
+      epic_key: r.epic_key ?? null,
+      epic_name: r.epic_name ?? null,
+      epic_color: r.epic_color ?? null,
+      estimate_minutes: Number(r.estimate),
+      logged_minutes: Number(r.logged),
+      remaining_minutes: Number(r.remaining),
+      development_minutes: Number(r.dev),
+      qa_minutes: Number(r.qa),
+      bug_fix_minutes: Number(r.bug),
+      total_logged_minutes: Number(r.total_logged),
+      over_by_minutes: Number(r.estimate) > 0 ? Math.max(0, Number(r.total_logged) - Number(r.estimate)) : 0,
+    }));
+    return buildProjectTimeReport(
+      projectId,
+      filters,
+      // Without a log filter every issue shows; with one, only issues that have matching time.
+      from || to || emp || cat ? issues.filter((i) => i.logged_minutes > 0) : issues,
+      people.map((p) => ({
+        employee_id: Number(p.employee_id),
+        name: String(p.name),
+        logged_minutes: Number(p.logged),
+        development_minutes: Number(p.dev),
+        qa_minutes: Number(p.qa),
+        bug_fix_minutes: Number(p.bug),
+      })),
+    );
   }
 
   async getVelocityReport(projectId: number): Promise<VelocityReportResult> {

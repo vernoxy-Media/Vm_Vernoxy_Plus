@@ -97,6 +97,10 @@ import { BulkTasksUseCase } from './application/use-cases/bulk-tasks.use-case';
 import { BulkTasksController } from './presentation/controllers/bulk-tasks.controller';
 import { TaskCollaborationController } from './presentation/controllers/task-collaboration.controller';
 import { TimeTrackingSettingsController } from './presentation/controllers/time-tracking-settings.controller';
+import { TimesheetController } from './presentation/controllers/timesheet.controller';
+import { GetTimesheetUseCase } from './application/use-cases/get-timesheet.use-case';
+import { PrismaTimesheetRepository } from './infrastructure/repositories/prisma-timesheet.repository';
+import type { TimesheetRepositoryPort } from './domain/ports/timesheet.repository.port';
 import { TasksController } from './presentation/controllers/tasks.controller';
 import { MyTasksController } from './presentation/controllers/my-tasks.controller';
 import { TaskManagementGuard } from './presentation/guards/task-management.guard';
@@ -112,6 +116,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     BulkTasksController,
     TaskCollaborationController,
     TimeTrackingSettingsController,
+    TimesheetController,
   ],
   providers: [
     TaskManagementGuard,
@@ -167,6 +172,12 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     {
       provide: TASK_TOKENS.TimeTrackingSettings,
       useClass: PrismaTimeTrackingSettingsAdapter,
+    },
+    { provide: TASK_TOKENS.TimesheetRepository, useClass: PrismaTimesheetRepository },
+    {
+      provide: GetTimesheetUseCase,
+      useFactory: (repo: TimesheetRepositoryPort, settings: TimeTrackingSettingsPort) => new GetTimesheetUseCase(repo, settings),
+      inject: [TASK_TOKENS.TimesheetRepository, TASK_TOKENS.TimeTrackingSettings],
     },
     {
       provide: GetTimeTrackingSettingsUseCase,
