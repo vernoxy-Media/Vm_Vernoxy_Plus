@@ -134,6 +134,7 @@ export interface CreateProjectTaskInput {
   due_date?: string;
   allocated_minutes?: number;
   assignee_ids: number[];
+  fix_version_id?: number | null;
   created_by: number;
 }
 

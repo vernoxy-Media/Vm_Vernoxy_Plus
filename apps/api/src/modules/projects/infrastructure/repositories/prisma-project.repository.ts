@@ -1283,6 +1283,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           priority: (input.priority || 'medium') as any,
           project_id: input.project_id,
           sprint_id: targetSprintId,
+          fix_version_id: input.fix_version_id ?? null,
           rank: appendRank,
           due_date: input.due_date ? new Date(input.due_date) : null,
           allocated_minutes: input.allocated_minutes || null,
@@ -1394,7 +1395,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         project_sprints: true,
         issue_type_lookup: true,
         project_epics: true,
-        tasks: { select: { project_epics: true } },
+        project_versions: true,
+        tasks: { select: { project_epics: true, project_versions: true } },
         task_label_assignments: {
           where: { deleted_at: null, project_labels: { deleted_at: null } },
           include: { project_labels: true },
@@ -1521,6 +1523,11 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           ? (t as any).tasks?.project_epics
           : (t as any).project_epics;
       const epicObj = activeEpic && activeEpic.deleted_at == null ? activeEpic : null;
+      const activeVersion =
+        t.parent_task_id != null
+          ? (t as any).tasks?.project_versions
+          : (t as any).project_versions;
+      const versionObj = activeVersion && activeVersion.deleted_at == null ? activeVersion : null;
       return {
       task_id: t.task_id,
       task_code: t.task_code,
@@ -1565,6 +1572,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       epic_key: epicObj?.epic_key ?? null,
       epic_name: epicObj?.name ?? null,
       epic_color: epicObj?.color ?? null,
+      fix_version_id: versionObj?.version_id ?? null,
+      fix_version_name: versionObj?.name ?? null,
       rank: t.rank ?? null,
       qa_assignee_id: t.qa_assignee_id ?? null,
       review_note: t.review_note ?? null,

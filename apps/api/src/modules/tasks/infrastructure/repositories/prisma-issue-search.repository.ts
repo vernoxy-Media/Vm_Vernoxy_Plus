@@ -185,8 +185,7 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
       clauses.push(Prisma.sql`t.sprint_id = ${criteria.sprint_id}`);
     }
     if (criteria.fix_version_id !== undefined) {
-      // Wired to t.fix_version_id once Phase 4 feature 2.2 adds the column
-      clauses.push(Prisma.sql`1 = 0`);
+      clauses.push(Prisma.sql`t.fix_version_id = ${criteria.fix_version_id}`);
     }
     if (criteria.component_id !== undefined) {
       // Wired to task_components once Phase 4 feature 2.3 adds the table
@@ -372,8 +371,8 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
           pe.color AS epic_color,
           t.sprint_id,
           ps.sprint_name,
-          NULL::int AS fix_version_id,
-          NULL::text AS fix_version_name,
+          t.fix_version_id,
+          pv.name AS fix_version_name,
           t.due_date,
           t.created_at,
           t.updated_at,
@@ -387,6 +386,7 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
         LEFT JOIN master_lookup ml_it ON ml_it.lookup_id = t.issue_type_id
         LEFT JOIN project_epics pe ON pe.epic_id = t.epic_id AND pe.deleted_at IS NULL
         LEFT JOIN project_sprints ps ON ps.sprint_id = t.sprint_id AND ps.deleted_at IS NULL
+        LEFT JOIN project_versions pv ON pv.version_id = t.fix_version_id AND pv.deleted_at IS NULL
         LEFT JOIN employees rep ON rep.emp_id = t.created_by
         LEFT JOIN employees qa ON qa.emp_id = t.qa_assignee_id
         WHERE ${whereSql}
@@ -437,8 +437,8 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
           pe.color AS epic_color,
           t.sprint_id,
           ps.sprint_name,
-          NULL::int AS fix_version_id,
-          NULL::text AS fix_version_name,
+          t.fix_version_id,
+          pv.name AS fix_version_name,
           t.due_date,
           t.created_at,
           t.updated_at,
@@ -452,6 +452,7 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
         LEFT JOIN master_lookup ml_it ON ml_it.lookup_id = t.issue_type_id
         LEFT JOIN project_epics pe ON pe.epic_id = t.epic_id AND pe.deleted_at IS NULL
         LEFT JOIN project_sprints ps ON ps.sprint_id = t.sprint_id AND ps.deleted_at IS NULL
+        LEFT JOIN project_versions pv ON pv.version_id = t.fix_version_id AND pv.deleted_at IS NULL
         LEFT JOIN employees rep ON rep.emp_id = t.created_by
         LEFT JOIN employees qa ON qa.emp_id = t.qa_assignee_id
         WHERE ${whereSql}
@@ -492,7 +493,7 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
 
     const projectIds = projects.map((p) => p.project_id);
 
-    const [epics, sprints, labelRows, people] = await Promise.all([
+    const [epics, sprints, labelRows, people, versions] = await Promise.all([
       projectIds.length > 0
         ? this.prisma.project_epics.findMany({
             where: { project_id: { in: projectIds }, deleted_at: null },
@@ -547,6 +548,18 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
         },
         orderBy: { name: 'asc' },
       }),
+      projectIds.length > 0
+        ? this.prisma.project_versions.findMany({
+            where: { project_id: { in: projectIds }, deleted_at: null },
+            select: {
+              version_id: true,
+              project_id: true,
+              name: true,
+              status: true,
+            },
+            orderBy: [{ project_id: 'asc' }, { release_date: 'asc' }],
+          })
+        : Promise.resolve([]),
     ]);
 
     return {
@@ -564,7 +577,12 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
         name: p.name,
         profile_picture: p.profile_picture ?? null,
       })),
-      fix_versions: [],
+      fix_versions: versions.map((v) => ({
+        version_id: v.version_id,
+        project_id: v.project_id,
+        name: v.name,
+        status: v.status,
+      })),
       components: [],
     };
   }

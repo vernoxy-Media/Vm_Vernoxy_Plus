@@ -27,6 +27,9 @@ import {
   IssueSearchValidationError,
   SavedFilterNotFoundError,
   SavedFilterValidationError,
+  ProjectVersionNotFoundError,
+  ProjectVersionValidationError,
+  ProjectVersionConflictError,
 } from '../domain/errors/task.errors';
 
 export function mapTaskErrorToHttp(err: unknown): HttpException {
@@ -37,7 +40,8 @@ export function mapTaskErrorToHttp(err: unknown): HttpException {
     err instanceof TaskLabelNotFoundError ||
     err instanceof TaskLinkNotFoundError ||
     err instanceof ProjectEpicNotFoundError ||
-    err instanceof SavedFilterNotFoundError
+    err instanceof SavedFilterNotFoundError ||
+    err instanceof ProjectVersionNotFoundError
   ) {
     return new NotFoundException(err.message);
   }
@@ -50,14 +54,16 @@ export function mapTaskErrorToHttp(err: unknown): HttpException {
     err instanceof TaskLinkValidationError ||
     err instanceof ProjectEpicValidationError ||
     err instanceof IssueSearchValidationError ||
-    err instanceof SavedFilterValidationError
+    err instanceof SavedFilterValidationError ||
+    err instanceof ProjectVersionValidationError
   ) {
     return new BadRequestException(err.message);
   }
   if (
     err instanceof TaskCompletedLockedError ||
     err instanceof TaskLabelConflictError ||
-    err instanceof TaskLinkConflictError
+    err instanceof TaskLinkConflictError ||
+    err instanceof ProjectVersionConflictError
   ) {
     return new ConflictException(err.message);
   }

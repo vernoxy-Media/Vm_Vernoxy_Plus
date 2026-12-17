@@ -54,6 +54,8 @@ export interface TaskEntity {
   epic_key?: string | null;
   epic_name?: string | null;
   epic_color?: string | null;
+  fix_version_id?: number | null;
+  fix_version_name?: string | null;
   rank?: string | null;
   start_date: string | null;
   due_date: string | null;

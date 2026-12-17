@@ -6,6 +6,7 @@ import {
 } from '../../domain/errors/task.errors';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
+import { ProjectVersionRepositoryPort } from '../../domain/ports/project-version.repository.port';
 import type { TimeTrackingSettingsPort } from '../../domain/ports/time-tracking-settings.port';
 import { DEFAULT_WORKING_HOURS, parseJiraDuration } from '../../domain/services/duration-format';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
@@ -26,6 +27,7 @@ export interface UpdateTaskCommand {
   task_type_id?: number | null;
   issue_type_id?: number | null;
   epic_id?: number | null;
+  fix_version_id?: number | null;
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
@@ -48,6 +50,7 @@ export class UpdateTaskUseCase {
     private readonly taskAudience?: TaskAudienceService,
     private readonly epicRepo?: ProjectEpicRepositoryPort,
     private readonly timeTrackingSettings?: TimeTrackingSettingsPort,
+    private readonly versionRepo?: ProjectVersionRepositoryPort,
   ) {}
 
   async execute(command: UpdateTaskCommand): Promise<TaskEntity> {
@@ -211,6 +214,35 @@ export class UpdateTaskUseCase {
       }
     }
 
+    let nextFixVersionId: number | null | undefined;
+    let fixVersionHistoryNote: string | null = null;
+    if (command.fix_version_id !== undefined) {
+      if (command.fix_version_id !== null && existing.parent_task_id !== null) {
+        throw new AssigneeValidationError('Fix version can only be set on top-level issues; sub-tasks inherit from their parent.');
+      }
+      const prevVer = existing.fix_version_name ?? null;
+      if (command.fix_version_id === null) {
+        nextFixVersionId = null;
+        if ((existing.fix_version_id ?? null) !== null) {
+          fixVersionHistoryNote = `Fix version "${prevVer ?? existing.fix_version_id}" cleared`;
+        }
+      } else {
+        if (!existing.project_id) {
+          throw new AssigneeValidationError('Only project tasks can be linked to a Fix Version.');
+        }
+        const ver = this.versionRepo ? await this.versionRepo.findById(Number(command.fix_version_id)) : null;
+        if (!ver || ver.project_id !== existing.project_id) {
+          throw new AssigneeValidationError('Please select a valid Fix Version belonging to this project.');
+        }
+        nextFixVersionId = ver.version_id;
+        if ((existing.fix_version_id ?? null) !== ver.version_id) {
+          fixVersionHistoryNote = prevVer
+            ? `Fix version changed from "${prevVer}" to "${ver.name}"`
+            : `Fix version set to "${ver.name}"`;
+        }
+      }
+    }
+
     const updated = await this.taskRepo.updateTask(command.taskId, {
       title: command.title?.trim(),
       description: command.description !== undefined ? command.description?.trim() || null : undefined,
@@ -220,6 +252,8 @@ export class UpdateTaskUseCase {
       ...(issueTypeHistoryNote ? { issue_type_history_note: issueTypeHistoryNote } : {}),
       ...(nextEpicId !== undefined ? { epic_id: nextEpicId } : {}),
       ...(epicHistoryNote ? { epic_history_note: epicHistoryNote } : {}),
+      ...(nextFixVersionId !== undefined ? { fix_version_id: nextFixVersionId } : {}),
+      ...(fixVersionHistoryNote ? { fix_version_history_note: fixVersionHistoryNote } : {}),
       start_date: command.start_date === undefined ? undefined : parseDueDate(command.start_date),
       due_date: command.due_date === undefined ? undefined : parseDueDate(command.due_date),
       allocated_minutes: nextAllocatedMinutes,

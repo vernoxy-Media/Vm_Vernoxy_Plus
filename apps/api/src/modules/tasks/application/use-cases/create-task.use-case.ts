@@ -3,6 +3,7 @@ import { AssigneeValidationError } from '../../domain/errors/task.errors';
 import { TaskClockPort } from '../../domain/ports/clock.port';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
+import { ProjectVersionRepositoryPort } from '../../domain/ports/project-version.repository.port';
 import type { TimeTrackingSettingsPort } from '../../domain/ports/time-tracking-settings.port';
 import { DEFAULT_WORKING_HOURS, parseJiraDuration } from '../../domain/services/duration-format';
 import { CreateSubTaskRepoInput, TaskRepositoryPort } from '../../domain/ports/task.repository.port';
@@ -17,6 +18,7 @@ export interface CreateTaskCommand {
   task_type_id?: number | null;
   issue_type_id?: number | null;
   epic_id?: number | null;
+  fix_version_id?: number | null;
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
@@ -52,6 +54,7 @@ export class CreateTaskUseCase {
     private readonly createNotificationUseCase: CreateNotificationUseCase,
     private readonly epicRepo?: ProjectEpicRepositoryPort,
     private readonly timeTrackingSettings?: TimeTrackingSettingsPort,
+    private readonly versionRepo?: ProjectVersionRepositoryPort,
   ) {}
 
   async execute(command: CreateTaskCommand): Promise<TaskEntity> {
@@ -123,6 +126,17 @@ export class CreateTaskUseCase {
         fail('Please select a valid Epic belonging to this project.');
       }
       epicId = epic!.epic_id;
+    }
+
+    let fixVersionId: number | null = null;
+    if (command.fix_version_id !== undefined && command.fix_version_id !== null) {
+      if (!command.project_id) fail('Only project tasks can be assigned to a Fix Version.');
+      if (!this.versionRepo) fail('Version repository is unavailable.');
+      const ver = await this.versionRepo!.findById(Number(command.fix_version_id));
+      if (!ver || ver.project_id !== command.project_id) {
+        fail('Please select a valid Fix Version belonging to this project.');
+      }
+      fixVersionId = ver!.version_id;
     }
 
     let sprintId: number | null = null;
@@ -222,6 +236,7 @@ export class CreateTaskUseCase {
       task_type_id: command.task_type_id ?? null,
       issue_type_id: issueTypeId,
       epic_id: epicId,
+      fix_version_id: fixVersionId,
       start_date: startDate ?? null,
       due_date: dueDate ?? null,
       allocated_minutes: allocated,

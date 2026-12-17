@@ -112,12 +112,15 @@ import {
   IssuesSearchController,
   SavedFiltersController,
 } from './presentation/controllers/issues-search.controller';
+import { ProjectVersionsController } from './presentation/controllers/project-versions.controller';
 import { PrismaIssueSearchRepository } from './infrastructure/repositories/prisma-issue-search.repository';
 import { PrismaSavedFilterRepository } from './infrastructure/repositories/prisma-saved-filter.repository';
+import { PrismaProjectVersionRepository } from './infrastructure/repositories/prisma-project-version.repository';
 import type {
   IssueSearchRepositoryPort,
   SavedFilterRepositoryPort,
 } from './domain/ports/issue-search.repository.port';
+import type { ProjectVersionRepositoryPort } from './domain/ports/project-version.repository.port';
 import {
   CreateSavedFilterUseCase,
   DeleteSavedFilterUseCase,
@@ -128,6 +131,15 @@ import {
   StarSavedFilterUseCase,
   UpdateSavedFilterUseCase,
 } from './application/use-cases/issue-search.use-cases';
+import {
+  CreateProjectVersionUseCase,
+  DeleteProjectVersionUseCase,
+  GetVersionReleaseNotesUseCase,
+  ListProjectVersionsUseCase,
+  ReleaseProjectVersionUseCase,
+  SetTaskFixVersionUseCase,
+  UpdateProjectVersionUseCase,
+} from './application/use-cases/project-versions.use-cases';
 import { TaskManagementGuard } from './presentation/guards/task-management.guard';
 import { ManagerScopeService } from './application/services/manager-scope.service';
 import { ProjectScopeAdapter } from './infrastructure/adapters/project-scope.adapter';
@@ -145,6 +157,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     MyTimerController,
     IssuesSearchController,
     SavedFiltersController,
+    ProjectVersionsController,
   ],
   providers: [
     TaskManagementGuard,
@@ -205,6 +218,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     { provide: TASK_TOKENS.TaskTimerRepository, useClass: PrismaTaskTimerRepository },
     { provide: TASK_TOKENS.IssueSearchRepository, useClass: PrismaIssueSearchRepository },
     { provide: TASK_TOKENS.SavedFilterRepository, useClass: PrismaSavedFilterRepository },
+    { provide: TASK_TOKENS.ProjectVersionRepository, useClass: PrismaProjectVersionRepository },
     {
       provide: SearchIssuesUseCase,
       useFactory: (repo: IssueSearchRepositoryPort, policy: AccessPolicy) =>
@@ -315,7 +329,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         notif: CreateNotificationUseCase,
         epicRepo: ProjectEpicRepositoryPort,
         timeSettings: TimeTrackingSettingsPort,
-      ) => new CreateTaskUseCase(repo, dir, clock, notif, epicRepo, timeSettings),
+        versionRepo: ProjectVersionRepositoryPort,
+      ) => new CreateTaskUseCase(repo, dir, clock, notif, epicRepo, timeSettings, versionRepo),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
@@ -323,6 +338,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         CreateNotificationUseCase,
         TASK_TOKENS.ProjectEpicRepository,
         TASK_TOKENS.TimeTrackingSettings,
+        TASK_TOKENS.ProjectVersionRepository,
       ],
     },
     {
@@ -351,7 +367,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         audience: TaskAudienceService,
         epicRepo: ProjectEpicRepositoryPort,
         timeSettings: TimeTrackingSettingsPort,
-      ) => new UpdateTaskUseCase(repo, dir, notif, watcherRepo, audience, epicRepo, timeSettings),
+        versionRepo: ProjectVersionRepositoryPort,
+      ) => new UpdateTaskUseCase(repo, dir, notif, watcherRepo, audience, epicRepo, timeSettings, versionRepo),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
@@ -360,6 +377,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TaskAudienceService,
         TASK_TOKENS.ProjectEpicRepository,
         TASK_TOKENS.TimeTrackingSettings,
+        TASK_TOKENS.ProjectVersionRepository,
       ],
     },
     {
@@ -705,6 +723,99 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       ],
     },
     {
+      provide: ListProjectVersionsUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ListProjectVersionsUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: CreateProjectVersionUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new CreateProjectVersionUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: UpdateProjectVersionUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateProjectVersionUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: ReleaseProjectVersionUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+        notif: CreateNotificationUseCase,
+      ) => new ReleaseProjectVersionUseCase(repo, projectScope, policy, notif),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+        CreateNotificationUseCase,
+      ],
+    },
+    {
+      provide: DeleteProjectVersionUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new DeleteProjectVersionUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: GetVersionReleaseNotesUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new GetVersionReleaseNotesUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: SetTaskFixVersionUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: ProjectVersionRepositoryPort,
+        policy: AccessPolicy,
+      ) => new SetTaskFixVersionUseCase(getDetail, repo, policy),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectVersionRepository,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
       provide: BulkTasksUseCase,
       useFactory: (
         taskRepo: TaskRepositoryPort,
@@ -718,6 +829,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         attachLabel: AttachTaskLabelUseCase,
         detachLabel: DetachTaskLabelUseCase,
         epicRepo: ProjectEpicRepositoryPort,
+        versionRepo: ProjectVersionRepositoryPort,
+        setFixVersion: SetTaskFixVersionUseCase,
       ) =>
         new BulkTasksUseCase(
           taskRepo,
@@ -731,6 +844,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
           attachLabel,
           detachLabel,
           epicRepo,
+          versionRepo,
+          setFixVersion,
         ),
       inject: [
         TASK_TOKENS.TaskRepository,
@@ -744,6 +859,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         AttachTaskLabelUseCase,
         DetachTaskLabelUseCase,
         TASK_TOKENS.ProjectEpicRepository,
+        TASK_TOKENS.ProjectVersionRepository,
+        SetTaskFixVersionUseCase,
       ],
     },
     {

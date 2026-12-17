@@ -56,6 +56,12 @@ export class BulkTaskUpdatesDto {
   @IsOptional()
   @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt()
+  fix_version_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
   issue_type_id?: number | null;
 
   @ApiPropertyOptional({ type: [Number] })

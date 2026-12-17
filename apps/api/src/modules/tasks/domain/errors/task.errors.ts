@@ -144,3 +144,24 @@ export class SavedFilterValidationError extends TaskDomainError {
     this.name = 'SavedFilterValidationError';
   }
 }
+
+export class ProjectVersionNotFoundError extends TaskDomainError {
+  constructor(versionId: number) {
+    super(`Version #${versionId} not found`, 'PROJECT_VERSION_NOT_FOUND');
+    this.name = 'ProjectVersionNotFoundError';
+  }
+}
+
+export class ProjectVersionValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_VERSION_VALIDATION_ERROR');
+    this.name = 'ProjectVersionValidationError';
+  }
+}
+
+export class ProjectVersionConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_VERSION_CONFLICT');
+    this.name = 'ProjectVersionConflictError';
+  }
+}

@@ -604,6 +604,12 @@ export class CreateTaskDto {
   @IsInt()
   epic_id?: number | null;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 1 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  fix_version_id?: number | null;
+
   @ApiPropertyOptional({ type: String, example: '2026-10-31' })
   @IsOptional()
   @IsString()
@@ -737,6 +743,12 @@ export class UpdateTaskDto {
   @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt()
   epic_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  fix_version_id?: number | null;
 
   @ApiPropertyOptional({ type: String })
   @IsOptional()
@@ -981,6 +993,12 @@ export class ConvertQuickTaskDto {
   @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt()
   epic_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  fix_version_id?: number | null;
 
   @ApiPropertyOptional({ type: Number, nullable: true })
   @IsOptional()
