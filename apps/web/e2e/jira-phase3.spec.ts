@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { Client } from 'pg';
@@ -385,11 +386,16 @@ test.describe('Jira Parity Phase 3 E2E (Timesheet, Log work, Time tracking repor
     await page.getByRole('tab', { name: 'Issues' }).click();
     await expect(page.locator('tr', { hasText: seed.bl1Code })).toContainText('3h');
     await page.screenshot({ path: `${SHOTS}/p3-time-report.png`, fullPage: true });
+    const [reportFile] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export Excel' }).click()]);
+    expect(reportFile.suggestedFilename()).toMatch(/\.xlsx$/);
+    expect((await fs.promises.stat(await reportFile.path())).size).toBeGreaterThan(1000);
 
     await page.goto('/timesheet');
     await page.getByRole('button', { name: 'Person' }).click();
     await page.getByText(seed.devName).first().click();
     await expect(page.locator('tr', { hasText: seed.bl1Code })).toContainText('3h');
     await page.screenshot({ path: `${SHOTS}/p3-timesheet-pm.png`, fullPage: true });
+    const [sheetFile] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export', exact: true }).click()]);
+    expect(sheetFile.suggestedFilename()).toMatch(/^timesheet-.*\.xlsx$/);
   });
 });
