@@ -54,6 +54,7 @@ const MessengerPage = lazy(() => import('@/features/messenger/pages/MessengerPag
 const PerformancePage = lazy(() => import('@/features/performance/pages/PerformancePage').then((m) => ({ default: m.PerformancePage })));
 const ProjectsPage = lazy(() => import('@/features/projects/pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const MyTasksPage = lazy(() => import('@/features/tasks/pages/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
+const TimesheetPage = lazy(() => import('@/features/tasks/pages/TimesheetPage').then((m) => ({ default: m.TimesheetPage })));
 const DepartmentsPage = lazy(() => import('@/features/organization/pages/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
 const SalesCompaniesListPage = lazy(() => import('@/features/sales/pages/CompaniesListPage').then((m) => ({ default: m.CompaniesListPage })));
 const SalesClientsListPage = lazy(() => import('@/features/sales/pages/ClientsListPage').then((m) => ({ default: m.ClientsListPage })));
@@ -359,6 +360,16 @@ export const App: React.FC = () => {
                   <ProtectedRoute>
                     <AppLayout fluid>
                       <ProjectsPage />
+                    </AppLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/timesheet"
+                element={
+                  <ProtectedRoute>
+                    <AppLayout fluid>
+                      <TimesheetPage />
                     </AppLayout>
                   </ProtectedRoute>
                 }
