@@ -108,6 +108,26 @@ import { PrismaTimesheetRepository } from './infrastructure/repositories/prisma-
 import type { TimesheetRepositoryPort } from './domain/ports/timesheet.repository.port';
 import { TasksController } from './presentation/controllers/tasks.controller';
 import { MyTasksController } from './presentation/controllers/my-tasks.controller';
+import {
+  IssuesSearchController,
+  SavedFiltersController,
+} from './presentation/controllers/issues-search.controller';
+import { PrismaIssueSearchRepository } from './infrastructure/repositories/prisma-issue-search.repository';
+import { PrismaSavedFilterRepository } from './infrastructure/repositories/prisma-saved-filter.repository';
+import type {
+  IssueSearchRepositoryPort,
+  SavedFilterRepositoryPort,
+} from './domain/ports/issue-search.repository.port';
+import {
+  CreateSavedFilterUseCase,
+  DeleteSavedFilterUseCase,
+  ExportIssuesUseCase,
+  GetIssueFilterOptionsUseCase,
+  ListSavedFiltersUseCase,
+  SearchIssuesUseCase,
+  StarSavedFilterUseCase,
+  UpdateSavedFilterUseCase,
+} from './application/use-cases/issue-search.use-cases';
 import { TaskManagementGuard } from './presentation/guards/task-management.guard';
 import { ManagerScopeService } from './application/services/manager-scope.service';
 import { ProjectScopeAdapter } from './infrastructure/adapters/project-scope.adapter';
@@ -123,6 +143,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     TimeTrackingSettingsController,
     TimesheetController,
     MyTimerController,
+    IssuesSearchController,
+    SavedFiltersController,
   ],
   providers: [
     TaskManagementGuard,
@@ -181,6 +203,70 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     },
     { provide: TASK_TOKENS.TimesheetRepository, useClass: PrismaTimesheetRepository },
     { provide: TASK_TOKENS.TaskTimerRepository, useClass: PrismaTaskTimerRepository },
+    { provide: TASK_TOKENS.IssueSearchRepository, useClass: PrismaIssueSearchRepository },
+    { provide: TASK_TOKENS.SavedFilterRepository, useClass: PrismaSavedFilterRepository },
+    {
+      provide: SearchIssuesUseCase,
+      useFactory: (repo: IssueSearchRepositoryPort, policy: AccessPolicy) =>
+        new SearchIssuesUseCase(repo, policy),
+      inject: [TASK_TOKENS.IssueSearchRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: ExportIssuesUseCase,
+      useFactory: (repo: IssueSearchRepositoryPort, policy: AccessPolicy) =>
+        new ExportIssuesUseCase(repo, policy),
+      inject: [TASK_TOKENS.IssueSearchRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: GetIssueFilterOptionsUseCase,
+      useFactory: (repo: IssueSearchRepositoryPort, policy: AccessPolicy) =>
+        new GetIssueFilterOptionsUseCase(repo, policy),
+      inject: [TASK_TOKENS.IssueSearchRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: ListSavedFiltersUseCase,
+      useFactory: (repo: SavedFilterRepositoryPort, policy: AccessPolicy) =>
+        new ListSavedFiltersUseCase(repo, policy),
+      inject: [TASK_TOKENS.SavedFilterRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: CreateSavedFilterUseCase,
+      useFactory: (
+        repo: SavedFilterRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new CreateSavedFilterUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.SavedFilterRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: UpdateSavedFilterUseCase,
+      useFactory: (
+        repo: SavedFilterRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateSavedFilterUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.SavedFilterRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: DeleteSavedFilterUseCase,
+      useFactory: (repo: SavedFilterRepositoryPort, policy: AccessPolicy) =>
+        new DeleteSavedFilterUseCase(repo, policy),
+      inject: [TASK_TOKENS.SavedFilterRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: StarSavedFilterUseCase,
+      useFactory: (repo: SavedFilterRepositoryPort, policy: AccessPolicy) =>
+        new StarSavedFilterUseCase(repo, policy),
+      inject: [TASK_TOKENS.SavedFilterRepository, ACCESS_POLICY_TOKEN],
+    },
     {
       provide: TaskTimerUseCase,
       useFactory: (

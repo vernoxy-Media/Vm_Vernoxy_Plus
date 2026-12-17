@@ -549,6 +549,13 @@ model employees {
   task_work_logs_task_work_logs_created_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_created_byToemployees")
   task_work_logs_task_work_logs_updated_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_updated_byToemployees")
   task_work_logs_task_work_logs_deleted_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_deleted_byToemployees")
+  saved_filters_saved_filters_owner_emp_idToemployees                                        saved_filters[]                   @relation("saved_filters_owner_emp_idToemployees")
+  saved_filters_saved_filters_created_byToemployees                                          saved_filters[]                   @relation("saved_filters_created_byToemployees")
+  saved_filters_saved_filters_updated_byToemployees                                          saved_filters[]                   @relation("saved_filters_updated_byToemployees")
+  saved_filters_saved_filters_deleted_byToemployees                                          saved_filters[]                   @relation("saved_filters_deleted_byToemployees")
+  saved_filter_stars_saved_filter_stars_emp_idToemployees                                    saved_filter_stars[]              @relation("saved_filter_stars_emp_idToemployees")
+  saved_filter_stars_saved_filter_stars_created_byToemployees                                saved_filter_stars[]              @relation("saved_filter_stars_created_byToemployees")
+  saved_filter_stars_saved_filter_stars_deleted_byToemployees                                saved_filter_stars[]              @relation("saved_filter_stars_deleted_byToemployees")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1459,6 +1466,7 @@ model projects {
   project_labels                                   project_labels[]
   project_members                                  project_members[]
   project_sprints                                  project_sprints[]
+  saved_filters                                    saved_filters[]
   employees_projects_created_byToemployees         employees?             @relation("projects_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_created_by")
   employees_projects_deleted_byToemployees         employees?             @relation("projects_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_deleted_by")
   employees_projects_project_manager_idToemployees employees              @relation("projects_project_manager_idToemployees", fields: [project_manager_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_project_manager_id")
@@ -3648,4 +3656,42 @@ model sprint_scope_events {
 
   @@index([sprint_id, occurred_at, event_id], map: "ix_sprint_scope_events_sprint_time")
   @@index([task_id, occurred_at], map: "ix_sprint_scope_events_task")
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model saved_filters {
+  filter_id                                     Int                  @id(map: "pk_saved_filters") @default(autoincrement())
+  name                                          String               @db.VarChar(100)
+  owner_emp_id                                  Int
+  share_scope                                   String               @default("private") @db.VarChar(20)
+  project_id                                    Int?
+  criteria                                      Json                 @default("{}")
+  row_version                                   Int                  @default(1)
+  created_at                                    DateTime             @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                    Int?
+  updated_at                                    DateTime?            @db.Timestamptz(6)
+  updated_by                                    Int?
+  deleted_at                                    DateTime?            @db.Timestamptz(6)
+  deleted_by                                    Int?
+  employees_saved_filters_owner_emp_idToemployees employees          @relation("saved_filters_owner_emp_idToemployees", fields: [owner_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filters_owner")
+  projects                                      projects?            @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_saved_filters_project")
+  employees_saved_filters_created_byToemployees employees?           @relation("saved_filters_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filters_created_by")
+  employees_saved_filters_updated_byToemployees employees?           @relation("saved_filters_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filters_updated_by")
+  employees_saved_filters_deleted_byToemployees employees?           @relation("saved_filters_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filters_deleted_by")
+  saved_filter_stars                            saved_filter_stars[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model saved_filter_stars {
+  star_id                                            Int           @id(map: "pk_saved_filter_stars") @default(autoincrement())
+  filter_id                                          Int
+  emp_id                                             Int
+  created_at                                         DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                         Int?
+  deleted_at                                         DateTime?     @db.Timestamptz(6)
+  deleted_by                                         Int?
+  saved_filters                                      saved_filters @relation(fields: [filter_id], references: [filter_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_saved_filter_stars_filter")
+  employees_saved_filter_stars_emp_idToemployees     employees     @relation("saved_filter_stars_emp_idToemployees", fields: [emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filter_stars_emp")
+  employees_saved_filter_stars_created_byToemployees employees?    @relation("saved_filter_stars_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filter_stars_created_by")
+  employees_saved_filter_stars_deleted_byToemployees employees?    @relation("saved_filter_stars_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filter_stars_deleted_by")
 }

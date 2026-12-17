@@ -123,3 +123,24 @@ export class ProjectEpicValidationError extends TaskDomainError {
     this.name = 'ProjectEpicValidationError';
   }
 }
+
+export class IssueSearchValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'ISSUE_SEARCH_VALIDATION_ERROR');
+    this.name = 'IssueSearchValidationError';
+  }
+}
+
+export class SavedFilterNotFoundError extends TaskDomainError {
+  constructor(filterId: number) {
+    super(`Saved filter #${filterId} not found`, 'SAVED_FILTER_NOT_FOUND');
+    this.name = 'SavedFilterNotFoundError';
+  }
+}
+
+export class SavedFilterValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'SAVED_FILTER_VALIDATION_ERROR');
+    this.name = 'SavedFilterValidationError';
+  }
+}
