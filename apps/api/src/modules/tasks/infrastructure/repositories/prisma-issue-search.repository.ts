@@ -188,8 +188,14 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
       clauses.push(Prisma.sql`t.fix_version_id = ${criteria.fix_version_id}`);
     }
     if (criteria.component_id !== undefined) {
-      // Wired to task_components once Phase 4 feature 2.3 adds the table
-      clauses.push(Prisma.sql`1 = 0`);
+      clauses.push(Prisma.sql`EXISTS (
+        SELECT 1 FROM task_components tc_f
+        INNER JOIN project_components pc_f ON pc_f.component_id = tc_f.component_id
+        WHERE tc_f.task_id = t.task_id
+          AND tc_f.deleted_at IS NULL
+          AND pc_f.deleted_at IS NULL
+          AND tc_f.component_id = ${criteria.component_id}
+      )`);
     }
     if (criteria.priority !== undefined) {
       clauses.push(Prisma.sql`t.priority = ${criteria.priority}::task_priority`);
@@ -244,7 +250,7 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
     if (rows.length === 0) return [];
 
     const taskIds = rows.map((r) => r.task_id);
-    const [assigneeRows, labelRows] = await Promise.all([
+    const [assigneeRows, labelRows, componentRows] = await Promise.all([
       this.prisma.task_assignees.findMany({
         where: { task_id: { in: taskIds }, deleted_at: null },
         select: {
@@ -269,6 +275,20 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
         },
         orderBy: { assignment_id: 'asc' },
       }),
+      this.prisma.task_components.findMany({
+        where: {
+          task_id: { in: taskIds },
+          deleted_at: null,
+          project_components: { deleted_at: null },
+        },
+        select: {
+          task_id: true,
+          project_components: {
+            select: { component_id: true, name: true },
+          },
+        },
+        orderBy: { project_components: { name: 'asc' } },
+      }),
     ]);
 
     const assigneeMap = new Map<number, IssueSearchAssignee[]>();
@@ -292,6 +312,16 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
         color: lr.project_labels.color,
       });
       labelMap.set(lr.task_id, list);
+    }
+
+    const componentMap = new Map<number, Array<{ component_id: number; name: string }>>();
+    for (const cr of componentRows) {
+      const list = componentMap.get(cr.task_id) ?? [];
+      list.push({
+        component_id: cr.project_components.component_id,
+        name: cr.project_components.name,
+      });
+      componentMap.set(cr.task_id, list);
     }
 
     return rows.map((r) => ({
@@ -325,7 +355,7 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
       qa_assignee_id: r.qa_assignee_id,
       qa_assignee_name: r.qa_assignee_name,
       labels: labelMap.get(r.task_id) ?? [],
-      components: [],
+      components: componentMap.get(r.task_id) ?? [],
     }));
   }
 
@@ -493,7 +523,7 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
 
     const projectIds = projects.map((p) => p.project_id);
 
-    const [epics, sprints, labelRows, people, versions] = await Promise.all([
+    const [epics, sprints, labelRows, people, versions, components] = await Promise.all([
       projectIds.length > 0
         ? this.prisma.project_epics.findMany({
             where: { project_id: { in: projectIds }, deleted_at: null },
@@ -560,6 +590,17 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
             orderBy: [{ project_id: 'asc' }, { release_date: 'asc' }],
           })
         : Promise.resolve([]),
+      projectIds.length > 0
+        ? this.prisma.project_components.findMany({
+            where: { project_id: { in: projectIds }, deleted_at: null },
+            select: {
+              component_id: true,
+              project_id: true,
+              name: true,
+            },
+            orderBy: [{ project_id: 'asc' }, { name: 'asc' }],
+          })
+        : Promise.resolve([]),
     ]);
 
     return {
@@ -583,7 +624,11 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
         name: v.name,
         status: v.status,
       })),
-      components: [],
+      components: components.map((c) => ({
+        component_id: c.component_id,
+        project_id: c.project_id,
+        name: c.name,
+      })),
     };
   }
 }

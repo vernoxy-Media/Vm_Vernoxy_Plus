@@ -5,6 +5,7 @@ import {
   TaskNotFoundError,
 } from '../../domain/errors/task.errors';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
+import { ProjectComponentRepositoryPort } from '../../domain/ports/project-component.repository.port';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
 import { ProjectVersionRepositoryPort } from '../../domain/ports/project-version.repository.port';
 import type { TimeTrackingSettingsPort } from '../../domain/ports/time-tracking-settings.port';
@@ -28,6 +29,7 @@ export interface UpdateTaskCommand {
   issue_type_id?: number | null;
   epic_id?: number | null;
   fix_version_id?: number | null;
+  component_ids?: number[];
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
@@ -51,6 +53,7 @@ export class UpdateTaskUseCase {
     private readonly epicRepo?: ProjectEpicRepositoryPort,
     private readonly timeTrackingSettings?: TimeTrackingSettingsPort,
     private readonly versionRepo?: ProjectVersionRepositoryPort,
+    private readonly componentRepo?: ProjectComponentRepositoryPort,
   ) {}
 
   async execute(command: UpdateTaskCommand): Promise<TaskEntity> {
@@ -243,6 +246,27 @@ export class UpdateTaskUseCase {
       }
     }
 
+    let nextComponentIds: number[] | undefined;
+    if (command.component_ids !== undefined) {
+      nextComponentIds = Array.from(
+        new Set((command.component_ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0)),
+      );
+      if (nextComponentIds.length > 0) {
+        if (!existing.project_id) {
+          throw new AssigneeValidationError('Only project tasks can be linked to Components.');
+        }
+        const comps = this.componentRepo
+          ? await this.componentRepo.findManyByIds(nextComponentIds)
+          : [];
+        if (
+          comps.length !== nextComponentIds.length ||
+          comps.some((c) => c.project_id !== existing.project_id)
+        ) {
+          throw new AssigneeValidationError('Please select valid Components belonging to this project.');
+        }
+      }
+    }
+
     const updated = await this.taskRepo.updateTask(command.taskId, {
       title: command.title?.trim(),
       description: command.description !== undefined ? command.description?.trim() || null : undefined,
@@ -254,6 +278,7 @@ export class UpdateTaskUseCase {
       ...(epicHistoryNote ? { epic_history_note: epicHistoryNote } : {}),
       ...(nextFixVersionId !== undefined ? { fix_version_id: nextFixVersionId } : {}),
       ...(fixVersionHistoryNote ? { fix_version_history_note: fixVersionHistoryNote } : {}),
+      ...(nextComponentIds !== undefined ? { component_ids: nextComponentIds } : {}),
       start_date: command.start_date === undefined ? undefined : parseDueDate(command.start_date),
       due_date: command.due_date === undefined ? undefined : parseDueDate(command.due_date),
       allocated_minutes: nextAllocatedMinutes,

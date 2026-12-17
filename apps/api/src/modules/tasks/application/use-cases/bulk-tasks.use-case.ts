@@ -2,6 +2,7 @@ import { AccessPolicy } from '../../../auth/public-api';
 import { TaskEntity, TaskPriority, TaskStage } from '../../domain/entities/task.entity';
 import { AssigneeValidationError } from '../../domain/errors/task.errors';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
+import { ProjectComponentRepositoryPort } from '../../domain/ports/project-component.repository.port';
 import { ProjectVersionRepositoryPort } from '../../domain/ports/project-version.repository.port';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { canEditIssueCollaborationFields } from '../../domain/services/issue-collaboration-policy';
@@ -9,6 +10,7 @@ import { canTransitionStage, validateAssigneeIds } from '../../domain/services/t
 import { TaskAudienceService } from '../services/task-audience.service';
 import { AttachTaskLabelUseCase, DetachTaskLabelUseCase } from './manage-task-labels.use-case';
 import { MoveTaskStageUseCase } from './move-task-stage.use-case';
+import { SetTaskComponentsUseCase } from './project-components.use-cases';
 import { UpdateTaskEpicUseCase } from './update-task-epic.use-case';
 import { UpdateTaskIssueTypeUseCase } from './update-task-issue-type.use-case';
 import { UpdateTaskStoryPointsUseCase } from './update-task-story-points.use-case';
@@ -26,6 +28,8 @@ export interface BulkTaskUpdatesInput {
   issue_type_id?: number | null;
   add_label_ids?: number[];
   remove_label_ids?: number[];
+  add_component_ids?: number[];
+  remove_component_ids?: number[];
   priority?: TaskPriority;
   story_points?: number | null;
 }
@@ -75,6 +79,8 @@ export class BulkTasksUseCase {
     private readonly epicRepo?: ProjectEpicRepositoryPort,
     private readonly versionRepo?: ProjectVersionRepositoryPort,
     private readonly setFixVersionUseCase?: SetTaskFixVersionUseCase,
+    private readonly componentRepo?: ProjectComponentRepositoryPort,
+    private readonly setComponentsUseCase?: SetTaskComponentsUseCase,
   ) {}
 
   async execute(
@@ -99,6 +105,8 @@ export class BulkTasksUseCase {
         u.issue_type_id !== undefined ||
         (u.add_label_ids !== undefined && u.add_label_ids.length > 0) ||
         (u.remove_label_ids !== undefined && u.remove_label_ids.length > 0) ||
+        (u.add_component_ids !== undefined && u.add_component_ids.length > 0) ||
+        (u.remove_component_ids !== undefined && u.remove_component_ids.length > 0) ||
         u.priority !== undefined ||
         u.story_points !== undefined;
       if (!hasAnyField) {
@@ -148,6 +156,22 @@ export class BulkTasksUseCase {
       const ver = await this.versionRepo.findById(u.fix_version_id);
       if (!ver) throw new AssigneeValidationError('Selected fix version does not exist.');
       validatedVersionProjectId = ver.project_id;
+    }
+
+    let validatedComponentProjectIds: Set<number> | null = null;
+    if (
+      action === 'update' &&
+      ((u.add_component_ids?.length ?? 0) > 0 || (u.remove_component_ids?.length ?? 0) > 0) &&
+      this.componentRepo
+    ) {
+      const allIds = Array.from(
+        new Set([...(u.add_component_ids ?? []), ...(u.remove_component_ids ?? [])]),
+      );
+      const found = await this.componentRepo.findManyByIds(allIds);
+      if (found.length !== allIds.length) {
+        throw new AssigneeValidationError('One or more selected components do not exist.');
+      }
+      validatedComponentProjectIds = new Set(found.map((c) => c.project_id));
     }
 
     const results: BulkTaskItemResult[] = [];
@@ -229,7 +253,9 @@ export class BulkTasksUseCase {
         u.issue_type_id !== undefined ||
         u.story_points !== undefined ||
         (u.add_label_ids?.length ?? 0) > 0 ||
-        (u.remove_label_ids?.length ?? 0) > 0;
+        (u.remove_label_ids?.length ?? 0) > 0 ||
+        (u.add_component_ids?.length ?? 0) > 0 ||
+        (u.remove_component_ids?.length ?? 0) > 0;
       if (needsCollab) {
         const canCollab = canEditIssueCollaborationFields({
           actorEmpId: command.actorEmpId,
@@ -293,8 +319,24 @@ export class BulkTasksUseCase {
         }
       }
 
-      if ((u.epic_id !== undefined || u.fix_version_id !== undefined || (u.add_label_ids?.length ?? 0) > 0 || (u.remove_label_ids?.length ?? 0) > 0) && existing.project_id == null) {
-        skip('Epics, fix versions, and labels require a project task');
+      if (
+        (u.epic_id !== undefined ||
+          u.fix_version_id !== undefined ||
+          (u.add_label_ids?.length ?? 0) > 0 ||
+          (u.remove_label_ids?.length ?? 0) > 0 ||
+          (u.add_component_ids?.length ?? 0) > 0 ||
+          (u.remove_component_ids?.length ?? 0) > 0) &&
+        existing.project_id == null
+      ) {
+        skip('Epics, fix versions, labels, and components require a project task');
+        continue;
+      }
+      if (
+        validatedComponentProjectIds !== null &&
+        existing.project_id != null &&
+        (validatedComponentProjectIds.size > 1 || !validatedComponentProjectIds.has(existing.project_id))
+      ) {
+        skip('Selected components belong to a different project');
         continue;
       }
       if (existing.parent_task_id != null && (u.epic_id !== undefined || u.fix_version_id !== undefined || u.issue_type_id !== undefined || u.story_points !== undefined)) {
@@ -484,6 +526,20 @@ export class BulkTasksUseCase {
           });
         }
       }
+    }
+
+    if (
+      ((u.add_component_ids?.length ?? 0) > 0 || (u.remove_component_ids?.length ?? 0) > 0) &&
+      this.setComponentsUseCase
+    ) {
+      const nextSet = new Set((existing.components ?? []).map((c) => c.component_id));
+      for (const cid of u.add_component_ids ?? []) nextSet.add(cid);
+      for (const cid of u.remove_component_ids ?? []) nextSet.delete(cid);
+      await this.setComponentsUseCase.execute({
+        taskId: existing.task_id,
+        componentIds: Array.from(nextSet),
+        actorEmpId: command.actorEmpId,
+      });
     }
 
     if (u.stage !== undefined && u.stage !== existing.stage) {

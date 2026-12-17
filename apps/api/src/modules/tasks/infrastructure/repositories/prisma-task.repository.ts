@@ -111,6 +111,16 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         })),
       });
 
+      if (input.component_ids && input.component_ids.length > 0) {
+        await tx.task_components.createMany({
+          data: Array.from(new Set(input.component_ids)).map((componentId) => ({
+            task_id: created.task_id,
+            component_id: componentId,
+            created_by: input.created_by,
+          })),
+        });
+      }
+
       await this.autoWatchTx(
         tx,
         created.task_id,
@@ -601,6 +611,46 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         );
       }
 
+      let componentHistoryNote: string | null = null;
+      if (input.component_ids !== undefined) {
+        const existingLinks = await tx.task_components.findMany({
+          where: {
+            task_id: taskId,
+            deleted_at: null,
+            project_components: { deleted_at: null },
+          },
+          include: { project_components: { select: { component_id: true, name: true } } },
+        });
+        const prevSet = new Set(existingLinks.map((l: any) => l.component_id));
+        const nextSet = new Set(input.component_ids);
+        const toRemove = Array.from(prevSet).filter((id) => !nextSet.has(id));
+        const toAdd = Array.from(nextSet).filter((id) => !prevSet.has(id));
+        if (toRemove.length > 0) {
+          await tx.task_components.updateMany({
+            where: { task_id: taskId, component_id: { in: toRemove }, deleted_at: null },
+            data: { deleted_at: new Date(), deleted_by: input.updated_by },
+          });
+        }
+        if (toAdd.length > 0) {
+          await tx.task_components.createMany({
+            data: toAdd.map((componentId) => ({
+              task_id: taskId,
+              component_id: componentId,
+              created_by: input.updated_by,
+            })),
+          });
+        }
+        if (toRemove.length > 0 || toAdd.length > 0) {
+          const nextLinks = await tx.task_components.findMany({
+            where: { task_id: taskId, deleted_at: null, project_components: { deleted_at: null } },
+            include: { project_components: { select: { name: true } } },
+            orderBy: { project_components: { name: 'asc' } },
+          });
+          const names = nextLinks.map((l: any) => l.project_components.name).join(', ');
+          componentHistoryNote = names ? `Components set to ${names}` : 'Components cleared';
+        }
+      }
+
       const hasOtherChanges =
         input.title !== undefined ||
         input.description !== undefined ||
@@ -612,7 +662,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         input.lead_employee_id !== undefined ||
         input.other_task_type !== undefined ||
         input.qa_assignee_id !== undefined ||
-        input.assignee_ids !== undefined;
+        input.assignee_ids !== undefined ||
+        componentHistoryNote !== null;
 
       if (hasOtherChanges || (!input.story_points_history_note && !input.issue_type_history_note && !input.epic_history_note && !input.fix_version_history_note)) {
         await tx.activity_logs.create({
@@ -620,8 +671,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             entity_type: 'TASK',
             entity_id: taskId,
             event: 'edited',
-            summary: 'Task details updated',
-            details: { note: 'Task details updated' },
+            summary: componentHistoryNote || 'Task details updated',
+            details: { note: componentHistoryNote || 'Task details updated' },
             performed_by: input.updated_by,
           },
         });
@@ -1982,6 +2033,18 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       params.push(filters.fix_version_id);
     }
 
+    if (filters?.component_id) {
+      whereClause += ` AND EXISTS (
+        SELECT 1
+        FROM task_components tc_f
+        JOIN project_components pc_f ON pc_f.component_id = tc_f.component_id AND pc_f.deleted_at IS NULL
+        WHERE tc_f.task_id = t.task_id
+          AND tc_f.deleted_at IS NULL
+          AND tc_f.component_id = $${pIdx++}
+      )`;
+      params.push(filters.component_id);
+    }
+
     if (filters?.stage) {
       whereClause += ` AND t.stage = $${pIdx++}::task_stage`;
       params.push(filters.stage);
@@ -2129,6 +2192,20 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         ) AS labels,
         COALESCE(
           (
+            SELECT JSON_AGG(
+              JSON_BUILD_OBJECT(
+                'component_id', pc.component_id,
+                'name', pc.name
+              ) ORDER BY pc.name ASC, pc.component_id ASC
+            )
+            FROM task_components tc
+            JOIN project_components pc ON pc.component_id = tc.component_id AND pc.deleted_at IS NULL
+            WHERE tc.task_id = t.task_id AND tc.deleted_at IS NULL
+          ),
+          '[]'::json
+        ) AS components,
+        COALESCE(
+          (
             SELECT JSON_AGG(blocker.task_code ORDER BY blocker.task_code ASC, blocker.task_id ASC)
             FROM task_links tl_blk
             JOIN master_lookup ml_blk
@@ -2232,6 +2309,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           avatar_url: this.signPhotoUrl(a.profile_picture_url),
         })),
         labels: Array.isArray(r.labels) ? r.labels : [],
+        components: Array.isArray(r.components) ? r.components : [],
         is_blocked: blockedCodes.length > 0,
         blocked_by_count: blockedCodes.length,
         blocked_by_codes: blockedCodes,
@@ -2434,6 +2512,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           where: { deleted_at: null, project_labels: { deleted_at: null } },
           include: { project_labels: true },
         },
+        task_components: {
+          where: { deleted_at: null, project_components: { deleted_at: null } },
+          include: { project_components: { select: { component_id: true, name: true } } },
+        },
       },
     });
 
@@ -2462,6 +2544,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           task_label_assignments: {
             where: { deleted_at: null, project_labels: { deleted_at: null } },
             include: { project_labels: true },
+          },
+          task_components: {
+            where: { deleted_at: null, project_components: { deleted_at: null } },
+            include: { project_components: { select: { component_id: true, name: true } } },
           },
         },
       });
@@ -2570,6 +2656,13 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
               name: a.project_labels.name,
               color: a.project_labels.color,
               description: a.project_labels.description ?? null,
+            }))
+            .sort((x: any, y: any) => x.name.localeCompare(y.name)),
+          components: (cr.task_components || [])
+            .filter((tc: any) => tc.project_components)
+            .map((tc: any) => ({
+              component_id: tc.project_components.component_id,
+              name: tc.project_components.name,
             }))
             .sort((x: any, y: any) => x.name.localeCompare(y.name)),
           is_blocked: subBlocked.length > 0,
@@ -2739,6 +2832,13 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           name: a.project_labels.name,
           color: a.project_labels.color,
           description: a.project_labels.description ?? null,
+        }))
+        .sort((x: any, y: any) => x.name.localeCompare(y.name)),
+      components: (row.task_components || [])
+        .filter((tc: any) => tc.project_components)
+        .map((tc: any) => ({
+          component_id: tc.project_components.component_id,
+          name: tc.project_components.name,
         }))
         .sort((x: any, y: any) => x.name.localeCompare(y.name)),
       is_blocked: (blockedMap.get(row.task_id)?.length ?? 0) > 0,

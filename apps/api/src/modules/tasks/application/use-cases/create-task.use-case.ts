@@ -1,12 +1,16 @@
+import { ProjectComponentEntity } from '../../domain/entities/project-component.entity';
 import { TaskEntity, TaskPriority, TaskSource } from '../../domain/entities/task.entity';
 import { AssigneeValidationError } from '../../domain/errors/task.errors';
 import { TaskClockPort } from '../../domain/ports/clock.port';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
+import { ProjectComponentRepositoryPort } from '../../domain/ports/project-component.repository.port';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
+import { ProjectScopePort } from '../../domain/ports/project-scope.port';
 import { ProjectVersionRepositoryPort } from '../../domain/ports/project-version.repository.port';
 import type { TimeTrackingSettingsPort } from '../../domain/ports/time-tracking-settings.port';
 import { DEFAULT_WORKING_HOURS, parseJiraDuration } from '../../domain/services/duration-format';
 import { CreateSubTaskRepoInput, TaskRepositoryPort } from '../../domain/ports/task.repository.port';
+import { resolveDefaultComponentAssignee } from '../../domain/services/project-component-rules';
 import { parseDueDate, validateAssigneeIds, validateDateRange, validateSubTasks } from '../../domain/services/task-rules';
 import { parseStoryPoints } from '../../domain/services/story-points';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
@@ -19,11 +23,12 @@ export interface CreateTaskCommand {
   issue_type_id?: number | null;
   epic_id?: number | null;
   fix_version_id?: number | null;
+  component_ids?: number[];
   start_date?: string | null;
   due_date?: string | null;
   allocated_minutes?: number | null;
   allocated_duration?: string | null;
-  assignee_ids: number[];
+  assignee_ids?: number[];
   creator_emp_id: number;
   source?: TaskSource;
   lead_employee_id?: number | null;
@@ -55,6 +60,8 @@ export class CreateTaskUseCase {
     private readonly epicRepo?: ProjectEpicRepositoryPort,
     private readonly timeTrackingSettings?: TimeTrackingSettingsPort,
     private readonly versionRepo?: ProjectVersionRepositoryPort,
+    private readonly componentRepo?: ProjectComponentRepositoryPort,
+    private readonly projectScope?: ProjectScopePort,
   ) {}
 
   async execute(command: CreateTaskCommand): Promise<TaskEntity> {
@@ -139,6 +146,23 @@ export class CreateTaskUseCase {
       fixVersionId = ver!.version_id;
     }
 
+    let componentIds: number[] = [];
+    let resolvedComponents: ProjectComponentEntity[] = [];
+    if (command.component_ids !== undefined && command.component_ids !== null && command.component_ids.length > 0) {
+      if (!command.project_id) fail('Only project tasks can be assigned to Components.');
+      if (!this.componentRepo) fail('Component repository is unavailable.');
+      componentIds = Array.from(
+        new Set(command.component_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)),
+      );
+      resolvedComponents = await this.componentRepo!.findManyByIds(componentIds);
+      if (
+        resolvedComponents.length !== componentIds.length ||
+        resolvedComponents.some((c) => c.project_id !== command.project_id)
+      ) {
+        fail('Please select valid Components belonging to this project.');
+      }
+    }
+
     let sprintId: number | null = null;
     if (command.sprint_id !== undefined && command.sprint_id !== null) {
       if (!command.project_id) fail('Only project tasks can be placed in a Sprint.');
@@ -153,9 +177,30 @@ export class CreateTaskUseCase {
     const hasSubTasks = Boolean(command.has_sub_tasks);
 
     // Personal quick tasks assign to creator only; project-scoped quick tasks allow creator/chosen project member.
-    let assignees = Array.from(new Set((command.assignee_ids || []).map(Number)));
+    let assignees = Array.from(new Set((command.assignee_ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0)));
     if (isQuick && !command.project_id) {
       assignees = [command.creator_emp_id];
+    } else if (assignees.length === 0 && resolvedComponents.length > 0 && command.project_id) {
+      if (this.projectScope) {
+        const proj = await this.projectScope.getAccessibleProject(
+          command.project_id,
+          command.creator_emp_id,
+          true,
+        );
+        if (proj) {
+          const defaultId = resolveDefaultComponentAssignee({
+            components: resolvedComponents,
+            projectManagerId: proj.project_manager_id ?? null,
+            activeMemberIds: new Set(proj.member_ids),
+          });
+          if (defaultId !== null) {
+            assignees = [defaultId];
+          }
+        }
+      }
+      if (assignees.length === 0) {
+        fail('Choose an assignee');
+      }
     } else if (isQuick && command.project_id && assignees.length === 0) {
       assignees = [command.creator_emp_id];
     }
@@ -237,6 +282,7 @@ export class CreateTaskUseCase {
       issue_type_id: issueTypeId,
       epic_id: epicId,
       fix_version_id: fixVersionId,
+      component_ids: componentIds,
       start_date: startDate ?? null,
       due_date: dueDate ?? null,
       allocated_minutes: allocated,

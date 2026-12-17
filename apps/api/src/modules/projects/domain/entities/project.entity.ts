@@ -182,6 +182,10 @@ export interface ProjectTaskEntity {
     color: string;
     description: string | null;
   }>;
+  components?: Array<{
+    component_id: number;
+    name: string;
+  }>;
   is_blocked?: boolean;
   blocked_by_count?: number;
   blocked_by_codes?: string[];

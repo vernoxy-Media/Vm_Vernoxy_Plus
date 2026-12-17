@@ -1401,6 +1401,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           where: { deleted_at: null, project_labels: { deleted_at: null } },
           include: { project_labels: true },
         },
+        task_components: {
+          where: { deleted_at: null, project_components: { deleted_at: null } },
+          include: { project_components: { select: { component_id: true, name: true } } },
+        },
         task_assignees: {
           where: { deleted_at: null },
           include: {
@@ -1605,6 +1609,13 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           name: a.project_labels.name,
           color: a.project_labels.color,
           description: a.project_labels.description ?? null,
+        }))
+        .sort((x: any, y: any) => x.name.localeCompare(y.name)),
+      components: ((t as any).task_components || [])
+        .filter((tc: any) => tc.project_components)
+        .map((tc: any) => ({
+          component_id: tc.project_components.component_id,
+          name: tc.project_components.name,
         }))
         .sort((x: any, y: any) => x.name.localeCompare(y.name)),
       is_blocked: (blockedByMap.get(t.task_id)?.length ?? 0) > 0,

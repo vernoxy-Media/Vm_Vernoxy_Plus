@@ -78,6 +78,20 @@ export class BulkTaskUpdatesDto {
   @IsInt({ each: true })
   remove_label_ids?: number[];
 
+  @ApiPropertyOptional({ type: [Number] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  add_component_ids?: number[];
+
+  @ApiPropertyOptional({ type: [Number] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  remove_component_ids?: number[];
+
   @ApiPropertyOptional({ enum: ['low', 'medium', 'high'] })
   @IsOptional()
   @IsEnum(['low', 'medium', 'high'])

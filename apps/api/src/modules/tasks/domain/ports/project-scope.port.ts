@@ -13,6 +13,7 @@ export interface AccessibleProjectMember {
 
 export interface AccessibleProject extends ManagedProject {
   is_pm: boolean;
+  project_manager_id?: number;
   members: AccessibleProjectMember[];
 }
 

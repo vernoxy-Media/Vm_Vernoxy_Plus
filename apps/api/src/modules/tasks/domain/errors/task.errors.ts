@@ -165,3 +165,24 @@ export class ProjectVersionConflictError extends TaskDomainError {
     this.name = 'ProjectVersionConflictError';
   }
 }
+
+export class ProjectComponentNotFoundError extends TaskDomainError {
+  constructor(componentId: number) {
+    super(`Component #${componentId} not found`, 'PROJECT_COMPONENT_NOT_FOUND');
+    this.name = 'ProjectComponentNotFoundError';
+  }
+}
+
+export class ProjectComponentValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_COMPONENT_VALIDATION_ERROR');
+    this.name = 'ProjectComponentValidationError';
+  }
+}
+
+export class ProjectComponentConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_COMPONENT_CONFLICT');
+    this.name = 'ProjectComponentConflictError';
+  }
+}

@@ -523,10 +523,18 @@ export class CreateProjectTaskDto {
   @Max(14400)
   allocated_minutes?: number | null;
 
-  @ApiProperty({ type: [Number], example: [1] })
+  @ApiPropertyOptional({ type: [Number], example: [1] })
+  @IsOptional()
   @IsArray()
   @IsInt({ each: true })
-  assignee_ids!: number[];
+  assignee_ids?: number[];
+
+  @ApiPropertyOptional({ type: [Number], example: [1, 2] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  component_ids?: number[];
 
   @ApiPropertyOptional()
   @IsOptional()

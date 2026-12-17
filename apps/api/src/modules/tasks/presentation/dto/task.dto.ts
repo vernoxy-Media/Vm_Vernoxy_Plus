@@ -610,6 +610,13 @@ export class CreateTaskDto {
   @IsInt()
   fix_version_id?: number | null;
 
+  @ApiPropertyOptional({ type: [Number], example: [1, 2] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  component_ids?: number[];
+
   @ApiPropertyOptional({ type: String, example: '2026-10-31' })
   @IsOptional()
   @IsString()
@@ -750,6 +757,13 @@ export class UpdateTaskDto {
   @IsInt()
   fix_version_id?: number | null;
 
+  @ApiPropertyOptional({ type: [Number], example: [1, 2] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  component_ids?: number[];
+
   @ApiPropertyOptional({ type: String })
   @IsOptional()
   @IsString()
@@ -867,6 +881,12 @@ export class TaskBoardQueryDto {
   @Type(() => Number)
   @IsInt()
   assignee_id?: number;
+
+  @ApiPropertyOptional({ type: Number, description: 'Filter by component ID' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  component_id?: number;
 
   @ApiPropertyOptional({ enum: ['assigned', 'in_progress', 'hold', 'requested', 'completed'] })
   @IsOptional()
@@ -999,6 +1019,13 @@ export class ConvertQuickTaskDto {
   @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt()
   fix_version_id?: number | null;
+
+  @ApiPropertyOptional({ type: [Number], example: [1, 2] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  component_ids?: number[];
 
   @ApiPropertyOptional({ type: Number, nullable: true })
   @IsOptional()

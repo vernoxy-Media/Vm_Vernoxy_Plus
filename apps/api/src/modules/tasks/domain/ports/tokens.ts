@@ -16,4 +16,5 @@ export const TASK_TOKENS = {
   IssueSearchRepository: Symbol('IssueSearchRepositoryPort'),
   SavedFilterRepository: Symbol('SavedFilterRepositoryPort'),
   ProjectVersionRepository: Symbol('ProjectVersionRepositoryPort'),
+  ProjectComponentRepository: Symbol('ProjectComponentRepositoryPort'),
 } as const;
