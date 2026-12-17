@@ -62,8 +62,15 @@ import { StartSprintModal } from './StartSprintModal';
 import { HoldReasonModal } from '@/features/tasks/components/HoldReasonModal';
 import { StageDecisionDialog } from '@/features/tasks/components/StageDecisionDialog';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
+import { BulkActionBar } from '@/features/tasks/components/BulkActionBar';
+import { BulkEditModal } from '@/features/tasks/components/BulkEditModal';
 import { StoryPointsBadge } from '@/features/tasks/components/StoryPointsBadge';
 import { ManageProjectLabelsModal, TaskLabelChips } from '@/features/tasks/components/TaskLabels';
+import {
+  applyRangeSelection,
+  MAX_BULK_SELECTION,
+  toggleGroupSelection,
+} from '@/features/tasks/utils/bulk-selection';
 import { computeStoryPointsSummary, formatStoryPoints } from '@/features/tasks/utils/story-points';
 import { filterTasksByLabelId } from '@/features/tasks/utils/task-labels';
 import { filterBlockedTasks, formatBlockerWarning } from '@/features/tasks/utils/task-links';
@@ -547,6 +554,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   tasks,
   sprints,
   backlogSummary,
+  members = [],
   projectLabels = [],
   canManageLabels,
   onLabelsChanged,
@@ -611,6 +619,9 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [completing, setCompleting] = useState(false);
   const [sprintBusy, setSprintBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [lastAnchorId, setLastAnchorId] = useState<number | null>(null);
+  const [bulkModalMode, setBulkModalMode] = useState<'update' | 'delete' | null>(null);
   const [optimisticOrder, setOptimisticOrder] = useState<Record<string, number[]> | null>(null);
   const [optimisticSprints, setOptimisticSprints] = useState<Record<number, number | null> | null>(null);
 
@@ -921,9 +932,33 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
       isDragging: boolean;
     }) => (
       <div
-        className={`flex min-h-10 items-center gap-2 bg-white px-2 py-1.5 transition-colors hover:bg-[#F4F5F7] sm:gap-2.5 ${depth > 0 ? 'border-b border-[#DFE1E6] last:border-b-0' : ''}`}
+        className={`flex min-h-10 items-center gap-2 px-2 py-1.5 transition-colors hover:bg-[#F4F5F7] sm:gap-2.5 ${selectedIds.has(task.task_id) ? 'bg-[#DEEBFF]/40' : 'bg-white'} ${depth > 0 ? 'border-b border-[#DFE1E6] last:border-b-0' : ''}`}
         style={{ paddingLeft: depth ? 40 : undefined }}
       >
+        {depth === 0 && (
+          <input
+            type="checkbox"
+            aria-label={`Select ${task.task_code ?? task.title}`}
+            checked={selectedIds.has(task.task_id)}
+            onClick={(e) => {
+              e.stopPropagation();
+              const ordered = groups.flatMap((g) => g.tasks.map((t) => t.task_id));
+              const res = applyRangeSelection(
+                ordered,
+                selectedIds,
+                lastAnchorId,
+                task.task_id,
+                e.shiftKey,
+                MAX_BULK_SELECTION,
+              );
+              setSelectedIds(res.next);
+              setLastAnchorId(res.anchor);
+              if (res.truncatedToLimit) flash(`Selection capped at ${MAX_BULK_SELECTION} tasks per batch.`);
+            }}
+            onChange={() => {}}
+            className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded-[2px] border-[#DFE1E6] accent-[#0052CC]"
+          />
+        )}
         {depth === 0 && canManage && dragProps && (
           <button
             type="button"
@@ -1408,6 +1443,23 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                   return (
                     <DropGroup key={g.key} id={g.sprint ? String(g.sprint.sprint_id) : 'backlog'} disabled={!canManage || g.sprint?.status === 'completed'}>
                       <div className="flex items-center gap-1.5 px-1 py-1.5">
+                        {g.tasks.length > 0 && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select all in ${g.name}`}
+                            checked={g.tasks.slice(0, MAX_BULK_SELECTION).every((t) => selectedIds.has(t.task_id))}
+                            onChange={() => {
+                              const res = toggleGroupSelection(
+                                g.tasks.map((t) => t.task_id),
+                                selectedIds,
+                                MAX_BULK_SELECTION,
+                              );
+                              setSelectedIds(res.next);
+                              if (res.truncatedToLimit) flash(`Selection capped at ${MAX_BULK_SELECTION} tasks per batch.`);
+                            }}
+                            className="ml-1 h-3.5 w-3.5 shrink-0 cursor-pointer rounded-[2px] border-[#DFE1E6] accent-[#0052CC]"
+                          />
+                        )}
                         <button
                           type="button"
                           onClick={() => setCollapsed((cur) => { const n = new Set(cur); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}
@@ -1621,6 +1673,48 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           />
         </>
       )}
+
+      {(() => {
+        const ordered = groups.flatMap((g) => g.tasks.map((t) => t.task_id));
+        const activeSelectedIds = ordered.filter((id) => selectedIds.has(id));
+        return (
+          <>
+            {view === 'list' && (
+              <BulkActionBar
+                selectedCount={activeSelectedIds.length}
+                canDelete={canManage}
+                onEdit={() => setBulkModalMode('update')}
+                onDelete={() => setBulkModalMode('delete')}
+                onClear={() => {
+                  setSelectedIds(new Set());
+                  setLastAnchorId(null);
+                }}
+              />
+            )}
+            {bulkModalMode !== null && activeSelectedIds.length > 0 && (
+              <BulkEditModal
+                taskIds={activeSelectedIds}
+                initialAction={bulkModalMode}
+                canDelete={canManage}
+                sprints={sprints}
+                epics={projectEpics}
+                labels={projectLabels}
+                employees={
+                  members.length > 0
+                    ? members.map((m) => ({ emp_id: m.employee_id, name: m.name }))
+                    : people.map((p) => ({ emp_id: p.emp_id, name: p.name }))
+                }
+                onClose={() => setBulkModalMode(null)}
+                onCompleted={() => {
+                  setSelectedIds(new Set());
+                  setLastAnchorId(null);
+                  invalidateEpicCaches();
+                }}
+              />
+            )}
+          </>
+        );
+      })()}
     </div>
   );
 };

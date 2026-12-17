@@ -79,6 +79,8 @@ import { ToggleCommentReactionUseCase } from './application/use-cases/toggle-com
 import { TrackWorkSessionUseCase } from './application/use-cases/track-work-session.use-case';
 import { UpdateTaskUseCase } from './application/use-cases/update-task.use-case';
 import { UpdateTaskCommentUseCase } from './application/use-cases/update-task-comment.use-case';
+import { BulkTasksUseCase } from './application/use-cases/bulk-tasks.use-case';
+import { BulkTasksController } from './presentation/controllers/bulk-tasks.controller';
 import { TaskCollaborationController } from './presentation/controllers/task-collaboration.controller';
 import { TasksController } from './presentation/controllers/tasks.controller';
 import { MyTasksController } from './presentation/controllers/my-tasks.controller';
@@ -89,7 +91,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
 
 @Module({
   imports: [PrismaModule, AuthModule, NotificationsModule, StorageModule],
-  controllers: [TasksController, MyTasksController, TaskCollaborationController],
+  controllers: [TasksController, MyTasksController, BulkTasksController, TaskCollaborationController],
   providers: [
     TaskManagementGuard,
     {
@@ -509,6 +511,48 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       inject: [
         GetTaskDetailUseCase,
         TASK_TOKENS.TaskRepository,
+        TASK_TOKENS.ProjectEpicRepository,
+      ],
+    },
+    {
+      provide: BulkTasksUseCase,
+      useFactory: (
+        taskRepo: TaskRepositoryPort,
+        taskAudience: TaskAudienceService,
+        accessPolicy: AccessPolicy,
+        updateTask: UpdateTaskUseCase,
+        moveStage: MoveTaskStageUseCase,
+        updatePoints: UpdateTaskStoryPointsUseCase,
+        updateIssueType: UpdateTaskIssueTypeUseCase,
+        updateEpic: UpdateTaskEpicUseCase,
+        attachLabel: AttachTaskLabelUseCase,
+        detachLabel: DetachTaskLabelUseCase,
+        epicRepo: ProjectEpicRepositoryPort,
+      ) =>
+        new BulkTasksUseCase(
+          taskRepo,
+          taskAudience,
+          accessPolicy,
+          updateTask,
+          moveStage,
+          updatePoints,
+          updateIssueType,
+          updateEpic,
+          attachLabel,
+          detachLabel,
+          epicRepo,
+        ),
+      inject: [
+        TASK_TOKENS.TaskRepository,
+        TaskAudienceService,
+        ACCESS_POLICY_TOKEN,
+        UpdateTaskUseCase,
+        MoveTaskStageUseCase,
+        UpdateTaskStoryPointsUseCase,
+        UpdateTaskIssueTypeUseCase,
+        UpdateTaskEpicUseCase,
+        AttachTaskLabelUseCase,
+        DetachTaskLabelUseCase,
         TASK_TOKENS.ProjectEpicRepository,
       ],
     },

@@ -68,6 +68,7 @@ export interface TaskEntity {
   project_id?: number | null;
   project_no?: string | null;
   project_name?: string | null;
+  sprint_id?: number | null;
   /** Manager of the task's project; may approve or send back its submitted tasks. */
   project_manager_id?: number | null;
   lead_employee_id: number | null;

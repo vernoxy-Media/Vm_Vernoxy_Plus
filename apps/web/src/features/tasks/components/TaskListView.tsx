@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
   ChevronRight,
@@ -35,6 +36,13 @@ import { EpicChip } from './EpicChip';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
 import { TaskLabelChips } from './TaskLabels';
+import { BulkActionBar } from './BulkActionBar';
+import { BulkEditModal } from './BulkEditModal';
+import {
+  applyRangeSelection,
+  MAX_BULK_SELECTION,
+  toggleGroupSelection,
+} from '../utils/bulk-selection';
 
 /** Moves the employee can make from the Stage dropdown (Task BFD 3.3). */
 const EMPLOYEE_MOVES: Partial<Record<TaskStage, TaskStage[]>> = {
@@ -48,6 +56,7 @@ export interface TaskListViewProps {
   isAdmin: boolean;
   onCardClick: (taskId: number) => void;
   onMoveStage: (taskId: number, targetStage: TaskStage, note?: string, holdReason?: string) => void;
+  onBulkCompleted?: () => void;
 }
 
 const STAGE_LABELS: Record<TaskStage, { label: string; badge: string }> = {
@@ -70,7 +79,9 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   isAdmin,
   onCardClick,
   onMoveStage,
+  onBulkCompleted,
 }) => {
+  const queryClient = useQueryClient();
   const { data: sourceLookups = [] } = useLookupsQuery('task_source');
   const { data: stageLookups = [] } = useLookupsQuery('task_stage');
   const { priorityLabel } = useTaskLabels();
@@ -82,8 +93,11 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   const [loadingSubtasks, setLoadingSubtasks] = useState<Record<number, boolean>>({});
   const [rejectDialogTarget, setRejectDialogTarget] = useState<{ taskId: number; parentTaskId?: number } | null>(null);
   const [holdModalTarget, setHoldModalTarget] = useState<{ taskId: number; title: string; parentTaskId?: number } | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [lastAnchorId, setLastAnchorId] = useState<number | null>(null);
+  const [bulkModalMode, setBulkModalMode] = useState<'update' | 'delete' | null>(null);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
-  // Combine all tasks from all columns and sort by created_at desc
   const allTasks: TaskBoardCardDto[] = [
     ...(board.columns.assigned || []),
     ...(board.columns.in_progress || []),
@@ -91,6 +105,43 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
     ...(board.columns.requested || []),
     ...(board.columns.completed || []),
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+  const orderedTaskIds = useMemo(() => allTasks.map((t) => t.task_id), [allTasks]);
+  const visibleSelectedIds = useMemo(
+    () => orderedTaskIds.filter((id) => selectedIds.has(id)),
+    [orderedTaskIds, selectedIds],
+  );
+  const allVisibleSelected =
+    orderedTaskIds.length > 0 && orderedTaskIds.slice(0, MAX_BULK_SELECTION).every((id) => selectedIds.has(id));
+
+  const handleToggleAll = () => {
+    const res = toggleGroupSelection(orderedTaskIds, selectedIds, MAX_BULK_SELECTION);
+    setSelectedIds(res.next);
+    if (res.truncatedToLimit) {
+      setBulkNotice(`Selection capped at ${MAX_BULK_SELECTION} tasks per batch.`);
+    } else {
+      setBulkNotice(null);
+    }
+  };
+
+  const handleRowSelectClick = (taskId: number, e: React.MouseEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    const res = applyRangeSelection(
+      orderedTaskIds,
+      selectedIds,
+      lastAnchorId,
+      taskId,
+      e.shiftKey,
+      MAX_BULK_SELECTION,
+    );
+    setSelectedIds(res.next);
+    setLastAnchorId(res.anchor);
+    if (res.truncatedToLimit) {
+      setBulkNotice(`Selection capped at ${MAX_BULK_SELECTION} tasks per batch.`);
+    } else {
+      setBulkNotice(null);
+    }
+  };
 
   const refreshSubtasks = async (taskId: number) => {
     try {
@@ -155,11 +206,25 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
 
   return (
     <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
+      {bulkNotice && (
+        <div role="status" className="border-b border-[#DFE1E6] bg-[#FFFAE6] px-3 py-1.5 text-[12px] text-[#172B4D]">
+          {bulkNotice}
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left text-[13px]">
           <thead>
             <tr className="border-b border-[#DFE1E6] bg-white text-[11px] font-semibold uppercase tracking-wide text-[#5E6C84]">
-              <th className="py-2 px-3 w-10 text-center"></th>
+              <th className="w-9 py-2 pl-3 pr-1 text-center">
+                <input
+                  type="checkbox"
+                  aria-label="Select all visible tasks"
+                  checked={allVisibleSelected}
+                  onChange={handleToggleAll}
+                  className="h-3.5 w-3.5 cursor-pointer rounded-[2px] border-[#DFE1E6] accent-[#0052CC]"
+                />
+              </th>
+              <th className="py-2 px-2 w-8 text-center"></th>
               <th className="py-2 px-3">Task ID</th>
               <th className="py-2 px-3 min-w-[200px]">Task Name</th>
               {isAdmin && <th className="py-2 px-3 min-w-[150px]">Assigned To</th>}
@@ -174,7 +239,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
           <tbody className="divide-y divide-[#DFE1E6] text-[#172B4D]">
             {allTasks.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-12 text-center text-slate-400">
+                <td colSpan={10} className="py-12 text-center text-slate-400">
                   No tasks found matching your filters.
                 </td>
               </tr>
@@ -186,7 +251,18 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
 
                 return (
                   <React.Fragment key={task.task_id}>
-                    <tr className="group transition-colors hover:bg-[#F4F5F7]">
+                    <tr className={`group transition-colors hover:bg-[#F4F5F7] ${selectedIds.has(task.task_id) ? 'bg-[#DEEBFF]/40' : ''}`}>
+                      {/* Bulk checkbox */}
+                      <td className="py-3 pl-3 pr-1 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${task.task_code}`}
+                          checked={selectedIds.has(task.task_id)}
+                          onClick={(e) => handleRowSelectClick(task.task_id, e)}
+                          onChange={() => {}}
+                          className="h-3.5 w-3.5 cursor-pointer rounded-[2px] border-[#DFE1E6] accent-[#0052CC]"
+                        />
+                      </td>
                       {/* Expand / Collapse Chevron */}
                       <td className="py-3 px-2 text-center">
                         {task.has_sub_tasks ? (
@@ -678,6 +754,33 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
         }}
         onClose={() => setHoldModalTarget(null)}
       />
+
+      <BulkActionBar
+        selectedCount={visibleSelectedIds.length}
+        canDelete={true}
+        onEdit={() => setBulkModalMode('update')}
+        onDelete={() => setBulkModalMode('delete')}
+        onClear={() => {
+          setSelectedIds(new Set());
+          setLastAnchorId(null);
+          setBulkNotice(null);
+        }}
+      />
+
+      {bulkModalMode !== null && visibleSelectedIds.length > 0 && (
+        <BulkEditModal
+          taskIds={visibleSelectedIds}
+          initialAction={bulkModalMode}
+          canDelete={true}
+          onClose={() => setBulkModalMode(null)}
+          onCompleted={() => {
+            setSelectedIds(new Set());
+            setLastAnchorId(null);
+            queryClient.invalidateQueries({ queryKey: ['tasks'] });
+            onBulkCompleted?.();
+          }}
+        />
+      )}
     </div>
   );
 };

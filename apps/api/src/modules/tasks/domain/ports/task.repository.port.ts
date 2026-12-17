@@ -225,4 +225,10 @@ export interface TaskRepositoryPort {
   getPendingReviewCount(projectManagerId?: number | null): Promise<number>;
   getHistory(taskId: number): Promise<TaskHistoryEntity[]>;
   getSubTasks(parentTaskId: number): Promise<TaskEntity[]>;
+  moveTaskSprint(taskId: number, sprintId: number | null, actorEmpId: number): Promise<TaskEntity>;
+  softDeleteTask(taskId: number, actorEmpId: number): Promise<void>;
+  getProjectActiveMemberIds(projectId: number): Promise<number[]>;
+  getSprintInfo(
+    sprintId: number,
+  ): Promise<{ sprint_id: number; project_id: number; sprint_name: string; status: string } | null>;
 }

@@ -1420,6 +1420,211 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     return Promise.all(rows.map((r: any) => this.fetchTaskEntity(r.task_id, this.prisma)));
   }
 
+  async getProjectActiveMemberIds(projectId: number): Promise<number[]> {
+    const [proj, members] = await Promise.all([
+      this.prisma.projects.findUnique({
+        where: { project_id: projectId },
+        select: { project_manager_id: true, deleted_at: true },
+      }),
+      this.prisma.project_members.findMany({
+        where: {
+          project_id: projectId,
+          deleted_at: null,
+          employees_project_members_employee_idToemployees: {
+            deleted_at: null,
+            status: 'Active',
+          },
+        },
+        select: { employee_id: true },
+      }),
+    ]);
+    if (!proj || proj.deleted_at) return [];
+    const ids = new Set<number>();
+    if (proj.project_manager_id) ids.add(proj.project_manager_id);
+    members.forEach((m) => ids.add(m.employee_id));
+    return Array.from(ids);
+  }
+
+  async getSprintInfo(
+    sprintId: number,
+  ): Promise<{ sprint_id: number; project_id: number; sprint_name: string; status: string } | null> {
+    const sp = await this.prisma.project_sprints.findUnique({
+      where: { sprint_id: sprintId },
+      select: { sprint_id: true, project_id: true, sprint_name: true, status: true, deleted_at: true },
+    });
+    if (!sp || sp.deleted_at) return null;
+    return {
+      sprint_id: sp.sprint_id,
+      project_id: sp.project_id,
+      sprint_name: sp.sprint_name,
+      status: sp.status,
+    };
+  }
+
+  async moveTaskSprint(taskId: number, sprintId: number | null, actorEmpId: number): Promise<TaskEntity> {
+    return this.prisma.$transaction(async (tx) => {
+      const task = await tx.tasks.findUnique({ where: { task_id: taskId } });
+      if (!task || task.deleted_at) {
+        throw new TaskNotFoundError(taskId);
+      }
+      if (task.parent_task_id != null) {
+        throw new Error('Sub-tasks move together with their parent task.');
+      }
+      if (task.project_id == null) {
+        throw new Error('Personal or quick tasks cannot be moved into a sprint.');
+      }
+      if (task.stage === 'completed') {
+        throw new Error('Completed tasks cannot be moved between sprints or backlog.');
+      }
+
+      if (task.sprint_id === sprintId) {
+        return this.fetchTaskEntity(taskId, tx);
+      }
+
+      if (task.sprint_id != null) {
+        const src = await tx.project_sprints.findUnique({ where: { sprint_id: task.sprint_id } });
+        if (src && !src.deleted_at && src.status === 'completed') {
+          throw new Error('Tasks cannot be moved out of a completed sprint.');
+        }
+      }
+
+      let targetName = 'Backlog';
+      if (sprintId != null) {
+        const dst = await tx.project_sprints.findUnique({ where: { sprint_id: sprintId } });
+        if (!dst || dst.deleted_at || dst.project_id !== task.project_id) {
+          throw new Error('Selected sprint does not belong to this task project.');
+        }
+        if (dst.status === 'completed') {
+          throw new Error('Tasks cannot be moved into a completed sprint.');
+        }
+        targetName = dst.sprint_name;
+      }
+
+      const pts = task.story_points != null ? Number(task.story_points) : null;
+      if (task.sprint_id != null) {
+        await recordActiveSprintScopeEventTx(tx, {
+          sprintId: task.sprint_id,
+          taskId,
+          parentTaskId: null,
+          eventType: 'removed',
+          oldPoints: pts,
+          actorEmpId,
+        });
+      }
+      if (sprintId != null) {
+        await recordActiveSprintScopeEventTx(tx, {
+          sprintId,
+          taskId,
+          parentTaskId: null,
+          eventType: 'added',
+          newPoints: pts,
+          actorEmpId,
+        });
+      }
+
+      const tailRows: Array<{ rank: string | null }> = await tx.$queryRawUnsafe(
+        `SELECT rank FROM tasks
+         WHERE deleted_at IS NULL AND parent_task_id IS NULL
+           AND project_id = $1 AND sprint_id IS NOT DISTINCT FROM $2
+           AND task_id <> $3
+         ORDER BY rank DESC NULLS LAST, created_at ASC, task_id ASC
+         LIMIT 1 FOR UPDATE;`,
+        task.project_id,
+        sprintId,
+        taskId,
+      );
+      const nextRank = rankBetween(tailRows[0]?.rank ?? null, null).rank;
+
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data: { sprint_id: sprintId, rank: nextRank, updated_at: new Date(), updated_by: actorEmpId },
+      });
+      await tx.tasks.updateMany({
+        where: { parent_task_id: taskId, deleted_at: null },
+        data: { sprint_id: sprintId, updated_at: new Date(), updated_by: actorEmpId },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'PROJECT',
+          entity_id: task.project_id,
+          event: 'task_sprint_changed',
+          summary: `Task ${task.task_code} was moved to ${targetName}.`,
+          performed_by: actorEmpId,
+        },
+      });
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: taskId,
+          event: 'edited',
+          summary: `Sprint updated to ${targetName}`,
+          details: { note: `Sprint updated to ${targetName}` },
+          performed_by: actorEmpId,
+        },
+      });
+
+      return this.fetchTaskEntity(taskId, tx);
+    });
+  }
+
+  async softDeleteTask(taskId: number, actorEmpId: number): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const task = await tx.tasks.findUnique({ where: { task_id: taskId } });
+      if (!task || task.deleted_at) {
+        throw new TaskNotFoundError(taskId);
+      }
+      if (task.stage === 'completed') {
+        throw new Error('Completed tasks cannot be deleted.');
+      }
+
+      if (task.parent_task_id == null && task.sprint_id != null) {
+        await recordActiveSprintScopeEventTx(tx, {
+          sprintId: task.sprint_id,
+          taskId,
+          parentTaskId: null,
+          eventType: 'removed',
+          oldPoints: task.story_points != null ? Number(task.story_points) : null,
+          actorEmpId,
+        });
+      }
+
+      const now = new Date();
+      await tx.tasks.update({
+        where: { task_id: taskId },
+        data: {
+          deleted_at: now,
+          deleted_by: actorEmpId,
+          is_timer_running: false,
+          timer_started_at: null,
+        },
+      });
+      await tx.tasks.updateMany({
+        where: { parent_task_id: taskId, deleted_at: null },
+        data: {
+          deleted_at: now,
+          deleted_by: actorEmpId,
+          is_timer_running: false,
+          timer_started_at: null,
+        },
+      });
+      await tx.calendar_events.updateMany({
+        where: { task_id: taskId, deleted_at: null },
+        data: { deleted_at: now, deleted_by: actorEmpId },
+      });
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: taskId,
+          event: 'deleted',
+          summary: `Task ${task.task_code} was deleted`,
+          details: { note: `Task ${task.task_code} was deleted` },
+          performed_by: actorEmpId,
+        },
+      });
+    });
+  }
+
   private async queryBoardCards(
     forEmpId?: number,
     filters?: TaskBoardFilters,
@@ -2115,6 +2320,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       project_id: project?.project_id ?? null,
       project_no: project?.project_no ?? null,
       project_name: project?.project_name ?? null,
+      sprint_id: row.sprint_id ?? null,
       project_manager_id: project?.project_manager_id ?? null,
       lead_employee_id: row.lead_employee_id,
       lead_employee_name: row.employees_tasks_lead_employee_idToemployees?.name ?? null,
