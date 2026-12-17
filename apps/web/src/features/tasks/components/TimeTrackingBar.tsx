@@ -14,6 +14,8 @@ export interface TimeTrackingBarProps {
   qaEstimateMinutes?: number | null | undefined;
   categories?: Partial<CategoryBreakdownMinutes>;
   hasSubTasks?: boolean;
+  /** False when "Include sub-tasks" is off: the figures are the parent's own. */
+  subTasksIncluded?: boolean;
   canEditOriginalRemaining?: boolean;
   canEditQa?: boolean;
   isCompleted?: boolean;
@@ -36,6 +38,7 @@ export const TimeTrackingBar: React.FC<TimeTrackingBarProps> = ({
   qaEstimateMinutes,
   categories,
   hasSubTasks = false,
+  subTasksIncluded = true,
   canEditOriginalRemaining = false,
   canEditQa = false,
   isCompleted = false,
@@ -250,7 +253,7 @@ export const TimeTrackingBar: React.FC<TimeTrackingBarProps> = ({
           label: 'Original estimate',
           valueText: model.originalMinutes != null ? fmt(model.originalMinutes) : 'None',
           canEdit: canEditOriginalRemaining && !hasSubTasks,
-          readOnlyHint: hasSubTasks ? '(sum of sub-tasks)' : undefined,
+          readOnlyHint: hasSubTasks ? (subTasksIncluded ? '(sum of sub-tasks)' : '(set on sub-tasks)') : undefined,
         })}
         {renderEstimateRow({
           field: 'remaining',

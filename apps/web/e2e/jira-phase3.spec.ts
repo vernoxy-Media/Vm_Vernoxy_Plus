@@ -399,3 +399,92 @@ test.describe('Jira Parity Phase 3 E2E (Timesheet, Log work, Time tracking repor
     expect(sheetFile.suggestedFilename()).toMatch(/^timesheet-.*\.xlsx$/);
   });
 });
+
+test.describe('Jira Parity Phase 3 extras (Include sub-tasks, Time log work type filter)', () => {
+  test.describe.configure({ mode: 'serial', timeout: 180000 });
+  let seed: SeedData;
+  let sub1Code = '';
+
+  test.beforeAll(async () => {
+    seed = await seedPhase2Data();
+    const client = new Client({ connectionString: process.env.DIRECT_URL || process.env.DATABASE_URL });
+    await client.connect();
+    try {
+      // bl2 becomes a parent with two sub-tasks (2h and 3h estimates), the way the API builds them
+      const subIds: number[] = [];
+      for (const [i, minutes] of [120, 180].entries()) {
+        await client.query('BEGIN');
+        await client.query('SET CONSTRAINTS ALL DEFERRED');
+        const code = `${seed.bl2Code}-0${i + 1}`;
+        if (i === 0) sub1Code = code;
+        const r = await client.query(
+          `INSERT INTO tasks (task_code, title, stage, priority, project_id, sprint_id, source, task_type_id, allocated_minutes, created_by, parent_task_id)
+           SELECT $1, $2, 'assigned', priority, project_id, sprint_id, source, task_type_id, $3, $4, task_id FROM tasks WHERE task_id = $5
+           RETURNING task_id`,
+          [code, `Sub-task ${i + 1} ${seed.ts}`, minutes, seed.pmEmpId, seed.bl2Id],
+        );
+        subIds.push(r.rows[0].task_id);
+        await client.query(`INSERT INTO task_assignees (task_id, employee_id, created_by) VALUES ($1, $2, $3)`, [
+          r.rows[0].task_id,
+          seed.devEmpId,
+          seed.pmEmpId,
+        ]);
+        await client.query('COMMIT');
+      }
+      await client.query(`UPDATE tasks SET has_sub_tasks = true, allocated_minutes = 300 WHERE task_id = $1`, [seed.bl2Id]);
+
+      // Work logs: 30m on the parent itself (Development), 2h QA on sub-task 1, 1h Development on sub-task 2
+      const log = async (taskId: number, category: string, minutes: number) => {
+        await client.query(
+          `INSERT INTO task_work_logs (task_id, employee_id, category, started_at, duration_minutes, source, created_by)
+           VALUES ($1, $2, $3, now() - interval '1 hour', $4, 'manual', $2)`,
+          [taskId, seed.devEmpId, category, minutes],
+        );
+        await client.query(`UPDATE tasks SET actual_minutes = COALESCE(actual_minutes, 0) + $2 WHERE task_id = $1`, [taskId, minutes]);
+      };
+      await log(seed.bl2Id, 'development', 30);
+      await log(subIds[0], 'qa', 120);
+      await log(subIds[1], 'development', 60);
+    } finally {
+      await client.end();
+    }
+  });
+
+  test('parent issue: Include sub-tasks switches the time tracking bar', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
+    await page.goto(`/projects/${seed.projectId}`);
+    await page.getByRole('button', { name: /^Backlog/ }).first().click();
+    await page.getByText(seed.bl2Title).first().click();
+    const toggle = page.getByLabel('Include sub-tasks');
+    await expect(toggle).toBeVisible();
+    if (!(await toggle.isChecked())) await toggle.check();
+    const section = page.locator('section, div', { has: toggle }).last();
+    await expect(page.getByText('3h 30m logged').first()).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/p3x-include-on.png`, fullPage: true });
+
+    await toggle.uncheck();
+    await expect(page.getByText('30m logged').first()).toBeVisible();
+    await expect(page.getByText('3h 30m logged')).toHaveCount(0);
+    await page.screenshot({ path: `${SHOTS}/p3x-include-off.png`, fullPage: true });
+    await toggle.check(); // leave the default for other tests
+    void section;
+  });
+
+  test('Time log tab: Work type filter', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
+    await page.goto(`/projects/${seed.projectId}`);
+    await page.getByRole('button', { name: /^Time log$/ }).first().click();
+    await expect(page.getByRole('heading', { name: 'Time log' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Work type' }).click();
+    await page.getByRole('option', { name: 'QA' }).click();
+    await expect(page.getByText('Logged as QA')).toBeVisible();
+    const row = page.locator('tr', { hasText: seed.bl2Code }).first();
+    await expect(row).toContainText('2h 00m');
+    await expect(page.locator('tr', { hasText: seed.bl1Code })).toHaveCount(0);
+    await page.screenshot({ path: `${SHOTS}/p3x-timelog-qa.png`, fullPage: true });
+    void sub1Code;
+  });
+});

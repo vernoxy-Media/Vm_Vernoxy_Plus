@@ -1430,7 +1430,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
 
     const rowIds = rows.map((t) => t.task_id);
     const blockedByMap = new Map<number, string[]>();
-    const timeByTaskMap = new Map<number, Array<{ employee_id: number; employee_name: string; seconds: number }>>();
+    const timeByTaskMap = new Map<number, ProjectTaskEntity['time_by_employee']>();
     const loggedMinutesByTask = new Map<number, number>();
     const categoryTotalsByTask = new Map<number, { development_minutes: number; qa_minutes: number; bug_fix_minutes: number; total_minutes: number }>();
     if (rowIds.length > 0) {
@@ -1456,12 +1456,15 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
             },
           },
         }),
-        this.prisma.$queryRaw<Array<{ task_id: number; employee_id: number; employee_name: string; minutes: number }>>`
+        this.prisma.$queryRaw<Array<{ task_id: number; employee_id: number; employee_name: string; minutes: number; dev: number; qa: number; bug: number }>>`
           SELECT
             w.task_id::int AS task_id,
             w.employee_id::int AS employee_id,
             e.name AS employee_name,
-            COALESCE(SUM(w.duration_minutes), 0)::int AS minutes
+            COALESCE(SUM(w.duration_minutes), 0)::int AS minutes,
+            COALESCE(SUM(w.duration_minutes) FILTER (WHERE w.category = 'development'), 0)::int AS dev,
+            COALESCE(SUM(w.duration_minutes) FILTER (WHERE w.category = 'qa'), 0)::int AS qa,
+            COALESCE(SUM(w.duration_minutes) FILTER (WHERE w.category = 'bug_fix'), 0)::int AS bug
           FROM task_work_logs w
           JOIN employees e ON e.emp_id = w.employee_id
           WHERE w.deleted_at IS NULL AND w.task_id = ANY(${rowIds}::int[])
@@ -1495,6 +1498,9 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           employee_id: w.employee_id,
           employee_name: w.employee_name ?? '',
           seconds: w.minutes * 60,
+          development_seconds: w.dev * 60,
+          qa_seconds: w.qa * 60,
+          bug_fix_seconds: w.bug * 60,
         });
         timeByTaskMap.set(w.task_id, list);
       }

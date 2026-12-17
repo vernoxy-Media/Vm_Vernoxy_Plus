@@ -314,7 +314,16 @@ export interface ProjectTaskItem {
   /** Exact seconds worked, from the work log. */
   logged_seconds?: number;
   /** Seconds each employee worked on this task. */
-  time_by_employee?: Array<{ employee_id: number; employee_name: string; seconds: number }>;
+  time_by_employee?: Array<{
+    employee_id: number;
+    employee_name: string;
+    seconds: number;
+    development_seconds?: number;
+    qa_seconds?: number;
+    bug_fix_seconds?: number;
+  }>;
+  /** Minutes logged on this task, by work type. */
+  category_totals?: { development_minutes: number; qa_minutes: number; bug_fix_minutes: number; total_minutes: number };
   labels?: Array<{
     label_id: number;
     project_id: number;

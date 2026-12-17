@@ -158,7 +158,15 @@ export interface ProjectTaskEntity {
   /** Exact seconds worked on this task, from its work log. */
   logged_seconds: number;
   /** Seconds each employee worked on this task. */
-  time_by_employee: Array<{ employee_id: number; employee_name: string; seconds: number }>;
+  time_by_employee: Array<{
+    employee_id: number;
+    employee_name: string;
+    seconds: number;
+    /** The same time split by work type. */
+    development_seconds?: number;
+    qa_seconds?: number;
+    bug_fix_seconds?: number;
+  }>;
   assignees: Array<{
     emp_id: number;
     name: string;

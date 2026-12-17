@@ -62,6 +62,19 @@ Two migrations, both applied to the dev and test databases:
 
 **Before this goes to `qa`**, apply both to the QA database by hand, after a Neon backup and with the owner's approval. The QA deploy does not run migrations.
 
-## Not done in this phase
-- An "Include sub-tasks" switch on a parent issue's time bar. The report and the overrun check already count sub-task time on the parent.
-- A work-type filter on the project's Time log tab. The new Time Tracking report has this filter.
+## Follow-up: the two remaining items (branch `feature/jira-parity-phase-3-extras`)
+- **Include sub-tasks** checkbox under the time tracking bar of a parent issue, in the issue view and the task drawer. On by default, and the choice is remembered in the browser.
+  - **On:** time from the parent and all its sub-tasks. Original estimate = sum of the sub-tasks; remaining = sum of their remaining estimates.
+  - **Off:** only the parent's own logged time and work-type split.
+- **Work type filter on the project Time log tab** (Development / QA / Bug-fix). It filters:
+  - the totals: Logged shows the chosen type and its share of all logged time;
+  - time by person: the project tasks API now returns each person's time split by work type;
+  - time by sprint and time by issue: issues and sub-tasks without time of that type are hidden;
+  - the CSV export.
+
+  While a type is chosen, the "left / over estimate" text and bug time are hidden, because estimates and bug time are not split by work type.
+- Checks:
+  - web and API type checks pass; `arch:check` stays at 71;
+  - web unit tests 155/155, including the new `time-tracking-rollup.spec.ts`;
+  - API unit tests 241/241;
+  - `jira-phase3.spec.ts` 4/4.
