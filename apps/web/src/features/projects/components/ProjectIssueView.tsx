@@ -67,7 +67,10 @@ import {
   fetchTaskWorkLogs,
   updateTaskEstimates,
   type TaskWorkLogEntry,
+  type WorkLogCategory,
 } from '@/features/tasks/api/task-work-logs.api';
+import { DeleteWorkLogModal, LogWorkModal, WORK_LOG_CATEGORY_META } from '@/features/tasks/components/LogWorkModal';
+import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
 import { useTimeTrackingSettings } from '@/features/tasks/api/time-tracking-settings.api';
 import { TimeTrackingBar } from '@/features/tasks/components/TimeTrackingBar';
 import { canEditTaskEstimatesUi } from '@/features/tasks/components/time-tracking-bar.utils';
@@ -236,6 +239,10 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [taskComments, setTaskComments] = useState<TaskComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
   const [workLogEntries, setWorkLogEntries] = useState<TaskWorkLogEntry[]>([]);
+  const [defaultLogCategory, setDefaultLogCategory] = useState<WorkLogCategory>('development');
+  /** Log work dialog: `true` = new log, an entry = edit that log. */
+  const [logWork, setLogWork] = useState<TaskWorkLogEntry | true | null>(null);
+  const [deletingLog, setDeletingLog] = useState<TaskWorkLogEntry | null>(null);
   const [taskLabels, setTaskLabels] = useState<TaskLabel[]>(() => ((task as TaskDetailDto & { labels?: TaskLabel[] }).labels ?? []));
   const [projectLabels, setProjectLabels] = useState<TaskLabel[]>([]);
   const [mentionablePeople, setMentionablePeople] = useState<TaskMentionableEmployee[]>(() =>
@@ -351,10 +358,22 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     try {
       const data = await fetchTaskWorkLogs(task.task_id, true);
       setWorkLogEntries(data.items ?? []);
+      if (data.default_category) setDefaultLogCategory(data.default_category);
     } catch {
       // keep existing state on transient error
     }
   }, [task.task_id]);
+
+  /* Log work (Jira): anyone who sees the issue logs their own time; a Done issue only the PM / Admin.
+     Edit / delete: the author, the PM or an Admin. The API enforces the same rules. */
+  const pmOrAdmin = isAdmin || canManage;
+  const canLogWork = currentEmpId != null && (task.stage !== 'completed' || pmOrAdmin);
+  const canModifyLog = (w: TaskWorkLogEntry) =>
+    (task.stage !== 'completed' && w.employee_id === currentEmpId) || pmOrAdmin;
+  const afterWorkLogChange = () => {
+    loadWorkLogs();
+    onStoryPointsUpdated?.();
+  };
 
   /* Time tracking: the estimate, and the time worked from task_work_logs + running timers. */
   const estimateMin = task.allocated_minutes || subs.reduce((n, s) => n + (s.allocated_minutes || 0), 0);
@@ -459,10 +478,6 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     });
     return { sec, rounds, running, from };
   }, [workLogEntries, task, subs, now]);
-  const isReworkLog = (l: { code: string; timestamp: string }) => {
-    const at = rework.from.get(l.code);
-    return at !== undefined && +new Date(l.timestamp) >= at;
-  };
   const overdue = stage !== 'completed' && isPastDate(task.due_date);
   const doneSubs = subs.filter((s) => s.stage === 'completed').length;
 
@@ -1153,26 +1168,58 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                     </ul>
                   </div>
                 )}
-              {worklog.length === 0 ? (
-                <p className="rounded-[3px] bg-[#F4F5F7] px-3 py-6 text-center text-[13px] text-[#5E6C84]">No work has been logged yet. Use “Start work” to begin tracking time.</p>
+              {canLogWork && (
+                <div className="flex justify-end">
+                  <button type="button" onClick={() => setLogWork(true)} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] bg-[rgba(9,30,66,0.04)] px-3 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+                    <Clock className="h-4 w-4" /> Log work
+                  </button>
+                </div>
+              )}
+              {workLogEntries.length === 0 ? (
+                <p className="rounded-[3px] bg-[#F4F5F7] px-3 py-6 text-center text-[13px] text-[#5E6C84]">No work has been logged yet. Use “Start work” or “Log work” to record time.</p>
               ) : (
-                <ul className="space-y-4">
-                  {worklog.map((l) => (
-                    <li key={l.log_id} className="flex gap-3">
-                      <JiraAvatar name={l.employee_name} id={l.employee_id} size={32} />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[14px] leading-5 text-[#172B4D]">
-                          <b className="font-semibold">{l.employee_name}</b> <span className="text-[#42526E]">{((l as { phase?: string }).phase === 'qa' ? QA_ACTION : WORK_ACTION)[l.action] ?? l.action}</span>
-                          {(l as { phase?: string }).phase === 'qa' && <span className="ml-1.5 rounded-[3px] bg-[#FFE2BD] px-1 py-px text-[11px] font-bold uppercase text-[#974F0C]">QA</span>}
-                          {l.code !== task.task_code && <span className="ml-1.5 rounded-[3px] bg-[#DFE1E6] px-1 py-px text-[11px] font-semibold text-[#42526E]">{l.code}</span>}
-                          {isReworkLog(l) && <span className="ml-1.5 rounded-[3px] bg-[#FFEBE6] px-1 py-px text-[11px] font-bold uppercase text-[#BF2600]">Rework</span>}
-                          {typeof l.duration_seconds === 'number' && l.duration_seconds > 0 && <span className="ml-2 inline-flex items-center gap-1 rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1 py-px text-[12px] font-medium text-[color:var(--ac-dark,#0747A6)]"><Clock className="h-3 w-3" />{dur(l.duration_seconds)}</span>}
-                        </p>
-                        {l.note && <p className="mt-1 whitespace-pre-wrap text-[14px] text-[#172B4D]">{l.note}</p>}
-                        <p className="mt-0.5 text-[12px] text-[#5E6C84]">{fmtDateTime(l.timestamp)}</p>
-                      </div>
-                    </li>
-                  ))}
+                <ul className="divide-y divide-[#DFE1E6]">
+                  {[...workLogEntries]
+                    .sort((a, b) => +new Date(b.started_at) - +new Date(a.started_at))
+                    .map((w) => {
+                      const cat = WORK_LOG_CATEGORY_META[w.category] ?? WORK_LOG_CATEGORY_META.development;
+                      return (
+                        <li key={w.work_log_id} className="flex gap-3 py-3 first:pt-0">
+                          <JiraAvatar name={w.employee_name} id={w.employee_id} size={32} />
+                          <div className="min-w-0 flex-1">
+                            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[14px] leading-5 text-[#172B4D]">
+                              <b className="font-semibold">{w.employee_name}</b>
+                              <span className="text-[#42526E]">logged</span>
+                              <span className="inline-flex items-center gap-1 rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1 py-px text-[12px] font-semibold tabular-nums text-[color:var(--ac-dark,#0747A6)]">
+                                <Clock className="h-3 w-3" />
+                                {dur(w.duration_minutes * 60) || '0m'}
+                              </span>
+                              <span className={`rounded-[3px] px-1 py-px text-[11px] font-bold uppercase ${cat.chip}`}>{cat.label}</span>
+                              {w.source !== 'manual' && (
+                                <span className="rounded-[3px] bg-[#F4F5F7] px-1 py-px text-[11px] font-semibold text-[#5E6C84]">{w.source === 'timer' ? 'Timer' : 'Imported'}</span>
+                              )}
+                              {w.task_code && w.task_code !== task.task_code && (
+                                <span className="rounded-[3px] bg-[#DFE1E6] px-1 py-px text-[11px] font-semibold text-[#42526E]">{w.task_code}</span>
+                              )}
+                            </p>
+                            {w.description && <p className="mt-1 whitespace-pre-wrap text-[14px] text-[#172B4D]">{w.description}</p>}
+                            <p className="mt-0.5 text-[12px] text-[#5E6C84]">
+                              {fmtDateTime(w.started_at)}
+                              {w.edited_at && <> · edited{w.edited_by_name ? ` by ${w.edited_by_name}` : ''}</>}
+                            </p>
+                          </div>
+                          {w.task_id === task.task_id && canModifyLog(w) && (
+                            <RowActionsMenu
+                              label={`Actions for work log by ${w.employee_name}`}
+                              actions={[
+                                { label: 'Edit', icon: Pencil, onClick: () => setLogWork(w) },
+                                { label: 'Delete', icon: X, danger: true, onClick: () => setDeletingLog(w) },
+                              ]}
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
                 </ul>
               )}
               </div>
@@ -1345,7 +1392,14 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           <div className="rounded-[3px] border border-[#DFE1E6]">
             <h3 className="flex items-center justify-between border-b border-[#DFE1E6] px-4 py-2.5 text-[14px] font-semibold text-[#172B4D]">
               Time tracking
-              {anyRunning && <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#006644]"><span className="h-2 w-2 animate-pulse rounded-full bg-[#36B37E]" />Running</span>}
+              <span className="flex items-center gap-2">
+                {anyRunning && <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#006644]"><span className="h-2 w-2 animate-pulse rounded-full bg-[#36B37E]" />Running</span>}
+                {canLogWork && (
+                  <button type="button" onClick={() => setLogWork(true)} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[3px] px-2 text-[13px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+                    <Clock className="h-3.5 w-3.5" /> Log work
+                  </button>
+                )}
+              </span>
             </h3>
             <div className="space-y-3 px-4 py-3.5 text-[14px]">
               <TimeTrackingBar
@@ -1381,12 +1435,34 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                 isCompleted={stage === 'completed'}
                 hoursPerDay={ttConfig.working_hours_per_day}
                 daysPerWeek={ttConfig.working_days_per_week}
+                onBarClick={canLogWork ? () => setLogWork(true) : undefined}
                 onSaveEstimate={async (patch) => {
                   await updateTaskEstimates(task.task_id, patch);
                   onStoryPointsUpdated?.();
                   onLabelsUpdated?.();
                 }}
               />
+              {logWork && (
+                <LogWorkModal
+                  taskId={task.task_id}
+                  taskCode={task.task_code}
+                  entry={logWork === true ? null : logWork}
+                  defaultCategory={defaultLogCategory}
+                  remainingMinutes={task.remaining_estimate_minutes ?? (estimateMin ? Math.max(0, estimateMin - Math.floor(spentSec / 60)) : null)}
+                  isCompleted={stage === 'completed'}
+                  onClose={() => setLogWork(null)}
+                  onSaved={afterWorkLogChange}
+                />
+              )}
+              {deletingLog && (
+                <DeleteWorkLogModal
+                  taskId={task.task_id}
+                  entry={deletingLog}
+                  isCompleted={stage === 'completed'}
+                  onClose={() => setDeletingLog(null)}
+                  onDeleted={afterWorkLogChange}
+                />
+              )}
               {rework.rounds > 0 && (
                 <dl className="space-y-1.5 border-t border-[#DFE1E6] pt-3 text-[13px]" aria-label="Original work and rework">
                   <div className="flex items-center justify-between gap-2">

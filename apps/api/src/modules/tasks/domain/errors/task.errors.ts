@@ -110,6 +110,13 @@ export class ProjectEpicNotFoundError extends TaskDomainError {
   }
 }
 
+export class TaskWorkLogNotFoundError extends TaskDomainError {
+  constructor(workLogId: number) {
+    super(`Work log #${workLogId} not found`, 'TASK_WORK_LOG_NOT_FOUND');
+    this.name = 'TaskWorkLogNotFoundError';
+  }
+}
+
 export class ProjectEpicValidationError extends TaskDomainError {
   constructor(message: string) {
     super(message, 'PROJECT_EPIC_VALIDATION_ERROR');

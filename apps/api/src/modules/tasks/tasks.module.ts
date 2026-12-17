@@ -90,6 +90,7 @@ import { GetSubTasksUseCase } from './application/use-cases/get-sub-tasks.use-ca
 import { MoveTaskStageUseCase } from './application/use-cases/move-task-stage.use-case';
 import { ToggleCommentReactionUseCase } from './application/use-cases/toggle-comment-reaction.use-case';
 import { TrackWorkSessionUseCase } from './application/use-cases/track-work-session.use-case';
+import { ManageTaskWorkLogsUseCase } from './application/use-cases/manage-task-work-logs.use-case';
 import { UpdateTaskUseCase } from './application/use-cases/update-task.use-case';
 import { UpdateTaskCommentUseCase } from './application/use-cases/update-task-comment.use-case';
 import { BulkTasksUseCase } from './application/use-cases/bulk-tasks.use-case';
@@ -264,13 +265,32 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         notif: CreateNotificationUseCase,
         watcherRepo: TaskWatcherRepositoryPort,
         audience: TaskAudienceService,
-      ) => new TrackWorkSessionUseCase(repo, resolver, notif, watcherRepo, audience),
+        workLogRepo: TaskWorkLogRepositoryPort,
+      ) => new TrackWorkSessionUseCase(repo, resolver, notif, watcherRepo, audience, workLogRepo),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.ApproverResolver,
         CreateNotificationUseCase,
         TASK_TOKENS.TaskWatcherRepository,
         TaskAudienceService,
+        TASK_TOKENS.TaskWorkLogRepository,
+      ],
+    },
+    {
+      provide: ManageTaskWorkLogsUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        workLogRepo: TaskWorkLogRepositoryPort,
+        repo: TaskRepositoryPort,
+        notif: CreateNotificationUseCase,
+        timeSettings: TimeTrackingSettingsPort,
+      ) => new ManageTaskWorkLogsUseCase(getDetail, workLogRepo, repo, notif, timeSettings),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.TaskWorkLogRepository,
+        TASK_TOKENS.TaskRepository,
+        CreateNotificationUseCase,
+        TASK_TOKENS.TimeTrackingSettings,
       ],
     },
     {

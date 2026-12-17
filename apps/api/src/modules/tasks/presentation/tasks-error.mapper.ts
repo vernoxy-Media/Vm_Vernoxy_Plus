@@ -23,11 +23,13 @@ import {
   TaskWatcherValidationError,
   ProjectEpicNotFoundError,
   ProjectEpicValidationError,
+  TaskWorkLogNotFoundError,
 } from '../domain/errors/task.errors';
 
 export function mapTaskErrorToHttp(err: unknown): HttpException {
   if (
     err instanceof TaskNotFoundError ||
+    err instanceof TaskWorkLogNotFoundError ||
     err instanceof TaskCommentNotFoundError ||
     err instanceof TaskLabelNotFoundError ||
     err instanceof TaskLinkNotFoundError ||

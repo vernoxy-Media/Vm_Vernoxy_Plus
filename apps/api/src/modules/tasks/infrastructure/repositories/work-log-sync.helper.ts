@@ -112,6 +112,13 @@ export async function recordTimerSessionTx(
   });
 
   const newActualMinutes = await recomputeTaskActualMinutesTx(tx, params.taskId);
+  // Jira "Adjust automatically": a stored remaining estimate goes down by the time logged (never below 0).
+  // A NULL remaining keeps following max(original - logged, 0) by itself.
+  await tx.$executeRaw`
+    UPDATE tasks
+    SET remaining_estimate_minutes = GREATEST(0, remaining_estimate_minutes - ${loggedMinutes})
+    WHERE task_id = ${params.taskId} AND remaining_estimate_minutes IS NOT NULL AND stage <> 'completed'
+  `;
 
   return {
     loggedMinutes,

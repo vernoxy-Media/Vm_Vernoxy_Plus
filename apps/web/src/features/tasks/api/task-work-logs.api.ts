@@ -34,6 +34,50 @@ export interface TaskWorkLogsResponse {
   include_subtasks: boolean;
   items: TaskWorkLogEntry[];
   totals: TaskCategoryTotals;
+  /** Category the Log work dialog pre-selects for the signed-in person. */
+  default_category?: WorkLogCategory;
+}
+
+export type RemainingMode = 'auto' | 'leave' | 'set';
+
+export interface WorkLogPayload {
+  duration?: string;
+  started_at?: string;
+  category?: WorkLogCategory;
+  description?: string | null;
+  remaining_mode?: RemainingMode;
+  remaining_duration?: string;
+  /** Required on a Done issue (PM / Admin only). */
+  reason?: string;
+}
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+export function createWorkLog(taskId: number, payload: WorkLogPayload) {
+  return customFetch<unknown>(`/api/v1/tasks/${taskId}/work-logs`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateWorkLog(taskId: number, workLogId: number, payload: WorkLogPayload) {
+  return customFetch<unknown>(`/api/v1/tasks/${taskId}/work-logs/${workLogId}`, {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteWorkLog(
+  taskId: number,
+  workLogId: number,
+  opts: { remaining_mode?: RemainingMode; remaining_duration?: string; reason?: string } = {},
+) {
+  const qs = new URLSearchParams();
+  Object.entries(opts).forEach(([k, v]) => v && qs.set(k, v));
+  const q = qs.toString();
+  return customFetch<unknown>(`/api/v1/tasks/${taskId}/work-logs/${workLogId}${q ? `?${q}` : ''}`, { method: 'DELETE' });
 }
 
 export interface UpdateTaskEstimatesPayload {

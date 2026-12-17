@@ -51,6 +51,8 @@ export class TaskWorkLogsResponseDto {
   @ApiProperty() include_subtasks!: boolean;
   @ApiProperty({ type: [TaskWorkLogEntryDto] }) items!: TaskWorkLogEntryDto[];
   @ApiProperty({ type: TaskCategoryTotalsDto }) totals!: TaskCategoryTotalsDto;
+  @ApiPropertyOptional({ enum: ['development', 'qa', 'bug_fix'], description: 'Category the Log work dialog pre-selects for the caller' })
+  default_category?: string;
 }
 
 export class CreateTaskWorkLogDto {
@@ -67,13 +69,15 @@ export class CreateTaskWorkLogDto {
   @Max(144000)
   duration_minutes?: number;
 
-  @ApiProperty({ description: 'ISO timestamp when work started (cannot be in the future)' })
+  @ApiPropertyOptional({ description: 'ISO timestamp when work started (cannot be in the future; default: now minus the duration)' })
+  @IsOptional()
   @IsDateString()
-  started_at!: string;
+  started_at?: string;
 
-  @ApiProperty({ enum: ['development', 'qa', 'bug_fix'] })
+  @ApiPropertyOptional({ enum: ['development', 'qa', 'bug_fix'], description: 'Default: the category rule for the caller' })
+  @IsOptional()
   @IsIn(['development', 'qa', 'bug_fix'])
-  category!: 'development' | 'qa' | 'bug_fix';
+  category?: 'development' | 'qa' | 'bug_fix';
 
   @ApiPropertyOptional({ enum: ['auto', 'leave', 'set'], default: 'auto' })
   @IsOptional()

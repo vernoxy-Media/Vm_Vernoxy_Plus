@@ -66,10 +66,14 @@ import { ReopenTaskDto } from '../dto/task.dto';
 import { ReopenTaskUseCase } from '../../application/use-cases/reopen-task.use-case';
 import { GetTaskWorkLogsUseCase } from '../../application/use-cases/get-task-work-logs.use-case';
 import {
+  CreateTaskWorkLogDto,
+  DeleteTaskWorkLogDto,
   ListTaskWorkLogsQueryDto,
   TaskWorkLogsResponseDto,
   UpdateTaskEstimatesDto,
+  UpdateTaskWorkLogDto,
 } from '../dto/task-work-log.dto';
+import { ManageTaskWorkLogsUseCase } from '../../application/use-cases/manage-task-work-logs.use-case';
 import { mapTaskErrorToHttp } from '../tasks-error.mapper';
 
 @ApiTags('Tasks')
@@ -107,6 +111,7 @@ export class TaskCollaborationController {
     private readonly reopenTaskUseCase?: ReopenTaskUseCase,
     private readonly getTaskWorkLogsUseCase?: GetTaskWorkLogsUseCase,
     private readonly updateTaskEstimatesUseCase?: UpdateTaskEstimatesUseCase,
+    private readonly manageTaskWorkLogsUseCase?: ManageTaskWorkLogsUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -802,4 +807,110 @@ export class TaskCollaborationController {
       throw mapTaskErrorToHttp(err);
     }
   }
+
+  @Post(':id/work-logs')
+  @ApiOperation({ summary: 'Log work on a task (Jira "Log work"): the caller\'s own time' })
+  @ApiResponse({ status: 201, description: 'The created log id and the updated task' })
+  async createWorkLog(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: CreateTaskWorkLogDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const actor = await this.workLogActor(req);
+      const result = await this.manageTaskWorkLogsUseCase!.create({
+        ...actor,
+        taskId,
+        duration: dto.duration ?? dto.duration_minutes ?? '',
+        started_at: dto.started_at,
+        category: dto.category,
+        description: dto.description,
+        reason: dto.reason,
+        ...remainingOf(dto),
+      });
+      this.emitWorkLogChange(result.task);
+      return { work_log_id: result.work_log_id, task: result.task };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Patch(':id/work-logs/:logId')
+  @ApiOperation({ summary: 'Edit a work log (author, project PM or Admin)' })
+  async updateWorkLog(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Param('logId', ParseIntPipe) workLogId: number,
+    @Body() dto: UpdateTaskWorkLogDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const actor = await this.workLogActor(req);
+      const result = await this.manageTaskWorkLogsUseCase!.update({
+        ...actor,
+        taskId,
+        workLogId,
+        duration: dto.duration ?? dto.duration_minutes,
+        started_at: dto.started_at,
+        category: dto.category,
+        description: dto.description,
+        reason: dto.reason,
+        ...remainingOf(dto),
+      });
+      this.emitWorkLogChange(result.task);
+      return { work_log_id: result.work_log_id, task: result.task };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Delete(':id/work-logs/:logId')
+  @ApiOperation({ summary: 'Delete a work log (soft delete; author, project PM or Admin)' })
+  async deleteWorkLog(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Param('logId', ParseIntPipe) workLogId: number,
+    @Query() dto: DeleteTaskWorkLogDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const actor = await this.workLogActor(req);
+      const result = await this.manageTaskWorkLogsUseCase!.remove({
+        ...actor,
+        taskId,
+        workLogId,
+        reason: dto.reason,
+        ...remainingOf(dto),
+      });
+      this.emitWorkLogChange(result.task);
+      return { work_log_id: result.work_log_id, task: result.task };
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  private async workLogActor(req: Request) {
+    const empId = req.user!.emp_id;
+    return {
+      actorEmpId: empId,
+      actorName: (req.user as { name?: string } | undefined)?.name ?? 'Someone',
+      isAdmin: await this.accessPolicy.canManageTasks(empId),
+    };
+  }
+
+  private emitWorkLogChange(task: { task_id: number; project_id?: number | null } | null | undefined): void {
+    if (!task) return;
+    this.eventsService.emitToBoard('task:updated', task);
+    this.eventsService.emitToBoard('task:work_log_updated', { task_id: task.task_id });
+    if (task.project_id) {
+      this.eventsService.emitToProject(task.project_id, 'task:updated', task);
+      this.eventsService.emitToProject(task.project_id, 'task:work_log_updated', { task_id: task.task_id });
+    }
+  }
+}
+
+/** remaining_minutes (number) is accepted too; the use case parses one duration string. */
+function remainingOf(dto: { remaining_mode?: 'auto' | 'leave' | 'set'; remaining_duration?: string; remaining_minutes?: number }) {
+  return {
+    remaining_mode: dto.remaining_mode,
+    remaining_duration: dto.remaining_duration ?? (dto.remaining_minutes != null ? `${dto.remaining_minutes}m` : undefined),
+  };
 }

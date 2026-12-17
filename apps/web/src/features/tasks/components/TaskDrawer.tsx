@@ -40,9 +40,11 @@ import {
   fetchTaskWorkLogs,
   updateTaskEstimates,
   type TaskWorkLogEntry,
+  type WorkLogCategory,
 } from '../api/task-work-logs.api';
 import { useTimeTrackingSettings } from '../api/time-tracking-settings.api';
 import { TimeTrackingBar } from './TimeTrackingBar';
+import { LogWorkModal } from './LogWorkModal';
 import { canEditTaskEstimatesUi } from './time-tracking-bar.utils';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
@@ -156,6 +158,8 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   const [submittingAction, setSubmittingAction] = React.useState<string | null>(null);
   const [commentText, setCommentText] = React.useState<string>('');
   const [workLogEntries, setWorkLogEntries] = React.useState<TaskWorkLogEntry[]>([]);
+  const [logWorkOpen, setLogWorkOpen] = React.useState(false);
+  const [defaultLogCategory, setDefaultLogCategory] = React.useState<WorkLogCategory>('development');
   const [estimateOverride, setEstimateOverride] = React.useState<{
     taskId: number;
     allocated_minutes?: number | null;
@@ -171,7 +175,9 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
     let cancelled = false;
     fetchTaskWorkLogs(task.task_id, true)
       .then((res) => {
-        if (!cancelled) setWorkLogEntries(res.items ?? []);
+        if (cancelled) return;
+        setWorkLogEntries(res.items ?? []);
+        if (res.default_category) setDefaultLogCategory(res.default_category);
       })
       .catch(() => {});
     return () => {
@@ -627,7 +633,33 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                   });
                   onUpdated?.();
                 }}
+                onBarClick={stage !== 'completed' || isAdmin || canApprove ? () => setLogWorkOpen(true) : undefined}
               />
+              {(stage !== 'completed' || isAdmin || canApprove) && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setLogWorkOpen(true)}
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] bg-[rgba(9,30,66,0.04)] px-3 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]"
+                  >
+                    <Clock className="h-4 w-4" /> Log work
+                  </button>
+                </div>
+              )}
+              {logWorkOpen && (
+                <LogWorkModal
+                  taskId={task.task_id}
+                  taskCode={task.task_code}
+                  defaultCategory={defaultLogCategory}
+                  remainingMinutes={task.remaining_estimate_minutes ?? null}
+                  isCompleted={stage === 'completed'}
+                  onClose={() => setLogWorkOpen(false)}
+                  onSaved={() => {
+                    fetchTaskWorkLogs(task.task_id, true).then((res) => setWorkLogEntries(res.items ?? [])).catch(() => {});
+                    onUpdated?.();
+                  }}
+                />
+              )}
 
               {mySubTask && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">

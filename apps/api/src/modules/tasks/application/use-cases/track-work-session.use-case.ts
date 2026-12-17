@@ -10,6 +10,8 @@ import { resolveWatcherNotificationRecipients } from '../../domain/services/task
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
 import { TaskAudienceService } from '../services/task-audience.service';
 import { notifyParentAdvance } from './notify-parent-advance';
+import type { TaskWorkLogRepositoryPort } from '../../domain/ports/task-work-log.repository.port';
+import { notifyOverrun } from './manage-task-work-logs.use-case';
 
 export interface TrackWorkSessionCommand {
   taskId: number;
@@ -27,6 +29,7 @@ export class TrackWorkSessionUseCase {
     private readonly createNotificationUseCase: CreateNotificationUseCase,
     private readonly watcherRepo?: TaskWatcherRepositoryPort,
     private readonly taskAudience?: TaskAudienceService,
+    private readonly workLogRepo?: TaskWorkLogRepositoryPort,
   ) {}
 
   async execute(command: TrackWorkSessionCommand): Promise<TaskEntity> {
@@ -55,6 +58,14 @@ export class TrackWorkSessionUseCase {
       actor_name: command.actorName,
       note: command.note,
     });
+
+    if (command.action !== 'start' && this.workLogRepo) {
+      // The stopped session may push the task (or its parent) over its estimate: alert once.
+      const overrun = await this.workLogRepo.claimOverrunAlerts(updated.task_id).catch(() => [] as number[]);
+      if (overrun.length) {
+        notifyOverrun(this.taskRepo, this.createNotificationUseCase, overrun, command.actorEmpId).catch(() => {});
+      }
+    }
 
     if (command.action === 'finish') {
       const notifiedIds = new Set<number>();

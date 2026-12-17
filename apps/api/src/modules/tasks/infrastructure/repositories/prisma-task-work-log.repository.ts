@@ -7,7 +7,27 @@ import type {
   WorkLogCategory,
   WorkLogSource,
 } from '../../domain/entities/task-work-log.entity';
-import type { TaskWorkLogRepositoryPort } from '../../domain/ports/task-work-log.repository.port';
+import type {
+  CreateWorkLogRepoInput,
+  DeleteWorkLogRepoInput,
+  TaskWorkLogRepositoryPort,
+  UpdateWorkLogRepoInput,
+  WorkLogMutationResult,
+  WorkLogRemainingInput,
+} from '../../domain/ports/task-work-log.repository.port';
+import { TaskNotFoundError, TaskWorkLogNotFoundError } from '../../domain/errors/task.errors';
+import { applyRemainingEstimateChange, isTaskOverEstimate } from '../../domain/services/time-tracking-rules';
+import { hasQaFailOrReopenHistoryTx, recomputeTaskActualMinutesTx } from './work-log-sync.helper';
+
+interface LockedTaskState {
+  task_id: number;
+  parent_task_id: number | null;
+  stage: string;
+  allocated_minutes: number | null;
+  remaining_estimate_minutes: number | null;
+  actual_minutes: number | null;
+  overrun_notified_at: Date | null;
+}
 
 @Injectable()
 export class PrismaTaskWorkLogRepository implements TaskWorkLogRepositoryPort {
@@ -169,6 +189,184 @@ export class PrismaTaskWorkLogRepository implements TaskWorkLogRepositoryPort {
       bug_fix_minutes: Number(r?.bug_fix_minutes ?? 0),
       total_minutes: Number(r?.total_minutes ?? 0),
     };
+  }
+
+  // ── Mutations ──────────────────────────────────────────────────────────────────────────────────
+  // Each change runs in one transaction: lock the task row, write the log, recompute
+  // tasks.actual_minutes = SUM(logs), apply the remaining-estimate rule, write history, and claim the
+  // one-time overrun alert. The completed-task trigger is opened only for this transaction (PM/Admin).
+
+  async createWorkLog(input: CreateWorkLogRepoInput, remaining: WorkLogRemainingInput): Promise<WorkLogMutationResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const before = await this.lockTask(tx, input.task_id, input.allow_completed);
+      const created = await tx.task_work_logs.create({
+        data: {
+          task_id: input.task_id,
+          employee_id: input.employee_id,
+          category: input.category,
+          started_at: input.started_at,
+          duration_minutes: input.duration_minutes,
+          description: input.description?.trim() || null,
+          source: input.source,
+          created_by: input.actor_emp_id,
+        },
+        select: { work_log_id: true },
+      });
+      const result = await this.finalize(tx, before, input.duration_minutes, remaining, input.actor_emp_id);
+      await this.writeHistory(tx, input.task_id, 'work_logged', input.actor_emp_id, input.history_summary, input.history_reason, created.work_log_id);
+      return { work_log_id: created.work_log_id, task_id: input.task_id, ...result };
+    });
+  }
+
+  async updateWorkLog(
+    workLogId: number,
+    input: UpdateWorkLogRepoInput,
+    remaining: WorkLogRemainingInput,
+  ): Promise<WorkLogMutationResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const log = await tx.task_work_logs.findFirst({
+        where: { work_log_id: workLogId, deleted_at: null },
+        select: { task_id: true, duration_minutes: true },
+      });
+      if (!log) throw new TaskWorkLogNotFoundError(workLogId);
+      const before = await this.lockTask(tx, log.task_id, input.allow_completed);
+      const data: Record<string, unknown> = {
+        edited_at: new Date(),
+        edited_by: input.actor_emp_id,
+        updated_by: input.actor_emp_id,
+      };
+      if (input.duration_minutes !== undefined) data.duration_minutes = input.duration_minutes;
+      if (input.started_at !== undefined) data.started_at = input.started_at;
+      if (input.category !== undefined) data.category = input.category;
+      if (input.description !== undefined) data.description = input.description?.trim() || null;
+      await tx.task_work_logs.update({ where: { work_log_id: workLogId }, data });
+      const delta = (input.duration_minutes ?? log.duration_minutes) - log.duration_minutes;
+      const result = await this.finalize(tx, before, delta, remaining, input.actor_emp_id);
+      await this.writeHistory(tx, log.task_id, 'work_log_updated', input.actor_emp_id, input.history_summary, input.history_reason, workLogId);
+      return { work_log_id: workLogId, task_id: log.task_id, ...result };
+    });
+  }
+
+  async softDeleteWorkLog(
+    workLogId: number,
+    input: DeleteWorkLogRepoInput,
+    remaining: WorkLogRemainingInput,
+  ): Promise<WorkLogMutationResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const log = await tx.task_work_logs.findFirst({
+        where: { work_log_id: workLogId, deleted_at: null },
+        select: { task_id: true, duration_minutes: true },
+      });
+      if (!log) throw new TaskWorkLogNotFoundError(workLogId);
+      const before = await this.lockTask(tx, log.task_id, input.allow_completed);
+      await tx.task_work_logs.update({
+        where: { work_log_id: workLogId },
+        data: { deleted_at: new Date(), deleted_by: input.actor_emp_id },
+      });
+      const result = await this.finalize(tx, before, -log.duration_minutes, remaining, input.actor_emp_id);
+      await this.writeHistory(tx, log.task_id, 'work_log_deleted', input.actor_emp_id, input.history_summary, input.history_reason, workLogId);
+      return { work_log_id: workLogId, task_id: log.task_id, ...result };
+    });
+  }
+
+  getCategoryHistory(taskId: number) {
+    return hasQaFailOrReopenHistoryTx(this.prisma, taskId);
+  }
+
+  async claimOverrunAlerts(taskId: number): Promise<number[]> {
+    return this.prisma.$transaction((tx) => this.claimOverrunTx(tx, taskId));
+  }
+
+  private async lockTask(tx: any, taskId: number, allowCompleted?: boolean): Promise<LockedTaskState> {
+    if (allowCompleted) {
+      await tx.$executeRawUnsafe(`SET LOCAL app.allow_completed_work_log = 'true'`);
+    }
+    const rows: LockedTaskState[] = await tx.$queryRaw`
+      SELECT task_id, parent_task_id, stage::text AS stage, allocated_minutes, remaining_estimate_minutes,
+             actual_minutes, overrun_notified_at
+      FROM tasks
+      WHERE task_id = ${taskId} AND deleted_at IS NULL
+      FOR UPDATE
+    `;
+    if (!rows[0]) throw new TaskNotFoundError(taskId);
+    return rows[0];
+  }
+
+  private async finalize(
+    tx: any,
+    before: LockedTaskState,
+    deltaMinutes: number,
+    remaining: WorkLogRemainingInput,
+    actorEmpId: number,
+  ): Promise<{ actual_minutes: number; overrun_task_ids: number[] }> {
+    const actual = await recomputeTaskActualMinutesTx(tx, before.task_id);
+    const nextRemaining = applyRemainingEstimateChange({
+      allocated_minutes: before.allocated_minutes,
+      current_remaining_minutes: before.remaining_estimate_minutes,
+      current_actual_minutes: before.actual_minutes ?? 0,
+      mode: remaining.mode,
+      delta_minutes: deltaMinutes,
+      set_minutes: remaining.set_minutes ?? null,
+    });
+    const stillOver = isTaskOverEstimate({ allocated_minutes: before.allocated_minutes, actual_minutes: actual });
+    await tx.tasks.update({
+      where: { task_id: before.task_id },
+      data: {
+        actual_minutes: actual,
+        remaining_estimate_minutes: nextRemaining,
+        // Going back under the estimate re-arms the alert for a later overrun.
+        ...(before.overrun_notified_at && !stillOver ? { overrun_notified_at: null } : {}),
+        updated_at: new Date(),
+        updated_by: actorEmpId,
+      },
+    });
+    const overrun = before.stage === 'completed' ? [] : await this.claimOverrunTx(tx, before.task_id);
+    return { actual_minutes: actual, overrun_task_ids: overrun };
+  }
+
+  /** The task itself (own time) and its parent (own + sub-task time vs the parent's estimate). */
+  private async claimOverrunTx(tx: any, taskId: number): Promise<number[]> {
+    const rows: Array<{ task_id: number }> = await tx.$queryRaw`
+      UPDATE tasks p
+      SET overrun_notified_at = clock_timestamp()
+      WHERE p.deleted_at IS NULL
+        AND p.stage <> 'completed'
+        AND p.overrun_notified_at IS NULL
+        AND p.allocated_minutes > 0
+        AND (
+          p.task_id = ${taskId}
+          OR p.task_id = (SELECT parent_task_id FROM tasks WHERE task_id = ${taskId})
+        )
+        AND p.actual_minutes + COALESCE((
+          SELECT SUM(s.actual_minutes) FROM tasks s
+          WHERE s.parent_task_id = p.task_id AND s.deleted_at IS NULL
+        ), 0) > p.allocated_minutes
+      RETURNING p.task_id
+    `;
+    return rows.map((r) => Number(r.task_id));
+  }
+
+  private async writeHistory(
+    tx: any,
+    taskId: number,
+    event: string,
+    actorEmpId: number,
+    summary: string | undefined,
+    reason: string | null | undefined,
+    workLogId: number,
+  ): Promise<void> {
+    if (!summary) return;
+    const text = reason ? `${summary}. Reason: ${reason}` : summary;
+    await tx.activity_logs.create({
+      data: {
+        entity_type: 'TASK',
+        entity_id: taskId,
+        event,
+        summary: text,
+        details: { note: text, work_log_id: workLogId, ...(reason ? { reason } : {}) },
+        performed_by: actorEmpId,
+      },
+    });
   }
 
   async sumByProjectTasks(projectId: number) {
