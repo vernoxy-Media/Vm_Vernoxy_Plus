@@ -5,7 +5,7 @@ import { useAuth } from '@/features/auth/context/AuthContext';
 import { errorMessage, messengerApi, type MuteChoice } from '../api';
 import { msgKeys, useMessenger } from '../MessengerContext';
 import type { Conversation, ConversationDetail, Message, Person } from '../types';
-import { conversationTitle, formatSize, isMuted, presenceLabel, tokenize } from '../utils';
+import { canPreviewFile, conversationTitle, formatSize, isMuted, presenceLabel, tokenize } from '../utils';
 import { Lightbox, Modal, PersonAvatar, downloadMessageFile, useFileUrl } from './parts';
 
 interface Props {
@@ -14,8 +14,6 @@ interface Props {
   onOpenDirect: (empId: number) => void;
   onLeft: () => void;
 }
-
-const canPreview = (mime: string) => mime === 'application/pdf' || mime.startsWith('video/') || mime.startsWith('audio/');
 
 const row = 'flex w-full items-center gap-3 px-5 py-3 text-left text-sm hover:bg-slate-50';
 
@@ -55,7 +53,7 @@ export const InfoPanel: React.FC<Props> = ({ conversation: conv, onClose, onOpen
   const media = useMemo(() => [...(files?.messages ?? [])].filter((m) => m.file?.mime.startsWith('image/')).reverse(), [files]);
   const docs = useMemo(() => [...(files?.messages ?? [])].filter((m) => !m.file?.mime.startsWith('image/')).reverse(), [files]);
   // Documents the viewer can show inline; everything else (pptx, docx, xlsx...) is downloaded on click.
-  const previewDocs = useMemo(() => docs.filter((m) => canPreview(m.file?.mime ?? '')), [docs]);
+  const previewDocs = useMemo(() => docs.filter((m) => canPreviewFile(m.file?.mime ?? '')), [docs]);
   const openDoc = (m: Message) => {
     const i = previewDocs.findIndex((d) => d.message_id === m.message_id);
     if (i >= 0) setDocViewer(i);
@@ -177,7 +175,7 @@ export const InfoPanel: React.FC<Props> = ({ conversation: conv, onClose, onOpen
             <ul className="divide-y divide-slate-100">
               {docs.map((m) => (
                 <li key={m.message_id} className="flex items-center gap-1">
-                  <button type="button" onClick={() => openDoc(m)} title={canPreview(m.file?.mime ?? '') ? 'Open' : 'Download'} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1 py-2 text-left transition hover:bg-slate-50">
+                  <button type="button" onClick={() => openDoc(m)} title={canPreviewFile(m.file?.mime ?? '') ? 'Open' : 'Download'} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1 py-2 text-left transition hover:bg-slate-50">
                     <FileText className="h-8 w-8 shrink-0 text-rose-500" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-slate-800">{m.file?.name}</span>
