@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -12,6 +13,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../../../auth/public-api';
 import { EventsService } from '../../../websockets/public-api';
+import { BoardSettingsValidationError } from '../../domain/entities/board-settings.entity';
 import {
   GetBoardSettingsUseCase,
   UpdateBoardSettingsUseCase,
@@ -48,14 +50,22 @@ export class BoardSettingsController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateBoardSettingsDto,
   ) {
-    const settings = await this.updateBoardSettings.execute({
-      projectId: id,
-      actorEmpId: req.user!.emp_id,
-      swimlane: dto.swimlane,
-      wip_limits: dto.wip_limits,
-      card_fields: dto.card_fields,
-      quick_filters: dto.quick_filters,
-    });
+    let settings;
+    try {
+      settings = await this.updateBoardSettings.execute({
+        projectId: id,
+        actorEmpId: req.user!.emp_id,
+        swimlane: dto.swimlane,
+        wip_limits: dto.wip_limits,
+        card_fields: dto.card_fields,
+        quick_filters: dto.quick_filters,
+      });
+    } catch (err) {
+      if (err instanceof BoardSettingsValidationError) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
 
     this.eventsService.emitToProject(id, 'project:board_settings_updated', {
       project_id: id,

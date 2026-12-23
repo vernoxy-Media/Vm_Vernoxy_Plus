@@ -1,5 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
 import {
+  BoardSettingsValidationError,
   DEFAULT_CARD_FIELDS,
   defaultBoardSettings,
   validateAndNormalizeBoardSettings,
@@ -35,17 +35,17 @@ describe('board-settings domain rules', () => {
   it('rejects invalid swimlane, non-positive WIP limit, unknown card field, and empty quick filter name', () => {
     expect(() =>
       validateAndNormalizeBoardSettings({ swimlane: 'component' }),
-    ).toThrow(BadRequestException);
+    ).toThrow(BoardSettingsValidationError);
     expect(() =>
       validateAndNormalizeBoardSettings({ wip_limits: { in_progress: 0 } }),
-    ).toThrow(BadRequestException);
+    ).toThrow(BoardSettingsValidationError);
     expect(() =>
       validateAndNormalizeBoardSettings({ card_fields: ['bogus'] }),
-    ).toThrow(BadRequestException);
+    ).toThrow(BoardSettingsValidationError);
     expect(() =>
       validateAndNormalizeBoardSettings({
         quick_filters: [{ id: '1', name: '   ', criteria: {} }],
       }),
-    ).toThrow(BadRequestException);
+    ).toThrow(BoardSettingsValidationError);
   });
 });
