@@ -5,6 +5,7 @@ import type { BugStatus, ProjectBugItem } from '../types';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { fetchProjectBugDetail, updateProjectBugStatus, addProjectBugComment, updateBugDates } from '../api/projects.api';
+import { IssueAttachmentsSection } from '@/features/tasks/components/IssueAttachmentsSection';
 
 interface BugDetailsModalProps {
   projectId: number;
@@ -316,6 +317,16 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                     <p className="whitespace-pre-wrap rounded-[3px] border-l-4 border-[#DE350B] bg-[#FFEBE6]/50 p-3 text-[14px] text-[#172B4D]">{bug.actual_result || '—'}</p>
                   </section>
                 </div>
+
+                {/* Attachments */}
+                <IssueAttachmentsSection
+                  entityType="bug"
+                  projectId={projectId}
+                  bugId={bug.bug_id}
+                  currentEmpId={user?.emp_id}
+                  canModerate={Boolean(canEditDates)}
+                  onChanged={onBugUpdated}
+                />
 
                 {/* Activity */}
                 <section>

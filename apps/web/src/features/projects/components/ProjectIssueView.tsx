@@ -83,6 +83,7 @@ import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
 import { StoryPointsField } from '@/features/tasks/components/StoryPointsField';
 import { canEditStoryPointsRole } from '@/features/tasks/utils/story-points';
 import { TaskLinksSection } from '@/features/tasks/components/TaskLinksSection';
+import { IssueAttachmentsSection } from '@/features/tasks/components/IssueAttachmentsSection';
 import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
@@ -965,6 +966,16 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           <TaskLinksSection
             taskId={task.task_id}
             onOpenIssue={onOpenIssue}
+            onChanged={onLabelsUpdated}
+          />
+
+          {/* Attachments */}
+          <IssueAttachmentsSection
+            entityType="task"
+            taskId={task.task_id}
+            projectId={task.project_id}
+            currentEmpId={currentEmpId}
+            canModerate={Boolean(isAdmin || canApprove || canManage)}
             onChanged={onLabelsUpdated}
           />
 

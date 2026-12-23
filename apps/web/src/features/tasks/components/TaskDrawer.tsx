@@ -35,6 +35,7 @@ import { StoryPointsField } from './StoryPointsField';
 import { canEditStoryPointsRole } from '../utils/story-points';
 import { TaskHistoryTimeline } from './TaskHistoryTimeline';
 import { TaskLinksSection } from './TaskLinksSection';
+import { IssueAttachmentsSection } from './IssueAttachmentsSection';
 import { TaskWatchersPopover } from './TaskWatchersPopover';
 import { formatBlockerWarning } from '../utils/task-links';
 import {
@@ -1433,6 +1434,17 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
 
             {/* Linked issues */}
             <div className="pt-2 border-t border-slate-100">
+              <IssueAttachmentsSection
+                entityType="task"
+                taskId={task.task_id}
+                projectId={task.project_id}
+                currentEmpId={user?.emp_id}
+                canModerate={Boolean(
+                  isAdmin ||
+                    canApprove ||
+                    (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                )}
+              />
               <TaskLinksSection taskId={task.task_id} />
             </div>
 

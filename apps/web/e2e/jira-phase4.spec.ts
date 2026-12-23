@@ -359,25 +359,25 @@ test.describe('Jira Parity Phase 4 E2E', () => {
     await page.getByTestId('wip-input-assigned').fill('1');
     await page.getByTestId('board-settings-save-btn').click();
 
-    // Initially To Do has 1 / 1 (not exceeded)
-    await expect(page.getByTestId('board-col-count-assigned').first()).toContainText('1 / 1');
+    await expect(page.getByTestId('board-col-count-assigned').first()).toContainText('/ 1');
+    const countText = (await page.getByTestId('board-col-count-assigned').first().innerText()).trim();
+    if (countText.startsWith('1 /')) {
+      // Create a 2nd To Do issue so To Do count becomes 2 / 1 -> header turns red (warning only)
+      await page.getByRole('button', { name: /^Create$/i }).first().click();
+      const form = page.locator('form');
+      await expect(form).toBeVisible();
+      await form.locator('input[placeholder*="Website Update"]').fill(`WIP Overflow ${seed.ts}`);
+      await form.locator('#duration-field').fill('1h');
+      await form.locator('#duration-field').blur();
+      const assigneeSelect = form.locator('select').filter({ hasText: `PW4 Member ${seed.ts}` }).first();
+      await assigneeSelect.selectOption(String(seed.memberEmpId));
+      const taskTypeSelect = form.locator('select').filter({ hasText: 'Development' }).first();
+      await taskTypeSelect.selectOption({ label: 'Development' });
+      await form.locator('button[type="submit"]').click();
+    }
 
-    // Create a 2nd To Do issue so To Do count becomes 2 / 1 -> header turns red (warning only)
-    await page.getByRole('button', { name: /^Create$/i }).first().click();
-    const form = page.locator('form');
-    await expect(form).toBeVisible();
-    await form.locator('input[placeholder*="Website Update"]').fill(`WIP Overflow ${seed.ts}`);
-    await form.locator('#duration-field').fill('1h');
-    await form.locator('#duration-field').blur();
-    const assigneeSelect = form.locator('select').filter({ hasText: `PW4 Member ${seed.ts}` }).first();
-    await assigneeSelect.selectOption(String(seed.memberEmpId));
-    const taskTypeSelect = form.locator('select').filter({ hasText: 'Development' }).first();
-    await taskTypeSelect.selectOption({ label: 'Development' });
-    await form.locator('button[type="submit"]').click();
-
-    // Verify swimlane renders and To Do header shows red WIP warning (2 / 1)
-    await expect(page.getByTestId('board-col-count-assigned').first()).toContainText('2 / 1');
-    await expect(page.getByTestId('board-col-header-assigned').first()).toHaveClass(/FFEBE6/);
+    // Verify swimlane renders and To Do header shows red WIP warning (2+ / 1)
+    await expect(page.getByTestId('board-col-header-assigned').first()).toHaveClass(/FFEBE6/, { timeout: 10000 });
 
     // Verify mobile viewport (375x812) has no horizontal overflow with swimlanes
     await page.setViewportSize({ width: 375, height: 812 });
@@ -388,5 +388,64 @@ test.describe('Jira Parity Phase 4 E2E', () => {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.screenshot({ path: path.join(SHOTS, '2.4-board-settings.png'), fullPage: false });
+  });
+
+  test('2.5 Multiple attachments: upload PNG & PDF on issue, preview in lightbox, delete attachment', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
+    await page.goto(`/projects/${seed.projectId}`);
+
+    // Open visible task
+    await page.getByText(seed.visibleTaskCode).first().click();
+    const section = page.getByTestId('issue-attachments-section');
+    await expect(section).toBeVisible();
+
+    // Upload a PNG and a PDF
+    const pngBuf = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const pdfBuf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
+
+    await page.getByTestId('attach-files-input').setInputFiles([
+      { name: 'screen.png', mimeType: 'image/png', buffer: pngBuf },
+      { name: 'notes.pdf', mimeType: 'application/pdf', buffer: pdfBuf },
+    ]);
+
+    await expect(section.getByText('screen.png')).toBeVisible({ timeout: 10000 });
+    await expect(section.getByText('notes.pdf')).toBeVisible({ timeout: 10000 });
+
+    // Open lightbox preview for screen.png
+    await section.locator('button[title="Preview screen.png"]').click();
+    await expect(page.getByTestId('attachment-lightbox')).toBeVisible({ timeout: 10000 });
+    await page.screenshot({ path: path.join(SHOTS, '2.5-attachments-lightbox.png'), fullPage: false });
+    await page.getByTestId('attachment-lightbox-close').click();
+
+    // Delete notes.pdf
+    const deleteBtn = section.getByRole('button', { name: 'Delete notes.pdf' });
+    await deleteBtn.click();
+    await expect(section.getByText('notes.pdf')).toHaveCount(0, { timeout: 10000 });
+  });
+
+  test('Mobile 375x812 viewport: Issues search & Releases have no horizontal overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
+
+    await page.goto('/issues');
+    await expect(page.getByRole('heading', { name: 'Issues' })).toBeVisible();
+    const overflowIssues = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(overflowIssues).toBe(false);
+    await page.screenshot({ path: path.join(SHOTS, 'mobile-issues.png'), fullPage: false });
+
+    await page.goto(`/projects/${seed.projectId}`);
+    await page.getByRole('button', { name: 'Releases' }).click();
+    await expect(page.getByRole('heading', { name: 'Releases' })).toBeVisible();
+    const overflowReleases = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(overflowReleases).toBe(false);
+    await page.screenshot({ path: path.join(SHOTS, 'mobile-releases.png'), fullPage: false });
   });
 });

@@ -41,6 +41,7 @@ import {
   Loader2,
   Lock,
   Layers,
+  Paperclip,
   Plus,
   Search,
   Settings,
@@ -367,6 +368,15 @@ const BoardCard: React.FC<{
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {fieldSet.has('story_points') && <StoryPointsBadge points={task.story_points} />}
+          {(task.attachment_count ?? 0) > 0 && (
+            <span
+              title={`${task.attachment_count} attachment(s)`}
+              className="inline-flex items-center gap-0.5 rounded bg-[#F4F5F7] px-1.5 py-0.5 text-[11px] font-medium text-[#5E6C84]"
+            >
+              <Paperclip className="h-3 w-3" />
+              {task.attachment_count}
+            </span>
+          )}
           <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
           {!draggable && !overlay && !done && lockedReason && (
             <span title={lockedReason} aria-label={lockedReason} className="flex text-[#97A0AF]">

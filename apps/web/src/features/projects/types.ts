@@ -342,6 +342,7 @@ export interface ProjectTaskItem {
   is_blocked?: boolean;
   blocked_by_count?: number;
   blocked_by_codes?: string[];
+  attachment_count?: number;
   created_at: string;
 }
 
