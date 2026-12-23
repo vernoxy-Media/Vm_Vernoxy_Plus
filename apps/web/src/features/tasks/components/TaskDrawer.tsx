@@ -810,6 +810,19 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               )}
             </div>
 
+            {/* Attachments: directly below Description, as in Jira */}
+            <IssueAttachmentsSection
+              entityType="task"
+              taskId={task.task_id}
+              projectId={task.project_id}
+              currentEmpId={user?.emp_id}
+              canModerate={Boolean(
+                isAdmin ||
+                  canApprove ||
+                  (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+              )}
+            />
+
             {/* Hold Reason Alert if present */}
             {task.hold_reason && (
               <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
@@ -1434,17 +1447,6 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
 
             {/* Linked issues */}
             <div className="pt-2 border-t border-slate-100">
-              <IssueAttachmentsSection
-                entityType="task"
-                taskId={task.task_id}
-                projectId={task.project_id}
-                currentEmpId={user?.emp_id}
-                canModerate={Boolean(
-                  isAdmin ||
-                    canApprove ||
-                    (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
-                )}
-              />
               <TaskLinksSection taskId={task.task_id} />
             </div>
 

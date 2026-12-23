@@ -1070,10 +1070,11 @@ export const IssuesPage: React.FC = () => {
           {/* Desktop Table */}
           <div className="hidden overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white md:block">
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-[13px]">
+              <table className="w-full min-w-[960px] table-fixed border-collapse text-left text-[13px]">
                 <thead>
-                  <tr className="border-b border-[#DFE1E6] bg-[#FAFBFC] text-[11px] font-semibold uppercase tracking-wide text-[#5E6C84]">
-                    <th className="w-[115px] px-3 py-2.5">
+                  <tr className="whitespace-nowrap border-b border-[#DFE1E6] bg-[#FAFBFC] text-[12px] font-semibold text-[#5E6C84]">
+                    <th className="w-[52px] px-2 py-2.5">Type</th>
+                    <th className="w-[125px] px-3 py-2.5">
                       <button
                         type="button"
                         onClick={() => toggleSort('task_code')}
@@ -1083,7 +1084,6 @@ export const IssuesPage: React.FC = () => {
                         {renderSortIcon('task_code')}
                       </button>
                     </th>
-                    <th className="w-[46px] px-2 py-2.5">T</th>
                     <th className="px-3 py-2.5">
                       <button
                         type="button"
@@ -1094,7 +1094,7 @@ export const IssuesPage: React.FC = () => {
                         {renderSortIcon('title')}
                       </button>
                     </th>
-                    <th className="w-[120px] px-3 py-2.5">
+                    <th className="w-[115px] px-3 py-2.5">
                       <button
                         type="button"
                         onClick={() => toggleSort('stage')}
@@ -1104,8 +1104,8 @@ export const IssuesPage: React.FC = () => {
                         {renderSortIcon('stage')}
                       </button>
                     </th>
-                    <th className="w-[150px] px-3 py-2.5">Assignee</th>
-                    <th className="w-[95px] px-3 py-2.5">
+                    <th className="w-[160px] px-3 py-2.5">Assignee</th>
+                    <th className="w-[88px] px-3 py-2.5">
                       <button
                         type="button"
                         onClick={() => toggleSort('priority')}
@@ -1115,7 +1115,7 @@ export const IssuesPage: React.FC = () => {
                         {renderSortIcon('priority')}
                       </button>
                     </th>
-                    <th className="w-[115px] px-3 py-2.5">
+                    <th className="w-[105px] px-3 py-2.5">
                       <button
                         type="button"
                         onClick={() => toggleSort('due_date')}
@@ -1125,7 +1125,7 @@ export const IssuesPage: React.FC = () => {
                         {renderSortIcon('due_date')}
                       </button>
                     </th>
-                    <th className="w-[115px] px-3 py-2.5">
+                    <th className="w-[105px] px-3 py-2.5">
                       <button
                         type="button"
                         onClick={() => toggleSort('updated_at')}
@@ -1141,8 +1141,8 @@ export const IssuesPage: React.FC = () => {
                   {isLoading ? (
                     Array.from({ length: 8 }).map((_, idx) => (
                       <tr key={idx} className="animate-pulse">
-                        <td className="px-3 py-2.5"><div className="h-4 w-20 rounded bg-[#EBECF0]" /></td>
                         <td className="px-2 py-2.5"><div className="h-4 w-4 rounded bg-[#EBECF0]" /></td>
+                        <td className="px-3 py-2.5"><div className="h-4 w-20 rounded bg-[#EBECF0]" /></td>
                         <td className="px-3 py-2.5"><div className="h-4 w-3/4 rounded bg-[#EBECF0]" /></td>
                         <td className="px-3 py-2.5"><div className="h-5 w-20 rounded bg-[#EBECF0]" /></td>
                         <td className="px-3 py-2.5"><div className="h-5 w-24 rounded bg-[#EBECF0]" /></td>
@@ -1187,9 +1187,6 @@ export const IssuesPage: React.FC = () => {
                           isFetching ? 'opacity-80' : ''
                         }`}
                       >
-                        <td className="whitespace-nowrap px-3 py-2 font-mono text-[12px] font-medium text-[#5E6C84]">
-                          {item.task_code}
-                        </td>
                         <td className="px-2 py-2">
                           <IssueTypeIcon
                             code={item.issue_type_code}
@@ -1197,22 +1194,25 @@ export const IssuesPage: React.FC = () => {
                             parentTaskId={item.parent_task_id}
                           />
                         </td>
-                        <td className="max-w-[460px] px-3 py-2">
+                        <td className="overflow-hidden whitespace-nowrap px-3 py-2">
+                          <div className="truncate font-mono text-[12px] font-medium text-[#5E6C84]">{item.task_code}</div>
+                          {item.project_no && (
+                            <Link
+                              to={`/projects/${item.project_id}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[#7A869A] hover:text-[#0052CC] hover:underline"
+                              title={item.project_name ?? undefined}
+                            >
+                              <FolderKanban className="h-3 w-3" />
+                              {item.project_no}
+                            </Link>
+                          )}
+                        </td>
+                        <td className="break-words px-3 py-2">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium text-[#172B4D] hover:text-[color:var(--ac-main,#0052CC)] hover:underline">
                               {item.title}
                             </span>
-                            {item.project_no && (
-                              <Link
-                                to={`/projects/${item.project_id}`}
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-0.5 rounded bg-[#F4F5F7] px-1.5 py-0.5 text-[10px] font-medium text-[#5E6C84] hover:bg-[#EBECF0]"
-                                title={item.project_name ?? undefined}
-                              >
-                                <FolderKanban className="h-2.5 w-2.5" />
-                                {item.project_no}
-                              </Link>
-                            )}
                             {item.epic_name && (
                               <span
                                 className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
@@ -1245,7 +1245,7 @@ export const IssuesPage: React.FC = () => {
                         </td>
                         <td className="px-3 py-2">
                           {item.assignees.length > 0 ? (
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex min-w-0 items-center gap-1.5" title={item.assignees.map((a) => a.name).join(', ')}>
                               <JiraAvatar
                                 id={item.assignees[0]!.emp_id}
                                 name={item.assignees[0]!.name}

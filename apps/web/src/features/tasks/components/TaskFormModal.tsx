@@ -389,24 +389,24 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     }
   };
 
-  const typeSelect = (value: number | undefined, onChange: (id?: number) => void) => (
-    <select value={value ? String(value) : ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={INPUT}>
-      <option value="">Select</option>
-      {typeOptions.map((t) => (
-        <option key={t.id} value={t.id}>
-          {t.label}
-        </option>
-      ))}
-    </select>
+  const typeSelect = (value: number | undefined, onChange: (id?: number) => void, ariaLabel = 'Task type') => (
+    <SearchSelect
+      aria-label={ariaLabel}
+      value={value ? String(value) : ''}
+      onChange={(v) => onChange(v ? Number(v) : undefined)}
+      options={typeOptions.map((t) => ({ value: String(t.id), label: t.label }))}
+      placeholder="Select"
+      buttonClassName={INPUT}
+    />
   );
-  const prioritySelect = (value: TaskPriority, onChange: (p: TaskPriority) => void) => (
-    <select value={value} onChange={(e) => onChange(e.target.value as TaskPriority)} className={INPUT}>
-      {priorityLookups.map((p) => (
-        <option key={p.code} value={p.code}>
-          {p.label}
-        </option>
-      ))}
-    </select>
+  const prioritySelect = (value: TaskPriority, onChange: (p: TaskPriority) => void, ariaLabel = 'Priority') => (
+    <SearchSelect
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(v) => v && onChange(v as TaskPriority)}
+      options={priorityLookups.map((p) => ({ value: p.code, label: p.label }))}
+      buttonClassName={INPUT}
+    />
   );
 
   return (
@@ -449,26 +449,24 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
           <label className={LABEL} htmlFor="task-project">
             Project <Req />
           </label>
-          <select
+          <SearchSelect
             id="task-project"
+            aria-label="Project"
             value={projectId ? String(projectId) : ''}
-            onChange={(e) => {
-              setProjectId(e.target.value ? Number(e.target.value) : undefined);
+            onChange={(v) => {
+              setProjectId(v ? Number(v) : undefined);
               // People chosen from another project's team do not carry over
               setAssigneeIds([]);
               setLeadId(undefined);
               setQaId(undefined);
               setSubTasks((l) => l.map((st) => ({ ...st, assigneeIds: [] })));
             }}
-            className={INPUT}
-          >
-            <option value="">Select project</option>
-            {projectOptions.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+            options={projectOptions.map((p) => ({ value: String(p.id), label: p.label }))}
+            placeholder="Select project"
+            searchPlaceholder="Search projects…"
+            invalid={Boolean(errors.project)}
+            buttonClassName={INPUT}
+          />
           <Err text={errors.project} />
         </div>
       )}
@@ -579,14 +577,13 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       {mode === 'project' && (
         <div>
           <label className={LABEL}>Sprint</label>
-          <select value={sprintId ? String(sprintId) : ''} onChange={(e) => setSprintId(e.target.value ? Number(e.target.value) : undefined)} className={INPUT}>
-            <option value="">No sprint</option>
-            {sprintOptions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+          <SearchSelect
+            aria-label="Sprint"
+            value={sprintId ? String(sprintId) : ''}
+            onChange={(v) => setSprintId(v ? Number(v) : undefined)}
+            options={[{ value: '', label: 'No sprint (Backlog)' }, ...sprintOptions.map((s) => ({ value: String(s.id), label: s.label }))]}
+            buttonClassName={INPUT}
+          />
         </div>
       )}
 
@@ -609,18 +606,16 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               <label className={LABEL}>
                 Assigned To <Req />
               </label>
-              <select
+              <SearchSelect
+                aria-label="Assigned To"
                 value={assigneeIds[0] ? String(assigneeIds[0]) : ''}
-                onChange={(e) => setAssigneeIds(e.target.value ? [Number(e.target.value)] : [])}
-                className={INPUT}
-              >
-                <option value="">Select employee</option>
-                {employees.map((emp) => (
-                  <option key={emp.emp_id} value={emp.emp_id}>
-                    {emp.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setAssigneeIds(v ? [Number(v)] : [])}
+                options={employees.map((emp) => ({ value: String(emp.emp_id), label: emp.name }))}
+                placeholder="Select employee"
+                searchPlaceholder="Search people…"
+                invalid={Boolean(errors.assignees)}
+                buttonClassName={INPUT}
+              />
               <Err text={errors.assignees} />
             </>
           )}
@@ -630,14 +625,18 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       {mode === 'project' && (
         <div>
           <label className={LABEL}>QA (tester)</label>
-          <select value={qaId ? String(qaId) : ''} onChange={(e) => setQaId(e.target.value ? Number(e.target.value) : undefined)} className={INPUT}>
-            <option value="">No QA step: goes straight to approval</option>
-            {qaOptions.map((emp) => (
-              <option key={emp.emp_id} value={emp.emp_id}>
-                {emp.name}
-              </option>
-            ))}
-          </select>
+          <SearchSelect
+            aria-label="QA (tester)"
+            value={qaId ? String(qaId) : ''}
+            onChange={(v) => setQaId(v ? Number(v) : undefined)}
+            options={[
+              { value: '', label: 'No QA step: goes straight to approval' },
+              ...qaOptions.map((emp) => ({ value: String(emp.emp_id), label: emp.name })),
+            ]}
+            searchPlaceholder="Search people…"
+            invalid={Boolean(errors.qa)}
+            buttonClassName={INPUT}
+          />
           <p className="mt-1 text-[12px] text-[#5E6C84]">When the developer finishes, the issue goes to this person for testing before approval.</p>
           <Err text={errors.qa} />
         </div>
@@ -668,14 +667,16 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               <label className={LABEL}>
                 Lead <Req />
               </label>
-              <select value={leadId ? String(leadId) : ''} onChange={(e) => setLeadId(e.target.value ? Number(e.target.value) : undefined)} className={INPUT}>
-                <option value="">{mainEmployees.length ? 'Select the Lead' : 'Select employees in Assigned To first'}</option>
-                {mainEmployees.map((emp) => (
-                  <option key={emp.emp_id} value={emp.emp_id}>
-                    {emp.name}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect
+                aria-label="Lead"
+                value={leadId ? String(leadId) : ''}
+                onChange={(v) => setLeadId(v ? Number(v) : undefined)}
+                options={mainEmployees.map((emp) => ({ value: String(emp.emp_id), label: emp.name }))}
+                placeholder={mainEmployees.length ? 'Select the Lead' : 'Select employees in Assigned To first'}
+                disabled={mainEmployees.length === 0}
+                invalid={Boolean(errors.lead)}
+                buttonClassName={INPUT}
+              />
               <Err text={errors.lead} />
             </div>
           )}
@@ -896,8 +897,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                 />
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {prioritySelect(st.priority, (p) => patchSub(st.key, { priority: p }))}
-                {typeSelect(st.taskTypeId, (id) => patchSub(st.key, { taskTypeId: id }))}
+                {prioritySelect(st.priority, (p) => patchSub(st.key, { priority: p }), `Sub task ${i + 1} priority`)}
+                {typeSelect(st.taskTypeId, (id) => patchSub(st.key, { taskTypeId: id }), `Sub task ${i + 1} type`)}
               </div>
               {isOther(st.taskTypeId) && (
                 <input value={st.otherTaskType} onChange={(e) => patchSub(st.key, { otherTaskType: e.target.value })} maxLength={100} placeholder="Other Task Type *" className={INPUT} />

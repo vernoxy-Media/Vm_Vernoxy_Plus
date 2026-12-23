@@ -858,6 +858,16 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
             )}
           </section>
 
+          {/* Attachments: directly below Description, as in Jira */}
+          <IssueAttachmentsSection
+            entityType="task"
+            taskId={task.task_id}
+            projectId={task.project_id}
+            currentEmpId={currentEmpId}
+            canModerate={Boolean(isAdmin || canApprove || canManage)}
+            onChanged={onLabelsUpdated}
+          />
+
           {/* Child issues */}
           {(subs.length > 0 || showAddChild) && (
             <section aria-label="Child issues">
@@ -966,16 +976,6 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           <TaskLinksSection
             taskId={task.task_id}
             onOpenIssue={onOpenIssue}
-            onChanged={onLabelsUpdated}
-          />
-
-          {/* Attachments */}
-          <IssueAttachmentsSection
-            entityType="task"
-            taskId={task.task_id}
-            projectId={task.project_id}
-            currentEmpId={currentEmpId}
-            canModerate={Boolean(isAdmin || canApprove || canManage)}
             onChanged={onLabelsUpdated}
           />
 
