@@ -28,13 +28,23 @@ import { GetSprintTasksUseCase } from './application/use-cases/get-sprint-tasks.
 import { RankProjectTaskUseCase } from './application/use-cases/rank-project-task.use-case';
 import { UpdateProjectUseCase } from './application/use-cases/update-project.use-case';
 import { ProjectsController } from './presentation/controllers/projects.controller';
+import {
+  BOARD_SETTINGS_REPO_TOKEN,
+  type BoardSettingsRepositoryPort,
+} from './domain/ports/board-settings.repository.port';
+import { PrismaBoardSettingsRepository } from './infrastructure/repositories/prisma-board-settings.repository';
+import {
+  GetBoardSettingsUseCase,
+  UpdateBoardSettingsUseCase,
+} from './application/use-cases/board-settings.use-cases';
+import { BoardSettingsController } from './presentation/controllers/board-settings.controller';
 
 import { EventsService } from '../websockets/events.service';
 import { NotificationsModule } from '../notifications/public-api';
 
 @Module({
   imports: [PrismaModule, AuthModule, NotificationsModule, TasksModule],
-  controllers: [ProjectsController],
+  controllers: [ProjectsController, BoardSettingsController],
   providers: [
     ProjectAccessService,
     ProjectFinancialsService,
@@ -122,6 +132,26 @@ import { NotificationsModule } from '../notifications/public-api';
       provide: UpdateProjectUseCase,
       useFactory: (repo: ProjectRepositoryPort) => new UpdateProjectUseCase(repo),
       inject: [PROJECT_TOKENS.ProjectRepository],
+    },
+    {
+      provide: BOARD_SETTINGS_REPO_TOKEN,
+      useClass: PrismaBoardSettingsRepository,
+    },
+    {
+      provide: GetBoardSettingsUseCase,
+      useFactory: (
+        repo: BoardSettingsRepositoryPort,
+        access: ProjectAccessService,
+      ) => new GetBoardSettingsUseCase(repo, access),
+      inject: [BOARD_SETTINGS_REPO_TOKEN, ProjectAccessService],
+    },
+    {
+      provide: UpdateBoardSettingsUseCase,
+      useFactory: (
+        repo: BoardSettingsRepositoryPort,
+        access: ProjectAccessService,
+      ) => new UpdateBoardSettingsUseCase(repo, access),
+      inject: [BOARD_SETTINGS_REPO_TOKEN, ProjectAccessService],
     },
   ],
   exports: [PROJECT_TOKENS.ProjectRepository],

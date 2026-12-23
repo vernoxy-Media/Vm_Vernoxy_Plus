@@ -564,6 +564,9 @@ model employees {
   project_components_project_components_created_byToemployees                                project_components[]              @relation("project_components_created_byToemployees")
   project_components_project_components_updated_byToemployees                                project_components[]              @relation("project_components_updated_byToemployees")
   project_components_project_components_deleted_byToemployees                                project_components[]              @relation("project_components_deleted_byToemployees")
+  project_board_settings_created_byToemployees                                             project_board_settings[]          @relation("project_board_settings_created_byToemployees")
+  project_board_settings_updated_byToemployees                                             project_board_settings[]          @relation("project_board_settings_updated_byToemployees")
+  project_board_settings_deleted_byToemployees                                             project_board_settings[]          @relation("project_board_settings_deleted_byToemployees")
   task_components_task_components_created_byToemployees                                      task_components[]                 @relation("task_components_created_byToemployees")
   task_components_task_components_deleted_byToemployees                                      task_components[]                 @relation("task_components_deleted_byToemployees")
 }
@@ -1477,6 +1480,7 @@ model projects {
   project_discussions                              project_discussions[]
   project_epics                                    project_epics[]
   project_components                               project_components[]
+  project_board_settings                           project_board_settings?
   project_labels                                   project_labels[]
   project_members                                  project_members[]
   project_sprints                                  project_sprints[]
@@ -3772,4 +3776,23 @@ model task_components {
   project_components                              project_components @relation(fields: [component_id], references: [component_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_task_components_component")
   employees_task_components_created_byToemployees employees?         @relation("task_components_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_components_created_by")
   employees_task_components_deleted_byToemployees employees?         @relation("task_components_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_components_deleted_by")
+}
+
+model project_board_settings {
+  project_id                                   Int        @id
+  swimlane                                     String     @default("none") @db.VarChar(20)
+  wip_limits                                   Json       @default("{}")
+  card_fields                                  Json       @default("[\"story_points\",\"labels\",\"epic\",\"due_date\",\"fix_version\",\"components\",\"priority\",\"assignee\"]")
+  quick_filters                                Json       @default("[]")
+  row_version                                  Int        @default(1)
+  created_at                                   DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                   Int?
+  updated_at                                   DateTime?  @db.Timestamptz(6)
+  updated_by                                   Int?
+  deleted_at                                   DateTime?  @db.Timestamptz(6)
+  deleted_by                                   Int?
+  projects                                     projects   @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_board_settings_project")
+  employees_project_board_settings_created_byToemployees employees? @relation("project_board_settings_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_created_by")
+  employees_project_board_settings_updated_byToemployees employees? @relation("project_board_settings_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_updated_by")
+  employees_project_board_settings_deleted_byToemployees employees? @relation("project_board_settings_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_deleted_by")
 }
