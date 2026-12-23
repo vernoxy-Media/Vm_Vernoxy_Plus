@@ -268,6 +268,10 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       queryClient.invalidateQueries({ queryKey: ['project-components', projectId] });
       fetchSprintTasks(projectId).then(setTasks).catch(() => {});
     };
+    const handleBoardSettingsChanged = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      queryClient.invalidateQueries({ queryKey: ['project-board-settings', projectId] });
+    };
     const handleTaskLabelsUpdated = (payload: any) => {
       if (!isForThisProject(payload)) return;
       fetchSprintTasks(projectId).then(setTasks).catch(() => {});
@@ -283,6 +287,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     socket.on('project:labels_updated', handleProjectLabelsChanged);
     socket.on('project:versions_updated', handleVersionsChanged);
     socket.on('project:components_updated', handleComponentsChanged);
+    socket.on('project:board_settings_updated', handleBoardSettingsChanged);
     socket.on('sprint:created', handleSprintChange);
     socket.on('sprint:updated', handleSprintChange);
     socket.on('discussion:new_message', handleDiscussionAdded);
@@ -302,6 +307,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       socket.off('project:labels_updated', handleProjectLabelsChanged);
       socket.off('project:versions_updated', handleVersionsChanged);
       socket.off('project:components_updated', handleComponentsChanged);
+    socket.off('project:board_settings_updated', handleBoardSettingsChanged);
       socket.off('sprint:created', handleSprintChange);
       socket.off('sprint:updated', handleSprintChange);
       socket.off('discussion:new_message', handleDiscussionAdded);
