@@ -58,10 +58,12 @@ import {
   type BoardCardField,
 } from '../api/board-settings.api';
 import {
+  countByStage,
   groupTasksIntoSwimlanes,
   isWipExceeded,
   matchesQuickFilter,
   parseDroppableColumnId,
+  type SwimlaneGroup,
 } from '../utils/board-settings';
 import { BoardSettingsModal } from './BoardSettingsModal';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
@@ -465,6 +467,76 @@ const BoardColumn: React.FC<{
         )}
       </div>
     </section>
+  );
+};
+
+/* ───────────────────────── Swimlanes (Jira board layout) ───────────────────────── */
+
+const SWIMLANE_COL_MIN = 240;
+const SWIMLANE_GAP = 8;
+/** Every swimlane row and the header row share this grid, so the columns always line up. */
+const SWIMLANE_GRID: React.CSSProperties = {
+  gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(${SWIMLANE_COL_MIN}px, 1fr))`,
+  columnGap: SWIMLANE_GAP,
+};
+const SWIMLANE_MIN_WIDTH = COLUMNS.length * SWIMLANE_COL_MIN + (COLUMNS.length - 1) * SWIMLANE_GAP;
+
+/** One lane × column cell: a drop target with no header of its own (the column header lives once, at the top). */
+const SwimlaneCell: React.FC<{ droppableId: string; label: string; empty: boolean; children: React.ReactNode }> = ({
+  droppableId,
+  label,
+  empty,
+  children,
+}) => {
+  const { setNodeRef, isOver } = useDroppable({ id: droppableId });
+  return (
+    <div
+      ref={setNodeRef}
+      aria-label={label}
+      data-testid={`swimlane-cell-${droppableId}`}
+      className={`min-h-[88px] space-y-2 rounded-[3px] p-1.5 transition-colors ${
+        isOver ? 'bg-[color:var(--ac-50,#DEEBFF)] ring-2 ring-inset ring-[color:var(--ac-400,#4C9AFF)]' : 'bg-[#F4F5F7]'
+      }`}
+    >
+      {children}
+      {empty && isOver && (
+        <div className="flex h-16 items-center justify-center text-[12px] text-[#5E6C84]">Drop here</div>
+      )}
+    </div>
+  );
+};
+
+/** Lane header: chevron, the lane's avatar / epic colour / priority icon, its name and its issue count. */
+const SwimlaneHeader: React.FC<{
+  lane: SwimlaneGroup;
+  collapsed: boolean;
+  onToggle: () => void;
+  className?: string;
+}> = ({ lane, collapsed, onToggle, className = '' }) => {
+  const n = lane.tasks.length;
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      data-testid={`swimlane-toggle-${lane.key}`}
+      className={`flex cursor-pointer items-center gap-2 rounded-[3px] px-1.5 py-1.5 text-left text-[14px] font-semibold text-[#172B4D] hover:bg-[rgba(9,30,66,0.08)] ${className}`}
+    >
+      {collapsed ? <ChevronRight className="h-4 w-4 shrink-0 text-[#5E6C84]" /> : <ChevronDown className="h-4 w-4 shrink-0 text-[#5E6C84]" />}
+      {lane.person ? (
+        <JiraAvatar name={lane.person.name} id={lane.person.emp_id} src={lane.person.profile_picture} size={20} />
+      ) : lane.key === 'unassigned' ? (
+        <span aria-hidden className="flex h-5 w-5 items-center justify-center rounded-full bg-[#DFE1E6] text-[10px] text-[#5E6C84]">?</span>
+      ) : lane.priority ? (
+        <PriorityIcon priority={lane.priority} />
+      ) : lane.color ? (
+        <span aria-hidden className="h-3 w-3 shrink-0 rounded-[2px]" style={{ backgroundColor: lane.color }} />
+      ) : null}
+      <span className="truncate">{lane.label}</span>
+      <span className="shrink-0 text-[12px] font-normal text-[#5E6C84]">
+        ({n} {n === 1 ? 'issue' : 'issues'})
+      </span>
+    </button>
   );
 };
 
@@ -1486,16 +1558,6 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               <Tag className="h-3.5 w-3.5" /> Labels
             </button>
           )}
-          {canManage && projectId != null && view === 'board' && (
-            <button
-              type="button"
-              onClick={() => setBoardSettingsOpen(true)}
-              data-testid="board-settings-btn"
-              className={BTN_SUBTLE}
-            >
-              <Settings className="h-3.5 w-3.5" /> Board settings
-            </button>
-          )}
           {hasFilters && (
             <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setEpicFilter('all'); setVersionFilter('all'); setComponentFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); setActiveQuickFilterIds([]); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
               Clear filters
@@ -1505,6 +1567,14 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             <button type="button" onClick={() => onAddTask(sprint && sprint.status !== 'completed' ? sprint.sprint_id : undefined)} className={BTN_PRIMARY}>
               <Plus className="h-4 w-4" strokeWidth={2.5} /> Create
             </button>
+          )}
+          {/* Jira keeps board configuration in the board's ⋯ menu (PM/Admin only) */}
+          {canManage && projectId != null && view === 'board' && (
+            <RowActionsMenu
+              id="board-actions-menu"
+              label="Board actions"
+              actions={[{ label: 'Configure board', icon: Settings, onClick: () => setBoardSettingsOpen(true) }]}
+            />
           )}
         </div>
       </div>
@@ -1542,136 +1612,125 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           ) : (
             (() => {
               const lanes = groupTasksIntoSwimlanes(topLevel, activeSwimlane);
-              const totalByStage = new Map<string, number>();
-              for (const col of COLUMNS) {
-                totalByStage.set(col.stage, topLevel.filter((t) => (t.stage ?? 'assigned') === col.stage).length);
-              }
+              // WIP limits apply to the whole column, so totals are counted across every lane.
+              const totalByStage = countByStage(topLevel, COLUMNS.map((c) => c.stage));
+              const toggleLane = (key: string) =>
+                setCollapsedSwimlanes((cur) => ({ ...cur, [key]: !cur[key] }));
               return (
-                <div className="space-y-4 pb-4">
-                  {/* Desktop swimlane grid */}
-                  <div className="hidden sm:block space-y-4">
-                    <div className="flex items-center gap-3 overflow-x-auto pb-1">
-                      {COLUMNS.map((col) => {
-                        const cnt = totalByStage.get(col.stage) ?? 0;
-                        const wip = activeWipLimits[col.stage];
-                        const over = isWipExceeded(cnt, wip);
-                        return (
-                          <div
-                            key={`hdr-${col.stage}`}
-                            data-testid={`board-col-header-${col.stage}`}
-                            className={`flex min-w-[240px] flex-1 basis-0 items-center justify-between rounded-[3px] border px-3 py-2 text-[12px] font-bold uppercase tracking-wide ${
-                              over
-                                ? 'border-[#FF8F73] bg-[#FFEBE6] text-[#BF2600]'
-                                : 'border-[#DFE1E6] bg-[#F4F5F7] text-[#5E6C84]'
-                            }`}
-                          >
-                            <span className="truncate">{col.label}</span>
-                            <span
-                              data-testid={`board-col-count-${col.stage}`}
-                              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
-                                over ? 'border border-[#FF8F73] bg-white text-[#BF2600]' : 'bg-white text-[#42526E]'
+                <div className="pb-4">
+                  {/* Desktop: one scroll area, column headers once at the top, lanes share the same grid */}
+                  <div
+                    data-testid="swimlane-board"
+                    className="hidden max-h-[calc(100dvh-15rem)] overflow-auto overscroll-contain [scrollbar-width:thin] sm:block"
+                  >
+                    <div style={{ minWidth: SWIMLANE_MIN_WIDTH }}>
+                      <div className="sticky top-0 z-10 grid bg-white pb-2" style={SWIMLANE_GRID}>
+                        {COLUMNS.map((col) => {
+                          const cnt = totalByStage[col.stage] ?? 0;
+                          const wip = activeWipLimits[col.stage];
+                          const over = isWipExceeded(cnt, wip);
+                          const dot = STAGE_DOT[col.stage] ?? STAGE_DOT.assigned;
+                          return (
+                            <div
+                              key={`hdr-${col.stage}`}
+                              data-testid={`board-col-header-${col.stage}`}
+                              title={wip != null && wip > 0 ? `Maximum ${wip} issue(s) in ${col.label}` : undefined}
+                              className={`flex items-center gap-2 rounded-[3px] border px-3 py-2 ${
+                                over ? 'border-[#FF8F73] bg-[#FFEBE6]' : 'border-transparent bg-[#F4F5F7]'
                               }`}
                             >
-                              {wip != null && wip > 0 ? `${cnt} / ${wip}` : cnt}
-                            </span>
+                              <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
+                              <span className={`min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-wide ${over ? 'text-[#BF2600]' : 'text-[#5E6C84]'}`}>
+                                {col.label}
+                              </span>
+                              <span
+                                data-testid={`board-col-count-${col.stage}`}
+                                className={`shrink-0 rounded-full px-1.5 text-[12px] font-semibold ${
+                                  over ? 'border border-[#FF8F73] bg-white text-[#BF2600]' : 'bg-white text-[#42526E]'
+                                }`}
+                              >
+                                {wip != null && wip > 0 ? `${cnt} / ${wip}` : cnt}
+                              </span>
+                              {col.stage === 'completed' && <Check className="h-3.5 w-3.5 text-[#36B37E]" strokeWidth={3} />}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {lanes.map((lane) => {
+                        const isCollapsed = Boolean(collapsedSwimlanes[lane.key]);
+                        return (
+                          <div key={lane.key} data-testid={`swimlane-${lane.key}`} className="border-t border-[#DFE1E6] pb-2 pt-1">
+                            {/* Sticky on the left so the lane name stays visible while the board scrolls sideways */}
+                            <div className="sticky left-0 z-[5] w-fit max-w-[min(100%,480px)] bg-white">
+                              <SwimlaneHeader lane={lane} collapsed={isCollapsed} onToggle={() => toggleLane(lane.key)} className="max-w-full" />
+                            </div>
+                            {!isCollapsed && (
+                              <div className="mt-1 grid" style={SWIMLANE_GRID}>
+                                {COLUMNS.map((col) => {
+                                  const cards = lane.tasks.filter((t) => (t.stage ?? 'assigned') === col.stage);
+                                  return (
+                                    <SwimlaneCell
+                                      key={`${lane.key}:${col.stage}`}
+                                      droppableId={`col:${lane.key}:${col.stage}`}
+                                      label={`${lane.label} · ${col.label}`}
+                                      empty={cards.length === 0}
+                                    >
+                                      {cards.map((t) => (
+                                        <BoardCard
+                                          key={t.task_id}
+                                          task={t}
+                                          subs={subsOf.get(t.task_id) ?? []}
+                                          draggable={canDrag(t)}
+                                          lockedReason={lockReason(t)}
+                                          cardFields={activeCardFields}
+                                          onBlocked={flash}
+                                          onOpen={onOpenTask}
+                                          onOpenEpic={(epId) => setDetailEpicId(epId)}
+                                        />
+                                      ))}
+                                    </SwimlaneCell>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
                     </div>
+                  </div>
 
+                  {/* Mobile: each lane is an accordion; inside it, cards are grouped by status (no horizontal scroll) */}
+                  <div className="space-y-2 sm:hidden">
                     {lanes.map((lane) => {
                       const isCollapsed = Boolean(collapsedSwimlanes[lane.key]);
                       return (
-                        <div key={lane.key} data-testid={`swimlane-${lane.key}`} className="rounded-xl border border-[#DFE1E6] bg-[#FAFBFC]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCollapsedSwimlanes((cur) => ({ ...cur, [lane.key]: !cur[lane.key] }))
-                            }
-                            aria-expanded={!isCollapsed}
-                            className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold text-[#172B4D] hover:bg-[#F4F5F7]"
-                          >
-                            {isCollapsed ? <ChevronRight className="h-4 w-4 text-[#5E6C84]" /> : <ChevronDown className="h-4 w-4 text-[#5E6C84]" />}
-                            {lane.color && (
-                              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: lane.color }} />
-                            )}
-                            <span className="truncate">{lane.label}</span>
-                            <span className="rounded-full bg-[#DFE1E6] px-2 py-0.5 text-[11px] font-semibold text-[#42526E]">
-                              {lane.tasks.length}
-                            </span>
-                          </button>
+                        <div key={`m-${lane.key}`} data-testid={`swimlane-mobile-${lane.key}`} className="rounded-[3px] border border-[#DFE1E6] bg-white">
+                          <SwimlaneHeader lane={lane} collapsed={isCollapsed} onToggle={() => toggleLane(lane.key)} className="w-full px-2.5 py-2.5" />
                           {!isCollapsed && (
-                            <div className="flex items-stretch gap-3 overflow-x-auto p-2 pt-1 [scrollbar-width:thin]">
+                            <div className="space-y-3 border-t border-[#EBECF0] p-2">
                               {COLUMNS.map((col) => {
                                 const cards = lane.tasks.filter((t) => (t.stage ?? 'assigned') === col.stage);
+                                if (cards.length === 0) return null;
                                 return (
-                                  <BoardColumn
-                                    key={`${lane.key}:${col.stage}`}
-                                    col={col}
-                                    droppableId={`col:${lane.key}:${col.stage}`}
-                                    count={cards.length}
-                                    wipLimit={activeWipLimits[col.stage]}
-                                    collapsed={false}
-                                    onToggle={() => undefined}
-                                  >
+                                  <div key={`m-${lane.key}:${col.stage}`} className="space-y-2">
+                                    <span className={`inline-flex rounded-[3px] px-1.5 py-0.5 text-[11px] font-bold uppercase ${LOZENGE[col.stage] ?? LOZENGE.assigned}`}>
+                                      {col.label} · {cards.length}
+                                    </span>
                                     {cards.map((t) => (
                                       <BoardCard
                                         key={t.task_id}
                                         task={t}
                                         subs={subsOf.get(t.task_id) ?? []}
-                                        draggable={canDrag(t)}
-                                        lockedReason={lockReason(t)}
+                                        draggable={false}
                                         cardFields={activeCardFields}
-                                        onBlocked={flash}
                                         onOpen={onOpenTask}
                                         onOpenEpic={(epId) => setDetailEpicId(epId)}
                                       />
                                     ))}
-                                  </BoardColumn>
+                                  </div>
                                 );
                               })}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Mobile accordion swimlanes (zero horizontal overflow) */}
-                  <div className="space-y-2 sm:hidden">
-                    {lanes.map((lane) => {
-                      const isCollapsed = Boolean(collapsedSwimlanes[lane.key]);
-                      return (
-                        <div key={`m-${lane.key}`} className="rounded-lg border border-[#DFE1E6] bg-white">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCollapsedSwimlanes((cur) => ({ ...cur, [lane.key]: !cur[lane.key] }))
-                            }
-                            aria-expanded={!isCollapsed}
-                            className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left text-[13px] font-semibold text-[#172B4D]"
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              {isCollapsed ? <ChevronRight className="h-4 w-4 shrink-0 text-[#5E6C84]" /> : <ChevronDown className="h-4 w-4 shrink-0 text-[#5E6C84]" />}
-                              <span className="truncate">{lane.label}</span>
-                            </span>
-                            <span className="shrink-0 rounded-full bg-[#DFE1E6] px-2 py-0.5 text-[11px] font-semibold text-[#42526E]">
-                              {lane.tasks.length}
-                            </span>
-                          </button>
-                          {!isCollapsed && (
-                            <div className="space-y-2 border-t border-[#EBECF0] p-2">
-                              {lane.tasks.map((t) => (
-                                <BoardCard
-                                  key={t.task_id}
-                                  task={t}
-                                  subs={subsOf.get(t.task_id) ?? []}
-                                  draggable={false}
-                                  cardFields={activeCardFields}
-                                  onOpen={onOpenTask}
-                                  onOpenEpic={(epId) => setDetailEpicId(epId)}
-                                />
-                              ))}
                             </div>
                           )}
                         </div>

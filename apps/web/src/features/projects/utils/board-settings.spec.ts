@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  countByStage,
   groupTasksIntoSwimlanes,
   isWipExceeded,
   matchesQuickFilter,
@@ -68,5 +69,31 @@ describe('board-settings helpers', () => {
     assert.equal(matchesQuickFilter(t, { priority: 'low' }), false);
     assert.equal(matchesQuickFilter(t, { assignee_id: 9, q: 'oauth' }), true);
     assert.equal(matchesQuickFilter(t, { assignee_id: 10 }), false);
+  });
+
+  it('counts WIP per column across every swimlane, not per lane', () => {
+    const tasks = [
+      makeTask({ task_id: 1, stage: 'assigned', assignees: [{ emp_id: 1, name: 'A' }] as ProjectTaskItem['assignees'] }),
+      makeTask({ task_id: 2, stage: 'assigned', assignees: [{ emp_id: 2, name: 'B' }] as ProjectTaskItem['assignees'] }),
+      makeTask({ task_id: 3, stage: 'in_progress' }),
+      makeTask({ task_id: 4, stage: undefined }),
+    ];
+    const totals = countByStage(tasks, ['assigned', 'in_progress', 'completed']);
+    assert.deepEqual(totals, { assigned: 3, in_progress: 1, completed: 0 });
+    // Two lanes hold one To Do card each, but the column total (3) is what a WIP limit of 2 is checked against.
+    const lanes = groupTasksIntoSwimlanes(tasks, 'assignee');
+    assert.ok(lanes.every((l) => l.tasks.filter((t) => (t.stage ?? 'assigned') === 'assigned').length <= 2));
+    assert.equal(isWipExceeded(totals.assigned, 2), true);
+  });
+
+  it('gives assignee lanes the person and priority lanes the priority code', () => {
+    const lanes = groupTasksIntoSwimlanes(
+      [makeTask({ task_id: 1, assignees: [{ emp_id: 7, name: 'Asha' }] as ProjectTaskItem['assignees'] }), makeTask({ task_id: 2 })],
+      'assignee',
+    );
+    assert.equal(lanes[0]?.person?.emp_id, 7);
+    assert.equal(lanes[lanes.length - 1]?.key, 'unassigned');
+    const prio = groupTasksIntoSwimlanes([makeTask({ task_id: 3, priority: 'high' })], 'priority');
+    assert.equal(prio[0]?.priority, 'high');
   });
 });

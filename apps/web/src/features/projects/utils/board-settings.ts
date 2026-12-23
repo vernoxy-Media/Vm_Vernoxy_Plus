@@ -23,8 +23,27 @@ export function parseDroppableColumnId(
 export interface SwimlaneGroup {
   key: string;
   label: string;
+  /** Epic lanes: the epic colour. */
   color?: string | null;
+  /** Assignee lanes: the person, so the lane header can show their avatar. */
+  person?: { emp_id?: number; name: string; profile_picture?: string | null } | null;
+  /** Priority lanes: the priority code, so the lane header can show its icon. */
+  priority?: string | null;
   tasks: ProjectTaskItem[];
+}
+
+/** Total issues per stage across every lane: WIP limits apply to the whole column, never to one lane. */
+export function countByStage(
+  tasks: ProjectTaskItem[],
+  stages: readonly string[],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of stages) out[s] = 0;
+  for (const t of tasks) {
+    const s = t.stage ?? 'assigned';
+    if (s in out) out[s] += 1;
+  }
+  return out;
 }
 
 const PRIORITY_LANES: Array<{ key: string; label: string }> = [
@@ -83,7 +102,12 @@ export function groupTasksIntoSwimlanes(
       const key = `emp_${empId ?? first.name}`;
       let g = map.get(key);
       if (!g) {
-        g = { key, label: first.name, tasks: [] };
+        g = {
+          key,
+          label: first.name,
+          person: { emp_id: empId, name: first.name, profile_picture: first.profile_picture ?? null },
+          tasks: [],
+        };
         map.set(key, g);
       }
       g.tasks.push(t);
@@ -112,7 +136,7 @@ export function groupTasksIntoSwimlanes(
   for (const pl of PRIORITY_LANES) {
     const arr = byPrio.get(pl.key);
     if (arr && arr.length > 0) {
-      groups.push({ key: `prio_${pl.key}`, label: pl.label, tasks: arr });
+      groups.push({ key: `prio_${pl.key}`, label: pl.label, priority: pl.key, tasks: arr });
     }
   }
   if (noPrio.length > 0) {
