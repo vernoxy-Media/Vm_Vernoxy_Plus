@@ -42,6 +42,12 @@ import {
   updateProjectVersion,
 } from '../api/versions.api';
 
+/** Jira shows version dates as "1 Feb 2027"; the API sends plain YYYY-MM-DD. */
+const fmtVersionDate = (d?: string | null) =>
+  d
+    ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    : null;
+
 interface ProjectReleasesViewProps {
   projectId: number;
   projectName: string;
@@ -446,6 +452,8 @@ export const ProjectReleasesView: React.FC<ProjectReleasesViewProps> = ({
   const { data: versions = [], isLoading, error } = useQuery({
     queryKey: ['project-versions', projectId],
     queryFn: () => fetchProjectVersions(projectId),
+    // Progress bars change whenever issues change: always load fresh numbers when the page opens.
+    refetchOnMount: 'always',
   });
 
   const filtered = useMemo(
@@ -665,8 +673,8 @@ export const ProjectReleasesView: React.FC<ProjectReleasesViewProps> = ({
                         </div>
                       </td>
                       <td className="px-3 py-2.5">{renderProgressBar(v)}</td>
-                      <td className="px-3 py-2.5 text-[12px] text-[#5E6C84]">{v.start_date ?? '—'}</td>
-                      <td className="px-3 py-2.5 text-[12px] text-[#5E6C84]">{v.release_date ?? '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-[#5E6C84]">{fmtVersionDate(v.start_date) ?? '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-[#5E6C84]">{fmtVersionDate(v.release_date) ?? '—'}</td>
                       <td className="px-3 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1">
                           {canManage && v.status === 'unreleased' && (
@@ -726,7 +734,7 @@ export const ProjectReleasesView: React.FC<ProjectReleasesViewProps> = ({
                   {renderProgressBar(v)}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px] text-[#5E6C84]">
                     <span>
-                      {v.start_date ?? '—'} → {v.release_date ?? 'Unscheduled'}
+                      {fmtVersionDate(v.start_date) ?? '—'} → {fmtVersionDate(v.release_date) ?? 'Unscheduled'}
                     </span>
                     <div className="flex items-center gap-2">
                       {canManage && v.status === 'unreleased' && (

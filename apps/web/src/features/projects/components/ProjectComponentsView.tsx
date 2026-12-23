@@ -75,6 +75,8 @@ export const ProjectComponentsView: React.FC<ProjectComponentsViewProps> = ({
     queryKey: ['project-components', projectId],
     queryFn: () => fetchProjectComponents(projectId),
     enabled: Boolean(projectId),
+    // Issue counts change whenever issues change: always load fresh numbers when the page opens.
+    refetchOnMount: 'always',
   });
 
   const memberOptions = useMemo(() => {
@@ -217,7 +219,9 @@ export const ProjectComponentsView: React.FC<ProjectComponentsViewProps> = ({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-[3px] border border-[#DFE1E6] bg-white">
+        <>
+        {/* Desktop / tablet: Jira components table */}
+        <div className="hidden overflow-x-auto rounded-[3px] border border-[#DFE1E6] bg-white sm:block">
           <table className="w-full min-w-[640px] border-collapse text-left text-[13px]">
             <thead>
               <tr className="border-b border-[#DFE1E6] bg-[#FAFBFC] text-[11px] font-semibold uppercase tracking-wide text-[#5E6C84]">
@@ -253,11 +257,12 @@ export const ProjectComponentsView: React.FC<ProjectComponentsViewProps> = ({
                       {DEFAULT_RULE_LABELS[c.default_assignee]}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[#42526E]">
+                  <td className="px-3 py-2.5 text-right text-[13px] text-[#42526E]">
                     <Link
                       to={`/issues?project_id=${projectId}&component_id=${c.component_id}`}
                       className="inline-flex items-center rounded-[3px] px-1.5 py-0.5 text-[#0052CC] hover:bg-[#DEEBFF] hover:underline"
                       title={`View ${c.issue_count} issue(s) in ${c.name}`}
+                      data-testid={`component-issue-count-${c.component_id}`}
                     >
                       {c.issue_count}
                     </Link>
@@ -290,6 +295,72 @@ export const ProjectComponentsView: React.FC<ProjectComponentsViewProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Mobile: one card per component, every field visible without sideways scrolling */}
+        <ul className="space-y-2 sm:hidden">
+          {filtered.map((c) => (
+            <li
+              key={`m-${c.component_id}`}
+              data-testid={`component-card-${c.component_id}`}
+              className="rounded-[3px] border border-[#DFE1E6] bg-white p-3 text-[13px]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[#172B4D]">
+                  <Layers className="h-3.5 w-3.5 shrink-0 text-[#5E6C84]" />
+                  <span className="truncate">{c.name}</span>
+                </span>
+                {canManage && (
+                  <RowActionsMenu
+                    label={`Actions for ${c.name}`}
+                    actions={[
+                      {
+                        label: 'Edit',
+                        icon: Pencil,
+                        onClick: () => openEdit(c),
+                      },
+                      {
+                        label: 'Delete',
+                        icon: Trash2,
+                        danger: true,
+                        onClick: () => setDeleteTarget(c),
+                      },
+                    ]}
+                  />
+                )}
+              </div>
+              {c.description && <p className="mt-1 text-[12px] text-[#5E6C84]">{c.description}</p>}
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[12px]">
+                <dt className="text-[#5E6C84]">Lead</dt>
+                <dd className="min-w-0">
+                  {c.lead_emp_id && c.lead_name ? (
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-[#172B4D]">
+                      <JiraAvatar name={c.lead_name} id={c.lead_emp_id} src={c.lead_avatar} size={18} />
+                      <span className="truncate">{c.lead_name}</span>
+                    </span>
+                  ) : (
+                    <span className="text-[#7A869A]">Unassigned</span>
+                  )}
+                </dd>
+                <dt className="text-[#5E6C84]">Default assignee</dt>
+                <dd>
+                  <span className="inline-flex rounded-[3px] bg-[#F4F5F7] px-2 py-0.5 text-[11px] font-medium text-[#42526E]">
+                    {DEFAULT_RULE_LABELS[c.default_assignee]}
+                  </span>
+                </dd>
+                <dt className="text-[#5E6C84]">Issues</dt>
+                <dd>
+                  <Link
+                    to={`/issues?project_id=${projectId}&component_id=${c.component_id}`}
+                    className="text-[#0052CC] hover:underline"
+                  >
+                    {c.issue_count} {c.issue_count === 1 ? 'issue' : 'issues'}
+                  </Link>
+                </dd>
+              </dl>
+            </li>
+          ))}
+        </ul>
+        </>
       )}
 
       {formOpen && (

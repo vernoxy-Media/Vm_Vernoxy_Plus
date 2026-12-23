@@ -232,6 +232,9 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       fetchProjectSprints(projectId).then(setSprints).catch(() => {});
       fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {});
       fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+      // Component issue counts and release progress are derived from tasks: refresh them too.
+      queryClient.invalidateQueries({ queryKey: ['project-components', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['project-versions', projectId] });
     };
     const handleSprintChange = (payload: any) => {
       if (!isForThisProject(payload)) return;
