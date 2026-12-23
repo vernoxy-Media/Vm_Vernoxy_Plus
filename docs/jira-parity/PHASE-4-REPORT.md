@@ -105,3 +105,31 @@ Rollback/re-apply verified on DEV for `20261223092447_project_board_settings.sql
 - Generated `@vernoxy-pulse/api-client` was intentionally not regenerated (per Phase 4 instructions); new endpoints are called via small typed API modules using `customFetch`.
 - Unrelated working-tree changes in `apps/web/src/features/messenger/*` and untracked prompt docs in `docs/` were left untouched and uncommitted.
 - Regression checks (board drag-and-drop, backlog ranking, sprint reports, bulk edit, timer rules, Log work, timesheet, QA flow, legacy bug `attachment_url`, Issues search, Releases) remain intact; full Playwright suite + all 5 Phase 4 API E2E specs + full API/Web unit suites passed after the final code edit.
+
+---
+
+## 7. Review fixes (after the Phase 4 UI review)
+
+The UI review found gaps against the Jira standard. All of them are fixed on this branch (not pushed).
+
+| Finding | Fix |
+|---|---|
+| Components page showed **0 issues** after an issue was created with that component (cached for 45 min), and the Playwright check passed falsely because it matched the digit "1" anywhere in the row (the lead's name contains digits). | The Components and Releases views always refetch when opened, and a task change in the project now refreshes component counts and release progress. The test now reads the Issues cell itself (`component-issue-count-<id>`) and expects exactly `1`. |
+| Swimlanes repeated the column headers inside every lane, showed a per-lane WIP badge, scrolled each lane on its own (columns drifted out of line) and had a dead collapse button in every lane cell. | Jira layout: column headers once at the top (sticky), WIP `count / limit` only there and counted across all lanes (`countByStage`), one shared scroll area so every lane uses the same column grid, lane cells are plain drop targets, the lane name stays visible while scrolling sideways. Lane headers show the assignee avatar, epic colour or priority icon and "(n issues)". Mobile lanes group cards by status. |
+| "Board settings" button sat among the filters. | Moved into the board's ⋯ menu as **Configure board** (PM/Admin only). |
+| The mobile Playwright check captured loading skeletons, and mobile board / attachments / components were never checked. | The mobile test waits for real data. New screenshots: `mobile-board-swimlanes.png`, `mobile-issue-attachments.png`, `mobile-components.png`. |
+| Components table was cut off on phones (default assignee, issue count and actions hidden). | Found by the new mobile check. Phones now get one card per component with every field. |
+| Releases dates showed as `2027-02-01`. | Shown as `1 Feb 2027`, like the rest of the project screens. |
+| Issues table: type column titled "T", Key before Type, Summary squeezed, project chip inside the summary. | Columns are Type, Key, Summary…; sentence-case headers; the project key sits under the issue key; fixed layout so long names truncate and Summary keeps its room. |
+| Attachments sat below Linked issues. | Moved directly below Description in the issue view and the task drawer (Playwright checks the order). |
+| Create/Edit task form had 7 native `<select>` (project, assignee, sprint, QA, lead, priority, task type). | All replaced with the shared `SearchSelect`; behaviour and validation unchanged. |
+
+New test: dragging the PM's To Do card into another person's lane, In Progress column, changes **only the stage**: the card stays in the PM's lane (assignee unchanged).
+
+Not changed: issues created in the app get `TSK-YYYY-NNNN` keys for every task (that is the app's existing numbering). The `PW4-…` keys in the screenshots come from the Playwright seed, which inserts them directly. Switching to per-project keys would be a separate decision.
+
+### Verification after the fixes
+- `tsc --noEmit` (web): 0 errors. No API code changed.
+- Web unit tests: **175 passed, 0 failed** (2 new swimlane tests).
+- `arch:check`: **71** (unchanged).
+- Playwright `jira-phase4.spec.ts`: **6/6 passed** against the `pulse_test` DB (API on 3210 with local file storage, web on 5181).

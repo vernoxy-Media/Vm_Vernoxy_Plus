@@ -57,6 +57,8 @@ interface Phase4Seed {
   pmEmail: string;
   memberEmail: string;
   memberEmpId: number;
+  pmEmpId: number;
+  laneDragTitle: string;
   projectId: number;
   projectNo: string;
   projectName: string;
@@ -161,6 +163,17 @@ async function seedPhase4Data(): Promise<Phase4Seed> {
       `INSERT INTO task_assignees (task_id, employee_id, created_by) VALUES ($1, $2, $3)`,
       [t2Res.rows[0].task_id, otherEmpId, pmEmpId],
     );
+    // A To Do card owned by the PM: the PM can drag it, which the cross-swimlane drag test needs.
+    const laneDragTitle = `Lane Drag Card ${ts}`;
+    const t3Res = await client.query(
+      `INSERT INTO tasks (task_code, title, priority, stage, project_id, source, task_type_id, created_by)
+       VALUES ($1, $2, 'medium', 'assigned', $3, 'project', $4, $5) RETURNING task_id`,
+      [`PW4-${ts.toString().slice(-5)}-3`, laneDragTitle, projectId, taskTypeId, pmEmpId],
+    );
+    await client.query(
+      `INSERT INTO task_assignees (task_id, employee_id, created_by) VALUES ($1, $2, $3)`,
+      [t3Res.rows[0].task_id, pmEmpId, pmEmpId],
+    );
     await client.query('COMMIT');
 
     return {
@@ -168,6 +181,8 @@ async function seedPhase4Data(): Promise<Phase4Seed> {
       pmEmail,
       memberEmail,
       memberEmpId,
+      pmEmpId,
+      laneDragTitle,
       projectId,
       projectNo,
       projectName,
@@ -324,21 +339,21 @@ test.describe('Jira Parity Phase 4 E2E', () => {
     await form.locator('[data-testid^="component-option-"]').filter({ hasText: 'Auth Service' }).click();
     await form.locator('#duration-field').click();
 
-    // Assert Assigned To <select> was pre-filled with memberEmpId
-    const assigneeSelect = form.locator('select').filter({ hasText: `PW4 Member ${seed.ts}` }).first();
-    await expect(assigneeSelect).toHaveValue(String(seed.memberEmpId));
+    // Assert the Assigned To dropdown was pre-filled with the component lead (memberEmpId)
+    await expect(form.getByRole('button', { name: 'Assigned To' })).toContainText(`PW4 Member ${seed.ts}`);
 
-    // Pick Task Type (Development)
-    const taskTypeSelect = form.locator('select').filter({ hasText: 'Development' }).first();
-    await taskTypeSelect.selectOption({ label: 'Development' });
+    // Pick Task Type (Development) from the Jira-style dropdown
+    await form.getByRole('button', { name: 'Task type' }).click();
+    await page.getByRole('option', { name: 'Development' }).click();
 
     await form.locator('button[type="submit"]').click();
     await expect(page.getByText(`Component Prefill ${seed.ts}`)).toBeVisible({ timeout: 10000 });
 
-    // Check Components table shows issue count = 1 and capture screenshot
+    // The Components table must show exactly 1 issue for Auth Service (the Issues cell itself, not the whole row:
+    // the lead's name contains digits too) and must refresh without a page reload.
     await page.getByRole('button', { name: 'Components' }).click();
     const authRow = page.locator('tr', { hasText: 'Auth Service' });
-    await expect(authRow).toContainText('1');
+    await expect(authRow.locator('[data-testid^="component-issue-count-"]')).toHaveText('1', { timeout: 10000 });
     await page.screenshot({ path: path.join(SHOTS, '2.3-components.png'), fullPage: false });
   });
 
@@ -347,8 +362,9 @@ test.describe('Jira Parity Phase 4 E2E', () => {
     await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
     await page.goto(`/projects/${seed.projectId}`);
 
-    // Open Board settings
-    await page.getByTestId('board-settings-btn').click();
+    // Open Board settings from the board's ⋯ menu (Jira: "Configure board")
+    await page.getByRole('button', { name: 'Board actions' }).click();
+    await page.getByRole('menuitem', { name: 'Configure board' }).click();
     await expect(page.getByRole('heading', { name: 'Board settings' })).toBeVisible();
 
     // Set Swimlanes = Assignees
@@ -359,35 +375,49 @@ test.describe('Jira Parity Phase 4 E2E', () => {
     await page.getByTestId('wip-input-assigned').fill('1');
     await page.getByTestId('board-settings-save-btn').click();
 
-    await expect(page.getByTestId('board-col-count-assigned').first()).toContainText('/ 1');
-    const countText = (await page.getByTestId('board-col-count-assigned').first().innerText()).trim();
-    if (countText.startsWith('1 /')) {
-      // Create a 2nd To Do issue so To Do count becomes 2 / 1 -> header turns red (warning only)
-      await page.getByRole('button', { name: /^Create$/i }).first().click();
-      const form = page.locator('form');
-      await expect(form).toBeVisible();
-      await form.locator('input[placeholder*="Website Update"]').fill(`WIP Overflow ${seed.ts}`);
-      await form.locator('#duration-field').fill('1h');
-      await form.locator('#duration-field').blur();
-      const assigneeSelect = form.locator('select').filter({ hasText: `PW4 Member ${seed.ts}` }).first();
-      await assigneeSelect.selectOption(String(seed.memberEmpId));
-      const taskTypeSelect = form.locator('select').filter({ hasText: 'Development' }).first();
-      await taskTypeSelect.selectOption({ label: 'Development' });
-      await form.locator('button[type="submit"]').click();
-    }
+    // To Do already holds more than one issue (seeded + 2.3), so the column-wide count is over the limit of 1
+    const board = page.getByTestId('swimlane-board');
+    await expect(board).toBeVisible();
+    await expect(board.getByTestId('board-col-count-assigned')).toContainText(/^\s*[2-9]\d* \/ 1\s*$/);
+    await expect(board.getByTestId('board-col-header-assigned')).toHaveClass(/FFEBE6/, { timeout: 10000 });
 
-    // Verify swimlane renders and To Do header shows red WIP warning (2+ / 1)
-    await expect(page.getByTestId('board-col-header-assigned').first()).toHaveClass(/FFEBE6/, { timeout: 10000 });
+    // Jira layout: column headers appear exactly once (not repeated inside every lane), and lanes carry no WIP badge
+    await expect(board.getByTestId('board-col-header-assigned')).toHaveCount(1);
+    await expect(board.getByTestId('board-col-count-assigned')).toHaveCount(1);
+    const pmLane = board.getByTestId(`swimlane-emp_${seed.pmEmpId}`);
+    const memberLane = board.getByTestId(`swimlane-emp_${seed.memberEmpId}`);
+    await expect(pmLane).toBeVisible();
+    await expect(memberLane).toBeVisible();
+    await page.screenshot({ path: path.join(SHOTS, '2.4-board-settings.png'), fullPage: false });
 
-    // Verify mobile viewport (375x812) has no horizontal overflow with swimlanes
+    // Drag the PM's To Do card into the MEMBER lane's In Progress cell.
+    // Expected: only the stage changes; the card stays in the PM's lane (assignee is not changed).
+    const card = pmLane.getByText(seed.laneDragTitle);
+    const target = board.getByTestId(`swimlane-cell-col:emp_${seed.memberEmpId}:in_progress`);
+    await target.scrollIntoViewIfNeeded();
+    await card.scrollIntoViewIfNeeded();
+    const from = (await card.boundingBox())!;
+    const to = (await target.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 4, { steps: 4 });
+    await page.mouse.move(to.x + to.width / 2, to.y + Math.min(40, to.height / 2), { steps: 15 });
+    await page.mouse.up();
+
+    await expect(
+      board.getByTestId(`swimlane-cell-col:emp_${seed.pmEmpId}:in_progress`).getByText(seed.laneDragTitle),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(memberLane.getByText(seed.laneDragTitle)).toHaveCount(0);
+
+    // Mobile 375x812: swimlanes become accordions with no horizontal overflow
     await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.getByTestId(`swimlane-mobile-emp_${seed.pmEmpId}`)).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
     expect(overflow).toBe(false);
-
+    await page.screenshot({ path: path.join(SHOTS, 'mobile-board-swimlanes.png'), fullPage: false });
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.screenshot({ path: path.join(SHOTS, '2.4-board-settings.png'), fullPage: false });
   });
 
   test('2.5 Multiple attachments: upload PNG & PDF on issue, preview in lightbox, delete attachment', async ({ page }) => {
@@ -425,27 +455,57 @@ test.describe('Jira Parity Phase 4 E2E', () => {
     const deleteBtn = section.getByRole('button', { name: 'Delete notes.pdf' });
     await deleteBtn.click();
     await expect(section.getByText('notes.pdf')).toHaveCount(0, { timeout: 10000 });
-  });
 
-  test('Mobile 375x812 viewport: Issues search & Releases have no horizontal overflow', async ({ page }) => {
+    // Jira order: Attachments sits directly below Description
+    const order = await page.evaluate(() => {
+      const desc = document.querySelector('section[aria-label="Description"]');
+      const att = document.querySelector('[data-testid="issue-attachments-section"]');
+      const links = Array.from(document.querySelectorAll('h3')).find((h) => h.textContent?.trim().startsWith('Linked issues'));
+      if (!desc || !att) return 'missing';
+      const afterDesc = desc.compareDocumentPosition(att) & Node.DOCUMENT_POSITION_FOLLOWING;
+      const beforeLinks = !links || att.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING;
+      return afterDesc && beforeLinks ? 'ok' : 'wrong';
+    });
+    expect(order).toBe('ok');
+
+    // Mobile 375x812: the issue view with its attachments, no horizontal overflow
     await page.setViewportSize({ width: 375, height: 812 });
-    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
-
-    await page.goto('/issues');
-    await expect(page.getByRole('heading', { name: 'Issues' })).toBeVisible();
-    const overflowIssues = await page.evaluate(
+    await expect(section.getByText('screen.png')).toBeVisible();
+    await section.scrollIntoViewIfNeeded();
+    const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
-    expect(overflowIssues).toBe(false);
+    expect(overflow).toBe(false);
+    await page.screenshot({ path: path.join(SHOTS, 'mobile-issue-attachments.png'), fullPage: false });
+  });
+
+  test('Mobile 375x812 viewport: Issues search, Releases & Components show real data with no horizontal overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
+    const noOverflow = () =>
+      page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+    // Wait for real rows, not the loading skeleton, before checking and capturing
+    await page.goto(`/issues?q=${encodeURIComponent(`Checkout Alert ${seed.ts}`)}`);
+    await expect(page.getByRole('heading', { name: 'Issues' })).toBeVisible();
+    await expect(page.getByText(seed.visibleTaskTitle).locator('visible=true').first()).toBeVisible({ timeout: 15000 });
+    expect(await noOverflow()).toBe(true);
     await page.screenshot({ path: path.join(SHOTS, 'mobile-issues.png'), fullPage: false });
 
     await page.goto(`/projects/${seed.projectId}`);
     await page.getByRole('button', { name: 'Releases' }).click();
     await expect(page.getByRole('heading', { name: 'Releases' })).toBeVisible();
-    const overflowReleases = await page.evaluate(
-      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    );
-    expect(overflowReleases).toBe(false);
+    await expect(page.getByText('v1.1.0').locator('visible=true').first()).toBeVisible({ timeout: 15000 });
+    expect(await noOverflow()).toBe(true);
     await page.screenshot({ path: path.join(SHOTS, 'mobile-releases.png'), fullPage: false });
+
+    await page.getByRole('button', { name: 'Components' }).click();
+    await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible();
+    await expect(page.getByText('Auth Service').locator('visible=true').first()).toBeVisible({ timeout: 15000 });
+    // Every field (lead, default assignee, issue count) is visible on the mobile card, not hidden in a cut-off table
+    await expect(page.locator('[data-testid^="component-card-"]').first()).toContainText('1 issue');
+    await expect(page.locator('[data-testid^="component-card-"]').first()).toContainText('Component lead');
+    expect(await noOverflow()).toBe(true);
+    await page.screenshot({ path: path.join(SHOTS, 'mobile-components.png'), fullPage: false });
   });
 });
