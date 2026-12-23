@@ -12,6 +12,7 @@ import { fetchProjectSprints } from '@/features/projects/api/projects.api';
 import { findDefaultTaskIssueTypeId } from '../utils/issue-type';
 import { fetchProjectEpics } from '../api/project-epics.api';
 import { fetchProjectVersions } from '@/features/projects/api/versions.api';
+import { ComponentPicker } from '@/features/projects/components/ComponentPicker';
 import { fetchAccessibleProjects } from '../api/task-reopen-quick.api';
 import {
   STORY_POINTS_MAX,
@@ -36,6 +37,7 @@ export interface TaskFormModalProps {
   title: string;
   mode?: 'admin' | 'quick' | 'project';
   projectId?: number | null;
+  projectManagerId?: number | null;
   defaultEpicId?: number | null;
   sprintOptions?: Array<{ id: number; label: string }>;
   defaultSprintId?: number | null;
@@ -86,6 +88,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   title,
   mode = 'admin',
   projectId: propProjectId,
+  projectManagerId,
   defaultEpicId,
   sprintOptions = [],
   defaultSprintId,
@@ -125,6 +128,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [issueTypeId, setIssueTypeId] = useState<number | undefined>(undefined);
   const [epicId, setEpicId] = useState<number | null | undefined>(undefined);
   const [fixVersionId, setFixVersionId] = useState<number | null | undefined>(undefined);
+  const [componentIds, setComponentIds] = useState<number[]>([]);
   const [otherTaskType, setOtherTaskType] = useState('');
   const [subTasks, setSubTasks] = useState<SubTaskDraft[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -152,6 +156,11 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     setIssueTypeId(d?.issue_type_id ?? undefined);
     setEpicId(d?.epic_id ?? (defaultEpicId ?? undefined));
     setFixVersionId((d as { fix_version_id?: number | null } | undefined)?.fix_version_id ?? undefined);
+    setComponentIds(
+      ((d as { components?: Array<{ component_id: number }> } | undefined)?.components ?? []).map(
+        (c) => c.component_id,
+      ),
+    );
     setOtherTaskType(d?.other_task_type || '');
     setSubTasks([]);
     setErrors({});
@@ -263,7 +272,12 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     if (startDate && dueDate && startDate > dueDate) e.dates = 'Start date cannot be after the Due Date.';
     if (projectOptions && !isEdit && !projectId) e.project = 'Please select the Project.';
     if (!isQuick) {
-      if (assigneeIds.length === 0) e.assignees = 'Please select the employee in Assigned To.';
+      if (assigneeIds.length === 0) {
+        e.assignees =
+          componentIds.length > 0
+            ? 'Choose an assignee.'
+            : 'Please select the employee in Assigned To.';
+      }
       else if (!hasSubTasks && assigneeIds.length !== 1) e.assignees = 'Only one employee can be selected. Tick "Has Sub Tasks" to share the task.';
       if (hasSubTasks && !leadId) e.lead = 'Please select the Lead.';
       else if (hasSubTasks && leadId && !assigneeIds.includes(leadId)) e.lead = 'The Lead must be one of the employees in Assigned To.';
@@ -320,6 +334,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         ...(initialData?.parent_task_id == null && issueTypeId !== undefined ? { issue_type_id: issueTypeId } : {}),
         ...(initialData?.parent_task_id == null && activeProjectId != null && epicId !== undefined ? { epic_id: epicId } : {}),
         ...(initialData?.parent_task_id == null && activeProjectId != null && fixVersionId !== undefined ? { fix_version_id: fixVersionId } : {}),
+        ...(activeProjectId != null && (componentIds.length > 0 || isEdit) ? { component_ids: componentIds } : {}),
         other_task_type: isOther(taskTypeId) ? otherTaskType.trim() : undefined,
       };
       if (isQuick && !isEdit) {
@@ -471,6 +486,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                 setSprintId(undefined);
                 setEpicId(undefined);
                 setFixVersionId(undefined);
+                setComponentIds([]);
                 if (nextId && currentUser?.emp_id) {
                   const chosen = accessibleProjects.find((p) => p.project_id === nextId);
                   if (chosen?.member_ids.includes(currentUser.emp_id)) {
@@ -717,6 +733,32 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             clearable
             buttonClassName={INPUT}
           />
+        </div>
+      )}
+
+      {activeProjectId != null && (
+        <div>
+          <label className={LABEL}>Components</label>
+          <div className="rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-1 py-0.5">
+            <ComponentPicker
+              projectId={activeProjectId}
+              projectManagerId={projectManagerId}
+              valueIds={componentIds}
+              onChange={(nextIds, resolvedDefaultEmpId) => {
+                setComponentIds(nextIds);
+                if (!isEdit && assigneeIds.length === 0 && resolvedDefaultEmpId != null) {
+                  if (employees.some((emp) => emp.emp_id === resolvedDefaultEmpId)) {
+                    setAssigneeIds([resolvedDefaultEmpId]);
+                    setErrors((prev) => {
+                      const copy = { ...prev };
+                      delete copy.assignees;
+                      return copy;
+                    });
+                  }
+                }
+              }}
+            />
+          </div>
         </div>
       )}
 

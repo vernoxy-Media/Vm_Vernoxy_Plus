@@ -285,4 +285,60 @@ test.describe('Jira Parity Phase 4 E2E', () => {
     await expect(page.getByText(seed.visibleTaskCode)).toBeVisible();
     await page.screenshot({ path: path.join(SHOTS, '2.2-release-notes.png'), fullPage: false });
   });
+
+  test('2.3 Components: create component with default assignee, pre-fill create form, verify count & board chip', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await loginViaUi(page, seed.pmEmail, TEST_PASSWORD);
+    await page.goto(`/projects/${seed.projectId}`);
+
+    // Create a component with lead = member & default_assignee = component_lead
+    await page.getByRole('button', { name: 'Components' }).click();
+    await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible();
+    await page.getByTestId('create-component-btn').click();
+    await page.getByTestId('component-name-input').fill('Auth Service');
+
+    // Pick Component Lead
+    await page.getByRole('button', { name: /Unassigned \(No lead\)/i }).click();
+    await page.getByRole('option', { name: `PW4 Member ${seed.ts}` }).click();
+
+    // Pick Default Assignee = Component lead
+    await page.getByRole('button', { name: /Unassigned \/ Manual/i }).click();
+    await page.getByRole('option', { name: /^Component lead$/i }).click();
+
+    await page.getByTestId('component-save-btn').click();
+    await expect(page.locator('table').getByText('Auth Service')).toBeVisible();
+
+    // Open Create Issue from Backlog and select Auth Service -> verify assignee pre-fills without manual selection
+    await page.getByRole('button', { name: /Backlog/i }).first().click();
+    await page.getByRole('button', { name: /^Create$/i }).first().click();
+    const form = page.locator('form');
+    await expect(form).toBeVisible();
+    await form.locator('input[placeholder*="Website Update"]').fill(`Component Prefill ${seed.ts}`);
+
+    // Fill Allocated Time (1h) and blur so DurationField commits minutes
+    await form.locator('#duration-field').fill('1h');
+    await form.locator('#duration-field').blur();
+
+    // Select Component -> should auto-populate Assigned To
+    await form.getByTestId('component-picker-trigger').click();
+    await form.locator('[data-testid^="component-option-"]').filter({ hasText: 'Auth Service' }).click();
+    await form.locator('#duration-field').click();
+
+    // Assert Assigned To <select> was pre-filled with memberEmpId
+    const assigneeSelect = form.locator('select').filter({ hasText: `PW4 Member ${seed.ts}` }).first();
+    await expect(assigneeSelect).toHaveValue(String(seed.memberEmpId));
+
+    // Pick Task Type (Development)
+    const taskTypeSelect = form.locator('select').filter({ hasText: 'Development' }).first();
+    await taskTypeSelect.selectOption({ label: 'Development' });
+
+    await form.locator('button[type="submit"]').click();
+    await expect(page.getByText(`Component Prefill ${seed.ts}`)).toBeVisible({ timeout: 10000 });
+
+    // Check Components table shows issue count = 1 and capture screenshot
+    await page.getByRole('button', { name: 'Components' }).click();
+    const authRow = page.locator('tr', { hasText: 'Auth Service' });
+    await expect(authRow).toContainText('1');
+    await page.screenshot({ path: path.join(SHOTS, '2.3-components.png'), fullPage: false });
+  });
 });

@@ -31,6 +31,7 @@ import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
 import { IssueTypePicker } from '@/features/tasks/components/IssueTypePicker';
 import { EpicPicker } from '@/features/tasks/components/EpicPicker';
 import { FixVersionPicker } from './FixVersionPicker';
+import { ComponentPicker } from './ComponentPicker';
 import type { TaskDetailDto, TaskStage } from '@/features/tasks/types';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { useContainerWidth } from '@/shared/ui/useContainerWidth';
@@ -1346,6 +1347,32 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                     parentTaskId={task.parent_task_id}
                     value={(task as { fix_version_id?: number | null }).fix_version_id}
                     versionName={(task as { fix_version_name?: string | null }).fix_version_name}
+                    disabled={
+                      stage === 'completed' ||
+                      !canEditStoryPointsRole({
+                        isAdmin,
+                        isProjectManager: Boolean(canApprove || canManage),
+                        currentEmpId,
+                        assigneeIds: task.assignees?.map((a) => a.employee_id),
+                        leadEmployeeId: task.lead_employee_id,
+                        qaAssigneeId: qa.qa_assignee_id,
+                        stage,
+                      })
+                    }
+                    onUpdated={() => {
+                      onStoryPointsUpdated?.();
+                      onLabelsUpdated?.();
+                    }}
+                  />
+                </Row>
+              )}
+              {task.project_id != null && (
+                <Row label="Components">
+                  <ComponentPicker
+                    taskId={task.task_id}
+                    projectId={task.project_id}
+                    projectManagerId={(task as { project_manager_id?: number | null }).project_manager_id}
+                    selectedItems={(task as { components?: Array<{ component_id: number; name: string }> }).components ?? []}
                     disabled={
                       stage === 'completed' ||
                       !canEditStoryPointsRole({

@@ -28,6 +28,7 @@ export interface BulkEditModalProps {
   sprints?: Array<{ sprint_id: number; sprint_name: string; status: string }>;
   epics?: Array<{ epic_id: number; epic_key: string; name: string }>;
   versions?: Array<{ version_id: number; name: string }>;
+  components?: Array<{ component_id: number; name: string }>;
   labels?: TaskLabel[];
   employees?: Array<{ emp_id: number; name: string }>;
   onClose: () => void;
@@ -44,6 +45,7 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
   sprints = [],
   epics = [],
   versions = [],
+  components = [],
   labels = [],
   employees = [],
   onClose,
@@ -65,6 +67,8 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
   const [storyPointsVal, setStoryPointsVal] = useState('');
   const [addLabelIds, setAddLabelIds] = useState<number[]>([]);
   const [removeLabelIds, setRemoveLabelIds] = useState<number[]>([]);
+  const [addComponentIds, setAddComponentIds] = useState<number[]>([]);
+  const [removeComponentIds, setRemoveComponentIds] = useState<number[]>([]);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +138,14 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
     }
     if (removeLabelIds.length > 0) {
       updates.remove_label_ids = removeLabelIds;
+      hasAny = true;
+    }
+    if (addComponentIds.length > 0) {
+      updates.add_component_ids = addComponentIds;
+      hasAny = true;
+    }
+    if (removeComponentIds.length > 0) {
+      updates.remove_component_ids = removeComponentIds;
       hasAny = true;
     }
 
@@ -560,6 +572,68 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
                                 style={{ backgroundColor: lbl.color }}
                               />
                               {lbl.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {components.length > 0 && (
+                  <div className="space-y-2 sm:col-span-2">
+                    <div>
+                      <label className={J_LABEL}>Add Components</label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {components.map((comp) => {
+                          const active = addComponentIds.includes(comp.component_id);
+                          return (
+                            <button
+                              key={`add-c-${comp.component_id}`}
+                              type="button"
+                              onClick={() =>
+                                setAddComponentIds((cur) =>
+                                  cur.includes(comp.component_id)
+                                    ? cur.filter((id) => id !== comp.component_id)
+                                    : [...cur, comp.component_id],
+                                )
+                              }
+                              className={`inline-flex cursor-pointer items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[12px] font-medium transition ${
+                                active
+                                  ? 'border-[#403294] bg-[#EAE6FF] text-[#403294]'
+                                  : 'border-[#DFE1E6] bg-white text-[#42526E] hover:bg-[#F4F5F7]'
+                              }`}
+                            >
+                              {comp.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className={J_LABEL}>Remove Components</label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {components.map((comp) => {
+                          const active = removeComponentIds.includes(comp.component_id);
+                          return (
+                            <button
+                              key={`rm-c-${comp.component_id}`}
+                              type="button"
+                              onClick={() =>
+                                setRemoveComponentIds((cur) =>
+                                  cur.includes(comp.component_id)
+                                    ? cur.filter((id) => id !== comp.component_id)
+                                    : [...cur, comp.component_id],
+                                )
+                              }
+                              className={`inline-flex cursor-pointer items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[12px] font-medium transition ${
+                                active
+                                  ? 'border-[#DE350B] bg-[#FFEBE6] text-[#BF2600]'
+                                  : 'border-[#DFE1E6] bg-white text-[#42526E] hover:bg-[#F4F5F7]'
+                              }`}
+                            >
+                              {comp.name}
                             </button>
                           );
                         })}

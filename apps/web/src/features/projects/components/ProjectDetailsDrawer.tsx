@@ -11,9 +11,10 @@ import {
   FileText,
   AlertTriangle,
 } from 'lucide-react';
-import { BarChart2, CalendarRange, KanbanSquare, ListTodo, Package, Timer, Server } from 'lucide-react';
+import { BarChart2, CalendarRange, KanbanSquare, Layers, ListTodo, Package, Timer, Server } from 'lucide-react';
 import { ProjectDateRange, ProjectTimelineView } from './ProjectTimelineView';
 import { ProjectReleasesView } from './ProjectReleasesView';
+import { ProjectComponentsView } from './ProjectComponentsView';
 import { ProjectWorkspaceNav, type WorkspaceNavGroup } from './ProjectWorkspaceNav';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { useSocket } from '@/shared/socket/SocketContext';
@@ -137,7 +138,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   // Final 4 Tabs: Tasks, Discussion, Overview, Activity Logs
-  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
+  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'components' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
   const [tasksSubTab, setTasksSubTab] = useState<'board' | 'bugs'>('board');
 
   // Filters
@@ -262,6 +263,11 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       queryClient.invalidateQueries({ queryKey: ['project-versions', projectId] });
       fetchSprintTasks(projectId).then(setTasks).catch(() => {});
     };
+    const handleComponentsChanged = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      queryClient.invalidateQueries({ queryKey: ['project-components', projectId] });
+      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+    };
     const handleTaskLabelsUpdated = (payload: any) => {
       if (!isForThisProject(payload)) return;
       fetchSprintTasks(projectId).then(setTasks).catch(() => {});
@@ -276,6 +282,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     socket.on('task:links-changed', handleTaskLabelsUpdated);
     socket.on('project:labels_updated', handleProjectLabelsChanged);
     socket.on('project:versions_updated', handleVersionsChanged);
+    socket.on('project:components_updated', handleComponentsChanged);
     socket.on('sprint:created', handleSprintChange);
     socket.on('sprint:updated', handleSprintChange);
     socket.on('discussion:new_message', handleDiscussionAdded);
@@ -294,6 +301,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       socket.off('task:links-changed', handleTaskLabelsUpdated);
       socket.off('project:labels_updated', handleProjectLabelsChanged);
       socket.off('project:versions_updated', handleVersionsChanged);
+      socket.off('project:components_updated', handleComponentsChanged);
       socket.off('sprint:created', handleSprintChange);
       socket.off('sprint:updated', handleSprintChange);
       socket.off('discussion:new_message', handleDiscussionAdded);
@@ -640,6 +648,14 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
         { id: 'activity', label: 'Activity', icon: History, badge: activityLogs.length },
       ],
     },
+    ...(isManagerOrAdmin
+      ? [
+          {
+            title: 'Settings',
+            items: [{ id: 'components', label: 'Components', icon: Layers }],
+          },
+        ]
+      : []),
   ];
 
   /** Activity grouped by day, newest first, like Jira's activity stream. */
@@ -904,6 +920,18 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                   />
                 )}
 
+                {/* TAB: COMPONENTS */}
+                {activeTab === 'components' && (
+                  <ProjectComponentsView
+                    projectId={project.project_id}
+                    canManage={isManagerOrAdmin}
+                    members={mentionable.length ? mentionable : project.members || []}
+                    onChanged={() => {
+                      if (projectId) fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+                    }}
+                  />
+                )}
+
                 {/* TAB: REPORTS (Burndown, Sprint Report & Velocity — read-only for all project members) */}
                 {activeTab === 'reports' && (
                   <ProjectReportsView
@@ -1008,6 +1036,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
 
       <CreateProjectTaskModal
         projectId={projectId}
+        projectManagerId={project?.project_manager_id}
         projectMembers={project?.members || []}
         sprints={sprints}
         defaultSprintId={taskModalSprintId}

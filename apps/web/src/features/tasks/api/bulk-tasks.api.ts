@@ -12,6 +12,8 @@ export interface BulkTaskUpdatesPayload {
   issue_type_id?: number | null;
   add_label_ids?: number[];
   remove_label_ids?: number[];
+  add_component_ids?: number[];
+  remove_component_ids?: number[];
   priority?: Exclude<TaskPriority, 'critical'> | 'low' | 'medium' | 'high';
   story_points?: number | null;
 }

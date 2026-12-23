@@ -335,6 +335,10 @@ export interface ProjectTaskItem {
     created_at?: string;
     updated_at?: string;
   }>;
+  components?: Array<{
+    component_id: number;
+    name: string;
+  }>;
   is_blocked?: boolean;
   blocked_by_count?: number;
   blocked_by_codes?: string[];
