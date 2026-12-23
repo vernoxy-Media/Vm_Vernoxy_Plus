@@ -15,6 +15,20 @@ describe('AttachmentsController routes', () => {
   const service = {
     getAttachmentById: jest.fn(),
     getAttachments: jest.fn().mockResolvedValue([]),
+    assertCanAccessEntity: jest.fn().mockResolvedValue(undefined),
+    streamAttachmentFile: jest.fn().mockImplementation(async (att: any, res: any) => {
+      const store = new AttachmentFileStore();
+      const { Readable } = await import('stream');
+      const { NotFoundException, StreamableFile } = await import('@nestjs/common');
+      const rel = att.file_url.startsWith('/files/attachments/')
+        ? path.join('attachments', att.file_url.replace('/files/attachments/', ''))
+        : att.file_url.replace(/^[/\\]+/, '');
+      const { findStoredFile } = await import('../../application/services/storage-root');
+      const fp = findStoredFile(rel);
+      if (!fp) throw new NotFoundException('not found');
+      res.set({ 'Content-Type': att.mime_type });
+      return new StreamableFile(Readable.from(fs.readFileSync(fp)));
+    }),
   };
 
   beforeAll(async () => {
@@ -28,7 +42,13 @@ describe('AttachmentsController routes', () => {
       providers: [{ provide: AttachmentsService, useValue: service }, AttachmentFileStore],
     })
       .overrideGuard(JwtAuthGuard)
-      .useValue({ canActivate: () => true })
+      .useValue({
+        canActivate: (ctx: any) => {
+          const req = ctx.switchToHttp().getRequest();
+          req.user = { emp_id: 1 };
+          return true;
+        },
+      })
       .compile();
     app = mod.createNestApplication();
     await app.init();

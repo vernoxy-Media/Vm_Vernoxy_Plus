@@ -2221,7 +2221,11 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
               AND tl_blk.deleted_at IS NULL
           ),
           '[]'::json
-        ) AS blocked_by_codes
+        ) AS blocked_by_codes,
+        (
+          SELECT COUNT(*)::int FROM attachments att
+          WHERE att.entity_type = 'TASK' AND att.entity_id = t.task_id AND att.deleted_at IS NULL
+        ) AS attachment_count
       FROM tasks t
       LEFT JOIN tasks t_p ON t.parent_task_id = t_p.task_id AND t_p.deleted_at IS NULL
       LEFT JOIN projects proj ON proj.project_id = COALESCE(t.project_id, t_p.project_id) AND proj.deleted_at IS NULL
@@ -2313,6 +2317,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         is_blocked: blockedCodes.length > 0,
         blocked_by_count: blockedCodes.length,
         blocked_by_codes: blockedCodes,
+        attachment_count: Number(r.attachment_count ?? 0),
       };
     });
   }

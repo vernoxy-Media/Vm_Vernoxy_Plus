@@ -1436,11 +1436,12 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
 
     const rowIds = rows.map((t) => t.task_id);
     const blockedByMap = new Map<number, string[]>();
+    const attachmentCountMap = new Map<number, number>();
     const timeByTaskMap = new Map<number, ProjectTaskEntity['time_by_employee']>();
     const loggedMinutesByTask = new Map<number, number>();
     const categoryTotalsByTask = new Map<number, { development_minutes: number; qa_minutes: number; bug_fix_minutes: number; total_minutes: number }>();
     if (rowIds.length > 0) {
-      const [blockerRows, workLogByEmpRows, workLogCatRows] = await Promise.all([
+      const [blockerRows, workLogByEmpRows, workLogCatRows, attachmentCountRows] = await Promise.all([
         this.prisma.task_links.findMany({
           where: {
             target_task_id: { in: rowIds },
@@ -1487,7 +1488,19 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           WHERE deleted_at IS NULL AND task_id = ANY(${rowIds}::int[])
           GROUP BY task_id
         `,
+        this.prisma.attachments.groupBy({
+          by: ['entity_id'],
+          where: {
+            entity_type: 'TASK',
+            entity_id: { in: rowIds },
+            deleted_at: null,
+          },
+          _count: { attachment_id: true },
+        }),
       ]);
+      for (const ac of attachmentCountRows) {
+        attachmentCountMap.set(ac.entity_id, ac._count.attachment_id);
+      }
       for (const b of blockerRows) {
         const list = blockedByMap.get(b.target_task_id) ?? [];
         const code = b.tasks_task_links_source_task_idTotasks?.task_code;
@@ -1621,6 +1634,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       is_blocked: (blockedByMap.get(t.task_id)?.length ?? 0) > 0,
       blocked_by_count: blockedByMap.get(t.task_id)?.length ?? 0,
       blocked_by_codes: blockedByMap.get(t.task_id) ?? [],
+      attachment_count: attachmentCountMap.get(t.task_id) ?? 0,
       created_at: t.created_at.toISOString(),
     };
     });

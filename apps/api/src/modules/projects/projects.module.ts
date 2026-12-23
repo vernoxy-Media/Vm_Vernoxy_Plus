@@ -41,10 +41,12 @@ import { BoardSettingsController } from './presentation/controllers/board-settin
 
 import { EventsService } from '../websockets/events.service';
 import { NotificationsModule } from '../notifications/public-api';
+import { AttachmentsModule } from '../attachments/public-api';
+import { BugAttachmentsController } from './presentation/controllers/bug-attachments.controller';
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, TasksModule],
-  controllers: [ProjectsController, BoardSettingsController],
+  imports: [PrismaModule, AuthModule, NotificationsModule, TasksModule, AttachmentsModule],
+  controllers: [ProjectsController, BoardSettingsController, BugAttachmentsController],
   providers: [
     ProjectAccessService,
     ProjectFinancialsService,

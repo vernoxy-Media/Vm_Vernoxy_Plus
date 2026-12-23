@@ -47,68 +47,43 @@ export class AttachmentsController {
   // 3. DOWNLOAD / STREAM ATTACHMENT FILE (Publicly streamable inline)
   // ---------------------------------------------------------------------------
 
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
   @Get(':id/download')
   @ApiOperation({ summary: 'Download or stream attachment file' })
   async downloadAttachment(
     @Param('id', ParseIntPipe) id: number,
+    @Req() req: any,
     @Res({ passthrough: true }) res: Response,
     @Headers('range') range?: string,
   ): Promise<StreamableFile> {
     const attachment = await this.attachmentsService.getAttachmentById(id);
-
-    // Files kept in Cloudinary are read whole (25 MB at most); files on the local disk are streamed
-    const cloud = await this.store.readCloud(attachment.file_url);
-    let filePath: string | null = null;
-    if (!cloud) {
-      const relativePath = attachment.file_url.startsWith('/files/attachments/')
-        ? path.join('attachments', attachment.file_url.replace('/files/attachments/', ''))
-        : attachment.file_url.replace(/^[/\\]+/, '');
-      filePath = attachment.file_url.startsWith(CLOUD_URL_PREFIX) ? null : findStoredFile(relativePath);
-    }
-
-    if (!cloud && !filePath) {
-      throw new NotFoundException(`Physical file for attachment #${id} not found on server`);
-    }
-    const open = (range?: { start: number; end: number }) =>
-      cloud ? Readable.from(range ? cloud.subarray(range.start, range.end + 1) : cloud) : fs.createReadStream(filePath!, range);
-
-    const mime = attachment.mime_type || 'application/octet-stream';
-    // A page or an svg is never shown inline: it could run script. Everything else opens in the browser.
-    const inline = !['text/html', 'image/svg+xml'].includes(mime.toLowerCase().split(';')[0].trim());
-    res.set({
-      'Content-Type': mime,
-      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(attachment.file_name)}"`,
-      'Accept-Ranges': 'bytes',
-      'X-Content-Type-Options': 'nosniff',
-    });
-
-    // Videos need partial reads so the player can seek and start before the whole file is down
-    const size = cloud ? cloud.length : fs.statSync(filePath!).size;
-    const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
-    if (m && (m[1] !== '' || m[2] !== '')) {
-      const start = m[1] === '' ? Math.max(size - Number(m[2]), 0) : Number(m[1]);
-      const end = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
-      if (start >= size || start > end) {
-        res.status(416).set({ 'Content-Range': `bytes */${size}` });
-        return new StreamableFile(Buffer.alloc(0));
-      }
-      res.status(206).set({ 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1) });
-      return new StreamableFile(open({ start, end }));
-    }
-    res.set({ 'Content-Length': String(size) });
-    return new StreamableFile(open());
+    await this.attachmentsService.assertCanAccessEntity(
+      attachment.entity_type,
+      attachment.entity_id,
+      req.user!.emp_id,
+    );
+    return this.attachmentsService.streamAttachmentFile(attachment, res, range);
   }
 
   // ---------------------------------------------------------------------------
   // 1. GET ALL FOR AN ENTITY
   // ---------------------------------------------------------------------------
 
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
   @Get(':entityType/:entityId')
   @ApiOperation({ summary: 'Get all active attachments for an entity' })
   async getEntityAttachments(
     @Param('entityType') entityType: string,
     @Param('entityId', ParseIntPipe) entityId: number,
+    @Req() req: any,
   ) {
+    await this.attachmentsService.assertCanAccessEntity(
+      entityType,
+      entityId,
+      req.user!.emp_id,
+    );
     return this.attachmentsService.getAttachments(entityType, entityId);
   }
 
@@ -116,10 +91,18 @@ export class AttachmentsController {
   // 2. GET SINGLE ATTACHMENT METADATA
   // ---------------------------------------------------------------------------
 
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
   @Get(':id')
   @ApiOperation({ summary: 'Get attachment metadata by ID' })
-  async getAttachmentById(@Param('id', ParseIntPipe) id: number) {
-    return this.attachmentsService.getAttachmentById(id);
+  async getAttachmentById(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    const attachment = await this.attachmentsService.getAttachmentById(id);
+    await this.attachmentsService.assertCanAccessEntity(
+      attachment.entity_type,
+      attachment.entity_id,
+      req.user!.emp_id,
+    );
+    return attachment;
   }
 
   // ---------------------------------------------------------------------------
@@ -163,15 +146,21 @@ export class AttachmentsController {
       throw new BadRequestException('entity_type is required');
     }
     const normalizedEntityType = entityType.trim().toLowerCase();
-    if (
-      (normalizedEntityType === 'project_discussion' || normalizedEntityType === 'task_comment') &&
-      !isShareableType(file.mimetype)
-    ) {
-      throw new BadRequestException('That type of file cannot be shared. Send a picture, video, PDF, document, spreadsheet or zip.');
-    }
-
     const userId = req.user?.emp_id || 1;
     const entityId = entityIdStr ? parseInt(entityIdStr, 10) || 0 : 0;
+
+    if (
+      normalizedEntityType === 'project_discussion' ||
+      normalizedEntityType === 'task_comment' ||
+      normalizedEntityType === 'task' ||
+      normalizedEntityType === 'project_bug'
+    ) {
+      await this.attachmentsService.assertCanAccessEntity(entityType, entityId, userId);
+      await this.attachmentsService.assertIssueUploadAllowed(entityType, entityId, file);
+    } else if (file.size <= 0) {
+      throw new BadRequestException('Empty files cannot be uploaded.');
+    }
+
     const orderNum = displayOrder ? parseInt(displayOrder, 10) || 1 : 1;
 
     return this.attachmentsService.uploadAttachment(
@@ -216,6 +205,7 @@ export class AttachmentsController {
   @ApiOperation({ summary: 'Soft delete attachment' })
   async deleteAttachment(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     const userId = req.user?.emp_id || 1;
+    await this.attachmentsService.assertCanDeleteAttachment(id, userId);
     return this.attachmentsService.softDeleteAttachment(id, userId);
   }
 }

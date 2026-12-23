@@ -115,6 +115,7 @@ export interface TaskEntity {
   is_blocked?: boolean;
   blocked_by_count?: number;
   blocked_by_codes?: string[];
+  attachment_count?: number;
 }
 
 export interface TaskHistoryEntity {

@@ -2,10 +2,41 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
+  StreamableFile,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { Readable } from 'stream';
+import * as path from 'path';
+import * as fs from 'fs';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { CreateAttachmentDto } from '../../presentation/dto/attachment.dto';
-import { AttachmentFileStore } from './attachment-file-store';
+import { AttachmentFileStore, CLOUD_URL_PREFIX } from './attachment-file-store';
+import { findStoredFile } from './storage-root';
+
+export const MAX_ISSUE_ATTACHMENTS = 20;
+export const MAX_ISSUE_FILE_BYTES = 25 * 1024 * 1024;
+
+const ALLOWED_MIME_PREFIXES = ['image/', 'video/', 'audio/', 'text/'];
+const ALLOWED_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/json',
+  'application/msword',
+  'application/vnd.ms-excel',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+]);
+const BLOCKED_MIME_TYPES = new Set(['image/svg+xml', 'text/html']);
+
+export function isAllowedIssueAttachmentMime(mime: string | null | undefined): boolean {
+  const clean = (mime ?? '').toLowerCase().split(';')[0].trim();
+  if (!clean || BLOCKED_MIME_TYPES.has(clean)) return false;
+  return ALLOWED_MIME_PREFIXES.some((p) => clean.startsWith(p)) || ALLOWED_MIME_TYPES.has(clean);
+}
 
 @Injectable()
 export class AttachmentsService {
@@ -219,6 +250,224 @@ export class AttachmentsService {
       data: {
         deleted_at: new Date(),
         deleted_by: userId,
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. ISSUE ATTACHMENT POLICY, VALIDATION & STREAMING
+  // ---------------------------------------------------------------------------
+
+  private async isAdmin(empId: number): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<Array<{ ok: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1 FROM employees e JOIN roles r ON r.role_id = e.role_id
+        WHERE e.emp_id = ${empId} AND r.is_admin = true AND e.status = 'Active' AND e.deleted_at IS NULL
+      ) AS ok;
+    `;
+    return Boolean(rows[0]?.ok);
+  }
+
+  async assertCanAccessEntity(
+    entityType: string,
+    entityId: number,
+    actorEmpId: number,
+  ): Promise<void> {
+    const norm = entityType.trim().toUpperCase();
+    if (norm === 'TASK') {
+      if (!entityId || entityId <= 0) return;
+      const task = await this.prisma.tasks.findFirst({
+        where: { task_id: entityId, deleted_at: null },
+        select: {
+          task_id: true,
+          project_id: true,
+          source: true,
+          created_by: true,
+          lead_employee_id: true,
+          qa_assignee_id: true,
+          projects: { select: { project_manager_id: true } },
+          task_assignees: { where: { deleted_at: null }, select: { employee_id: true } },
+          task_watchers: { where: { deleted_at: null }, select: { employee_id: true } },
+          other_tasks: {
+            where: { deleted_at: null },
+            select: {
+              task_assignees: { where: { deleted_at: null }, select: { employee_id: true } },
+            },
+          },
+        },
+      });
+      if (!task) throw new NotFoundException(`Task #${entityId} not found`);
+      if (await this.isAdmin(actorEmpId)) return;
+      if (task.projects?.project_manager_id === actorEmpId) return;
+      if (task.lead_employee_id === actorEmpId || task.qa_assignee_id === actorEmpId) return;
+      if (task.source === 'quick' && task.created_by === actorEmpId) return;
+      if (task.task_assignees.some((a) => a.employee_id === actorEmpId)) return;
+      if (task.task_watchers.some((w) => w.employee_id === actorEmpId)) return;
+      if (task.other_tasks.some((sub) => sub.task_assignees.some((a) => a.employee_id === actorEmpId))) return;
+      throw new ForbiddenException('You do not have permission to access attachments on this task.');
+    }
+
+    if (norm === 'PROJECT_BUG') {
+      if (!entityId || entityId <= 0) return;
+      const bug = await this.prisma.project_bugs.findFirst({
+        where: { bug_id: entityId, deleted_at: null },
+        select: {
+          bug_id: true,
+          assigned_to: true,
+          reported_by: true,
+          projects: { select: { project_manager_id: true } },
+        },
+      });
+      if (!bug) throw new NotFoundException(`Bug #${entityId} not found`);
+      if (await this.isAdmin(actorEmpId)) return;
+      if (bug.projects?.project_manager_id === actorEmpId) return;
+      if (bug.assigned_to === actorEmpId || bug.reported_by === actorEmpId) return;
+      throw new ForbiddenException('You do not have permission to access attachments on this bug.');
+    }
+  }
+
+  async assertCanDeleteAttachment(attachmentId: number, actorEmpId: number) {
+    const existing = await this.getAttachmentById(attachmentId);
+    const norm = existing.entity_type.trim().toUpperCase();
+    if (norm !== 'TASK' && norm !== 'PROJECT_BUG') {
+      return existing;
+    }
+    if (existing.created_by === actorEmpId) return existing;
+    if (await this.isAdmin(actorEmpId)) return existing;
+
+    if (norm === 'TASK' && existing.entity_id > 0) {
+      const task = await this.prisma.tasks.findFirst({
+        where: { task_id: existing.entity_id, deleted_at: null },
+        select: { projects: { select: { project_manager_id: true } } },
+      });
+      if (task?.projects?.project_manager_id === actorEmpId) return existing;
+    }
+
+    if (norm === 'PROJECT_BUG' && existing.entity_id > 0) {
+      const bug = await this.prisma.project_bugs.findFirst({
+        where: { bug_id: existing.entity_id, deleted_at: null },
+        select: { projects: { select: { project_manager_id: true } } },
+      });
+      if (bug?.projects?.project_manager_id === actorEmpId) return existing;
+    }
+
+    throw new ForbiddenException(
+      'Only the uploader, the project manager, or an admin can delete this attachment.',
+    );
+  }
+
+  async assertIssueUploadAllowed(
+    entityType: string,
+    entityId: number,
+    file: { size: number; mimetype: string } | undefined,
+  ): Promise<void> {
+    if (!file) {
+      throw new BadRequestException('File is required for upload');
+    }
+    if (file.size <= 0) {
+      throw new BadRequestException('Empty files cannot be uploaded.');
+    }
+    if (file.size > MAX_ISSUE_FILE_BYTES) {
+      throw new BadRequestException('File exceeds the 25 MB limit.');
+    }
+    if (!isAllowedIssueAttachmentMime(file.mimetype)) {
+      throw new BadRequestException(
+        'That file type is not allowed. Upload an image, video, audio, PDF, text, JSON, archive, or Office document.',
+      );
+    }
+
+    const norm = entityType.trim().toUpperCase();
+    if ((norm === 'TASK' || norm === 'PROJECT_BUG') && entityId > 0) {
+      const count = await this.prisma.attachments.count({
+        where: { entity_type: norm, entity_id: entityId, deleted_at: null },
+      });
+      if (count >= MAX_ISSUE_ATTACHMENTS) {
+        throw new BadRequestException(
+          `Maximum ${MAX_ISSUE_ATTACHMENTS} attachments allowed per issue.`,
+        );
+      }
+    }
+  }
+
+  async streamAttachmentFile(
+    attachment: {
+      attachment_id?: number;
+      file_url: string;
+      mime_type: string;
+      file_name: string;
+    },
+    res: Response,
+    range?: string,
+  ): Promise<StreamableFile> {
+    const cloud = await this.store.readCloud(attachment.file_url);
+    let filePath: string | null = null;
+    if (!cloud) {
+      const relativePath = attachment.file_url.startsWith('/files/attachments/')
+        ? path.join('attachments', attachment.file_url.replace('/files/attachments/', ''))
+        : attachment.file_url.replace(/^[/\\]+/, '');
+      filePath = attachment.file_url.startsWith(CLOUD_URL_PREFIX)
+        ? null
+        : findStoredFile(relativePath);
+    }
+
+    if (!cloud && !filePath) {
+      throw new NotFoundException(
+        `Physical file for attachment #${attachment.attachment_id ?? '?'} not found on server`,
+      );
+    }
+
+    const open = (r?: { start: number; end: number }) =>
+      cloud
+        ? Readable.from(r ? cloud.subarray(r.start, r.end + 1) : cloud)
+        : fs.createReadStream(filePath!, r);
+
+    const mime = attachment.mime_type || 'application/octet-stream';
+    const inline = !['text/html', 'image/svg+xml'].includes(
+      mime.toLowerCase().split(';')[0].trim(),
+    );
+    res.set({
+      'Content-Type': mime,
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(attachment.file_name)}"`,
+      'Accept-Ranges': 'bytes',
+      'X-Content-Type-Options': 'nosniff',
+    });
+
+    const size = cloud ? cloud.length : fs.statSync(filePath!).size;
+    const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
+    if (m && (m[1] !== '' || m[2] !== '')) {
+      const start = m[1] === '' ? Math.max(size - Number(m[2]), 0) : Number(m[1]);
+      const end =
+        m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+      if (start >= size || start > end) {
+        res.status(416).set({ 'Content-Range': `bytes */${size}` });
+        return new StreamableFile(Buffer.alloc(0));
+      }
+      res.status(206).set({
+        'Content-Range': `bytes ${start}-${end}/${size}`,
+        'Content-Length': String(end - start + 1),
+      });
+      return new StreamableFile(open({ start, end }));
+    }
+    res.set({ 'Content-Length': String(size) });
+    return new StreamableFile(open());
+  }
+
+  async logEntityActivity(input: {
+    entityType: 'TASK' | 'BUG';
+    entityId: number;
+    event: 'attachment_added' | 'attachment_removed';
+    summary: string;
+    actorEmpId: number;
+    details?: Record<string, unknown>;
+  }): Promise<void> {
+    await this.prisma.activity_logs.create({
+      data: {
+        entity_type: input.entityType,
+        entity_id: input.entityId,
+        event: input.event,
+        summary: input.summary,
+        details: (input.details ?? {}) as any,
+        performed_by: input.actorEmpId,
       },
     });
   }

@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module';
 import { ACCESS_POLICY_TOKEN, AccessPolicy } from '../auth/public-api';
 import { NotificationsModule, CreateNotificationUseCase } from '../notifications/public-api';
 import { StorageModule } from '../storage/public-api';
+import { AttachmentsModule } from '../attachments/public-api';
 import { TaskAudienceService } from './application/services/task-audience.service';
 import { ApproverResolverPort } from './domain/ports/approver-resolver.port';
 import { TaskClockPort } from './domain/ports/clock.port';
@@ -114,6 +115,7 @@ import {
 } from './presentation/controllers/issues-search.controller';
 import { ProjectVersionsController } from './presentation/controllers/project-versions.controller';
 import { ProjectComponentsController } from './presentation/controllers/project-components.controller';
+import { TaskAttachmentsController } from './presentation/controllers/task-attachments.controller';
 import { PrismaIssueSearchRepository } from './infrastructure/repositories/prisma-issue-search.repository';
 import { PrismaSavedFilterRepository } from './infrastructure/repositories/prisma-saved-filter.repository';
 import { PrismaProjectVersionRepository } from './infrastructure/repositories/prisma-project-version.repository';
@@ -156,7 +158,7 @@ import { ProjectScopeAdapter } from './infrastructure/adapters/project-scope.ada
 import { ProjectScopePort } from './domain/ports/project-scope.port';
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, StorageModule],
+  imports: [PrismaModule, AuthModule, NotificationsModule, StorageModule, AttachmentsModule],
   controllers: [
     TasksController,
     MyTasksController,
@@ -169,6 +171,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     SavedFiltersController,
     ProjectVersionsController,
     ProjectComponentsController,
+    TaskAttachmentsController,
   ],
   providers: [
     TaskManagementGuard,
