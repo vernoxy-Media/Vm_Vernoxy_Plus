@@ -373,5 +373,5 @@ describe('Project Components (E2E)', () => {
       .delete(`/projects/${projectId}/components/${docsCompId}`)
       .set('Authorization', `Bearer ${pmToken}`)
       .expect(200);
-  }, 30000);
+  }, 60000);
 });

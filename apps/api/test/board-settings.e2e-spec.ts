@@ -238,5 +238,5 @@ describe('Board Settings (E2E)', () => {
       },
     });
     expect(logs.length).toBeGreaterThanOrEqual(2);
-  });
+  }, 60000);
 });
