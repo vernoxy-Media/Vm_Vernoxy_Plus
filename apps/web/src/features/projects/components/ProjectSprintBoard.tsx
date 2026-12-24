@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { customFetch } from '@vernoxy-pulse/api-client';
 import {
   DndContext,
   DragOverlay,
@@ -232,11 +233,12 @@ const BoardCard: React.FC<{
   /** Why this user cannot move the card; shown when they try to drag it. */
   lockedReason?: string;
   overlay?: boolean;
+  selected?: boolean;
   cardFields?: BoardCardField[];
   onOpen: (id: number) => void;
   onOpenEpic?: (epicId: number) => void;
   onBlocked?: (message: string) => void;
-}> = ({ task, subs, draggable, lockedReason, overlay = false, cardFields = DEFAULT_BOARD_CARD_FIELDS, onOpen, onOpenEpic, onBlocked }) => {
+}> = ({ task, subs, draggable, lockedReason, overlay = false, selected = false, cardFields = DEFAULT_BOARD_CARD_FIELDS, onOpen, onOpenEpic, onBlocked }) => {
   const fieldSet = new Set(cardFields);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.task_id, disabled: !draggable || overlay });
   const [showSubs, setShowSubs] = useState(false);
@@ -265,11 +267,15 @@ const BoardCard: React.FC<{
       ref={setNodeRef}
       {...(draggable && !overlay ? { ...attributes, ...listeners } : {})}
       {...blocked}
+      data-shortcut-task-id={overlay ? undefined : task.task_id}
+      aria-selected={overlay ? undefined : selected}
       role="button"
       tabIndex={0}
       onClick={() => !overlay && onOpen(task.task_id)}
       onKeyDown={(e) => { if (e.key === 'Enter') onOpen(task.task_id); }}
-      className={`rounded-xl bg-white p-3 outline-none transition focus-visible:ring-2 focus-visible:ring-[color:var(--ac-400,#4C9AFF)] ${JIRA.card} ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${
+      className={`rounded-xl bg-white p-3 outline-none transition focus-visible:ring-2 focus-visible:ring-[color:var(--ac-400,#4C9AFF)] ${JIRA.card} ${
+        selected ? 'ring-2 ring-[#0052CC] bg-[#DEEBFF]/20' : ''
+      } ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${
         overlay ? 'rotate-2 shadow-xl' : isDragging ? 'opacity-40' : 'hover:-translate-y-px hover:border-slate-300 hover:shadow-md'
       }`}
     >
@@ -738,6 +744,78 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [detailEpicId, setDetailEpicId] = useState<number | null>(null);
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+
+  useEffect(() => {
+    const onNav = (e: Event) => {
+      const dir = (e as CustomEvent<{ direction?: 1 | -1 }>).detail?.direction ?? 1;
+      const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-shortcut-task-id]'));
+      if (nodes.length === 0) return;
+      const ids = nodes
+        .map((n) => Number(n.getAttribute('data-shortcut-task-id')))
+        .filter((n) => Number.isFinite(n));
+      if (ids.length === 0) return;
+      const idx = ids.indexOf(selectedTaskId ?? -1);
+      const nextIdx =
+        idx === -1
+          ? dir > 0
+            ? 0
+            : ids.length - 1
+          : Math.max(0, Math.min(ids.length - 1, idx + dir));
+      const nextId = ids[nextIdx] ?? null;
+      setSelectedTaskId(nextId);
+      if (nextId != null) {
+        requestAnimationFrame(() => {
+          document
+            .querySelector<HTMLElement>(`[data-shortcut-task-id="${nextId}"]`)
+            ?.scrollIntoView({ block: 'nearest' });
+        });
+      }
+    };
+    const onOpen = () => {
+      if (selectedTaskId != null) onOpenTask(selectedTaskId);
+    };
+    const onAssignMe = async () => {
+      if (document.querySelector('[data-issue-view="true"]')) return;
+      if (selectedTaskId == null) return;
+      if (!(isAdmin || canManage)) {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Only Admin or the project manager can assign this issue.', tone: 'error' },
+          }),
+        );
+        return;
+      }
+      if (!currentEmpId) return;
+      try {
+        await customFetch(`/api/v1/admin/tasks/${selectedTaskId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ assignee_ids: [currentEmpId] }),
+        });
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Assigned selected issue to you.', tone: 'info' },
+          }),
+        );
+        void queryClient.invalidateQueries({ queryKey: ['project-tasks', projectId] });
+      } catch {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Could not assign this issue to you.', tone: 'error' },
+          }),
+        );
+      }
+    };
+    window.addEventListener('vernoxy:shortcut-nav', onNav);
+    window.addEventListener('vernoxy:shortcut-open', onOpen);
+    window.addEventListener('vernoxy:shortcut-assign-me', onAssignMe);
+    return () => {
+      window.removeEventListener('vernoxy:shortcut-nav', onNav);
+      window.removeEventListener('vernoxy:shortcut-open', onOpen);
+      window.removeEventListener('vernoxy:shortcut-assign-me', onAssignMe);
+    };
+  }, [selectedTaskId, isAdmin, canManage, currentEmpId, onOpenTask, projectId, queryClient]);
   const [boardSettingsOpen, setBoardSettingsOpen] = useState(false);
   const [activeQuickFilterIds, setActiveQuickFilterIds] = useState<string[]>([]);
   const [collapsedSwimlanes, setCollapsedSwimlanes] = useState<Record<string, boolean>>({});
@@ -1115,7 +1193,15 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
       isDragging: boolean;
     }) => (
       <div
-        className={`flex min-h-10 items-center gap-2 px-2 py-1.5 transition-colors hover:bg-[#F4F5F7] sm:gap-2.5 ${selectedIds.has(task.task_id) ? 'bg-[#DEEBFF]/40' : 'bg-white'} ${depth > 0 ? 'border-b border-[#DFE1E6] last:border-b-0' : ''}`}
+        data-shortcut-task-id={task.task_id}
+        aria-selected={selectedTaskId === task.task_id}
+        className={`flex min-h-10 items-center gap-2 px-2 py-1.5 transition-colors hover:bg-[#F4F5F7] sm:gap-2.5 ${
+          selectedTaskId === task.task_id
+            ? 'bg-[#DEEBFF]/55 ring-2 ring-inset ring-[#0052CC]'
+            : selectedIds.has(task.task_id)
+              ? 'bg-[#DEEBFF]/40'
+              : 'bg-white'
+        } ${depth > 0 ? 'border-b border-[#DFE1E6] last:border-b-0' : ''}`}
         style={{ paddingLeft: depth ? 40 : undefined }}
       >
         {depth === 0 && (
@@ -1604,7 +1690,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                     collapsed={dragId === null && !(colOpen[col.stage] ?? true)}
                     onToggle={() => setColOpen((cur) => ({ ...cur, [col.stage]: !(cur[col.stage] ?? true) }))}
                   >
-                    {cards.map((t) => <BoardCard key={t.task_id} task={t} subs={subsOf.get(t.task_id) ?? []} draggable={canDrag(t)} lockedReason={lockReason(t)} cardFields={activeCardFields} onBlocked={flash} onOpen={onOpenTask} onOpenEpic={(epId) => setDetailEpicId(epId)} />)}
+                    {cards.map((t) => <BoardCard key={t.task_id} task={t} subs={subsOf.get(t.task_id) ?? []} draggable={canDrag(t)} lockedReason={lockReason(t)} selected={selectedTaskId === t.task_id} cardFields={activeCardFields} onBlocked={flash} onOpen={onOpenTask} onOpenEpic={(epId) => setDetailEpicId(epId)} />)}
                   </BoardColumn>
                 );
               })}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { customFetch } from '@vernoxy-pulse/api-client';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowDown,
@@ -288,6 +289,8 @@ export const IssuesPage: React.FC = () => {
     }
   }, [searchParams, setSearchParams]);
 
+  const [shortcutTaskId, setShortcutTaskId] = useState<number | null>(null);
+
   useEffect(() => {
     const onFocusReq = () => {
       searchInputRef.current?.focus();
@@ -491,6 +494,75 @@ export const IssuesPage: React.FC = () => {
 
   const activeFilterCount = countActiveIssueFilters(state);
   const items = searchResult?.items ?? [];
+
+  useEffect(() => {
+    const isAdmin = Boolean(user?.access?.can_manage_organization);
+    const onNav = (e: Event) => {
+      const dir = (e as CustomEvent<{ direction?: 1 | -1 }>).detail?.direction ?? 1;
+      if (items.length === 0) return;
+      const idx = items.findIndex((x) => x.task_id === shortcutTaskId);
+      const nextIdx =
+        idx === -1
+          ? dir > 0
+            ? 0
+            : items.length - 1
+          : Math.max(0, Math.min(items.length - 1, idx + dir));
+      const nextId = items[nextIdx]?.task_id ?? null;
+      setShortcutTaskId(nextId);
+      if (nextId != null) {
+        requestAnimationFrame(() => {
+          document
+            .querySelector<HTMLElement>(`[data-shortcut-task-id="${nextId}"]`)
+            ?.scrollIntoView({ block: 'nearest' });
+        });
+      }
+    };
+    const onOpen = () => {
+      if (shortcutTaskId != null) openTask(shortcutTaskId);
+    };
+    const onAssignMe = async () => {
+      if (document.querySelector('[data-issue-view="true"]')) return;
+      if (shortcutTaskId == null) return;
+      const item = items.find((x) => x.task_id === shortcutTaskId);
+      if (!item) return;
+      if (!isAdmin) {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Only Admin or the project manager can assign this issue.', tone: 'error' },
+          }),
+        );
+        return;
+      }
+      if (!user?.emp_id) return;
+      try {
+        await customFetch(`/api/v1/admin/tasks/${item.task_id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ assignee_ids: [user.emp_id] }),
+        });
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: `Assigned ${item.task_code} to you.`, tone: 'info' },
+          }),
+        );
+        void qc.invalidateQueries({ queryKey: ['issues-search'] });
+      } catch {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Could not assign this issue to you.', tone: 'error' },
+          }),
+        );
+      }
+    };
+    window.addEventListener('vernoxy:shortcut-nav', onNav);
+    window.addEventListener('vernoxy:shortcut-open', onOpen);
+    window.addEventListener('vernoxy:shortcut-assign-me', onAssignMe);
+    return () => {
+      window.removeEventListener('vernoxy:shortcut-nav', onNav);
+      window.removeEventListener('vernoxy:shortcut-open', onOpen);
+      window.removeEventListener('vernoxy:shortcut-assign-me', onAssignMe);
+    };
+  }, [items, shortcutTaskId, user, qc]);
   const total = searchResult?.total ?? 0;
   const totalPages = searchResult?.total_pages ?? 0;
   const startIdx = total === 0 ? 0 : (state.page - 1) * state.page_size + 1;
@@ -1182,8 +1254,12 @@ export const IssuesPage: React.FC = () => {
                     items.map((item: IssueSearchItem) => (
                       <tr
                         key={item.task_id}
+                        data-shortcut-task-id={item.task_id}
+                        aria-selected={shortcutTaskId === item.task_id}
                         onClick={() => openTask(item.task_id)}
                         className={`cursor-pointer transition-colors hover:bg-[#F4F5F7] ${
+                          shortcutTaskId === item.task_id ? 'bg-[#DEEBFF]/45 ring-2 ring-inset ring-[#0052CC]' : ''
+                        } ${
                           isFetching ? 'opacity-80' : ''
                         }`}
                       >

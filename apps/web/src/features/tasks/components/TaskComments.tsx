@@ -244,6 +244,7 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
       <div className="relative">
         <textarea
           ref={boxRef}
+          data-task-comment-input="true"
           rows={3}
           autoFocus={autoFocus}
           value={text}
