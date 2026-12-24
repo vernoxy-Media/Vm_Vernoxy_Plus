@@ -1,17 +1,33 @@
-import React, { useEffect, useState } from 'react';
-import { BarChart2, Clock, Info, Loader2, TrendingDown } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Activity, BarChart2, Clock, GitCommitHorizontal, Info, Layers, Loader2, TrendingDown } from 'lucide-react';
+import { customFetch } from '@vernoxy-pulse/api-client';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { parseApiError } from '@/shared/utils/api-error';
 import { fetchSprintReport, fetchVelocityReport } from '../api/projects.api';
+import {
+  fetchCfdReport,
+  fetchControlChartReport,
+  fetchCreatedVsResolvedReport,
+} from '../api/extra-reports.api';
 import type {
   SprintItem,
   SprintReportMetric,
   SprintReportResult,
   VelocityReportResult,
 } from '../types';
+import {
+  defaultReportRangeIst,
+  type CfdReportResult,
+  type ControlChartReportResult,
+  type CreatedVsResolvedReportResult,
+} from '../utils/extra-reports';
 import { pickDefaultReportSprint } from '../utils/sprint-reports';
 import { BurndownChart } from './BurndownChart';
 import { SprintReportTable } from './SprintReportTable';
 import { VelocityChart } from './VelocityChart';
+import { CfdChart } from './CfdChart';
+import { CreatedVsResolvedChart } from './CreatedVsResolvedChart';
+import { ControlChart } from './ControlChart';
 import { ProjectTimeTrackingReport } from './ProjectTimeTrackingReport';
 import { SprintPicker } from './SprintPicker';
 
@@ -26,17 +42,35 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
   sprints,
   onOpenTask,
 }) => {
-  const [subReport, setSubReport] = useState<'sprint' | 'velocity' | 'time'>('sprint');
+  const [subReport, setSubReport] = useState<'sprint' | 'velocity' | 'cfd' | 'created_resolved' | 'control' | 'time'>('sprint');
   const [selectedSprintId, setSelectedSprintId] = useState<string>(() => {
     const def = pickDefaultReportSprint(sprints);
     return def ? String(def.sprint_id) : '';
   });
   const [metric, setMetric] = useState<SprintReportMetric>('points');
 
+  const initRange = useMemo(() => defaultReportRangeIst(30), []);
+  const [dateFrom, setDateFrom] = useState(initRange.from);
+  const [dateTo, setDateTo] = useState(initRange.to);
+  const [filterSprintId, setFilterSprintId] = useState<string>('');
+  const [filterEpicId, setFilterEpicId] = useState<string>('');
+  const [cumulative, setCumulative] = useState(false);
+  const [epics, setEpics] = useState<Array<{ epic_id: number; epic_key: string; name: string }>>([]);
+
   const [sprintReport, setSprintReport] = useState<SprintReportResult | null>(null);
   const [velocityReport, setVelocityReport] = useState<VelocityReportResult | null>(null);
+  const [cfdReport, setCfdReport] = useState<CfdReportResult | null>(null);
+  const [cvrReport, setCvrReport] = useState<CreatedVsResolvedReportResult | null>(null);
+  const [controlReport, setControlReport] = useState<ControlChartReportResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    customFetch<any>(`/api/v1/projects/${projectId}/epics`)
+      .then((res) => (res && typeof res === 'object' && 'data' in res ? (res as any).data : res))
+      .then((rows) => setEpics(Array.isArray(rows) ? rows : []))
+      .catch(() => setEpics([]));
+  }, [projectId]);
 
   useEffect(() => {
     if (!selectedSprintId || !sprints.some((s) => String(s.sprint_id) === selectedSprintId)) {
@@ -70,6 +104,34 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
       };
     }
 
+    if (subReport === 'cfd' || subReport === 'created_resolved' || subReport === 'control') {
+      let cancelled = false;
+      setLoading(true);
+      setError(null);
+      const q = {
+        from: dateFrom,
+        to: dateTo,
+        sprintId: filterSprintId ? Number(filterSprintId) : undefined,
+        epicId: filterEpicId ? Number(filterEpicId) : undefined,
+      };
+      const req =
+        subReport === 'cfd'
+          ? fetchCfdReport(projectId, q).then((res) => { if (!cancelled) setCfdReport(res); })
+          : subReport === 'created_resolved'
+            ? fetchCreatedVsResolvedReport(projectId, q).then((res) => { if (!cancelled) setCvrReport(res); })
+            : fetchControlChartReport(projectId, q).then((res) => { if (!cancelled) setControlReport(res); });
+      req
+        .catch((err) => {
+          if (!cancelled) setError(parseApiError(err, 'Failed to load report').message);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -86,7 +148,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [projectId, subReport, selectedSprintId, metric]);
+  }, [projectId, subReport, selectedSprintId, metric, dateFrom, dateTo, filterSprintId, filterEpicId]);
 
   return (
     <div className="space-y-4">
@@ -123,6 +185,42 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
             >
               <BarChart2 className="h-3.5 w-3.5" />
               Velocity Chart
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubReport('cfd')}
+              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[2px] px-2.5 text-[13px] font-medium transition ${
+                subReport === 'cfd'
+                  ? 'bg-white text-[color:var(--ac-main,#0052CC)] shadow-xs'
+                  : 'text-[#42526E] hover:text-[#172B4D]'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              Cumulative Flow
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubReport('created_resolved')}
+              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[2px] px-2.5 text-[13px] font-medium transition ${
+                subReport === 'created_resolved'
+                  ? 'bg-white text-[color:var(--ac-main,#0052CC)] shadow-xs'
+                  : 'text-[#42526E] hover:text-[#172B4D]'
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              Created vs Resolved
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubReport('control')}
+              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[2px] px-2.5 text-[13px] font-medium transition ${
+                subReport === 'control'
+                  ? 'bg-white text-[color:var(--ac-main,#0052CC)] shadow-xs'
+                  : 'text-[#42526E] hover:text-[#172B4D]'
+              }`}
+            >
+              <GitCommitHorizontal className="h-3.5 w-3.5" />
+              Control Chart
             </button>
             <button
               type="button"
@@ -163,6 +261,64 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {(subReport === 'cfd' || subReport === 'created_resolved' || subReport === 'control') && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5 text-[12px] text-[#42526E]">
+            <span>From</span>
+            <input
+              type="date"
+              aria-label="Report start date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="h-8 rounded-[3px] border border-[#DFE1E6] bg-white px-2 text-[12px] text-[#172B4D]"
+            />
+            <span>To</span>
+            <input
+              type="date"
+              aria-label="Report end date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="h-8 rounded-[3px] border border-[#DFE1E6] bg-white px-2 text-[12px] text-[#172B4D]"
+            />
+          </div>
+          <div className="w-44">
+            <SearchSelect
+              aria-label="Filter by sprint"
+              value={filterSprintId}
+              onChange={setFilterSprintId}
+              options={[
+                { value: '', label: 'All sprints' },
+                ...sprints.map((s) => ({ value: String(s.sprint_id), label: s.sprint_name })),
+              ]}
+              placeholder="All sprints"
+            />
+          </div>
+          <div className="w-44">
+            <SearchSelect
+              aria-label="Filter by epic"
+              value={filterEpicId}
+              onChange={setFilterEpicId}
+              options={[
+                { value: '', label: 'All epics' },
+                ...epics.map((ep) => ({ value: String(ep.epic_id), label: `${ep.epic_key} ${ep.name}` })),
+              ]}
+              placeholder="All epics"
+            />
+          </div>
+          {subReport === 'created_resolved' && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#DFE1E6] bg-white px-2.5 py-1.5 text-[12px] text-[#172B4D]">
+              <input
+                type="checkbox"
+                checked={cumulative}
+                onChange={(e) => setCumulative(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#0052CC]"
+              />
+              Cumulative
+            </label>
+          )}
         </div>
       )}
 
@@ -238,6 +394,12 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
             <SprintReportTable buckets={sprintReport.buckets} onOpenTask={onOpenTask} />
           </div>
         ) : null
+      ) : subReport === 'cfd' ? (
+        cfdReport ? <CfdChart data={cfdReport} /> : null
+      ) : subReport === 'created_resolved' ? (
+        cvrReport ? <CreatedVsResolvedChart data={cvrReport} cumulative={cumulative} /> : null
+      ) : subReport === 'control' ? (
+        controlReport ? <ControlChart data={controlReport} onOpenTask={onOpenTask} /> : null
       ) : velocityReport ? (
         <div className="space-y-3">
           {velocityReport.has_partial_history && (
