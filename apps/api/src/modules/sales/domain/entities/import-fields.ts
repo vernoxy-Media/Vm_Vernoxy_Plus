@@ -61,8 +61,8 @@ export const IMPORT_MAX_ROWS = 1000;
 export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
 export const IMPORT_UNDO_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** A column we know the meaning of but that can never be imported. */
-export const NOT_IMPORTABLE_HEADERS: readonly string[] = ['brochure'];
+/** A column we know the meaning of but that is not mapped to a single company field (or cannot be imported). */
+export const NOT_IMPORTABLE_HEADERS: readonly string[] = ['brochure', 'companykey', 'companyid', 'othercontacts', 'otheraddresses'];
 
 /** Lookup keys: a header or alias with spaces, case and punctuation removed. */
 export const matchKey = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');

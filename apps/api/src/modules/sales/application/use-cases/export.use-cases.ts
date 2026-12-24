@@ -9,6 +9,7 @@ import { ListLeadsUseCase } from './list-leads.use-case';
 import { FollowUpUseCases } from './follow-up.use-cases';
 import { FieldValidationError } from '../../domain/errors/sales.errors';
 import {
+  ADDRESS_COLUMNS,
   CONTACT_COLUMNS,
   CONVERSATION_COLUMNS,
   EXPORT_COLUMNS,
@@ -28,6 +29,7 @@ export interface ExportInput {
   /** The columns shown on screen ("visible") or picked by the user ("custom"), by key. */
   fields?: string[];
   include_contacts?: boolean;
+  include_addresses?: boolean;
   include_conversations?: boolean;
   include_next_follow_up?: boolean;
   format: 'xlsx' | 'csv';
@@ -63,8 +65,8 @@ export class ExportUseCases {
 
   async export(entity: ExportEntity, input: ExportInput, actor: SalesActor): Promise<{ buffer: Buffer; filename: string; contentType: string; rows: number }> {
     await this.rights.require(actor, 'export');
-    if (input.format === 'csv' && (input.include_contacts || input.include_conversations)) {
-      throw new FieldValidationError([{ field: 'format', message: 'Contacts and conversations need the Excel format (they go on their own sheets).' }]);
+    if (input.format === 'csv' && (input.include_contacts || input.include_addresses || input.include_conversations)) {
+      throw new FieldValidationError([{ field: 'format', message: 'Contacts, addresses, and conversations need the Excel format (they go on their own sheets).' }]);
     }
     const columns = this.pickColumns(entity, input);
     const ids = await this.resolveIds(entity, input, actor);
@@ -74,7 +76,11 @@ export class ExportUseCases {
     }
     const scope = actor.is_admin ? undefined : actor.emp_id;
 
-    const sheets: SheetDefinition[] = [{ name: this.sheetName(entity), headers: columns.map((c) => ({ key: c.key, header: c.header, width: 22, isPhone: c.key === 'mobile' })) }];
+    const colWidth = (key: string) =>
+      key === 'other_contacts' || key === 'other_addresses' || key === 'full_address' ? 50 : 22;
+    const sheets: SheetDefinition[] = [
+      { name: this.sheetName(entity), headers: columns.map((c) => ({ key: c.key, header: c.header, width: colWidth(c.key), isPhone: c.key === 'mobile' })) },
+    ];
     const fetchers = new Map<string, (chunk: number) => AsyncIterable<Record<string, unknown>[]>>();
     const count = { rows: 0 };
 
@@ -90,11 +96,16 @@ export class ExportUseCases {
       })(),
     );
 
-    // Contacts and Conversations & Notes sheets (Excel only), for the companies of the exported rows.
+    // Contacts, Addresses and Conversations & Notes sheets (Excel only), for the companies of the exported rows.
     const companyIds = await this.companyIdsFor(entity, ids, scope);
     if (input.include_contacts) {
       sheets.push({ name: 'Contacts', headers: CONTACT_COLUMNS.map((c) => ({ key: c.key, header: c.header, width: 22, isPhone: c.key === 'mobile' })) });
       fetchers.set('Contacts', () => self.chunked(companyIds, (part) => self.repo.contacts(part), CONTACT_COLUMNS));
+    }
+    if (input.include_addresses && self.repo.addresses) {
+      const fetchAddresses = self.repo.addresses.bind(self.repo);
+      sheets.push({ name: 'Addresses', headers: ADDRESS_COLUMNS.map((c) => ({ key: c.key, header: c.header, width: 22 })) });
+      fetchers.set('Addresses', () => self.chunked(companyIds, fetchAddresses, ADDRESS_COLUMNS));
     }
     if (input.include_conversations) {
       sheets.push({ name: 'Conversations & Notes', headers: CONVERSATION_COLUMNS.map((c) => ({ key: c.key, header: c.header, width: 30 })) });
@@ -119,8 +130,11 @@ export class ExportUseCases {
   }
 
   private pickColumns(entity: ExportEntity, input: ExportInput): ExportColumn[] {
-    const all = [...EXPORT_COLUMNS[entity], ...(entity === 'companies' && input.include_next_follow_up ? [NEXT_FOLLOW_UP] : [])];
     const choice = input.columns ?? 'all';
+    const all = [
+      ...EXPORT_COLUMNS[entity],
+      ...(entity === 'companies' && (choice !== 'all' || input.include_next_follow_up) ? [NEXT_FOLLOW_UP] : []),
+    ];
     if (choice === 'all') return all;
     const wanted = input.fields ?? [];
     if (wanted.length === 0) {

@@ -42,6 +42,7 @@ export class ExportBodyDto {
   @IsOptional() @IsArray() @IsString({ each: true }) fields?: string[];
 
   @ApiPropertyOptional() @IsOptional() @Transform(bool) @IsBoolean() include_contacts?: boolean;
+  @ApiPropertyOptional() @IsOptional() @Transform(bool) @IsBoolean() include_addresses?: boolean;
   @ApiPropertyOptional() @IsOptional() @Transform(bool) @IsBoolean() include_conversations?: boolean;
   @ApiPropertyOptional({ description: 'Companies only: add the Next Follow-up column' }) @IsOptional() @Transform(bool) @IsBoolean() include_next_follow_up?: boolean;
 

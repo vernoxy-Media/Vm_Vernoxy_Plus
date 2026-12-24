@@ -532,6 +532,7 @@ export interface ImportCheckResponse {
     companies: number;
     leads: number;
     contacts?: number;
+    addresses?: number;
     interactions?: number;
     follow_ups?: number;
     notes?: number;
@@ -571,7 +572,7 @@ export interface ImportConfirmResponse {
   companies_created: number;
   companies_updated: number;
   leads_created: number;
-  history?: { contacts: number; interactions: number; follow_ups: number; notes: number; clients: number };
+  history?: { contacts: number; addresses?: number; interactions: number; follow_ups: number; notes: number; clients: number };
   skipped_existing: number;
   rows_with_errors: number;
   rows_failed: number;
@@ -719,6 +720,7 @@ export interface SalesReportResponse {
     conversion_rate: number;
     avg_days_to_convert: number | null;
     overdue_follow_ups: number;
+    leads_no_recent_contact?: number;
   };
   by_stage: Array<{ stage: string; count: number }>;
   by_source: SalesReportCountRow[];

@@ -24,6 +24,7 @@ export interface ReportExtras {
   companies_total: number;
   companies_in_period: number;
   overdue_follow_ups: number;
+  leads_no_recent_contact?: number;
 }
 
 export interface CountRow {
@@ -47,6 +48,7 @@ export interface SalesReport {
     conversion_rate: number;
     avg_days_to_convert: number | null;
     overdue_follow_ups: number;
+    leads_no_recent_contact: number;
   };
   by_stage: Array<{ stage: string; count: number }>;
   by_source: CountRow[];
@@ -184,6 +186,7 @@ export function buildSalesReport(
       conversion_rate: percent(converted, inPeriod.length),
       avg_days_to_convert: avgDays,
       overdue_follow_ups: extras.overdue_follow_ups,
+      leads_no_recent_contact: extras.leads_no_recent_contact ?? 0,
     },
     by_stage: LEAD_STATUSES.map((stage) => ({ stage, count: count(stage) })),
     by_source: group(inPeriod, (r) => [r.source?.trim() || NONE]),

@@ -18,7 +18,16 @@ export class PrismaSalesExportRepository implements SalesExportRepositoryPort {
       include: {
         industries_companies_industry_idToindustries: { select: { name: true } },
         employees_companies_created_byToemployees: { select: { name: true } },
-        company_persons: { where: { is_primary: true, deleted_at: null }, take: 1, select: { designation: true, persons: { select: { name: true, mobile: true, email: true } } } },
+        company_persons: {
+          where: { deleted_at: null },
+          orderBy: [{ is_primary: 'desc' }, { company_person_id: 'asc' }],
+          select: { is_primary: true, designation: true, persons: { select: { name: true, mobile: true, email: true } } },
+        },
+        company_addresses: {
+          where: { deleted_at: null },
+          orderBy: { address_id: 'asc' },
+          select: { label: true, full_address: true, city: true, state: true, country: true, pin: true, google_maps_url: true },
+        },
         leads: {
           where: { deleted_at: null },
           orderBy: [{ created_at: 'desc' }, { lead_id: 'desc' }],
@@ -31,15 +40,82 @@ export class PrismaSalesExportRepository implements SalesExportRepositoryPort {
       },
     });
     return inOrder(ids, rows, (r) => r.company_id).map((c) => {
-      const p = c.company_persons[0];
+      const p = c.company_persons.find((cp) => cp.is_primary) ?? c.company_persons[0];
+      const otherContacts = c.company_persons.filter((cp) => cp !== p);
+      const orderedContacts = p ? [p, ...otherContacts] : otherContacts;
+
+      const formatList = (items: Array<string | null | undefined>): string | null => {
+        const clean = items.map((v) => (v ?? '').trim()).filter(Boolean);
+        if (clean.length === 0) return null;
+        if (clean.length === 1) return clean[0];
+        return clean.map((v, idx) => `${idx + 1}. ${v}`).join('\n');
+      };
+
+      const contactNamesText =
+        orderedContacts.length > 0
+          ? formatList(orderedContacts.map((oc) => oc.persons.name))
+          : c.contact_person;
+      const designationsText =
+        orderedContacts.length > 0
+          ? formatList(orderedContacts.map((oc) => oc.designation))
+          : c.designation;
+
+      const allMobiles = [
+        ...new Set(
+          [p?.persons.mobile ?? c.mobile, ...otherContacts.map((oc) => oc.persons.mobile)].filter((m): m is string => Boolean(m)),
+        ),
+      ];
+      const allEmails = [
+        ...new Set(
+          [p?.persons.email ?? c.email, ...otherContacts.map((oc) => oc.persons.email)].filter((e): e is string => Boolean(e)),
+        ),
+      ];
+      const mobileText = formatList(allMobiles);
+      const emailText = formatList(allEmails);
+
+      const primaryAddrText = c.full_address ?? c.address;
+      const hasExtraAddresses = c.company_addresses.length > 0;
+      const fullAddressesText = hasExtraAddresses
+        ? formatList([
+            primaryAddrText ? `[Primary] ${primaryAddrText}` : null,
+            ...c.company_addresses.map((a) => (a.full_address ? `[${a.label}] ${a.full_address}` : null)),
+          ])
+        : primaryAddrText;
+      const citiesText = hasExtraAddresses ? formatList([c.city, ...c.company_addresses.map((a) => a.city)]) : c.city;
+      const statesText = hasExtraAddresses ? formatList([c.state, ...c.company_addresses.map((a) => a.state)]) : c.state;
+      const countriesText = hasExtraAddresses ? formatList([c.country, ...c.company_addresses.map((a) => a.country)]) : c.country;
+      const pinsText = hasExtraAddresses ? formatList([c.pin, ...c.company_addresses.map((a) => a.pin)]) : c.pin;
+      const mapsText = hasExtraAddresses
+        ? formatList([c.google_maps_url, ...c.company_addresses.map((a) => a.google_maps_url)])
+        : c.google_maps_url;
+
+      const otherContactsText = otherContacts
+        .map((oc, idx) => {
+          const head = oc.designation ? `${oc.persons.name} (${oc.designation})` : oc.persons.name;
+          const parts = [
+            oc.persons.mobile ? `Mobile: ${oc.persons.mobile}` : null,
+            oc.persons.email ? `Email: ${oc.persons.email}` : null,
+          ].filter(Boolean);
+          return `${idx + 1}. ${head}${parts.length ? ` | ${parts.join(' | ')}` : ''}`;
+        })
+        .join('\n');
+      const otherAddressesText = c.company_addresses
+        .map((a, idx) => {
+          const loc = [a.full_address, a.city, a.state, a.country].filter(Boolean).join(', ');
+          const withPin = a.pin ? `${loc}${loc ? ' - ' : ''}${a.pin}` : loc;
+          return `${idx + 1}. [${a.label}] ${withPin}`.trim();
+        })
+        .join('\n');
       const lead = c.leads[0];
       return {
         __company_id: c.company_id,
-        name: c.name, no_of_branches: c.no_of_branches, no_of_plants: c.no_of_plants, full_address: c.full_address ?? c.address,
-        city: c.city, state: c.state, country: c.country, pin: c.pin, google_maps_url: c.google_maps_url,
+        name: c.name, no_of_branches: c.no_of_branches, no_of_plants: c.no_of_plants, full_address: fullAddressesText,
+        city: citiesText, state: statesText, country: countriesText, pin: pinsText, google_maps_url: mapsText,
         is_gidc: yesNo(c.is_gidc), gidc_name: c.gidc_name, gidc_area_phase: c.gidc_area_phase,
-        contact_name: p?.persons.name ?? c.contact_person, designation: p?.designation ?? c.designation,
-        mobile: p?.persons.mobile ?? c.mobile, email: p?.persons.email ?? c.email,
+        contact_name: contactNamesText, designation: designationsText,
+        mobile: mobileText, email: emailText,
+        other_contacts: otherContactsText || null,
+        other_addresses: otherAddressesText || null,
         nature_of_business: c.nature_of_business, industry: c.industries_companies_industry_idToindustries?.name ?? null,
         products_services: c.products_services, estimated_employees: c.estimated_employees,
         estimated_turnover: c.estimated_turnover === null ? null : Number(c.estimated_turnover),
@@ -122,6 +198,28 @@ export class PrismaSalesExportRepository implements SalesExportRepositoryPort {
     return rows.map((r) => ({
       company_code: r.companies.company_code, company_name: r.companies.name, name: r.persons.name,
       designation: r.designation, mobile: r.persons.mobile, email: r.persons.email, is_primary: yesNo(r.is_primary),
+    }));
+  }
+
+  async addresses(companyIds: number[]): Promise<ExportRow[]> {
+    const rows = await this.prisma.company_addresses.findMany({
+      where: { company_id: { in: companyIds }, deleted_at: null, companies: { deleted_at: null } },
+      orderBy: [{ company_id: 'asc' }, { address_id: 'asc' }],
+      select: {
+        label: true, full_address: true, city: true, state: true, country: true, pin: true, google_maps_url: true,
+        companies: { select: { company_code: true, name: true } },
+      },
+    });
+    return rows.map((r) => ({
+      company_code: r.companies.company_code,
+      company_name: r.companies.name,
+      label: r.label,
+      full_address: r.full_address,
+      city: r.city,
+      state: r.state,
+      country: r.country,
+      pin: r.pin,
+      google_maps_url: r.google_maps_url,
     }));
   }
 

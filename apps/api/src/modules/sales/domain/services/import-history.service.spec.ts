@@ -79,7 +79,7 @@ describe('import history: problems are reported and block only that company', ()
     const s = sample();
     s.interactions![0].cells.contact_name = 'Somebody Else';
     const b = build(s);
-    expect(errors(b).some((e) => e.sheet === 'Interactions' && e.field === 'Contact Name')).toBe(true);
+    expect(errors(b).some((e) => e.sheet === 'Communications' && e.field === 'Contact Name')).toBe(true);
     expect(b.blocked.has('CMP001')).toBe(true);
   });
 

@@ -129,20 +129,21 @@ export interface PreviewRow {
   status: 'ready' | 'existing' | 'error';
   problems: string[];
   warnings: string[];
-  /** Contacts, conversations, follow-ups, notes (and client) coming with this company from the extra sheets. */
-  includes: { contacts: number; interactions: number; follow_ups: number; notes: number; client: boolean; lead_status: string | null };
+  /** Contacts, addresses, conversations, follow-ups, notes (and client) coming with this company from the extra sheets. */
+  includes: { contacts: number; addresses: number; interactions: number; follow_ups: number; notes: number; client: boolean; lead_status: string | null };
   /** File column key -> value, so a value can be corrected in the preview. */
   cells: Record<string, string>;
 }
 
 export interface HistoryTotals {
   contacts: number;
+  addresses: number;
   interactions: number;
   follow_ups: number;
   notes: number;
   clients: number;
 }
-const emptyTotals = (): HistoryTotals => ({ contacts: 0, interactions: 0, follow_ups: 0, notes: 0, clients: 0 });
+const emptyTotals = (): HistoryTotals => ({ contacts: 0, addresses: 0, interactions: 0, follow_ups: 0, notes: 0, clients: 0 });
 
 export interface RowOutcome {
   row_number: number;
@@ -369,11 +370,12 @@ export class ImportUseCases {
             if (o.plan.lead && s.lead_id === null) throw new Error('The lead of this company could not be created.');
             const c = await this.historyRepo.commitCompany({ batch_id: batchId, actor_emp_id: actor.emp_id, company_id: s.company_id, lead_id: s.lead_id, plan: o.plan });
             totals.contacts += c.contacts;
+            totals.addresses += c.addresses;
             totals.interactions += c.interactions;
             totals.follow_ups += c.follow_ups;
             totals.notes += c.notes;
             totals.clients += c.won ? 1 : 0;
-            const parts = [c.contacts && `${c.contacts} contacts`, c.interactions && `${c.interactions} conversations`, c.follow_ups && `${c.follow_ups} follow-ups`, c.notes && `${c.notes} notes`, c.won && 'client'].filter(Boolean);
+            const parts = [c.contacts && `${c.contacts} contacts`, c.addresses && `${c.addresses} addresses`, c.interactions && `${c.interactions} conversations`, c.follow_ups && `${c.follow_ups} follow-ups`, c.notes && `${c.notes} notes`, c.won && 'client'].filter(Boolean);
             if (parts.length > 0) note = `Also saved: ${parts.join(', ')}.`;
           } catch (err) {
             await this.historyRepo.discardCompany({ company_id: s.company_id, lead_id: s.lead_id, actor_emp_id: actor.emp_id }).catch(() => undefined);
@@ -566,7 +568,7 @@ export class ImportUseCases {
       const lines: Array<[string, unknown]> = [
         ['File', job.originalFilename ?? ''], ['Status', job.status.replace(/_/g, ' ')], ['Started', job.startedAt?.toISOString() ?? ''], ['Finished', job.finishedAt?.toISOString() ?? ''],
         ['Rows in the Companies sheet', job.totalRows], ['Companies created', r.companies_created ?? 0], ['Companies updated', r.companies_updated ?? 0], ['Leads created', r.leads_created ?? 0],
-        ['Contacts added', h.contacts], ['Conversations saved', h.interactions], ['Follow-ups saved', h.follow_ups], ['Notes saved', h.notes], ['Clients created', h.clients],
+        ['Contacts added', h.contacts], ['Addresses added', h.addresses], ['Conversations saved', h.interactions], ['Follow-ups saved', h.follow_ups], ['Notes saved', h.notes], ['Clients created', h.clients],
         ['Skipped (already in the database)', r.skipped_existing ?? 0], ['Rows with errors (not imported)', r.rows_with_errors ?? 0], ['Rows that could not be saved', r.rows_failed ?? 0],
       ];
       sheets = [{ name: 'Summary', headers: [{ key: 'item', header: 'Item', width: 40 }, { key: 'value', header: 'Value', width: 50 }], data: lines.map(([item, value]) => ({ item, value })) }];
@@ -692,10 +694,11 @@ export class ImportUseCases {
     const first = sheetRows[0];
     const keys = first ? Object.keys(first.cells) : [];
 
-    // The extra sheets of a multi-sheet file (Contacts, Leads, Interactions, Follow-ups, Won, Notes). All optional.
+    // The extra sheets of a multi-sheet file (Contacts, Addresses, Leads, Communications/Interactions, Follow-ups, Won, Notes). All optional.
     const extra: RawSheets = {};
     for (const [name, list] of parsed.sheets.entries()) {
-      const wanted = HISTORY_SHEETS.find((h) => h === name.trim().toLowerCase());
+      const lowerName = name.trim().toLowerCase();
+      const wanted = lowerName === 'communications' ? 'interactions' : HISTORY_SHEETS.find((h) => h === lowerName);
       if (!wanted) continue;
       if (list.length > MAX_EXTRA_SHEET_ROWS) {
         throw new FileProblemError(`The ${name} sheet has ${list.length} rows. A sheet can have up to ${MAX_EXTRA_SHEET_ROWS.toLocaleString('en-US')} rows.`, 'TOO_MANY_ROWS', 422);
@@ -751,6 +754,7 @@ export class ImportUseCases {
     const plans = ready.map((o) => o.plan).filter((p): p is CompanyPlan => !!p);
     const history: HistoryTotals = {
       contacts: plans.reduce((n, p) => n + p.contacts.filter((c) => !c.is_primary).length, 0),
+      addresses: plans.reduce((n, p) => n + (p.addresses?.length ?? 0), 0),
       interactions: plans.reduce((n, p) => n + p.interactions.length, 0),
       follow_ups: plans.reduce((n, p) => n + p.follow_ups.length, 0),
       notes: plans.reduce((n, p) => n + p.notes.length, 0),
@@ -781,6 +785,7 @@ export class ImportUseCases {
           warnings: o.warnings,
           includes: {
             contacts: o.plan ? o.plan.contacts.filter((c) => !c.is_primary).length : 0,
+            addresses: o.plan?.addresses?.length ?? 0,
             interactions: o.plan?.interactions.length ?? 0,
             follow_ups: o.plan?.follow_ups.length ?? 0,
             notes: o.plan?.notes.length ?? 0,
@@ -830,7 +835,7 @@ export class ImportUseCases {
     const dupKeyErrors = new Map<number, string>();
     if (hasExtra) {
       for (const r of corrected) {
-        const key = cellReader(r.cells)('Company Key');
+        const key = cellReader(r.cells)('Company Key', 'Company ID');
         if (!key) continue;
         if (keyed.has(key)) dupKeyErrors.set(r.rowNumber, `The Company Key "${key}" is already used in row ${keyed.get(key)!.row}.`);
         else keyed.set(key, { row: r.rowNumber });
@@ -844,8 +849,22 @@ export class ImportUseCases {
     const rows = corrected.filter((r) => !excluded.has(r.rowNumber));
     const outcomes: RowOutcome[] = rows.map((r) => {
       const key = keyOfRow.get(r.rowNumber) ?? null;
-      const plan = key && built && !dupKeyErrors.has(r.rowNumber) ? (built.plans.get(key) ?? null) : null;
+      let plan = key && built && !dupKeyErrors.has(r.rowNumber) ? (built.plans.get(key) ?? null) : null;
       const o = this.checkRow(r, mapping, options, lookups, plan);
+      if (o.converted.extra_mobiles.length > 0) {
+        const baseName = o.converted.contact.name ?? o.converted.company.name;
+        const extraContacts = o.converted.extra_mobiles.map((mob, idx) => ({
+          row: r.rowNumber,
+          name: `${baseName} (Alt ${idx + 1})`,
+          designation: o.converted.contact.designation,
+          mobile: mob,
+          email: null,
+          is_primary: false,
+        }));
+        plan = plan
+          ? { ...plan, contacts: [...plan.contacts, ...extraContacts] }
+          : { key: key ?? `ROW-${r.rowNumber}`, contacts: extraContacts, addresses: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null };
+      }
       o.company_key = key;
       o.plan = plan;
       o.cells = r.cells;
@@ -911,8 +930,21 @@ export class ImportUseCases {
     // A multi-sheet file keeps the contact and the lead in their own sheets: they feed the same checks as the company row.
     const values = pickValues(r.cells, mapping);
     if (plan) {
-      const primary = plan.contacts.find((c) => c.is_primary);
+      const primary = plan.contacts.find((c) => c.is_primary) ?? (!values.contact_name ? plan.contacts[0] : undefined);
       if (primary) {
+        if (values.contact_name && values.contact_name.trim().toLowerCase() !== primary.name.trim().toLowerCase()) {
+          const alreadyListed = plan.contacts.some((c) => c.name.trim().toLowerCase() === values.contact_name.trim().toLowerCase());
+          if (!alreadyListed) {
+            plan.contacts.push({
+              row: r.rowNumber,
+              name: values.contact_name,
+              designation: values.designation ?? null,
+              mobile: values.mobile ?? null,
+              email: values.email ?? null,
+              is_primary: false,
+            });
+          }
+        }
         values.contact_name = primary.name;
         if (primary.designation) values.designation = primary.designation;
         if (primary.mobile) values.mobile = primary.mobile;

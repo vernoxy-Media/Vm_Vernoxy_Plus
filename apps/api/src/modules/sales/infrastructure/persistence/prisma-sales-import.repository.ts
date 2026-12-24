@@ -369,7 +369,7 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
     if (ids.length === 0) return [];
     const importedLeads = batch.leads_created;
     // Records the import itself saved from the extra sheets are not "work done since the import".
-    const own = imported ?? { communications: [], follow_ups: [], notes: [], clients: [], leads: [] };
+    const own = imported ?? { addresses: [], communications: [], follow_ups: [], notes: [], clients: [], leads: [] };
     const importedClientCompanies = own.clients.length
       ? (await this.prisma.clients.findMany({ where: { client_id: { in: own.clients } }, select: { company_id: true } })).map((c) => c.company_id)
       : [];

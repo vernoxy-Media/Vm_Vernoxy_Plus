@@ -5,6 +5,8 @@ import { applyCompanyDefaults, validateCompany, WEBSITE_QUALITY_ALIASES } from '
 import { mergeCompanyFields, mergeContact } from './company-input.service';
 import { nameKey } from './sales-normalization.service';
 
+import { cleanText, normalizeMobile } from './sales-normalization.service';
+
 export interface ImportLeadPart {
   lead_source: string | null;
   /** Name or email of a sales user, resolved against the employees later. */
@@ -16,6 +18,8 @@ export interface ConvertedRow {
   row_number: number;
   company: CompanyFields;
   contact: ContactFields;
+  /** Additional 10-digit mobile numbers when the Mobile cell contains multiple numbers. */
+  extra_mobiles: string[];
   lead: ImportLeadPart;
   errors: FieldError[];
   warnings: string[];
@@ -89,8 +93,40 @@ export function convertRow(rowNumber: number, v: Record<string, string>, now = n
     if (canonical) raw.website_quality = canonical;
   }
 
+  // Support multiple mobile numbers in a single cell (e.g. "9824012345, 9824012346" or "1. 9824012345\n2. 9824012346")
+  const mobileParts = (v.mobile ?? '')
+    .split(/[,;/|\n]+/)
+    .map((s) => cleanText(s.replace(/^\d+[.)]\s*/, '')))
+    .filter((s): s is string => s !== null);
+  const emailParts = (v.email ?? '')
+    .split(/[,;\n]+/)
+    .map((s) => cleanText(s.replace(/^\d+[.)]\s*/, '')))
+    .filter((s): s is string => s !== null);
+  const primaryMobile = mobileParts[0] ?? v.mobile;
+  const primaryEmail = emailParts[0] ?? v.email;
+  const extraMobiles: string[] = [];
+  for (const part of mobileParts.slice(1)) {
+    const norm = normalizeMobile(part);
+    if (!norm || !/^\d{10}$/.test(norm)) {
+      err('Mobile', 'The mobile number must be 10 digits.');
+    } else if (!extraMobiles.includes(norm)) {
+      extraMobiles.push(norm);
+    }
+  }
+
+  const firstItem = (val?: string) => {
+    if (!val) return val;
+    const parts = val.split(/\n+/).map((s) => s.replace(/^\d+[.)]\s*/, '').trim()).filter(Boolean);
+    return parts[0] ?? val;
+  };
+
   const company = applyCompanyDefaults(mergeCompanyFields(null, raw));
-  const contact = mergeContact(null, { name: v.contact_name, designation: v.designation, mobile: v.mobile, email: v.email });
+  const contact = mergeContact(null, {
+    name: firstItem(v.contact_name),
+    designation: firstItem(v.designation),
+    mobile: primaryMobile,
+    email: primaryEmail,
+  });
 
   for (const e of validateCompany(company, contact, now)) err(columnFor(e.field), e.message);
 
@@ -101,6 +137,7 @@ export function convertRow(rowNumber: number, v: Record<string, string>, now = n
     row_number: rowNumber,
     company,
     contact,
+    extra_mobiles: extraMobiles.filter((m) => m !== contact.mobile),
     lead: {
       lead_source: v.lead_source ?? null,
       lead_by: v.lead_by ?? null,

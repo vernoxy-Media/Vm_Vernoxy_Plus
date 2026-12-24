@@ -33,7 +33,7 @@ export class ExcelJsSpreadsheetAdapter
     },
   ): Promise<ParsedWorkbook> {
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer as any);
+    await workbook.xlsx.load(buffer as any, { ignoreNodes: ['comments'] } as any);
 
     const maxColumns = options?.maxColumns ?? ExcelJsSpreadsheetAdapter.MAX_COLUMNS;
     const maxCellLength = options?.maxCellLength ?? ExcelJsSpreadsheetAdapter.MAX_CELL_LENGTH;
@@ -283,10 +283,13 @@ export class ExcelJsSpreadsheetAdapter
         views: [{ state: 'frozen', ySplit: 1 }],
       });
 
-      // Headers
+      // Headers & column widths
       const headerRow = ws.getRow(1);
       headerRow.font = { bold: true };
       def.headers.forEach((h, idx) => {
+        const col = ws.getColumn(idx + 1);
+        col.width = h.width ?? Math.max(h.header.length + 4, 18);
+        if (h.isPhone) col.numFmt = '@';
         headerRow.getCell(idx + 1).value = h.header;
       });
       headerRow.commit();
@@ -310,6 +313,12 @@ export class ExcelJsSpreadsheetAdapter
               rowValues.push(val);
             }
             const row = ws.addRow(rowValues);
+            row.alignment = { wrapText: true, vertical: 'top' };
+            const maxLines = rowValues.reduce<number>(
+              (max, v) => (typeof v === 'string' ? Math.max(max, v.split('\n').length) : max),
+              1,
+            );
+            if (maxLines > 1) row.height = Math.min(maxLines * 16 + 4, 240);
             row.commit();
           }
         }

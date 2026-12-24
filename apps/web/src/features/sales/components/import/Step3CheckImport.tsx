@@ -10,6 +10,7 @@ import {
   Loader2,
   
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSalesImportExportControllerConfirm } from '@vernoxy-pulse/api-client';
 import { downloadSalesFile } from '../../utils/download';
 import { parseApiError } from '../../utils/error';
@@ -35,6 +36,7 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
   onBack,
   onConfirmed,
 }) => {
+  const queryClient = useQueryClient();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDownloadingErrors, setIsDownloadingErrors] = useState(false);
 
@@ -61,6 +63,21 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
       const parsed: ImportConfirmResponse =
         (response as unknown as { data?: ImportConfirmResponse })?.data ??
         (response as unknown as ImportConfirmResponse);
+
+      await queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = String(q.queryKey[0] ?? '');
+          return (
+            k.startsWith('/api/v1/sales/companies') ||
+            k.startsWith('/api/v1/sales/leads') ||
+            k.startsWith('/api/v1/sales/follow-ups') ||
+            k.startsWith('/api/v1/sales/clients') ||
+            k.startsWith('/api/v1/sales/dashboard') ||
+            k.startsWith('/api/v1/sales/history')
+          );
+        },
+        refetchType: 'all',
+      });
 
       onConfirmed(parsed);
     } catch (err: unknown) {
@@ -158,6 +175,16 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
           <li>
             <strong>{checkData.will_create?.companies || s.ready}</strong> new companies will be added.
           </li>
+          {checkData.will_create?.contacts ? (
+            <li>
+              <strong>{checkData.will_create.contacts}</strong> additional contacts / numbers will be saved.
+            </li>
+          ) : null}
+          {checkData.will_create?.addresses ? (
+            <li>
+              <strong>{checkData.will_create.addresses}</strong> additional addresses will be saved.
+            </li>
+          ) : null}
           {checkData.will_create?.leads ? (
             <li>
               <strong>{checkData.will_create.leads}</strong> new sales leads will be automatically opened.

@@ -26,6 +26,7 @@ import { ExportModal } from '../components/export/ExportModal';
 import { Pagination } from '../components/common/Pagination';
 import { TableSkeleton } from '../components/common/SkeletonLoader';
 import { EmptyState } from '../components/common/EmptyState';
+import { BackToReportsButton } from '../components/common/BackToReportsButton';
 
 import { useDebounce } from '../hooks/useDebounce';
 import { useSalesRights } from '../hooks/useSalesRights';
@@ -183,9 +184,12 @@ export const FollowUpsPage: React.FC = () => {
     <div className="space-y-4 pb-12">
       {/* Top Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">Follow-ups</h1>
-          <p className="mt-0.5 hidden text-sm text-gray-500 2xl:block">Calls, visits, emails and meetings that are planned, due or done.</p>
+        <div className="flex items-center gap-3">
+          <BackToReportsButton />
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">Follow-ups</h1>
+            <p className="mt-0.5 hidden text-sm text-gray-500 2xl:block">Calls, visits, emails and meetings that are planned, due or done.</p>
+          </div>
         </div>
 
         <div className="flex w-full items-center gap-2 sm:w-auto">

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Download,
@@ -16,10 +17,14 @@ import {
   Phone,
   PhoneCall,
   PhoneMissed,
+  ArrowRight,
+  Clock,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { StatCard, Field, inputCls } from '@/features/complaint/components/complaint-ui';
 import { useEmployeeOptionsQuery } from '@/features/organization/hooks/use-organization';
 import { SearchableSelect } from '../components/common/SearchableSelect';
+import { downloadSalesFile } from '../utils/download';
 import { useSalesRights } from '../hooks/useSalesRights';
 import { useCampaignList } from '../hooks/useCampaigns';
 import { ReceivedCallsModal } from '../components/reports/ReceivedCallsModal';
@@ -150,42 +155,57 @@ function downloadCsv(report: SalesReportResponse, salesUser: string, campaign: s
   const q = (v: string | number | null) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines: string[] = [];
   const add = (...cells: Array<string | number | null>) => lines.push(cells.map(q).join(','));
-  add('Sales report', `${report.period.from ?? 'start'} to ${report.period.to ?? 'today'}`);
-  add('Sales user', salesUser);
+  add('Sales Report', `${report.period.from ?? 'Start'} to ${report.period.to ?? 'Today'}`);
+  add('Sales User', salesUser);
   add('Campaign', campaign);
   lines.push('');
-  add('Calling performance');
-  add('Total calls made', report.calls.total);
-  add('Calls received', report.calls.received);
-  add('Calls not received', report.calls.not_received);
+  add('Calling Performance', 'Count');
+  add('Total Calls Made (Received + Not Received)', report.calls.total);
+  add('Calls Received', report.calls.received);
+  add('Calls Not Received', report.calls.not_received);
+  add('Calls Without Status (Not Counted)', report.calls.without_status ?? 0);
   lines.push('');
-  add('Received call outcome', 'Calls');
+  add('Received Call Outcome', 'Calls');
   report.received_outcomes.forEach((o) => add(o.outcome, o.count));
-  add('Total received calls', report.calls.received);
+  add('Total Received Calls', report.calls.received);
   lines.push('');
-  add('Totals');
-  Object.entries(report.totals).forEach(([k, v]) => add(k.replace(/_/g, ' '), v));
+  add('Pipeline & Database Totals', 'Value');
+  add('Total Companies in Database', report.totals.companies);
+  add('Companies Added in Period', report.totals.companies_in_period);
+  add('Total Leads', report.totals.leads);
+  add('Open Leads', report.totals.open);
+  add('Converted (Won)', report.totals.converted);
+  add('Lost Leads', report.totals.lost);
+  add('On Hold Leads', report.totals.on_hold);
+  add('Conversion Rate', `${report.totals.conversion_rate}%`);
+  add('Average Days to Convert', report.totals.avg_days_to_convert === null ? '—' : `${report.totals.avg_days_to_convert} days`);
+  add('Overdue Follow-ups (Current)', report.totals.overdue_follow_ups);
+  add('Leads with No Recent Contact (7+ Days)', report.totals.leads_no_recent_contact ?? 0);
   lines.push('');
-  add('Stage', 'Leads');
-  report.by_stage.forEach((s) => add(s.stage, s.count));
+  add('Pipeline Stage', 'Leads', 'Share');
+  report.by_stage.forEach((s) => add(s.stage, s.count, report.totals.leads ? `${Math.round((s.count / report.totals.leads) * 100)}%` : '0%'));
   const groups: Array<[string, SalesReportCountRow[]]> = [
-    ['Lead source', report.by_source],
-    ['Lead by', report.by_user],
-    ['Service fit', report.by_service_fit],
+    ['Lead Source', report.by_source],
+    ['Lead By (Person)', report.by_user],
+    ['Service Fit', report.by_service_fit],
   ];
   groups.forEach(([title, rows]) => {
     lines.push('');
-    add(title, 'Leads', 'Won', 'Lost', 'Conversion %');
-    rows.forEach((r) => add(r.name, r.total, r.converted, r.lost, r.conversion_rate));
+    add(title, 'Leads', 'Won', 'Lost', 'Conversion Rate');
+    rows.forEach((r) => add(r.name, r.total, r.converted, r.lost, `${r.conversion_rate}%`));
   });
   lines.push('');
-  add('Lost reason', 'Leads', 'Share %');
-  report.lost_reasons.forEach((r) => add(r.reason, r.count, r.percent));
+  add('Lost Reason', 'Leads', 'Share');
+  if (report.lost_reasons.length === 0) {
+    add('No lost leads in this period', 0, '0%');
+  } else {
+    report.lost_reasons.forEach((r) => add(r.reason, r.count, `${r.percent}%`));
+  }
   lines.push('');
-  add('Month', 'Leads added', 'Won');
+  add('Month', 'Leads Added', 'Won');
   report.trend.forEach((t) => add(t.label, t.created, t.converted));
 
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -197,6 +217,7 @@ function downloadCsv(report: SalesReportResponse, salesUser: string, campaign: s
 }
 
 export const SalesReportsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { isAdmin } = useSalesRights();
   const [preset, setPreset] = useState<PresetId>('this_year');
   const [range, setRange] = useState(() => presetRange('this_year'));
@@ -204,6 +225,22 @@ export const SalesReportsPage: React.FC = () => {
 
   const [campaignId, setCampaignId] = useState('all');
   const [openOutcome, setOpenOutcome] = useState<string | null>(null);
+  const [exportingExcel, setExportingExcel] = useState(false);
+
+  const handleExportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      const qs = new URLSearchParams();
+      if (range.from) qs.set('from', range.from);
+      if (range.to) qs.set('to', range.to);
+      if (isAdmin && leadBy !== 'all') qs.set('lead_by', leadBy);
+      if (campaignId !== 'all') qs.set('campaign_id', campaignId);
+      const q = qs.toString();
+      await downloadSalesFile(`/api/v1/sales/reports/summary/export${q ? `?${q}` : ''}`);
+    } finally {
+      setExportingExcel(false);
+    }
+  };
 
   const filters: SalesReportFilters = { from: range.from, to: range.to, leadBy, campaignId };
   const { data: report, isLoading, isError, isFetching, refetch } = useSalesReport(filters, isAdmin);
@@ -227,6 +264,10 @@ export const SalesReportsPage: React.FC = () => {
   const t = report?.totals;
   const calls = report?.calls;
   const callsWithoutStatus = calls?.without_status ?? 0;
+  const noRecentContact = t?.leads_no_recent_contact ?? 0;
+  const scrollToSection = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const stageMax = Math.max(1, ...(report?.by_stage.map((s) => s.count) ?? [1]));
   const trendMax = Math.max(1, ...(report?.trend.flatMap((m) => [m.created, m.converted]) ?? [1]));
   const periodText = report ? `${report.period.from ?? 'the beginning'} to ${report.period.to ?? 'today'}` : '';
@@ -244,15 +285,26 @@ export const SalesReportsPage: React.FC = () => {
             <p className="mt-0.5 text-sm text-slate-500">{isAdmin ? 'Pipeline, conversion and team performance for every lead.' : 'Pipeline and conversion for your leads.'}</p>
           </div>
         </div>
-        <button
-          type="button"
-          disabled={!report}
-          onClick={() => report && downloadCsv(report, salesUserName, campaignName)}
-          className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 self-start rounded-xl bg-blue-600 px-4 text-[13px] font-semibold text-white shadow-sm shadow-blue-600/25 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
-        >
-          <Download className="h-4 w-4" />
-          Export CSV
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            disabled={!report || exportingExcel}
+            onClick={handleExportExcel}
+            className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-[13px] font-semibold text-white shadow-sm shadow-blue-600/25 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {exportingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+            Export Excel
+          </button>
+          <button
+            type="button"
+            disabled={!report}
+            onClick={() => report && downloadCsv(report, salesUserName, campaignName)}
+            className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" />
+            Export CSV
+          </button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -327,25 +379,92 @@ export const SalesReportsPage: React.FC = () => {
         <div className={`space-y-5 transition-opacity ${isFetching ? 'opacity-70' : ''}`}>
           <section aria-label="Calling performance">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:gap-4">
-              <StatCard label="Total calls made" value={calls.total} hint={callsWithoutStatus > 0 ? `Received + not received. ${callsWithoutStatus} with no status not counted` : 'Received + not received'} icon={Phone} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
-              <StatCard label="Calls received" value={calls.received} hint="Received / connected" icon={PhoneCall} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
-              <StatCard label="Calls not received" value={calls.not_received} hint="Not received / not connected" icon={PhoneMissed} tone="text-rose-600" tile="bg-rose-50 text-rose-600 ring-rose-100" bar="from-rose-500 to-pink-500" />
+              <StatCard onClick={() => scrollToSection('company-call-report')} label="Total calls made" value={calls.total} hint={callsWithoutStatus > 0 ? `Received + not received. ${callsWithoutStatus} with no status not counted` : 'Received + not received'} icon={Phone} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
+              <StatCard onClick={() => scrollToSection('received-calls-breakdown')} label="Calls received" value={calls.received} hint="Received / connected" icon={PhoneCall} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
+              <StatCard onClick={() => scrollToSection('company-call-report')} label="Calls not received" value={calls.not_received} hint="Not received / not connected" icon={PhoneMissed} tone="text-rose-600" tile="bg-rose-50 text-rose-600 ring-rose-100" bar="from-rose-500 to-pink-500" />
             </div>
           </section>
 
           {/* Totals */}
           <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4 lg:gap-4">
-            <StatCard label="Leads" value={t.leads} hint={`${t.companies_in_period} companies added in this period`} icon={Layers} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
-            <StatCard label="Open leads" value={t.open} hint={`${t.on_hold} on hold`} icon={PauseCircle} tone="text-indigo-600" tile="bg-indigo-50 text-indigo-600 ring-indigo-100" bar="from-indigo-500 to-violet-500" />
-            <StatCard label="Converted" value={t.converted} hint="Won and turned into clients" icon={CheckCircle2} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
-            <StatCard label="Lost" value={t.lost} hint="With a reason noted" icon={XCircle} tone="text-rose-600" tile="bg-rose-50 text-rose-600 ring-rose-100" bar="from-rose-500 to-pink-500" />
+            <StatCard onClick={() => navigate('/sales/leads?status=All&from=reports')} label="Leads" value={t.leads} hint={`${t.companies_in_period} companies added in this period`} icon={Layers} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
+            <StatCard onClick={() => navigate('/sales/leads?status=Open&from=reports')} label="Open leads" value={t.open} hint={`${t.on_hold} on hold`} icon={PauseCircle} tone="text-indigo-600" tile="bg-indigo-50 text-indigo-600 ring-indigo-100" bar="from-indigo-500 to-violet-500" />
+            <StatCard onClick={() => navigate('/sales/leads?status=Converted&from=reports')} label="Converted" value={t.converted} hint="Won and turned into clients" icon={CheckCircle2} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
+            <StatCard onClick={() => navigate('/sales/leads?status=Lost&from=reports')} label="Lost" value={t.lost} hint="With a reason noted" icon={XCircle} tone="text-rose-600" tile="bg-rose-50 text-rose-600 ring-rose-100" bar="from-rose-500 to-pink-500" />
             <StatCard label="Conversion rate" value={`${t.conversion_rate}%`} hint="Converted out of all leads" icon={TrendingUp} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
             <StatCard label="Avg days to convert" value={t.avg_days_to_convert ?? '—'} unit={t.avg_days_to_convert === null ? undefined : 'days'} hint="From lead added to won" icon={Timer} tone="text-slate-900" tile="bg-slate-50 text-slate-600 ring-slate-100" bar="from-slate-400 to-slate-500" />
-            <StatCard label="Overdue follow-ups" value={t.overdue_follow_ups} hint="Right now, not only in this period" icon={AlertTriangle} tone={t.overdue_follow_ups > 0 ? 'text-rose-600' : 'text-slate-900'} tile="bg-amber-50 text-amber-600 ring-amber-100" bar="from-amber-400 to-orange-400" />
-            <StatCard label="Companies" value={t.companies} hint={campaignId === 'all' ? 'In the database today' : 'In this campaign'} icon={Building2} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
+            <StatCard onClick={() => navigate('/sales/follow-ups?tab=overdue&from=reports')} label="Overdue follow-ups" value={t.overdue_follow_ups} hint="Right now, not only in this period" icon={AlertTriangle} tone={t.overdue_follow_ups > 0 ? 'text-rose-600' : 'text-slate-900'} tile="bg-amber-50 text-amber-600 ring-amber-100" bar="from-amber-400 to-orange-400" />
+            <StatCard onClick={() => navigate('/sales/companies?from=reports')} label="Companies" value={t.companies} hint={campaignId === 'all' ? 'In the database today' : 'In this campaign'} icon={Building2} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
           </div>
 
-          <Panel title="Received Calls – Outcome Breakdown" hint="Only received calls. Click a count to see the company-wise records." icon={<PhoneCall className="h-4 w-4" />}>
+          {/* Needs attention panel */}
+          <Panel
+            title="Needs attention"
+            hint="Items requiring follow-up or cleanup. Click any item to open it."
+            icon={<AlertTriangle className="h-4 w-4 text-amber-600" />}
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => navigate('/sales/follow-ups?tab=overdue&from=reports')}
+                className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-left transition hover:border-amber-300 hover:bg-amber-50/40"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${t.overdue_follow_ups > 0 ? 'bg-rose-100 text-rose-600' : 'bg-slate-100 text-slate-500'}`}>
+                    <AlertTriangle className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      {t.overdue_follow_ups} overdue {t.overdue_follow_ups === 1 ? 'follow-up' : 'follow-ups'}
+                    </p>
+                    <p className="text-xs text-slate-500">Past due date right now</p>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => scrollToSection('company-call-report')}
+                className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-left transition hover:border-amber-300 hover:bg-amber-50/40"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${callsWithoutStatus > 0 ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-500'}`}>
+                    <Phone className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      {callsWithoutStatus} {callsWithoutStatus === 1 ? 'call' : 'calls'} without status
+                    </p>
+                    <p className="text-xs text-slate-500">Missing Received / Not received</p>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/sales/leads?status=Open&inactive_days=7&from=reports')}
+                className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-left transition hover:border-amber-300 hover:bg-amber-50/40"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${noRecentContact > 0 ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-100 text-slate-500'}`}>
+                    <Clock className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      {noRecentContact} {noRecentContact === 1 ? 'lead' : 'leads'} with no recent contact
+                    </p>
+                    <p className="text-xs text-slate-500">Open leads quiet for 7+ days</p>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
+            </div>
+          </Panel>
+
+          <div id="received-calls-breakdown">
+            <Panel title="Received Calls – Outcome Breakdown" hint="Only received calls. Click a count to see the company-wise records." icon={<PhoneCall className="h-4 w-4" />}>
             {calls.received === 0 ? (
               <Empty text="No received calls for these filters." />
             ) : (
@@ -386,9 +505,12 @@ export const SalesReportsPage: React.FC = () => {
                 </tfoot>
               </table>
             )}
-          </Panel>
+            </Panel>
+          </div>
 
-          <CompanyCallReport filters={filters} isAdmin={isAdmin} />
+          <div id="company-call-report">
+            <CompanyCallReport filters={filters} isAdmin={isAdmin} />
+          </div>
 
           <div className="grid gap-5 lg:grid-cols-2">
             {/* Pipeline */}

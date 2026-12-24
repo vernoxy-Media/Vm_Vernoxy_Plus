@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal } from '../common/Modal';
 import { downloadSalesFile } from '../../utils/download';
 import { Download, FileSpreadsheet, Loader2, AlertCircle, } from 'lucide-react';
@@ -28,6 +28,8 @@ const AVAILABLE_COLUMNS: Record<ExportType, Array<{ key: string; label: string }
     { key: 'instagram_url', label: 'Instagram' }, { key: 'facebook_url', label: 'Facebook' }, { key: 'youtube_url', label: 'YouTube' },
     { key: 'google_business_profile_url', label: 'Google Business Profile' }, { key: 'lead_source', label: 'Lead Source' }, { key: 'lead_by', label: 'Lead By' },
     { key: 'date_added', label: 'Date Added' }, { key: 'service_fit', label: 'Service Fit' }, { key: 'status', label: 'Status' },
+    { key: 'next_follow_up', label: 'Next Follow-up' },
+    { key: 'other_contacts', label: 'Other Contacts' }, { key: 'other_addresses', label: 'Other Addresses' },
     { key: 'company_code', label: 'Company ID' }, { key: 'lead_code', label: 'Lead ID' }, { key: 'client_code', label: 'Client ID' },
     { key: 'brochure', label: 'Brochure' }, { key: 'created_on', label: 'Created On' }, { key: 'created_by', label: 'Created By' },
   ],
@@ -60,12 +62,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [format, setFormat] = useState<'xlsx' | 'csv'>('xlsx');
 
   // Options toggles
-  const [includeContacts, setIncludeContacts] = useState(false);
+  const [includeContacts, setIncludeContacts] = useState(true);
+  const [includeAddresses, setIncludeAddresses] = useState(true);
   const [includeConversations, setIncludeConversations] = useState(false);
   const [includeNextFollowUp, setIncludeNextFollowUp] = useState(true);
 
   const [isExporting, setIsExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setScope(selectedIds.length > 0 ? 'selected' : 'all');
+      setErrorMessage(null);
+    }
+  }, [isOpen, selectedIds.length]);
 
   const allColumns = AVAILABLE_COLUMNS[type];
 
@@ -108,12 +118,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       const exportUrl = `/api/v1/sales/exports/${pathSuffix}${queryStr ? `?${queryStr}` : ''}`;
 
       // Build body
-      const body: ExportBodyDto = {
+      const body: ExportBodyDto & { include_addresses?: boolean } = {
         format,
         ids: scope === 'selected' ? selectedIds : undefined,
         columns: columnMode,
         fields: columnMode === 'custom' ? selectedColumns : undefined,
         include_contacts: format === 'xlsx' ? includeContacts : false,
+        include_addresses: format === 'xlsx' && type === 'companies' ? includeAddresses : false,
         include_conversations: format === 'xlsx' ? includeConversations : false,
         include_next_follow_up: type === 'companies' ? includeNextFollowUp : undefined,
       };
@@ -351,7 +362,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   onChange={(e) => setIncludeContacts(e.target.checked)}
                   className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                 />
-                <span>Include all contacts (extra sheet)</span>
+                <span>Include all contacts / phone numbers (extra sheet)</span>
+              </label>
+            )}
+
+            {format === 'xlsx' && type === 'companies' && (
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeAddresses}
+                  onChange={(e) => setIncludeAddresses(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>Include other addresses (extra sheet)</span>
               </label>
             )}
 

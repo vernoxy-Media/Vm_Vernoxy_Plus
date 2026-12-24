@@ -12,6 +12,7 @@ import {
 } from './activity-validator.service';
 import { PURPOSE_MAX, REASON_MAX } from './follow-up-validator.service';
 import { statusAfterConversation } from './lead-workflow.service';
+import { isValidLink, MSG } from './company-validator.service';
 
 /**
  * The extra sheets of the bulk import (Contacts, Leads, Interactions, Follow-ups, Won, Notes).
@@ -20,13 +21,14 @@ import { statusAfterConversation } from './lead-workflow.service';
  * follow-up-validator, lead-workflow); the only relaxation is that imported history may be in the past.
  */
 
-export const HISTORY_SHEETS = ['contacts', 'leads', 'interactions', 'follow-ups', 'won', 'notes'] as const;
+export const HISTORY_SHEETS = ['contacts', 'addresses', 'leads', 'interactions', 'follow-ups', 'won', 'notes'] as const;
 export type HistorySheet = (typeof HISTORY_SHEETS)[number];
 export const SHEET_TITLE: Record<HistorySheet | 'companies', string> = {
   companies: 'Companies',
   contacts: 'Contacts',
+  addresses: 'Addresses',
   leads: 'Leads',
-  interactions: 'Interactions',
+  interactions: 'Communications',
   'follow-ups': 'Follow-ups',
   won: 'Won',
   notes: 'Notes',
@@ -116,9 +118,21 @@ export interface PlannedWon {
   owner_id: number | null;
 }
 
+export interface PlannedAddress {
+  row: number;
+  label: string;
+  full_address: string | null;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+  pin: string | null;
+  google_maps_url: string | null;
+}
+
 export interface CompanyPlan {
   key: string;
   contacts: PlannedContact[];
+  addresses: PlannedAddress[];
   lead: PlannedLead | null;
   interactions: PlannedInteraction[];
   follow_ups: PlannedFollowUp[];
@@ -379,7 +393,7 @@ export function buildHistory(
   const blocked = new Set<string>();
   const planOf = (key: string): CompanyPlan => {
     let p = plans.get(key);
-    if (!p) plans.set(key, (p = { key, contacts: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null }));
+    if (!p) plans.set(key, (p = { key, contacts: [], addresses: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null }));
     return p;
   };
 
@@ -398,7 +412,7 @@ export function buildHistory(
 
   /** The company key of a row, or null (with the error recorded) when it is empty or not in the Companies sheet. */
   const keyOf = (sheet: HistorySheet, r: RawSheetRow, get: ReturnType<typeof cellReader>): string | null => {
-    const key = get('Company Key');
+    const key = get('Company Key', 'Company ID');
     if (!key) {
       report(sheet, r.rowNumber, null, 'Company Key', 'Please fill this field.');
       return null;
@@ -415,7 +429,7 @@ export function buildHistory(
     const get = cellReader(r.cells);
     const key = keyOf('contacts', r, get);
     if (!key) continue;
-    const name = cleanText(get('Contact Name'));
+    const name = cleanText(get('Contact Name', 'Contact Person'));
     const c = {
       name,
       designation: cleanText(get('Designation')),
@@ -423,7 +437,7 @@ export function buildHistory(
       email: normalizeEmail(get('Email')),
     };
     for (const e of validateContact(c)) report('contacts', r.rowNumber, key, e.field === 'name' ? 'Contact Name' : e.field === 'mobile' ? 'Mobile' : 'Email', e.message);
-    const primary = parseYesNo(get('Is Primary'));
+    const primary = parseYesNo(get('Is Primary', 'Primary'));
     if (primary === null) report('contacts', r.rowNumber, key, 'Is Primary', 'Please enter Yes or No.');
     const plan = planOf(key);
     if (name && plan.contacts.some((x) => nameKey(x.name) === nameKey(name))) {
@@ -434,7 +448,40 @@ export function buildHistory(
   for (const plan of plans.values()) {
     const primaries = plan.contacts.filter((c) => c.is_primary);
     if (primaries.length > 1) report('contacts', primaries[1].row, plan.key, 'Is Primary', 'Only one contact per company can be primary.');
-    if (primaries.length === 0 && plan.contacts.length > 0) plan.contacts[0].is_primary = true;
+  }
+
+  // ---- Addresses ---------------------------------------------------------
+  for (const r of sheets.addresses ?? []) {
+    const get = cellReader(r.cells);
+    const key = keyOf('addresses', r, get);
+    if (!key) continue;
+    const label = cleanText(get('Address Type', 'Label')) ?? '';
+    const fullAddress = cleanText(get('Full Address', 'Address'));
+    const city = cleanText(get('City'));
+    const state = cleanText(get('State'));
+    const country = cleanText(get('Country')) ?? 'India';
+    const rawPin = cleanText(get('PIN', 'Pin Code', 'Pincode'));
+    const pin = rawPin ? rawPin.replace(/[\s-]/g, '') || null : null;
+    const googleMapsUrl = cleanText(get('Google Maps', 'Google Maps URL'));
+
+    if (!label) report('addresses', r.rowNumber, key, 'Address Type', 'Please choose what this address is (e.g. Branch Office).');
+    else if (label.length > 60) report('addresses', r.rowNumber, key, 'Address Type', 'Keep the address type under 60 characters.');
+    if (!fullAddress && !city) report('addresses', r.rowNumber, key, 'Full Address', 'Enter the street address or at least the city.');
+    if (pin !== null && country.toLowerCase() === 'india' && !/^\d{6}$/.test(pin)) report('addresses', r.rowNumber, key, 'PIN', MSG.pin);
+    if (!isValidLink(googleMapsUrl)) report('addresses', r.rowNumber, key, 'Google Maps', MSG.link);
+
+    if (label && (fullAddress || city)) {
+      planOf(key).addresses.push({
+        row: r.rowNumber,
+        label,
+        full_address: fullAddress,
+        city,
+        state,
+        country,
+        pin,
+        google_maps_url: googleMapsUrl,
+      });
+    }
   }
 
   // ---- Leads -------------------------------------------------------------
