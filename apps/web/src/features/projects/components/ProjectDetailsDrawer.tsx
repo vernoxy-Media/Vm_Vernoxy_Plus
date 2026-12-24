@@ -151,6 +151,25 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [isSprintModalOpen, setIsSprintModalOpen] = useState(false);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [taskModalSprintId, setTaskModalSprintId] = useState<number | null>(null);
+
+  // Jira's C shortcut: create an issue in the project that is open
+  useEffect(() => {
+    if (!projectId) return;
+    const onShortcutCreate = () => {
+      if (isManagerOrAdmin) {
+        setTaskModalSprintId(null);
+        setIsTaskModalOpen(true);
+      } else {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Only Admin or the project manager can create issues in this project.', tone: 'error' },
+          }),
+        );
+      }
+    };
+    window.addEventListener('vernoxy:shortcut-create', onShortcutCreate);
+    return () => window.removeEventListener('vernoxy:shortcut-create', onShortcutCreate);
+  }, [projectId, isManagerOrAdmin]);
   const [boardView, setBoardView] = useState<'board' | 'list'>('board');
   const [editTask, setEditTask] = useState<TaskDetailDto | null>(null);
   const [childOf, setChildOf] = useState<TaskDetailDto | null>(null);

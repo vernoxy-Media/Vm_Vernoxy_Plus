@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/features/auth/context/AuthContext';
 import { SocketProvider } from '@/shared/socket/SocketContext';
@@ -10,6 +10,8 @@ import { AdminRoute } from '@/features/auth/components/AdminRoute';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { VerifyOtpPage } from '@/features/auth/pages/VerifyOtpPage';
 import { AppThemeSync } from '@/shared/theme/AppThemeSync';
+import { useGlobalShortcuts } from '@/shared/hooks/useGlobalShortcuts';
+import { KeyboardShortcutsModal } from '@/shared/ui/KeyboardShortcutsModal';
 import { NotFoundPage } from './NotFoundPage';
 import { CompanyRoute } from '@/features/companies/components/CompanyRoute';
 import { AppLayout } from '@/shared/layouts/AppLayout';
@@ -56,6 +58,7 @@ const ProjectsPage = lazy(() => import('@/features/projects/pages/ProjectsPage')
 const MyTasksPage = lazy(() => import('@/features/tasks/pages/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
 const TimesheetPage = lazy(() => import('@/features/tasks/pages/TimesheetPage').then((m) => ({ default: m.TimesheetPage })));
 const IssuesPage = lazy(() => import('@/features/tasks/pages/IssuesPage').then((m) => ({ default: m.IssuesPage })));
+const ResolveIssueKeyPage = lazy(() => import('@/features/tasks/pages/ResolveIssueKeyPage').then((m) => ({ default: m.ResolveIssueKeyPage })));
 const DepartmentsPage = lazy(() => import('@/features/organization/pages/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
 const SalesCompaniesListPage = lazy(() => import('@/features/sales/pages/CompaniesListPage').then((m) => ({ default: m.CompaniesListPage })));
 const SalesClientsListPage = lazy(() => import('@/features/sales/pages/ClientsListPage').then((m) => ({ default: m.ClientsListPage })));
@@ -75,35 +78,45 @@ const CampaignFormPage = lazy(() => import('@/features/sales/pages/CampaignFormP
 const CampaignDetailPage = lazy(() => import('@/features/sales/pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
 const HomeDashboardPage = lazy(() => import('@/features/home-dashboard/pages/HomeDashboardPage').then((m) => ({ default: m.HomeDashboardPage })));
 
-/** Pressing '/' anywhere while signed in jumps to /issues and focuses its search box. */
-function GlobalIssueSearchShortcut() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
+/** Mounts Jira-style global keyboard shortcuts, the '?' help modal, and a lightweight toast for shortcut feedback. */
+function GlobalShortcutsShell() {
+  const { helpOpen, setHelpOpen } = useGlobalShortcuts();
+  const [toast, setToast] = React.useState<{ message: string; tone: 'info' | 'error' } | null>(null);
 
   useEffect(() => {
-    if (!user) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target) {
-        const tag = target.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
-          return;
-        }
-      }
-      e.preventDefault();
-      if (location.pathname === '/issues') {
-        window.dispatchEvent(new CustomEvent('vernoxy:focus-issues-search'));
-      } else {
-        navigate('/issues?focus=1');
-      }
+    let timer: number | undefined;
+    const onToast = (e: Event) => {
+      const detail = (e as CustomEvent<{ message?: string; tone?: 'info' | 'error' }>).detail;
+      if (!detail?.message) return;
+      setToast({ message: detail.message, tone: detail.tone ?? 'info' });
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setToast(null), 3200);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user, location.pathname, navigate]);
+    window.addEventListener('vernoxy:toast', onToast);
+    return () => {
+      window.removeEventListener('vernoxy:toast', onToast);
+      window.clearTimeout(timer);
+    };
+  }, []);
 
-  return null;
+  return (
+    <>
+      <KeyboardShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-[90] max-w-sm rounded-[3px] px-4 py-2.5 text-[13px] font-medium shadow-lg ${
+            toast.tone === 'error'
+              ? 'bg-[#BF2600] text-white'
+              : 'bg-[#172B4D] text-white'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** Shown for a moment while the page you opened is being fetched. */
@@ -157,7 +170,7 @@ export const App: React.FC = () => {
             <MessengerProvider>
             <MeetingReminders />
             <PrefetchPages />
-            <GlobalIssueSearchShortcut />
+            <GlobalShortcutsShell />
             <Suspense fallback={<RouteFallback />}>
             <Routes>
               {/* Public Routes */}
@@ -403,6 +416,16 @@ export const App: React.FC = () => {
                   <ProtectedRoute>
                     <AppLayout fluid>
                       <IssuesPage />
+                    </AppLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/issues/:key"
+                element={
+                  <ProtectedRoute>
+                    <AppLayout fluid>
+                      <ResolveIssueKeyPage />
                     </AppLayout>
                   </ProtectedRoute>
                 }

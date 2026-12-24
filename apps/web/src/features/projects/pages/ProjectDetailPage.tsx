@@ -593,6 +593,22 @@ export const ProjectDetailPage: React.FC = () => {
     setIsBugModalOpen(false);
   };
 
+  useEffect(() => {
+    const onShortcutCreate = () => {
+      if (isManagerOrAdmin) {
+        setIsTaskModalOpen(true);
+      } else {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Only Admin or the project manager can create issues in this project.', tone: 'error' },
+          }),
+        );
+      }
+    };
+    window.addEventListener('vernoxy:shortcut-create', onShortcutCreate);
+    return () => window.removeEventListener('vernoxy:shortcut-create', onShortcutCreate);
+  }, [isManagerOrAdmin]);
+
   // Send Discussion Message
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();

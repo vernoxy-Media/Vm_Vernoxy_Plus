@@ -60,6 +60,9 @@ import { UpdateTaskStoryPointsUseCase } from '../../application/use-cases/update
 import { UpdateTaskEstimatesUseCase } from '../../application/use-cases/update-task-estimates.use-case';
 import { UpdateTaskIssueTypeDto } from '../dto/task-issue-type.dto';
 import { UpdateTaskIssueTypeUseCase } from '../../application/use-cases/update-task-issue-type.use-case';
+import { CloneTaskDto, MoveTaskProjectDto } from '../dto/clone-move-task.dto';
+import { CloneTaskUseCase } from '../../application/use-cases/clone-task.use-case';
+import { MoveTaskProjectUseCase } from '../../application/use-cases/move-task-project.use-case';
 import { UpdateTaskEpicDto } from '../dto/task-epic.dto';
 import { UpdateTaskEpicUseCase } from '../../application/use-cases/update-task-epic.use-case';
 import { ReopenTaskDto } from '../dto/task.dto';
@@ -112,6 +115,8 @@ export class TaskCollaborationController {
     private readonly getTaskWorkLogsUseCase?: GetTaskWorkLogsUseCase,
     private readonly updateTaskEstimatesUseCase?: UpdateTaskEstimatesUseCase,
     private readonly manageTaskWorkLogsUseCase?: ManageTaskWorkLogsUseCase,
+    private readonly cloneTaskUseCase?: CloneTaskUseCase,
+    private readonly moveTaskProjectUseCase?: MoveTaskProjectUseCase,
   ) {}
 
   private emitCommentEvent(
@@ -479,12 +484,91 @@ export class TaskCollaborationController {
       const task = await this.updateTaskIssueTypeUseCase!.execute({
         taskId,
         issueTypeId: dto.issue_type_id,
+        convertToSubtask: dto.convert_to_subtask,
+        parentTaskId: dto.parent_task_id,
         actorEmpId: empId,
         isAdmin,
       });
       this.eventsService.emitToBoard('task:updated', task);
       if (task.project_id) this.eventsService.emitToProject(task.project_id, 'task:updated', task);
       return task;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/clone')
+  @ApiOperation({ summary: 'Clone an issue in the same project (Admin or project PM)' })
+  @ApiResponse({ status: 201, description: 'The cloned issue' })
+  async cloneTask(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: CloneTaskDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const cloned = await this.cloneTaskUseCase!.execute({
+        taskId,
+        title: dto.title,
+        includeSubtasks: dto.include_subtasks,
+        includeLinks: dto.include_links,
+        includeLabelsComponents: dto.include_labels_components,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.eventsService.emitToBoard('task:created', cloned);
+      if (cloned.project_id) this.eventsService.emitToProject(cloned.project_id, 'task:created', cloned);
+      return cloned;
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Get(':id/move-preview')
+  @ApiOperation({ summary: 'Preview moving an issue to another project (PM or Admin of both projects)' })
+  async previewMoveProject(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Query('targetProjectId', ParseIntPipe) targetProjectId: number,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      return await this.moveTaskProjectUseCase!.getPreview({
+        taskId,
+        targetProjectId,
+        actorEmpId: empId,
+        isAdmin,
+      });
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
+
+  @Post(':id/move-project')
+  @ApiOperation({ summary: 'Move an issue and its sub-tasks to another project (PM or Admin of both projects)' })
+  async moveToProject(
+    @Param('id', ParseIntPipe) taskId: number,
+    @Body() dto: MoveTaskProjectDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = await this.accessPolicy.canManageTasks(empId);
+      const result = await this.moveTaskProjectUseCase!.execute({
+        taskId,
+        targetProjectId: dto.target_project_id,
+        actorEmpId: empId,
+        isAdmin,
+      });
+      this.eventsService.emitToBoard('task:updated', result.task);
+      this.eventsService.emitToProject(result.source_project_id, 'task:updated', {
+        task_id: result.task.task_id,
+        project_id: result.source_project_id,
+      });
+      this.eventsService.emitToProject(result.target_project_id, 'task:updated', result.task);
+      return result;
     } catch (err) {
       throw mapTaskErrorToHttp(err);
     }

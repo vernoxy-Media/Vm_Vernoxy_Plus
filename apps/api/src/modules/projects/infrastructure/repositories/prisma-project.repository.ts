@@ -21,6 +21,15 @@ import {
   type VelocityReportResult,
 } from '../../domain/services/sprint-reports';
 import {
+  buildControlChartResult,
+  buildCreatedVsResolvedResult,
+  resolveReportDateRange,
+  type CfdReportResult,
+  type ControlChartReportResult,
+  type CreatedVsResolvedReportResult,
+  type ExtraReportFilters,
+} from '../../domain/services/extra-reports';
+import {
   buildProjectTimeReport,
   type ProjectTimeReport,
   type TimeReportFilters,
@@ -1731,9 +1740,19 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         deleted_at: null,
         OR: [{ lead_employee_id: empId }, { qa_assignee_id: empId }, { task_assignees: { some: { employee_id: empId, deleted_at: null } } }],
       },
-      select: { task_code: true },
+      select: {
+        task_code: true,
+        legacy_task_code: true,
+        task_key_history: { select: { old_task_code: true } },
+      },
     });
-    return rows.map((r) => r.task_code);
+    const codes: string[] = [];
+    for (const r of rows) {
+      codes.push(r.task_code);
+      if (r.legacy_task_code) codes.push(r.legacy_task_code);
+      for (const h of r.task_key_history) codes.push(h.old_task_code);
+    }
+    return codes;
   }
 
   async updateProject(
@@ -2721,5 +2740,278 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         };
       }),
     );
+  }
+
+  async getCfdReport(projectId: number, filters: ExtraReportFilters): Promise<CfdReportResult> {
+    const { from, to } = resolveReportDateRange(filters.from, filters.to);
+    const sprintId = filters.sprintId ?? null;
+    const epicId = filters.epicId ?? null;
+
+    const rows: Array<{
+      d: string;
+      assigned: number;
+      in_progress: number;
+      hold: number;
+      in_qa: number;
+      requested: number;
+      completed: number;
+    }> = await this.prisma.$queryRaw`
+      WITH days AS (
+        SELECT gs::date AS d
+        FROM generate_series(${from}::date, ${to}::date, interval '1 day') AS gs
+      ),
+      scoped_tasks AS (
+        SELECT t.task_id, t.created_at, t.stage::text AS current_stage, t.completed_at
+        FROM tasks t
+        WHERE t.project_id = ${projectId}
+          AND t.deleted_at IS NULL
+          AND t.parent_task_id IS NULL
+          AND (${sprintId}::int IS NULL OR t.sprint_id = ${sprintId}::int)
+          AND (${epicId}::int IS NULL OR t.epic_id = ${epicId}::int)
+      ),
+      eod_states AS (
+        SELECT
+          d.d,
+          COALESCE(
+            (
+              SELECT a.details->>'to_stage'
+              FROM activity_logs a
+              WHERE a.entity_type = 'TASK'
+                AND a.entity_id = st.task_id
+                AND a.details->>'to_stage' IN ('assigned', 'in_progress', 'hold', 'in_qa', 'requested', 'completed')
+                AND a.performed_at < ((d.d + interval '1 day')::timestamp AT TIME ZONE 'Asia/Kolkata')
+              ORDER BY a.performed_at DESC, a.log_id DESC
+              LIMIT 1
+            ),
+            CASE
+              WHEN st.current_stage = 'completed'
+               AND st.completed_at IS NOT NULL
+               AND st.completed_at < ((d.d + interval '1 day')::timestamp AT TIME ZONE 'Asia/Kolkata')
+              THEN 'completed'
+              ELSE 'assigned'
+            END
+          ) AS stage_at_eod
+        FROM days d
+        JOIN scoped_tasks st
+          ON st.created_at < ((d.d + interval '1 day')::timestamp AT TIME ZONE 'Asia/Kolkata')
+      )
+      SELECT
+        to_char(d.d, 'YYYY-MM-DD') AS d,
+        COUNT(*) FILTER (WHERE e.stage_at_eod = 'assigned')::int AS assigned,
+        COUNT(*) FILTER (WHERE e.stage_at_eod = 'in_progress')::int AS in_progress,
+        COUNT(*) FILTER (WHERE e.stage_at_eod = 'hold')::int AS hold,
+        COUNT(*) FILTER (WHERE e.stage_at_eod = 'in_qa')::int AS in_qa,
+        COUNT(*) FILTER (WHERE e.stage_at_eod = 'requested')::int AS requested,
+        COUNT(*) FILTER (WHERE e.stage_at_eod = 'completed')::int AS completed
+      FROM days d
+      LEFT JOIN eod_states e ON e.d = d.d
+      GROUP BY d.d
+      ORDER BY d.d ASC;
+    `;
+
+    return {
+      project_id: projectId,
+      from,
+      to,
+      days: rows.map((r) => {
+        const assigned = Number(r.assigned) || 0;
+        const in_progress = Number(r.in_progress) || 0;
+        const hold = Number(r.hold) || 0;
+        const in_qa = Number(r.in_qa) || 0;
+        const requested = Number(r.requested) || 0;
+        const completed = Number(r.completed) || 0;
+        return {
+          date: r.d,
+          assigned,
+          in_progress,
+          hold,
+          in_qa,
+          requested,
+          completed,
+          total: assigned + in_progress + hold + in_qa + requested + completed,
+        };
+      }),
+    };
+  }
+
+  async getCreatedVsResolvedReport(
+    projectId: number,
+    filters: ExtraReportFilters,
+  ): Promise<CreatedVsResolvedReportResult> {
+    const { from, to, days } = resolveReportDateRange(filters.from, filters.to);
+    const granularity: 'day' | 'week' = days > 60 ? 'week' : 'day';
+    const sprintId = filters.sprintId ?? null;
+    const epicId = filters.epicId ?? null;
+
+    const rows: Array<{ bucket: string; created: number; resolved: number }> =
+      granularity === 'week'
+        ? await this.prisma.$queryRaw`
+            WITH buckets AS (
+              SELECT gs::date AS b
+              FROM generate_series(
+                date_trunc('week', ${from}::date)::date,
+                date_trunc('week', ${to}::date)::date,
+                interval '1 week'
+              ) AS gs
+            ),
+            scoped_tasks AS (
+              SELECT t.task_id, t.created_at, t.stage::text AS stage, t.completed_at
+              FROM tasks t
+              WHERE t.project_id = ${projectId}
+                AND t.deleted_at IS NULL
+                AND t.parent_task_id IS NULL
+                AND (${sprintId}::int IS NULL OR t.sprint_id = ${sprintId}::int)
+                AND (${epicId}::int IS NULL OR t.epic_id = ${epicId}::int)
+            ),
+            created_agg AS (
+              SELECT date_trunc('week', (st.created_at AT TIME ZONE 'Asia/Kolkata')::date)::date AS b, COUNT(*)::int AS cnt
+              FROM scoped_tasks st
+              WHERE (st.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${from}::date AND ${to}::date
+              GROUP BY 1
+            ),
+            resolved_ts AS (
+              SELECT
+                st.task_id,
+                COALESCE(
+                  MAX(a.performed_at) FILTER (WHERE a.details->>'to_stage' = 'completed'),
+                  st.completed_at
+                ) AS resolved_at
+              FROM scoped_tasks st
+              LEFT JOIN activity_logs a
+                ON a.entity_type = 'TASK'
+               AND a.entity_id = st.task_id
+               AND a.details->>'to_stage' = 'completed'
+              WHERE st.stage = 'completed'
+              GROUP BY st.task_id, st.completed_at
+            ),
+            resolved_agg AS (
+              SELECT date_trunc('week', (rt.resolved_at AT TIME ZONE 'Asia/Kolkata')::date)::date AS b, COUNT(*)::int AS cnt
+              FROM resolved_ts rt
+              WHERE rt.resolved_at IS NOT NULL
+                AND (rt.resolved_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${from}::date AND ${to}::date
+              GROUP BY 1
+            )
+            SELECT
+              to_char(bk.b, 'YYYY-MM-DD') AS bucket,
+              COALESCE(c.cnt, 0)::int AS created,
+              COALESCE(r.cnt, 0)::int AS resolved
+            FROM buckets bk
+            LEFT JOIN created_agg c ON c.b = bk.b
+            LEFT JOIN resolved_agg r ON r.b = bk.b
+            ORDER BY bk.b ASC;
+          `
+        : await this.prisma.$queryRaw`
+            WITH buckets AS (
+              SELECT gs::date AS b
+              FROM generate_series(${from}::date, ${to}::date, interval '1 day') AS gs
+            ),
+            scoped_tasks AS (
+              SELECT t.task_id, t.created_at, t.stage::text AS stage, t.completed_at
+              FROM tasks t
+              WHERE t.project_id = ${projectId}
+                AND t.deleted_at IS NULL
+                AND t.parent_task_id IS NULL
+                AND (${sprintId}::int IS NULL OR t.sprint_id = ${sprintId}::int)
+                AND (${epicId}::int IS NULL OR t.epic_id = ${epicId}::int)
+            ),
+            created_agg AS (
+              SELECT (st.created_at AT TIME ZONE 'Asia/Kolkata')::date AS b, COUNT(*)::int AS cnt
+              FROM scoped_tasks st
+              WHERE (st.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${from}::date AND ${to}::date
+              GROUP BY 1
+            ),
+            resolved_ts AS (
+              SELECT
+                st.task_id,
+                COALESCE(
+                  MAX(a.performed_at) FILTER (WHERE a.details->>'to_stage' = 'completed'),
+                  st.completed_at
+                ) AS resolved_at
+              FROM scoped_tasks st
+              LEFT JOIN activity_logs a
+                ON a.entity_type = 'TASK'
+               AND a.entity_id = st.task_id
+               AND a.details->>'to_stage' = 'completed'
+              WHERE st.stage = 'completed'
+              GROUP BY st.task_id, st.completed_at
+            ),
+            resolved_agg AS (
+              SELECT (rt.resolved_at AT TIME ZONE 'Asia/Kolkata')::date AS b, COUNT(*)::int AS cnt
+              FROM resolved_ts rt
+              WHERE rt.resolved_at IS NOT NULL
+                AND (rt.resolved_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${from}::date AND ${to}::date
+              GROUP BY 1
+            )
+            SELECT
+              to_char(bk.b, 'YYYY-MM-DD') AS bucket,
+              COALESCE(c.cnt, 0)::int AS created,
+              COALESCE(r.cnt, 0)::int AS resolved
+            FROM buckets bk
+            LEFT JOIN created_agg c ON c.b = bk.b
+            LEFT JOIN resolved_agg r ON r.b = bk.b
+            ORDER BY bk.b ASC;
+          `;
+
+    return buildCreatedVsResolvedResult(projectId, from, to, granularity, rows);
+  }
+
+  async getControlChartReport(
+    projectId: number,
+    filters: ExtraReportFilters,
+  ): Promise<ControlChartReportResult> {
+    const { from, to } = resolveReportDateRange(filters.from, filters.to);
+    const sprintId = filters.sprintId ?? null;
+    const epicId = filters.epicId ?? null;
+
+    const rows: Array<{
+      task_id: number;
+      task_code: string;
+      title: string;
+      completed_date: string;
+      cycle_days: number;
+    }> = await this.prisma.$queryRaw`
+      WITH scoped_tasks AS (
+        SELECT t.task_id, t.task_code, t.title, t.started_at, t.completed_at
+        FROM tasks t
+        WHERE t.project_id = ${projectId}
+          AND t.deleted_at IS NULL
+          AND t.parent_task_id IS NULL
+          AND t.stage = 'completed'
+          AND (${sprintId}::int IS NULL OR t.sprint_id = ${sprintId}::int)
+          AND (${epicId}::int IS NULL OR t.epic_id = ${epicId}::int)
+      ),
+      stage_bounds AS (
+        SELECT
+          st.task_id,
+          COALESCE(
+            MIN(a.performed_at) FILTER (WHERE a.details->>'to_stage' = 'in_progress'),
+            st.started_at
+          ) AS first_in_progress_at,
+          COALESCE(
+            MAX(a.performed_at) FILTER (WHERE a.details->>'to_stage' = 'completed'),
+            st.completed_at
+          ) AS latest_completed_at
+        FROM scoped_tasks st
+        LEFT JOIN activity_logs a
+          ON a.entity_type = 'TASK'
+         AND a.entity_id = st.task_id
+         AND a.details->>'to_stage' IN ('in_progress', 'completed')
+        GROUP BY st.task_id, st.started_at, st.completed_at
+      )
+      SELECT
+        st.task_id::int,
+        st.task_code,
+        st.title,
+        to_char((sb.latest_completed_at AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS completed_date,
+        ROUND(GREATEST(0, EXTRACT(EPOCH FROM (sb.latest_completed_at - sb.first_in_progress_at)) / 86400.0)::numeric, 2)::float AS cycle_days
+      FROM scoped_tasks st
+      JOIN stage_bounds sb ON sb.task_id = st.task_id
+      WHERE sb.latest_completed_at IS NOT NULL
+        AND sb.first_in_progress_at IS NOT NULL
+        AND (sb.latest_completed_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${from}::date AND ${to}::date
+      ORDER BY sb.latest_completed_at ASC, st.task_id ASC;
+    `;
+
+    return buildControlChartResult(projectId, from, to, rows);
   }
 }

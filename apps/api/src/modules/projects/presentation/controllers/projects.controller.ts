@@ -562,6 +562,63 @@ export class ProjectsController {
       : this.projectRepo.getVelocityReport(id);
   }
 
+  @Get(':id/reports/cfd')
+  @ApiOperation({ summary: 'Get Cumulative Flow Diagram daily counts in Asia/Kolkata (read-only for all project members)' })
+  async getCfdReport(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('sprintId') sprintId?: string,
+    @Query('epicId') epicId?: string,
+  ) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    return this.projectRepo.getCfdReport(id, {
+      from,
+      to,
+      sprintId: sprintId ? Number(sprintId) : undefined,
+      epicId: epicId ? Number(epicId) : undefined,
+    });
+  }
+
+  @Get(':id/reports/created-vs-resolved')
+  @ApiOperation({ summary: 'Get Created vs Resolved chart in Asia/Kolkata (read-only for all project members)' })
+  async getCreatedVsResolvedReport(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('sprintId') sprintId?: string,
+    @Query('epicId') epicId?: string,
+  ) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    return this.projectRepo.getCreatedVsResolvedReport(id, {
+      from,
+      to,
+      sprintId: sprintId ? Number(sprintId) : undefined,
+      epicId: epicId ? Number(epicId) : undefined,
+    });
+  }
+
+  @Get(':id/reports/control')
+  @ApiOperation({ summary: 'Get Control Chart cycle times in Asia/Kolkata (read-only for all project members)' })
+  async getControlChartReport(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('sprintId') sprintId?: string,
+    @Query('epicId') epicId?: string,
+  ) {
+    await this.access.assertMember(id, req.user!.emp_id);
+    return this.projectRepo.getControlChartReport(id, {
+      from,
+      to,
+      sprintId: sprintId ? Number(sprintId) : undefined,
+      epicId: epicId ? Number(epicId) : undefined,
+    });
+  }
+
   @Patch(':id/tasks/:taskId/sprint')
   @ApiOperation({ summary: 'Move a task into a sprint, or back to the backlog' })
   async moveTaskToSprint(

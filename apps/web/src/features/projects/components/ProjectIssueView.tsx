@@ -10,6 +10,7 @@ import {
   FolderKanban,
   History,
   Loader2,
+  MoreHorizontal,
   Pause,
   Pencil,
   Play,
@@ -84,7 +85,13 @@ import { StoryPointsField } from '@/features/tasks/components/StoryPointsField';
 import { canEditStoryPointsRole } from '@/features/tasks/utils/story-points';
 import { TaskLinksSection } from '@/features/tasks/components/TaskLinksSection';
 import { IssueAttachmentsSection } from '@/features/tasks/components/IssueAttachmentsSection';
+import { customFetch } from '@vernoxy-pulse/api-client';
 import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
+import {
+  CloneIssueModal,
+  ConvertIssueTypeModal,
+  MoveIssueModal,
+} from '@/features/tasks/components/CloneMoveConvertModals';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
 /* ───────────────────────────── Jira vocabulary ───────────────────────────── */
@@ -277,6 +284,10 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [qaFailFor, setQaFailFor] = useState<number | null>(null);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [cloneModalOpen, setCloneModalOpen] = useState(false);
+  const [moveModalOpen, setMoveModalOpen] = useState(false);
+  const [convertTypeModalOpen, setConvertTypeModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [childFilter, setChildFilter] = useState<'all' | 'todo' | 'doing' | 'review' | 'done'>('all');
   const [childLimit, setChildLimit] = useState(8);
@@ -332,6 +343,68 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     isAdmin,
     isProjectManager: canApprove || canManage,
   });
+
+  useEffect(() => {
+    const onShortcutComment = () => {
+      setTab('comments');
+      window.setTimeout(() => {
+        // The Comments tab has mounted by now: open its editor, then bring it into view
+        window.dispatchEvent(new CustomEvent('vernoxy:open-comment-composer'));
+      }, 0);
+      window.setTimeout(() => {
+        const el = document.querySelector<HTMLTextAreaElement>('[data-task-comment-input="true"]');
+        if (el) {
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          el.focus();
+        }
+      }, 80);
+    };
+    const onShortcutAssignMe = async () => {
+      const canAssign = isAdmin || canApprove || canManage;
+      if (!canAssign) {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Only Admin or the project manager can assign this issue.', tone: 'error' },
+          }),
+        );
+        return;
+      }
+      if (!currentEmpId) return;
+      if (stage === 'completed') {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Completed issues are locked and cannot be reassigned.', tone: 'error' },
+          }),
+        );
+        return;
+      }
+      try {
+        await customFetch(`/api/v1/admin/tasks/${task.task_id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ assignee_ids: [currentEmpId] }),
+        });
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: `Assigned ${task.task_code} to you.`, tone: 'info' },
+          }),
+        );
+        onLabelsUpdated?.();
+      } catch {
+        window.dispatchEvent(
+          new CustomEvent('vernoxy:toast', {
+            detail: { message: 'Could not assign this issue to you.', tone: 'error' },
+          }),
+        );
+      }
+    };
+    window.addEventListener('vernoxy:shortcut-comment', onShortcutComment);
+    window.addEventListener('vernoxy:shortcut-assign-me', onShortcutAssignMe);
+    return () => {
+      window.removeEventListener('vernoxy:shortcut-comment', onShortcutComment);
+      window.removeEventListener('vernoxy:shortcut-assign-me', onShortcutAssignMe);
+    };
+  }, [isAdmin, canApprove, canManage, currentEmpId, stage, task.task_id, task.task_code, onLabelsUpdated]);
   const mySub = task.has_sub_tasks || subs.length ? subs.find((s) => s.assignees.some((a) => a.employee_id === currentEmpId)) : null;
   /** The issue this user does the work on: their own sub-task, or the task itself when it has none. */
   const mine = mySub ?? (!task.has_sub_tasks && subs.length === 0 && isAssignee ? task : null);
@@ -733,7 +806,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const keyPrefix = `${task.task_code}`;
 
   return (
-    <div ref={box} className="mx-auto w-full max-w-[1100px]">
+    <div ref={box} data-issue-view="true" className="mx-auto w-full max-w-[1100px]">
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px] text-[#5E6C84]">
         <button type="button" onClick={onClose} className="cursor-pointer text-[color:var(--ac-main,#0052CC)] hover:underline">{projectName}</button>
@@ -752,6 +825,64 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         <BlockedBadge isBlocked={qa.is_blocked} blockedByCodes={qa.blocked_by_codes} compact={false} />
         <div className="ml-auto flex items-center gap-1">
           <TaskWatchersPopover taskId={task.task_id} onChanged={onLabelsUpdated} />
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              aria-label="More actions"
+              title="More actions"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+            {moreMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 z-30 mt-1 w-44 rounded-[3px] border border-[#DFE1E6] bg-white py-1 shadow-lg"
+                onMouseLeave={() => setMoreMenuOpen(false)}
+              >
+                {!isChild && (isAdmin || canApprove || canManage) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setCloneModalOpen(true);
+                    }}
+                    className="block w-full cursor-pointer px-3 py-1.5 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7]"
+                  >
+                    Clone
+                  </button>
+                )}
+                {!isChild && task.project_id != null && stage !== 'completed' && (isAdmin || canApprove || canManage) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setMoveModalOpen(true);
+                    }}
+                    className="block w-full cursor-pointer px-3 py-1.5 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7]"
+                  >
+                    Move
+                  </button>
+                )}
+                {stage !== 'completed' && (isAdmin || canApprove || canManage || isAssignee || qa.qa_assignee_id === currentEmpId) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setConvertTypeModalOpen(true);
+                    }}
+                    className="block w-full cursor-pointer px-3 py-1.5 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7]"
+                  >
+                    Convert to…
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           <button type="button" onClick={onClose} aria-label="Close issue" title="Back to board" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
             <X className="h-4 w-4" />
           </button>
@@ -1634,6 +1765,42 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         defaultIssueTypeId={task.issue_type_id}
         onClose={() => setConvertOpen(false)}
         onConverted={() => {
+          onStoryPointsUpdated?.();
+          onLabelsUpdated?.();
+        }}
+      />
+      <CloneIssueModal
+        task={task}
+        isOpen={cloneModalOpen}
+        onClose={() => setCloneModalOpen(false)}
+        onCloned={(cloned) => {
+          setCloneModalOpen(false);
+          onLabelsUpdated?.();
+          onOpenIssue?.(cloned.task_id);
+        }}
+      />
+      <MoveIssueModal
+        task={task}
+        isAdmin={isAdmin}
+        currentEmpId={currentEmpId}
+        isOpen={moveModalOpen}
+        onClose={() => setMoveModalOpen(false)}
+        onMoved={(newTaskId, newProjectId) => {
+          setMoveModalOpen(false);
+          onLabelsUpdated?.();
+          if (newProjectId === task.project_id) {
+            onOpenIssue?.(newTaskId);
+          } else {
+            window.location.href = `/projects/${newProjectId}?task=${newTaskId}`;
+          }
+        }}
+      />
+      <ConvertIssueTypeModal
+        task={task}
+        isOpen={convertTypeModalOpen}
+        onClose={() => setConvertTypeModalOpen(false)}
+        onConverted={() => {
+          setConvertTypeModalOpen(false);
           onStoryPointsUpdated?.();
           onLabelsUpdated?.();
         }}

@@ -277,4 +277,65 @@ export interface TaskRepositoryPort {
       actor_emp_id: number;
     },
   ): Promise<TaskEntity>;
+  resolveIssueKey(
+    key: string,
+  ): Promise<{ task_id: number; project_id: number | null; task_code: string } | null>;
+  cloneTask(
+    taskId: number,
+    input: {
+      title: string;
+      include_subtasks: boolean;
+      include_links: boolean;
+      include_labels_components: boolean;
+      actor_emp_id: number;
+    },
+  ): Promise<TaskEntity>;
+  getMoveProjectPreview(
+    taskId: number,
+    targetProjectId: number,
+  ): Promise<{
+    task_id: number;
+    task_code: string;
+    source_project_id: number | null;
+    target_project_id: number;
+    target_project_key: string;
+    target_project_name: string;
+    target_project_manager_id: number | null;
+    next_key_preview: string;
+    subtasks_count: number;
+    cleared_sprint_name: string | null;
+    cleared_epic_name: string | null;
+    cleared_fix_version_name: string | null;
+    cleared_labels: string[];
+    cleared_components: string[];
+    cleared_assignees: string[];
+    cleared_lead_name: string | null;
+    cleared_qa_name: string | null;
+    moved_bugs: string[];
+    cleared_bug_assignees: Array<{ bug_code: string; assignee_name: string }>;
+  } | null>;
+  moveTaskToProject(
+    taskId: number,
+    input: {
+      target_project_id: number;
+      actor_emp_id: number;
+    },
+  ): Promise<{
+    task: TaskEntity;
+    old_task_code: string;
+    new_task_code: string;
+    source_project_id: number;
+    target_project_id: number;
+    moved_subtask_count: number;
+  }>;
+  convertTaskHierarchyType(
+    taskId: number,
+    input: {
+      convert_to_subtask: boolean;
+      parent_task_id?: number | null;
+      issue_type_id?: number | null;
+      history_note: string;
+      actor_emp_id: number;
+    },
+  ): Promise<TaskEntity>;
 }
