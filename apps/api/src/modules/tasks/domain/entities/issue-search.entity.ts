@@ -11,6 +11,14 @@ export type IssueSearchSortDir = 'asc' | 'desc';
 
 export type SavedFilterShareScope = 'private' | 'project';
 
+export interface CustomFieldFilterCriterion {
+  field_id: number;
+  text?: string;
+  ids?: number[];
+  from?: string | number;
+  to?: string | number;
+}
+
 export interface IssueSearchCriteria {
   project_id?: number;
   issue_type?: string;
@@ -32,6 +40,7 @@ export interface IssueSearchCriteria {
   updated_to?: string;
   watching?: boolean;
   q?: string;
+  cf?: CustomFieldFilterCriterion[];
   sort_by?: IssueSearchSortBy;
   sort_dir?: IssueSearchSortDir;
 }

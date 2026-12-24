@@ -33,6 +33,12 @@ import {
   ProjectComponentNotFoundError,
   ProjectComponentValidationError,
   ProjectComponentConflictError,
+  CustomFieldNotFoundError,
+  CustomFieldValidationError,
+  CustomFieldConflictError,
+  TaskRecurrenceNotFoundError,
+  TaskRecurrenceValidationError,
+  TaskRecurrenceConflictError,
 } from '../domain/errors/task.errors';
 
 export function mapTaskErrorToHttp(err: unknown): HttpException {
@@ -45,7 +51,9 @@ export function mapTaskErrorToHttp(err: unknown): HttpException {
     err instanceof ProjectEpicNotFoundError ||
     err instanceof SavedFilterNotFoundError ||
     err instanceof ProjectVersionNotFoundError ||
-    err instanceof ProjectComponentNotFoundError
+    err instanceof ProjectComponentNotFoundError ||
+    err instanceof CustomFieldNotFoundError ||
+    err instanceof TaskRecurrenceNotFoundError
   ) {
     return new NotFoundException(err.message);
   }
@@ -60,7 +68,9 @@ export function mapTaskErrorToHttp(err: unknown): HttpException {
     err instanceof IssueSearchValidationError ||
     err instanceof SavedFilterValidationError ||
     err instanceof ProjectVersionValidationError ||
-    err instanceof ProjectComponentValidationError
+    err instanceof ProjectComponentValidationError ||
+    err instanceof CustomFieldValidationError ||
+    err instanceof TaskRecurrenceValidationError
   ) {
     return new BadRequestException(err.message);
   }
@@ -69,7 +79,9 @@ export function mapTaskErrorToHttp(err: unknown): HttpException {
     err instanceof TaskLabelConflictError ||
     err instanceof TaskLinkConflictError ||
     err instanceof ProjectVersionConflictError ||
-    err instanceof ProjectComponentConflictError
+    err instanceof ProjectComponentConflictError ||
+    err instanceof CustomFieldConflictError ||
+    err instanceof TaskRecurrenceConflictError
   ) {
     return new ConflictException(err.message);
   }

@@ -303,6 +303,7 @@ export const MoveIssueModal: React.FC<{
                 preview.cleared_fix_version_name ||
                 preview.cleared_labels.length > 0 ||
                 preview.cleared_components.length > 0 ||
+                (preview.cleared_custom_fields?.length ?? 0) > 0 ||
                 preview.cleared_assignees.length > 0 ||
                 preview.cleared_lead_name ||
                 preview.cleared_qa_name) && (
@@ -316,10 +317,21 @@ export const MoveIssueModal: React.FC<{
                     {preview.cleared_fix_version_name && <li>Fix version: {preview.cleared_fix_version_name}</li>}
                     {preview.cleared_labels.length > 0 && <li>Labels: {preview.cleared_labels.join(', ')}</li>}
                     {preview.cleared_components.length > 0 && <li>Components: {preview.cleared_components.join(', ')}</li>}
+                    {(preview.cleared_custom_fields ?? []).map((cf) => (
+                      <li key={cf.field_id}>
+                        Custom field &ldquo;{cf.name}&rdquo;: {cf.display_value}
+                      </li>
+                    ))}
                     {preview.cleared_assignees.length > 0 && <li>Non-member assignees: {preview.cleared_assignees.join(', ')}</li>}
                     {preview.cleared_lead_name && <li>Lead: {preview.cleared_lead_name}</li>}
                     {preview.cleared_qa_name && <li>QA assignee: {preview.cleared_qa_name}</li>}
                   </ul>
+                </div>
+              )}
+
+              {preview.has_recurring_rule && (
+                <div className="mt-2 border-t border-[#DFE1E6] pt-2 text-[12px] font-medium text-[#0052CC]">
+                  Recurring rule moves with this issue
                 </div>
               )}
 

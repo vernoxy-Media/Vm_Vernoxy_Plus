@@ -118,17 +118,31 @@ import {
 } from './presentation/controllers/issues-search.controller';
 import { ProjectVersionsController } from './presentation/controllers/project-versions.controller';
 import { ProjectComponentsController } from './presentation/controllers/project-components.controller';
+import { CustomFieldsController } from './presentation/controllers/custom-fields.controller';
+import { TaskRecurrenceController } from './presentation/controllers/task-recurrence.controller';
 import { TaskAttachmentsController } from './presentation/controllers/task-attachments.controller';
 import { PrismaIssueSearchRepository } from './infrastructure/repositories/prisma-issue-search.repository';
 import { PrismaSavedFilterRepository } from './infrastructure/repositories/prisma-saved-filter.repository';
 import { PrismaProjectVersionRepository } from './infrastructure/repositories/prisma-project-version.repository';
 import { PrismaProjectComponentRepository } from './infrastructure/repositories/prisma-project-component.repository';
+import { PrismaCustomFieldRepository } from './infrastructure/repositories/prisma-custom-field.repository';
+import { PrismaTaskRecurrenceRepository } from './infrastructure/repositories/prisma-task-recurrence.repository';
+import { TaskRecurrenceJob } from './infrastructure/jobs/task-recurrence.job';
+import { SmtpTaskMailAdapter } from './infrastructure/mail/smtp-task-mail.adapter';
+import { EmailOutboxJob } from './infrastructure/jobs/email-outbox.job';
+import { TaskDueDigestJob } from './infrastructure/jobs/task-due-digest.job';
+import { TaskEmailOutboxService } from './application/services/task-email-outbox.service';
+import { ProcessEmailOutboxUseCase } from './application/use-cases/process-email-outbox.use-case';
+import type { TaskMailPort } from './domain/ports/task-mail.port';
+import { PrismaService } from '../../core/prisma/prisma.service';
 import type {
   IssueSearchRepositoryPort,
   SavedFilterRepositoryPort,
 } from './domain/ports/issue-search.repository.port';
 import type { ProjectVersionRepositoryPort } from './domain/ports/project-version.repository.port';
 import type { ProjectComponentRepositoryPort } from './domain/ports/project-component.repository.port';
+import type { CustomFieldRepositoryPort } from './domain/ports/custom-field.repository.port';
+import type { TaskRecurrenceRepositoryPort } from './domain/ports/task-recurrence.repository.port';
 import {
   CreateSavedFilterUseCase,
   DeleteSavedFilterUseCase,
@@ -155,6 +169,23 @@ import {
   SetTaskComponentsUseCase,
   UpdateProjectComponentUseCase,
 } from './application/use-cases/project-components.use-cases';
+import {
+  CreateProjectCustomFieldUseCase,
+  DeleteProjectCustomFieldUseCase,
+  GetTaskCustomFieldsUseCase,
+  ListProjectCustomFieldsUseCase,
+  ReorderProjectCustomFieldsUseCase,
+  SetTaskCustomFieldsUseCase,
+  UpdateProjectCustomFieldUseCase,
+} from './application/use-cases/custom-fields.use-cases';
+import {
+  DeleteTaskRecurrenceUseCase,
+  GetTaskRecurrenceUseCase,
+  ListProjectRecurrencesUseCase,
+  ProcessTaskRecurrencesUseCase,
+  UpdateTaskRecurrenceStatusUseCase,
+  UpsertTaskRecurrenceUseCase,
+} from './application/use-cases/task-recurrence.use-cases';
 import { TaskManagementGuard } from './presentation/guards/task-management.guard';
 import { ManagerScopeService } from './application/services/manager-scope.service';
 import { ProjectScopeAdapter } from './infrastructure/adapters/project-scope.adapter';
@@ -174,10 +205,38 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     SavedFiltersController,
     ProjectVersionsController,
     ProjectComponentsController,
+    CustomFieldsController,
+    TaskRecurrenceController,
     TaskAttachmentsController,
   ],
   providers: [
     TaskManagementGuard,
+    TaskRecurrenceJob,
+    {
+      provide: TaskEmailOutboxService,
+      useFactory: (prisma: PrismaService) => new TaskEmailOutboxService(prisma),
+      inject: [PrismaService],
+    },
+    EmailOutboxJob,
+    TaskDueDigestJob,
+    {
+      provide: TASK_TOKENS.TaskMailPort,
+      useClass: SmtpTaskMailAdapter,
+    },
+    {
+      provide: ProcessEmailOutboxUseCase,
+      useFactory: (prisma: PrismaService, mail: TaskMailPort) =>
+        new ProcessEmailOutboxUseCase(prisma, mail),
+      inject: [PrismaService, TASK_TOKENS.TaskMailPort],
+    },
+    {
+      provide: TASK_TOKENS.TaskRecurrenceRepository,
+      useClass: PrismaTaskRecurrenceRepository,
+    },
+    {
+      provide: TASK_TOKENS.CustomFieldRepository,
+      useClass: PrismaCustomFieldRepository,
+    },
     {
       provide: TASK_TOKENS.ProjectScope,
       useClass: ProjectScopeAdapter,
@@ -350,6 +409,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         versionRepo: ProjectVersionRepositoryPort,
         componentRepo: ProjectComponentRepositoryPort,
         projectScope: ProjectScopePort,
+        customFieldRepo: CustomFieldRepositoryPort,
+        emailOutbox: TaskEmailOutboxService,
       ) =>
         new CreateTaskUseCase(
           repo,
@@ -361,6 +422,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
           versionRepo,
           componentRepo,
           projectScope,
+          customFieldRepo,
+          emailOutbox,
         ),
       inject: [
         TASK_TOKENS.TaskRepository,
@@ -372,6 +435,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TASK_TOKENS.ProjectVersionRepository,
         TASK_TOKENS.ProjectComponentRepository,
         TASK_TOKENS.ProjectScope,
+        TASK_TOKENS.CustomFieldRepository,
+        TaskEmailOutboxService,
       ],
     },
     {
@@ -402,6 +467,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         timeSettings: TimeTrackingSettingsPort,
         versionRepo: ProjectVersionRepositoryPort,
         componentRepo: ProjectComponentRepositoryPort,
+        emailOutbox: TaskEmailOutboxService,
       ) =>
         new UpdateTaskUseCase(
           repo,
@@ -413,6 +479,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
           timeSettings,
           versionRepo,
           componentRepo,
+          emailOutbox,
         ),
       inject: [
         TASK_TOKENS.TaskRepository,
@@ -424,6 +491,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TASK_TOKENS.TimeTrackingSettings,
         TASK_TOKENS.ProjectVersionRepository,
         TASK_TOKENS.ProjectComponentRepository,
+        TaskEmailOutboxService,
       ],
     },
     {
@@ -434,13 +502,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         notif: CreateNotificationUseCase,
         watcherRepo: TaskWatcherRepositoryPort,
         audience: TaskAudienceService,
-      ) => new MoveTaskStageUseCase(repo, resolver, notif, watcherRepo, audience),
+        emailOutbox: TaskEmailOutboxService,
+      ) => new MoveTaskStageUseCase(repo, resolver, notif, watcherRepo, audience, emailOutbox),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.ApproverResolver,
         CreateNotificationUseCase,
         TASK_TOKENS.TaskWatcherRepository,
         TaskAudienceService,
+        TaskEmailOutboxService,
       ],
     },
     {
@@ -538,13 +608,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         audience: TaskAudienceService,
         notif: CreateNotificationUseCase,
         watcherRepo: TaskWatcherRepositoryPort,
-      ) => new CreateTaskCommentUseCase(getDetail, repo, audience, notif, watcherRepo),
+        emailOutbox: TaskEmailOutboxService,
+      ) => new CreateTaskCommentUseCase(getDetail, repo, audience, notif, watcherRepo, emailOutbox),
       inject: [
         GetTaskDetailUseCase,
         TASK_TOKENS.TaskCommentRepository,
         TaskAudienceService,
         CreateNotificationUseCase,
         TASK_TOKENS.TaskWatcherRepository,
+        TaskEmailOutboxService,
       ],
     },
     {
@@ -738,9 +810,12 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     },
     {
       provide: MoveTaskProjectUseCase,
-      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskRepositoryPort) =>
-        new MoveTaskProjectUseCase(getDetail, repo),
-      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository],
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: TaskRepositoryPort,
+        emailOutbox: TaskEmailOutboxService,
+      ) => new MoveTaskProjectUseCase(getDetail, repo, emailOutbox),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository, TaskEmailOutboxService],
     },
     {
       provide: ResolveIssueKeyUseCase,
@@ -1043,6 +1118,144 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       ) => new UpdateTaskEstimatesUseCase(getDetail, repo, timeSettings),
       inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository, TASK_TOKENS.TimeTrackingSettings],
     },
+    {
+      provide: ListProjectCustomFieldsUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ListProjectCustomFieldsUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: CreateProjectCustomFieldUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new CreateProjectCustomFieldUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: UpdateProjectCustomFieldUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateProjectCustomFieldUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: ReorderProjectCustomFieldsUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ReorderProjectCustomFieldsUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: DeleteProjectCustomFieldUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new DeleteProjectCustomFieldUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: GetTaskCustomFieldsUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        policy: AccessPolicy,
+      ) => new GetTaskCustomFieldsUseCase(repo, getDetail, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, GetTaskDetailUseCase, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: SetTaskCustomFieldsUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new SetTaskCustomFieldsUseCase(repo, getDetail, scope, policy),
+      inject: [
+        TASK_TOKENS.CustomFieldRepository,
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: ListProjectRecurrencesUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ListProjectRecurrencesUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.TaskRecurrenceRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: GetTaskRecurrenceUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        policy: AccessPolicy,
+      ) => new GetTaskRecurrenceUseCase(repo, getDetail, policy),
+      inject: [TASK_TOKENS.TaskRecurrenceRepository, GetTaskDetailUseCase, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: UpsertTaskRecurrenceUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpsertTaskRecurrenceUseCase(repo, getDetail, scope, policy),
+      inject: [
+        TASK_TOKENS.TaskRecurrenceRepository,
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: UpdateTaskRecurrenceStatusUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateTaskRecurrenceStatusUseCase(repo, getDetail, scope, policy),
+      inject: [
+        TASK_TOKENS.TaskRecurrenceRepository,
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: DeleteTaskRecurrenceUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new DeleteTaskRecurrenceUseCase(repo, getDetail, scope, policy),
+      inject: [
+        TASK_TOKENS.TaskRecurrenceRepository,
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: ProcessTaskRecurrencesUseCase,
+      useFactory: (repo: TaskRecurrenceRepositoryPort) =>
+        new ProcessTaskRecurrencesUseCase(repo),
+      inject: [TASK_TOKENS.TaskRecurrenceRepository],
+    },
   ],
   exports: [
     TaskTimerUseCase,
@@ -1054,6 +1267,10 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     TASK_TOKENS.TaskLinkRepository,
     TASK_TOKENS.TaskWorkLogRepository,
     TASK_TOKENS.TimeTrackingSettings,
+    TASK_TOKENS.CustomFieldRepository,
+    TASK_TOKENS.TaskMailPort,
+    TaskEmailOutboxService,
+    ProcessEmailOutboxUseCase,
     CreateTaskUseCase,
     AddSubTaskUseCase,
     ListProjectLabelsUseCase,

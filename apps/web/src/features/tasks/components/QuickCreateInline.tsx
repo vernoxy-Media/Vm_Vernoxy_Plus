@@ -18,6 +18,8 @@ export interface QuickCreateInlineProps {
   useProjectEndpoint?: boolean;
   buttonLabel?: string;
   placeholder?: string;
+  hasRequiredCustomFields?: boolean;
+  onRequireFullModal?: (title: string) => void;
   onCreated: () => void;
 }
 
@@ -28,6 +30,8 @@ export const QuickCreateInline: React.FC<QuickCreateInlineProps> = ({
   useProjectEndpoint = false,
   buttonLabel = 'Create issue',
   placeholder = 'What needs to be done?',
+  hasRequiredCustomFields = false,
+  onRequireFullModal,
   onCreated,
 }) => {
   const { user } = useAuth();
@@ -96,6 +100,12 @@ export const QuickCreateInline: React.FC<QuickCreateInlineProps> = ({
     const trimmed = title.trim();
     if (!trimmed) {
       setError('Please enter a summary.');
+      return;
+    }
+    if (hasRequiredCustomFields && onRequireFullModal) {
+      setOpen(false);
+      setTitle('');
+      onRequireFullModal(trimmed);
       return;
     }
     setBusy(true);

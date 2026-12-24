@@ -23,6 +23,8 @@ export interface MoveProjectPreview {
   cleared_fix_version_name: string | null;
   cleared_labels: string[];
   cleared_components: string[];
+  cleared_custom_fields?: Array<{ field_id: number; name: string; display_value: string }>;
+  has_recurring_rule?: boolean;
   cleared_assignees: string[];
   cleared_lead_name: string | null;
   cleared_qa_name: string | null;

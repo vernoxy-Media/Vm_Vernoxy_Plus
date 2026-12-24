@@ -59,6 +59,7 @@ const MyTasksPage = lazy(() => import('@/features/tasks/pages/MyTasksPage').then
 const TimesheetPage = lazy(() => import('@/features/tasks/pages/TimesheetPage').then((m) => ({ default: m.TimesheetPage })));
 const IssuesPage = lazy(() => import('@/features/tasks/pages/IssuesPage').then((m) => ({ default: m.IssuesPage })));
 const ResolveIssueKeyPage = lazy(() => import('@/features/tasks/pages/ResolveIssueKeyPage').then((m) => ({ default: m.ResolveIssueKeyPage })));
+const NotificationSettingsPage = lazy(() => import('@/features/notifications/pages/NotificationSettingsPage').then((m) => ({ default: m.NotificationSettingsPage })));
 const DepartmentsPage = lazy(() => import('@/features/organization/pages/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
 const SalesCompaniesListPage = lazy(() => import('@/features/sales/pages/CompaniesListPage').then((m) => ({ default: m.CompaniesListPage })));
 const SalesClientsListPage = lazy(() => import('@/features/sales/pages/ClientsListPage').then((m) => ({ default: m.ClientsListPage })));
@@ -426,6 +427,16 @@ export const App: React.FC = () => {
                   <ProtectedRoute>
                     <AppLayout fluid>
                       <ResolveIssueKeyPage />
+                    </AppLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/settings/notifications"
+                element={
+                  <ProtectedRoute>
+                    <AppLayout>
+                      <NotificationSettingsPage />
                     </AppLayout>
                   </ProtectedRoute>
                 }

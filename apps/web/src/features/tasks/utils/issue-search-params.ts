@@ -30,6 +30,7 @@ export interface IssueSearchCriteria {
   updated_to?: string;
   watching?: boolean;
   q?: string;
+  cf?: string;
   sort_by?: IssueSearchSortBy;
   sort_dir?: IssueSearchSortDir;
 }
@@ -111,6 +112,7 @@ export function parseIssueSearchParams(search: string | URLSearchParams): IssueS
     'updated_from',
     'updated_to',
     'q',
+    'cf',
     'task',
   ] as const;
   for (const key of strFields) {
@@ -150,6 +152,7 @@ export function serializeIssueSearchParams(state: Partial<IssueSearchState>): UR
     'updated_from',
     'updated_to',
     'watching',
+    'cf',
     'sort_by',
     'sort_dir',
     'page',
@@ -190,6 +193,7 @@ export function countActiveIssueFilters(criteria: IssueSearchCriteria): number {
   if (criteria.updated_from || criteria.updated_to) count++;
   if (criteria.watching) count++;
   if (criteria.q) count++;
+  if (criteria.cf) count++;
   return count;
 }
 

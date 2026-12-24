@@ -18,6 +18,7 @@ import { canSetExplicitIssueType, formatIssueTypeHistory } from '../../domain/se
 import { formatStoryPointsHistory, parseStoryPoints } from '../../domain/services/story-points';
 import { resolveWatcherNotificationRecipients } from '../../domain/services/task-watcher-rules';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
+import type { TaskEmailOutboxService } from '../services/task-email-outbox.service';
 import { TaskAudienceService } from '../services/task-audience.service';
 
 export interface UpdateTaskCommand {
@@ -54,6 +55,7 @@ export class UpdateTaskUseCase {
     private readonly timeTrackingSettings?: TimeTrackingSettingsPort,
     private readonly versionRepo?: ProjectVersionRepositoryPort,
     private readonly componentRepo?: ProjectComponentRepositoryPort,
+    private readonly emailOutbox?: TaskEmailOutboxService,
   ) {}
 
   async execute(command: UpdateTaskCommand): Promise<TaskEntity> {
@@ -309,8 +311,22 @@ export class UpdateTaskUseCase {
           entity_type: 'task',
           entity_id: updated.task_id,
           created_by: command.actor_emp_id,
+          event_key: 'issue_assigned' as const,
         }));
         await this.createNotificationUseCase.executeMany(notifications).catch(() => {});
+        if (this.emailOutbox) {
+          await this.emailOutbox
+            .enqueue({
+              recipientIds: newlyAdded,
+              actorId: command.actor_emp_id,
+              eventKey: 'issue_assigned',
+              taskId: updated.task_id,
+              taskCode: updated.task_code,
+              taskTitle: updated.title,
+              summaryLine: `Assigned "${updated.title}" to you`,
+            })
+            .catch(() => {});
+        }
       }
     }
 

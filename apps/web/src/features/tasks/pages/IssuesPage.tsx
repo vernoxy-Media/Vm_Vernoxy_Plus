@@ -59,6 +59,12 @@ import {
 } from '../api/issue-search.api';
 import { IssueTypeIcon } from '../components/IssueTypeIcon';
 import { TaskIssuePanel } from '../components/TaskIssuePanel';
+import { fetchProjectCustomFields } from '@/features/projects/api/custom-fields.api';
+import { CustomFieldMoreFilters } from '@/features/projects/components/CustomFieldMoreFilters';
+import {
+  decodeCustomFieldFiltersFromUrl,
+  encodeCustomFieldFiltersToUrl,
+} from '@/features/projects/utils/custom-fields';
 import type { TaskStage } from '../types';
 import {
   clearIssueSearchCriteria,
@@ -327,6 +333,13 @@ export const IssuesPage: React.FC = () => {
     document.addEventListener('mousedown', onDocDown);
     return () => document.removeEventListener('mousedown', onDocDown);
   }, []);
+
+  const { data: projectCustomFields = [] } = useQuery({
+    queryKey: ['project-custom-fields', state.project_id, 'active'],
+    queryFn: () => fetchProjectCustomFields(state.project_id!, false),
+    enabled: Boolean(state.project_id),
+    staleTime: 30_000,
+  });
 
   const updateCriteria = useCallback(
     (patch: Partial<IssueSearchState>, resetPage = true) => {
@@ -1023,6 +1036,16 @@ export const IssuesPage: React.FC = () => {
                       value: String(c.component_id),
                       label: c.name,
                     }))}
+                  />
+                )}
+                {state.project_id != null && projectCustomFields.length > 0 && (
+                  <CustomFieldMoreFilters
+                    fields={projectCustomFields}
+                    members={filterOptions?.people ?? []}
+                    value={decodeCustomFieldFiltersFromUrl(state.cf)}
+                    onChange={(next) =>
+                      updateCriteria({ cf: encodeCustomFieldFiltersToUrl(next) ?? undefined })
+                    }
                   />
                 )}
 

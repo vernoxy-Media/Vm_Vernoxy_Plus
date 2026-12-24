@@ -10,3 +10,12 @@ export {
   NotificationDomainError,
   NotificationNotFoundError,
 } from './domain/errors/notification.errors';
+export {
+  ISSUE_EVENT_LABELS,
+  ISSUE_NOTIFICATION_EVENTS,
+  defaultPreferenceEnabled,
+  isIssueNotificationEventKey,
+  type EmailDigestMode,
+  type IssueNotificationEventKey,
+  type NotificationChannel,
+} from './domain/services/notification-preferences.rules';

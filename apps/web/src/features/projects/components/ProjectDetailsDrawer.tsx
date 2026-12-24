@@ -10,11 +10,15 @@ import {
   Bug,
   FileText,
   AlertTriangle,
+  SlidersHorizontal,
+  Repeat,
 } from 'lucide-react';
 import { BarChart2, CalendarRange, KanbanSquare, Layers, ListTodo, Package, Timer, Server } from 'lucide-react';
 import { ProjectDateRange, ProjectTimelineView } from './ProjectTimelineView';
 import { ProjectReleasesView } from './ProjectReleasesView';
 import { ProjectComponentsView } from './ProjectComponentsView';
+import { ProjectCustomFieldsView } from './ProjectCustomFieldsView';
+import { ProjectRecurringWorkView } from './ProjectRecurringWorkView';
 import { ProjectWorkspaceNav, type WorkspaceNavGroup } from './ProjectWorkspaceNav';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { useSocket } from '@/shared/socket/SocketContext';
@@ -138,7 +142,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   // Final 4 Tabs: Tasks, Discussion, Overview, Activity Logs
-  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'components' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
+  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'components' | 'custom-fields' | 'recurring' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
   const [tasksSubTab, setTasksSubTab] = useState<'board' | 'bugs'>('board');
 
   // Filters
@@ -151,6 +155,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [isSprintModalOpen, setIsSprintModalOpen] = useState(false);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [taskModalSprintId, setTaskModalSprintId] = useState<number | null>(null);
+  const [taskModalInitialTitle, setTaskModalInitialTitle] = useState<string | undefined>(undefined);
 
   // Jira's C shortcut: create an issue in the project that is open
   useEffect(() => {
@@ -310,6 +315,10 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       if (!isForThisProject(payload)) return;
       queryClient.invalidateQueries({ queryKey: ['project-board-settings', projectId] });
     };
+    const handleCustomFieldsChanged = (payload: any) => {
+      if (!isForThisProject(payload)) return;
+      queryClient.invalidateQueries({ queryKey: ['project-custom-fields', projectId] });
+    };
     const handleTaskLabelsUpdated = (payload: any) => {
       if (!isForThisProject(payload)) return;
       fetchSprintTasks(projectId).then(setTasks).catch(() => {});
@@ -326,6 +335,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     socket.on('project:versions_updated', handleVersionsChanged);
     socket.on('project:components_updated', handleComponentsChanged);
     socket.on('project:board_settings_updated', handleBoardSettingsChanged);
+    socket.on('project:custom_fields_updated', handleCustomFieldsChanged);
     socket.on('sprint:created', handleSprintChange);
     socket.on('sprint:updated', handleSprintChange);
     socket.on('discussion:new_message', handleDiscussionAdded);
@@ -346,6 +356,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       socket.off('project:versions_updated', handleVersionsChanged);
       socket.off('project:components_updated', handleComponentsChanged);
     socket.off('project:board_settings_updated', handleBoardSettingsChanged);
+      socket.off('project:custom_fields_updated', handleCustomFieldsChanged);
       socket.off('sprint:created', handleSprintChange);
       socket.off('sprint:updated', handleSprintChange);
       socket.off('discussion:new_message', handleDiscussionAdded);
@@ -696,7 +707,11 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       ? [
           {
             title: 'Settings',
-            items: [{ id: 'components', label: 'Components', icon: Layers }],
+            items: [
+              { id: 'components', label: 'Components', icon: Layers },
+              { id: 'custom-fields', label: 'Fields', icon: SlidersHorizontal },
+              { id: 'recurring', label: 'Recurring work', icon: Repeat },
+            ],
           },
         ]
       : []),
@@ -901,8 +916,9 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                             assigneeFilter={selectedEmpFilter}
                             onAssigneeFilter={setSelectedEmpFilter}
                             onOpenTask={setSelectedDrawerTaskId}
-                            onAddTask={(sprintId) => {
+                            onAddTask={(sprintId, initialTitle) => {
                               setTaskModalSprintId(sprintId ?? null);
+                              setTaskModalInitialTitle(initialTitle);
                               setIsTaskModalOpen(true);
                             }}
                             onAddSprint={() => setIsSprintModalOpen(true)}
@@ -972,6 +988,27 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                     members={mentionable.length ? mentionable : project.members || []}
                     onChanged={() => {
                       if (projectId) fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+                    }}
+                  />
+                )}
+
+                {/* TAB: CUSTOM FIELDS */}
+                {activeTab === 'custom-fields' && (
+                  <ProjectCustomFieldsView
+                    projectId={project.project_id}
+                    canManage={isManagerOrAdmin}
+                  />
+                )}
+
+                {/* TAB: RECURRING WORK */}
+                {activeTab === 'recurring' && (
+                  <ProjectRecurringWorkView
+                    projectId={project.project_id}
+                    canManage={isManagerOrAdmin}
+                    onOpenTask={(id) => {
+                      setActiveTab('tasks');
+                      setTasksSubTab('board');
+                      setSelectedDrawerTaskId(id);
                     }}
                   />
                 )}
@@ -1085,8 +1122,12 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
         sprints={sprints}
         defaultSprintId={taskModalSprintId}
         projectDeadline={project?.deadline}
+        initialTitle={taskModalInitialTitle}
         isOpen={isTaskModalOpen}
-        onClose={() => setIsTaskModalOpen(false)}
+        onClose={() => {
+          setIsTaskModalOpen(false);
+          setTaskModalInitialTitle(undefined);
+        }}
         onSubmit={handleCreateTask}
       />
 
