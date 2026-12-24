@@ -115,7 +115,7 @@ export const CfdChart: React.FC<CfdChartProps> = ({ data }) => {
           )}
 
           {days.map((d, i) => {
-            const showLabel = i === 0 || i === days.length - 1 || i % labelStride === 0;
+            const showLabel = i === 0 || i === days.length - 1 || (i % labelStride === 0 && days.length - 1 - i >= labelStride / 2);
             const x = xFor(i);
             const colW = days.length > 1 ? plotW / (days.length - 1) : plotW;
             return (

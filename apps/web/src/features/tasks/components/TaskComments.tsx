@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownUp,
   CornerDownRight,
@@ -646,6 +646,13 @@ export const TaskComments: React.FC<TaskCommentsProps> = ({
   const [replyingTo, setReplyingTo] = useState<number | null>(null);
   const [newestFirst, setNewestFirst] = useState(false);
 
+  // Jira's M shortcut opens the comment editor (the issue view switches to this tab first)
+  useEffect(() => {
+    const open = () => setComposerOpen(true);
+    window.addEventListener('vernoxy:open-comment-composer', open);
+    return () => window.removeEventListener('vernoxy:open-comment-composer', open);
+  }, []);
+
   const ordered = useMemo(() => {
     const list = [...comments];
     return newestFirst ? list.reverse() : list;
@@ -682,6 +689,12 @@ export const TaskComments: React.FC<TaskCommentsProps> = ({
             >
               Add a comment…
             </button>
+          )}
+          {!composerOpen && (
+            <p className="mt-1.5 text-[12px] text-[#6B778C]">
+              <span className="font-semibold">Pro tip:</span> press{' '}
+              <kbd className="rounded-[3px] border border-[#DFE1E6] bg-[#F4F5F7] px-1 font-sans text-[11px] font-semibold text-[#42526E]">M</kbd> to comment
+            </p>
           )}
         </div>
       </div>

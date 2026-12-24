@@ -348,12 +348,16 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     const onShortcutComment = () => {
       setTab('comments');
       window.setTimeout(() => {
+        // The Comments tab has mounted by now: open its editor, then bring it into view
+        window.dispatchEvent(new CustomEvent('vernoxy:open-comment-composer'));
+      }, 0);
+      window.setTimeout(() => {
         const el = document.querySelector<HTMLTextAreaElement>('[data-task-comment-input="true"]');
         if (el) {
           el.scrollIntoView({ block: 'center', behavior: 'smooth' });
           el.focus();
         }
-      }, 40);
+      }, 80);
     };
     const onShortcutAssignMe = async () => {
       const canAssign = isAdmin || canApprove || canManage;

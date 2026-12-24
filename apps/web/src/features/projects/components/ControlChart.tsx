@@ -146,6 +146,16 @@ export const ControlChart: React.FC<ControlChartProps> = ({ data, onOpenTask }) 
             );
           })}
 
+          {[1, 2, 3].map((q) => {
+            const t0 = Date.parse(data.from);
+            const t1 = Date.parse(data.to);
+            const iso = new Date(t0 + ((t1 - t0) * q) / 4).toISOString().slice(0, 10);
+            return (
+              <text key={q} x={xForDate(iso)} y={padT + plotH + 18} textAnchor="middle" fontSize={11} fill="#5E6C84">
+                {formatShortDay(iso)}
+              </text>
+            );
+          })}
           <text x={padL} y={padT + plotH + 18} textAnchor="start" fontSize={11} fill="#5E6C84">
             {formatShortDay(data.from)}
           </text>

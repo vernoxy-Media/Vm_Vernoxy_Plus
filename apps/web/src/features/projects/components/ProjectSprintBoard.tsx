@@ -749,7 +749,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   useEffect(() => {
     const onNav = (e: Event) => {
       const dir = (e as CustomEvent<{ direction?: 1 | -1 }>).detail?.direction ?? 1;
-      const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-shortcut-task-id]'));
+      // Only cards and rows on screen: a hidden view (another tab, a collapsed sprint) must not take the selection
+      const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-shortcut-task-id]')).filter((n) => n.getClientRects().length > 0);
       if (nodes.length === 0) return;
       const ids = nodes
         .map((n) => Number(n.getAttribute('data-shortcut-task-id')))

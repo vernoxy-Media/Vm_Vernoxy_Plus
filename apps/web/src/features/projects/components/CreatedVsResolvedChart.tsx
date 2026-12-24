@@ -134,7 +134,7 @@ export const CreatedVsResolvedChart: React.FC<CreatedVsResolvedChartProps> = ({
           )}
 
           {points.map((p, i) => {
-            const showLabel = i === 0 || i === points.length - 1 || i % labelStride === 0;
+            const showLabel = i === 0 || i === points.length - 1 || (i % labelStride === 0 && points.length - 1 - i >= labelStride / 2);
             const x = xFor(i);
             const colW = points.length > 1 ? plotW / (points.length - 1) : plotW;
             const cVal = cumulative ? p.cumulative_created : p.created;

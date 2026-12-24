@@ -271,6 +271,7 @@ export const MoveIssueModal: React.FC<{
           <div>
             <label className="mb-1 block text-[12px] font-semibold text-[#42526E]">Target project</label>
             <SearchSelect
+              buttonClassName="h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-2 text-[14px] text-[#172B4D] hover:bg-[#EBECF0]"
               aria-label="Target project"
               value={targetId}
               onChange={(v) => setTargetId(v)}
@@ -466,6 +467,7 @@ export const ConvertIssueTypeModal: React.FC<{
           <div>
             <label className="mb-1 block text-[12px] font-semibold text-[#42526E]">Convert to</label>
             <SearchSelect
+              buttonClassName="h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-2 text-[14px] text-[#172B4D] hover:bg-[#EBECF0]"
               aria-label="Convert to issue type"
               value={targetType}
               onChange={(v) => setTargetType(v)}
@@ -478,6 +480,7 @@ export const ConvertIssueTypeModal: React.FC<{
             <div>
               <label className="mb-1 block text-[12px] font-semibold text-[#42526E]">Parent issue</label>
               <SearchSelect
+                buttonClassName="h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-2 text-[14px] text-[#172B4D] hover:bg-[#EBECF0]"
                 aria-label="Parent issue"
                 value={parentId}
                 onChange={(v) => setParentId(v)}

@@ -54,7 +54,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
   const [dateTo, setDateTo] = useState(initRange.to);
   const [filterSprintId, setFilterSprintId] = useState<string>('');
   const [filterEpicId, setFilterEpicId] = useState<string>('');
-  const [cumulative, setCumulative] = useState(false);
+  const [cumulative, setCumulative] = useState(true);
   const [epics, setEpics] = useState<Array<{ epic_id: number; epic_key: string; name: string }>>([]);
 
   const [sprintReport, setSprintReport] = useState<SprintReportResult | null>(null);
@@ -286,6 +286,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
           </div>
           <div className="w-44">
             <SearchSelect
+              buttonClassName="h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-2 text-[14px] text-[#172B4D] hover:bg-[#EBECF0]"
               aria-label="Filter by sprint"
               value={filterSprintId}
               onChange={setFilterSprintId}
@@ -298,6 +299,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
           </div>
           <div className="w-44">
             <SearchSelect
+              buttonClassName="h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-2 text-[14px] text-[#172B4D] hover:bg-[#EBECF0]"
               aria-label="Filter by epic"
               value={filterEpicId}
               onChange={setFilterEpicId}
