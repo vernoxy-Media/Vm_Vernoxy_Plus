@@ -192,6 +192,18 @@ export interface ProjectRepositoryPort {
   ): Promise<import('../services/sprint-reports').SprintReportResult>;
   /** Computes Jira-style Velocity chart data for up to the last 7 completed sprints (parent tasks only). */
   getVelocityReport(projectId: number): Promise<import('../services/sprint-reports').VelocityReportResult>;
+  getCfdReport(
+    projectId: number,
+    filters: import('../services/extra-reports').ExtraReportFilters,
+  ): Promise<import('../services/extra-reports').CfdReportResult>;
+  getCreatedVsResolvedReport(
+    projectId: number,
+    filters: import('../services/extra-reports').ExtraReportFilters,
+  ): Promise<import('../services/extra-reports').CreatedVsResolvedReportResult>;
+  getControlChartReport(
+    projectId: number,
+    filters: import('../services/extra-reports').ExtraReportFilters,
+  ): Promise<import('../services/extra-reports').ControlChartReportResult>;
   /** Time tracking report: estimate vs logged per issue (sub-tasks rolled up), epics, sprints, people. */
   getTimeReport(
     projectId: number,
