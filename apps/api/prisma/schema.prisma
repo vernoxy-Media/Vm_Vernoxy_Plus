@@ -229,10 +229,24 @@ model employees {
   probation_end_date                                                                         DateTime?                         @db.Date
   leave_approver_id                                                                          Int?
   ui_theme                                                                                   String?                           @db.VarChar(30)
+  email_digest_mode                                                                          String                            @default("instant") @db.VarChar(20)
   probation_period                                                                           String?                           @db.VarChar(100)
   notice_period                                                                              String?                           @db.VarChar(100)
   leave_policy_assigned_at                                                                   DateTime?                         @db.Date
   activity_logs                                                                              activity_logs[]
+  project_custom_fields_created_by                                                           project_custom_fields[]           @relation("project_custom_fields_created_by")
+  project_custom_fields_updated_by                                                           project_custom_fields[]           @relation("project_custom_fields_updated_by")
+  project_custom_fields_deleted_by                                                           project_custom_fields[]           @relation("project_custom_fields_deleted_by")
+  task_custom_field_values_employee                                                          task_custom_field_values[]        @relation("task_cfv_employee")
+  task_custom_field_values_created_by                                                        task_custom_field_values[]        @relation("task_cfv_created_by")
+  task_custom_field_values_updated_by                                                        task_custom_field_values[]        @relation("task_cfv_updated_by")
+  task_custom_field_values_deleted_by                                                        task_custom_field_values[]        @relation("task_cfv_deleted_by")
+  task_recurrences_created_by                                                                task_recurrences[]                @relation("task_recurrences_created_by")
+  task_recurrences_updated_by                                                                task_recurrences[]                @relation("task_recurrences_updated_by")
+  task_recurrences_deleted_by                                                                task_recurrences[]                @relation("task_recurrences_deleted_by")
+  notification_preferences                                                                   notification_preferences[]
+  email_outbox_recipient                                                                     email_outbox[]                    @relation("email_outbox_recipient")
+  email_outbox_actor                                                                         email_outbox[]                    @relation("email_outbox_actor")
   app_settings_app_settings_created_byToemployees                                            app_settings[]                    @relation("app_settings_created_byToemployees")
   app_settings_app_settings_deleted_byToemployees                                            app_settings[]                    @relation("app_settings_deleted_byToemployees")
   app_settings_app_settings_updated_byToemployees                                            app_settings[]                    @relation("app_settings_updated_byToemployees")
@@ -1185,6 +1199,10 @@ model tasks {
   sprint_scope_events                         sprint_scope_events[]
   task_work_logs                              task_work_logs[]
   task_key_history                            task_key_history[]
+  task_custom_field_values                    task_custom_field_values[]
+  task_recurrences                            task_recurrences[]
+  task_recurrence_runs                        task_recurrence_runs[]
+  email_outbox                                email_outbox[]
   employees_tasks_timer_started_byToemployees employees?            @relation("tasks_timer_started_byToemployees", fields: [timer_started_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_timer_started_by")
   employees_tasks_updated_byToemployees       employees?            @relation("tasks_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_updated_by")
 }
@@ -1485,6 +1503,8 @@ model projects {
   project_discussions                              project_discussions[]
   project_epics                                    project_epics[]
   project_components                               project_components[]
+  project_custom_fields                            project_custom_fields[]
+  task_recurrences                                 task_recurrences[]
   project_board_settings                           project_board_settings?
   project_labels                                   project_labels[]
   project_members                                  project_members[]
@@ -3819,4 +3839,151 @@ model task_key_history {
   employees      employees? @relation("task_key_history_moved_byToemployees", fields: [moved_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_key_history_moved_by")
 
   @@index([task_id], map: "ix_task_key_history_task_id")
+}
+
+model project_custom_fields {
+  field_id                   Int                           @id @default(autoincrement())
+  project_id                 Int
+  name                       String                        @db.VarChar(100)
+  field_type                 String                        @db.VarChar(20)
+  description                String?                       @db.VarChar(500)
+  is_required                Boolean                       @default(false)
+  position                   Int                           @default(0)
+  is_archived                Boolean                       @default(false)
+  created_by                 Int?
+  updated_by                 Int?
+  created_at                 DateTime                      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at                 DateTime?                     @db.Timestamptz(6)
+  deleted_at                 DateTime?                     @db.Timestamptz(6)
+  deleted_by                 Int?
+  projects                   projects                      @relation(fields: [project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction)
+  created_by_employee        employees?                    @relation("project_custom_fields_created_by", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  updated_by_employee        employees?                    @relation("project_custom_fields_updated_by", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  deleted_by_employee        employees?                    @relation("project_custom_fields_deleted_by", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  options                    project_custom_field_options[]
+  values                     task_custom_field_values[]
+}
+
+model project_custom_field_options {
+  option_id   Int                        @id @default(autoincrement())
+  field_id    Int
+  label       String                     @db.VarChar(120)
+  color       String?                    @db.VarChar(20)
+  position    Int                        @default(0)
+  is_archived Boolean                    @default(false)
+  created_at  DateTime                   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  deleted_at  DateTime?                  @db.Timestamptz(6)
+  field       project_custom_fields      @relation(fields: [field_id], references: [field_id], onDelete: Cascade, onUpdate: NoAction)
+  values      task_custom_field_values[]
+}
+
+model task_custom_field_values {
+  value_id            BigInt                        @id @default(autoincrement())
+  task_id             Int
+  field_id            Int
+  value_type          String                        @db.VarChar(20)
+  text_value          String?
+  number_value        Decimal?                      @db.Decimal(18, 4)
+  date_value          DateTime?                     @db.Date
+  option_id           Int?
+  employee_id         Int?
+  created_by          Int?
+  updated_by          Int?
+  created_at          DateTime                      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at          DateTime?                     @db.Timestamptz(6)
+  deleted_at          DateTime?                     @db.Timestamptz(6)
+  deleted_by          Int?
+  tasks               tasks                         @relation(fields: [task_id], references: [task_id], onDelete: Cascade, onUpdate: NoAction)
+  field               project_custom_fields         @relation(fields: [field_id], references: [field_id], onDelete: Cascade, onUpdate: NoAction)
+  option              project_custom_field_options? @relation(fields: [option_id], references: [option_id], onDelete: NoAction, onUpdate: NoAction)
+  employee            employees?                    @relation("task_cfv_employee", fields: [employee_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  created_by_employee employees?                    @relation("task_cfv_created_by", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  updated_by_employee employees?                    @relation("task_cfv_updated_by", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  deleted_by_employee employees?                    @relation("task_cfv_deleted_by", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model task_recurrences {
+  recurrence_id        Int                    @id @default(autoincrement())
+  project_id           Int
+  template_task_id     Int
+  frequency            String                 @db.VarChar(20)
+  interval_count       Int                    @default(1)
+  days_of_week         Int[]                  @db.SmallInt
+  day_of_month         Int?                   @db.SmallInt
+  is_last_day_of_month Boolean                @default(false)
+  start_date           DateTime               @db.Date
+  end_type             String                 @db.VarChar(20)
+  end_date             DateTime?              @db.Date
+  max_occurrences      Int?
+  occurrences_created  Int                    @default(0)
+  due_offset_days      Int                    @default(0)
+  next_run_date        DateTime?              @db.Date
+  status               String                 @default("active") @db.VarChar(20)
+  pause_reason         String?                @db.VarChar(300)
+  last_error           String?                @db.VarChar(500)
+  last_run_at          DateTime?              @db.Timestamptz(6)
+  created_by           Int
+  updated_by           Int?
+  created_at           DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at           DateTime?              @db.Timestamptz(6)
+  deleted_at           DateTime?              @db.Timestamptz(6)
+  deleted_by           Int?
+  projects             projects               @relation(fields: [project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction)
+  template_task        tasks                  @relation(fields: [template_task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction)
+  created_by_employee  employees              @relation("task_recurrences_created_by", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  updated_by_employee  employees?             @relation("task_recurrences_updated_by", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  deleted_by_employee  employees?             @relation("task_recurrences_deleted_by", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  runs                 task_recurrence_runs[]
+}
+
+model task_recurrence_runs {
+  run_id          BigInt           @id @default(autoincrement())
+  recurrence_id   Int
+  occurrence_date DateTime         @db.Date
+  created_task_id Int?
+  status          String           @default("created") @db.VarChar(20)
+  note            String?          @db.VarChar(500)
+  created_at      DateTime         @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  recurrence      task_recurrences @relation(fields: [recurrence_id], references: [recurrence_id], onDelete: Cascade, onUpdate: NoAction)
+  created_task    tasks?           @relation(fields: [created_task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([recurrence_id, occurrence_date], map: "uq_task_recurrence_runs_occ")
+}
+
+model notification_preferences {
+  pref_id     Int       @id @default(autoincrement())
+  employee_id Int
+  event_key   String    @db.VarChar(40)
+  channel     String    @db.VarChar(20)
+  enabled     Boolean
+  updated_at  DateTime  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  employee    employees @relation(fields: [employee_id], references: [emp_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([employee_id, event_key, channel], map: "uq_notification_prefs_emp_event_channel")
+}
+
+model email_outbox {
+  outbox_id       BigInt     @id @default(autoincrement())
+  recipient_id    Int
+  recipient_email String     @db.VarChar(255)
+  event_key       String     @db.VarChar(40)
+  task_id         Int?
+  task_code       String?    @db.VarChar(30)
+  task_title      String?    @db.VarChar(300)
+  actor_id        Int?
+  actor_name      String?    @db.VarChar(150)
+  summary_line    String
+  comment_body    String?
+  dedupe_key      String?    @db.VarChar(120)
+  status          String     @default("pending") @db.VarChar(20)
+  attempts        Int        @default(0)
+  next_attempt_at DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  send_after      DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  claimed_at      DateTime?  @db.Timestamptz(6)
+  sent_at         DateTime?  @db.Timestamptz(6)
+  last_error      String?
+  created_at      DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  recipient       employees  @relation("email_outbox_recipient", fields: [recipient_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  actor           employees? @relation("email_outbox_actor", fields: [actor_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  tasks           tasks?     @relation(fields: [task_id], references: [task_id], onDelete: SetNull, onUpdate: NoAction)
 }
