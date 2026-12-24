@@ -928,7 +928,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
 
                 {/* TAB: TIMELINE */}
                 {activeTab === 'timeline' && (
-                  <ProjectTimelineView project={project} sprints={sprints} tasks={empTasks} bugs={empBugs} onOpenBug={setSelectedBugId} onOpenIssue={(id) => { setActiveTab('tasks'); setTasksSubTab('board'); setSelectedDrawerTaskId(id); }} />
+                  <ProjectTimelineView project={project} sprints={sprints} tasks={empTasks} bugs={empBugs} onOpenBug={setSelectedBugId} onOpenIssue={(id) => { setActiveTab('tasks'); setTasksSubTab('board'); setSelectedDrawerTaskId(id); }} canEdit={isManagerOrAdmin} onDatesChanged={() => { if (projectId) void fetchSprintTasks(projectId).then(setTasks).catch(() => undefined); }} />
                 )}
 
                 {/* TAB: RELEASES */}
