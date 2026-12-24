@@ -249,6 +249,45 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
         OR COALESCE(t.description, '') ILIKE ${pattern} ESCAPE '\\'
       )`);
     }
+    if (criteria.cf && criteria.cf.length > 0) {
+      for (const c of criteria.cf) {
+        const sub: Prisma.Sql[] = [
+          Prisma.sql`v.task_id = t.task_id`,
+          Prisma.sql`v.field_id = ${c.field_id}`,
+          Prisma.sql`v.deleted_at IS NULL`,
+        ];
+        if (c.text !== undefined && c.text.trim()) {
+          const pat = `%${escapeLike(c.text.trim())}%`;
+          sub.push(Prisma.sql`v.text_value ILIKE ${pat} ESCAPE '\\'`);
+        } else if (c.ids && c.ids.length > 0) {
+          sub.push(
+            Prisma.sql`(v.option_id = ANY(${c.ids}::int[]) OR v.employee_id = ANY(${c.ids}::int[]))`,
+          );
+        } else {
+          const isDate =
+            (typeof c.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.from)) ||
+            (typeof c.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.to));
+          if (isDate) {
+            if (typeof c.from === 'string' && c.from) {
+              sub.push(Prisma.sql`v.date_value >= ${c.from}::date`);
+            }
+            if (typeof c.to === 'string' && c.to) {
+              sub.push(Prisma.sql`v.date_value <= ${c.to}::date`);
+            }
+          } else {
+            if (c.from !== undefined && c.from !== '') {
+              sub.push(Prisma.sql`v.number_value >= ${Number(c.from)}`);
+            }
+            if (c.to !== undefined && c.to !== '') {
+              sub.push(Prisma.sql`v.number_value <= ${Number(c.to)}`);
+            }
+          }
+        }
+        clauses.push(
+          Prisma.sql`EXISTS (SELECT 1 FROM task_custom_field_values v WHERE ${Prisma.join(sub, ' AND ')})`,
+        );
+      }
+    }
 
     return Prisma.join(clauses, ' AND ');
   }

@@ -88,6 +88,9 @@ export class IssueSearchQueryDto {
   watching?: boolean | string;
 
   @IsOptional()
+  cf?: unknown;
+
+  @IsOptional()
   @IsString()
   q?: string;
 

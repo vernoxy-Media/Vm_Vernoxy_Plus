@@ -118,17 +118,20 @@ import {
 } from './presentation/controllers/issues-search.controller';
 import { ProjectVersionsController } from './presentation/controllers/project-versions.controller';
 import { ProjectComponentsController } from './presentation/controllers/project-components.controller';
+import { CustomFieldsController } from './presentation/controllers/custom-fields.controller';
 import { TaskAttachmentsController } from './presentation/controllers/task-attachments.controller';
 import { PrismaIssueSearchRepository } from './infrastructure/repositories/prisma-issue-search.repository';
 import { PrismaSavedFilterRepository } from './infrastructure/repositories/prisma-saved-filter.repository';
 import { PrismaProjectVersionRepository } from './infrastructure/repositories/prisma-project-version.repository';
 import { PrismaProjectComponentRepository } from './infrastructure/repositories/prisma-project-component.repository';
+import { PrismaCustomFieldRepository } from './infrastructure/repositories/prisma-custom-field.repository';
 import type {
   IssueSearchRepositoryPort,
   SavedFilterRepositoryPort,
 } from './domain/ports/issue-search.repository.port';
 import type { ProjectVersionRepositoryPort } from './domain/ports/project-version.repository.port';
 import type { ProjectComponentRepositoryPort } from './domain/ports/project-component.repository.port';
+import type { CustomFieldRepositoryPort } from './domain/ports/custom-field.repository.port';
 import {
   CreateSavedFilterUseCase,
   DeleteSavedFilterUseCase,
@@ -155,6 +158,15 @@ import {
   SetTaskComponentsUseCase,
   UpdateProjectComponentUseCase,
 } from './application/use-cases/project-components.use-cases';
+import {
+  CreateProjectCustomFieldUseCase,
+  DeleteProjectCustomFieldUseCase,
+  GetTaskCustomFieldsUseCase,
+  ListProjectCustomFieldsUseCase,
+  ReorderProjectCustomFieldsUseCase,
+  SetTaskCustomFieldsUseCase,
+  UpdateProjectCustomFieldUseCase,
+} from './application/use-cases/custom-fields.use-cases';
 import { TaskManagementGuard } from './presentation/guards/task-management.guard';
 import { ManagerScopeService } from './application/services/manager-scope.service';
 import { ProjectScopeAdapter } from './infrastructure/adapters/project-scope.adapter';
@@ -174,10 +186,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     SavedFiltersController,
     ProjectVersionsController,
     ProjectComponentsController,
+    CustomFieldsController,
     TaskAttachmentsController,
   ],
   providers: [
     TaskManagementGuard,
+    {
+      provide: TASK_TOKENS.CustomFieldRepository,
+      useClass: PrismaCustomFieldRepository,
+    },
     {
       provide: TASK_TOKENS.ProjectScope,
       useClass: ProjectScopeAdapter,
@@ -350,6 +367,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         versionRepo: ProjectVersionRepositoryPort,
         componentRepo: ProjectComponentRepositoryPort,
         projectScope: ProjectScopePort,
+        customFieldRepo: CustomFieldRepositoryPort,
       ) =>
         new CreateTaskUseCase(
           repo,
@@ -361,6 +379,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
           versionRepo,
           componentRepo,
           projectScope,
+          customFieldRepo,
         ),
       inject: [
         TASK_TOKENS.TaskRepository,
@@ -372,6 +391,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TASK_TOKENS.ProjectVersionRepository,
         TASK_TOKENS.ProjectComponentRepository,
         TASK_TOKENS.ProjectScope,
+        TASK_TOKENS.CustomFieldRepository,
       ],
     },
     {
@@ -1043,6 +1063,75 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       ) => new UpdateTaskEstimatesUseCase(getDetail, repo, timeSettings),
       inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository, TASK_TOKENS.TimeTrackingSettings],
     },
+    {
+      provide: ListProjectCustomFieldsUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ListProjectCustomFieldsUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: CreateProjectCustomFieldUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new CreateProjectCustomFieldUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: UpdateProjectCustomFieldUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateProjectCustomFieldUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: ReorderProjectCustomFieldsUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ReorderProjectCustomFieldsUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: DeleteProjectCustomFieldUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new DeleteProjectCustomFieldUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: GetTaskCustomFieldsUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        policy: AccessPolicy,
+      ) => new GetTaskCustomFieldsUseCase(repo, getDetail, policy),
+      inject: [TASK_TOKENS.CustomFieldRepository, GetTaskDetailUseCase, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: SetTaskCustomFieldsUseCase,
+      useFactory: (
+        repo: CustomFieldRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new SetTaskCustomFieldsUseCase(repo, getDetail, scope, policy),
+      inject: [
+        TASK_TOKENS.CustomFieldRepository,
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
   ],
   exports: [
     TaskTimerUseCase,
@@ -1054,6 +1143,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     TASK_TOKENS.TaskLinkRepository,
     TASK_TOKENS.TaskWorkLogRepository,
     TASK_TOKENS.TimeTrackingSettings,
+    TASK_TOKENS.CustomFieldRepository,
     CreateTaskUseCase,
     AddSubTaskUseCase,
     ListProjectLabelsUseCase,

@@ -3456,6 +3456,26 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         }
       }
 
+      // Copy custom field values on Clone (system creation skips required check)
+      const srcCustomValues = await tx.task_custom_field_values.findMany({
+        where: { task_id: taskId, deleted_at: null },
+      });
+      if (srcCustomValues.length > 0) {
+        await tx.task_custom_field_values.createMany({
+          data: srcCustomValues.map((v) => ({
+            task_id: cloned.task_id,
+            field_id: v.field_id,
+            value_type: v.value_type,
+            text_value: v.text_value,
+            number_value: v.number_value,
+            date_value: v.date_value,
+            option_id: v.option_id,
+            employee_id: v.employee_id,
+            created_by: input.actor_emp_id,
+          })),
+        });
+      }
+
       if (input.include_links) {
         const existingLinks = await tx.task_links.findMany({
           where: {
@@ -3582,7 +3602,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     const subIds = task.other_tasks.map((s) => s.task_id);
     const allMovedIds = [task.task_id, ...subIds];
 
-    const [qaEmp, bugs] = await Promise.all([
+    const [qaEmp, bugs, cfValueRows, recurrenceRow] = await Promise.all([
       task.qa_assignee_id
         ? this.prisma.employees.findUnique({ where: { emp_id: task.qa_assignee_id }, select: { emp_id: true, name: true } })
         : Promise.resolve(null),
@@ -3592,7 +3612,38 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           employees_project_bugs_assigned_toToemployees: { select: { emp_id: true, name: true } },
         },
       }),
+      this.prisma.task_custom_field_values.findMany({
+        where: { task_id: { in: allMovedIds }, deleted_at: null },
+        include: {
+          field: { select: { field_id: true, name: true, field_type: true } },
+          option: { select: { label: true } },
+          employee: { select: { name: true } },
+        },
+        orderBy: { value_id: 'asc' },
+      }),
+      this.prisma.task_recurrences.findFirst({
+        where: { template_task_id: task.task_id, deleted_at: null },
+        select: { recurrence_id: true },
+      }),
     ]);
+
+    const clearedCfMap = new Map<number, { field_id: number; name: string; parts: string[] }>();
+    for (const v of cfValueRows) {
+      const entry = clearedCfMap.get(v.field_id) ?? {
+        field_id: v.field_id,
+        name: v.field.name,
+        parts: [],
+      };
+      const part =
+        v.text_value ??
+        (v.number_value != null ? String(Number(v.number_value)) : null) ??
+        (v.date_value ? v.date_value.toISOString().slice(0, 10) : null) ??
+        v.option?.label ??
+        v.employee?.name ??
+        null;
+      if (part) entry.parts.push(part);
+      clearedCfMap.set(v.field_id, entry);
+    }
 
     return {
       task_id: task.task_id,
@@ -3609,6 +3660,12 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       cleared_fix_version_name: task.project_versions?.name ?? null,
       cleared_labels: task.task_label_assignments.map((l) => l.project_labels.name),
       cleared_components: task.task_components.map((c) => c.project_components.name),
+      cleared_custom_fields: Array.from(clearedCfMap.values()).map((c) => ({
+        field_id: c.field_id,
+        name: c.name,
+        display_value: c.parts.join(', '),
+      })),
+      has_recurring_rule: Boolean(recurrenceRow),
       cleared_assignees: task.task_assignees
         .filter((a) => !targetMembers.has(a.employee_id))
         .map((a) => a.employees_task_assignees_employee_idToemployees.name),
@@ -3730,7 +3787,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         });
       }
 
-      // Clear project-scoped labels & components
+      // Clear project-scoped labels, components, and custom field values
       await tx.task_label_assignments.updateMany({
         where: { task_id: { in: allTaskIds }, deleted_at: null },
         data: { deleted_at: now, deleted_by: input.actor_emp_id },
@@ -3739,6 +3796,40 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         where: { task_id: { in: allTaskIds }, deleted_at: null },
         data: { deleted_at: now, deleted_by: input.actor_emp_id },
       });
+      const clearedCfRes = await tx.task_custom_field_values.updateMany({
+        where: { task_id: { in: allTaskIds }, deleted_at: null },
+        data: { deleted_at: now, deleted_by: input.actor_emp_id },
+      });
+      if (clearedCfRes.count > 0) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: src.task_id,
+            event: 'updated',
+            summary: `Cleared ${clearedCfRes.count} custom field value(s) on move to ${targetProj.project_name}`,
+            performed_by: input.actor_emp_id,
+            performed_at: now,
+          },
+        });
+      }
+
+      // Move recurring rule if this issue is a template
+      const movedRecurrence = await tx.task_recurrences.updateMany({
+        where: { template_task_id: src.task_id, deleted_at: null },
+        data: { project_id: targetProjectId, updated_by: input.actor_emp_id, updated_at: now },
+      });
+      if (movedRecurrence.count > 0) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: src.task_id,
+            event: 'updated',
+            summary: `Recurring rule moved with this issue to ${targetProj.project_name}`,
+            performed_by: input.actor_emp_id,
+            performed_at: now,
+          },
+        });
+      }
 
       const nonCompletedTaskIds = allTasks
         .filter((t) => t.stage !== 'completed')

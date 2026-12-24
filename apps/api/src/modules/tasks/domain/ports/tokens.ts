@@ -17,4 +17,6 @@ export const TASK_TOKENS = {
   SavedFilterRepository: Symbol('SavedFilterRepositoryPort'),
   ProjectVersionRepository: Symbol('ProjectVersionRepositoryPort'),
   ProjectComponentRepository: Symbol('ProjectComponentRepositoryPort'),
+  CustomFieldRepository: Symbol('CustomFieldRepositoryPort'),
+  TaskRecurrenceRepository: Symbol('TaskRecurrenceRepositoryPort'),
 } as const;

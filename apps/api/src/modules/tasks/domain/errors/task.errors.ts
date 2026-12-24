@@ -186,3 +186,45 @@ export class ProjectComponentConflictError extends TaskDomainError {
     this.name = 'ProjectComponentConflictError';
   }
 }
+
+export class CustomFieldNotFoundError extends TaskDomainError {
+  constructor(fieldId: number) {
+    super(`Custom field #${fieldId} not found`, 'CUSTOM_FIELD_NOT_FOUND');
+    this.name = 'CustomFieldNotFoundError';
+  }
+}
+
+export class CustomFieldValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'CUSTOM_FIELD_VALIDATION_ERROR');
+    this.name = 'CustomFieldValidationError';
+  }
+}
+
+export class CustomFieldConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'CUSTOM_FIELD_CONFLICT');
+    this.name = 'CustomFieldConflictError';
+  }
+}
+
+export class TaskRecurrenceNotFoundError extends TaskDomainError {
+  constructor(id: number) {
+    super(`Recurrence rule #${id} not found`, 'TASK_RECURRENCE_NOT_FOUND');
+    this.name = 'TaskRecurrenceNotFoundError';
+  }
+}
+
+export class TaskRecurrenceValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_RECURRENCE_VALIDATION_ERROR');
+    this.name = 'TaskRecurrenceValidationError';
+  }
+}
+
+export class TaskRecurrenceConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'TASK_RECURRENCE_CONFLICT');
+    this.name = 'TaskRecurrenceConflictError';
+  }
+}

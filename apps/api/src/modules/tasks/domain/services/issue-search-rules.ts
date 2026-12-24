@@ -167,6 +167,34 @@ export function normalizeIssueSearchCriteria(raw: Record<string, unknown>): Issu
   if (updated_to !== undefined) out.updated_to = updated_to;
   if (watching) out.watching = true;
   if (q !== undefined) out.q = q;
+  if (raw.cf !== undefined && raw.cf !== null && raw.cf !== '') {
+    let parsedCf: unknown = raw.cf;
+    if (typeof raw.cf === 'string') {
+      try {
+        parsedCf = JSON.parse(raw.cf);
+      } catch {
+        throw new IssueSearchValidationError('Invalid cf filter JSON.');
+      }
+    }
+    const items = Array.isArray(parsedCf) ? parsedCf : [];
+    const cfOut: NonNullable<IssueSearchCriteria['cf']> = [];
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const fieldId = Number(rec.field_id);
+      if (!Number.isInteger(fieldId) || fieldId <= 0) continue;
+      const text = typeof rec.text === 'string' && rec.text.trim() ? rec.text.trim() : undefined;
+      const ids = Array.isArray(rec.ids)
+        ? rec.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+        : undefined;
+      const from = rec.from !== undefined && rec.from !== '' && rec.from !== null ? (rec.from as string | number) : undefined;
+      const to = rec.to !== undefined && rec.to !== '' && rec.to !== null ? (rec.to as string | number) : undefined;
+      if (text !== undefined || (ids && ids.length > 0) || from !== undefined || to !== undefined) {
+        cfOut.push({ field_id: fieldId, text, ids, from, to });
+      }
+    }
+    if (cfOut.length > 0) out.cf = cfOut;
+  }
   return out;
 }
 

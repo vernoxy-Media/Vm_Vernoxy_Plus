@@ -1,7 +1,9 @@
 import { ProjectComponentEntity } from '../../domain/entities/project-component.entity';
+import type { CustomFieldRawValue, NormalizedCustomFieldWrite } from '../../domain/entities/custom-field.entity';
 import { TaskEntity, TaskPriority, TaskSource } from '../../domain/entities/task.entity';
 import { AssigneeValidationError } from '../../domain/errors/task.errors';
 import { TaskClockPort } from '../../domain/ports/clock.port';
+import type { CustomFieldRepositoryPort } from '../../domain/ports/custom-field.repository.port';
 import { EmployeeDirectoryPort } from '../../domain/ports/employee-directory.port';
 import { ProjectComponentRepositoryPort } from '../../domain/ports/project-component.repository.port';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
@@ -10,6 +12,7 @@ import { ProjectVersionRepositoryPort } from '../../domain/ports/project-version
 import type { TimeTrackingSettingsPort } from '../../domain/ports/time-tracking-settings.port';
 import { DEFAULT_WORKING_HOURS, parseJiraDuration } from '../../domain/services/duration-format';
 import { CreateSubTaskRepoInput, TaskRepositoryPort } from '../../domain/ports/task.repository.port';
+import { validateCustomFieldsForUserCreate } from './custom-fields.use-cases';
 import { resolveDefaultComponentAssignee } from '../../domain/services/project-component-rules';
 import { parseDueDate, validateAssigneeIds, validateDateRange, validateSubTasks } from '../../domain/services/task-rules';
 import { parseStoryPoints } from '../../domain/services/story-points';
@@ -43,6 +46,8 @@ export interface CreateTaskCommand {
   story_points?: number | null;
   /** Quick create & inline "+ Create" leave allocated_minutes and task_type_id optional. */
   allow_optional_estimate?: boolean;
+  /** Optional custom field values keyed by field_id. Required project fields are validated here. */
+  custom_fields?: Record<string, CustomFieldRawValue>;
 }
 
 const PRIORITIES: TaskPriority[] = ['high', 'medium', 'low'];
@@ -62,6 +67,7 @@ export class CreateTaskUseCase {
     private readonly versionRepo?: ProjectVersionRepositoryPort,
     private readonly componentRepo?: ProjectComponentRepositoryPort,
     private readonly projectScope?: ProjectScopePort,
+    private readonly customFieldRepo?: CustomFieldRepositoryPort,
   ) {}
 
   async execute(command: CreateTaskCommand): Promise<TaskEntity> {
@@ -270,6 +276,25 @@ export class CreateTaskUseCase {
     }
 
     const parentPoints = parseStoryPoints(command.story_points);
+    let customFieldWrites: Array<{ fieldId: number; normalized: NormalizedCustomFieldWrite | null }> = [];
+    if (command.project_id && this.customFieldRepo) {
+      const projectFields = await this.customFieldRepo.listByProject(command.project_id, false);
+      const hasRequiredOrInput =
+        projectFields.some((f) => f.is_required) ||
+        (command.custom_fields != null && Object.keys(command.custom_fields).length > 0);
+      if (hasRequiredOrInput) {
+        const proj = this.projectScope
+          ? await this.projectScope.getAccessibleProject(command.project_id, command.creator_emp_id, true)
+          : null;
+        const memberIds = new Set<number>(proj?.member_ids ?? assignees);
+        customFieldWrites = validateCustomFieldsForUserCreate(
+          projectFields,
+          command.custom_fields,
+          memberIds,
+        );
+      }
+    }
+
     const now = this.clock.now();
     const taskCode = await this.taskRepo.getNextTaskCode(now.getFullYear(), command.project_id ?? null);
 
@@ -298,6 +323,16 @@ export class CreateTaskUseCase {
       sprint_id: sprintId,
       qa_assignee_id: qaId,
     });
+
+    if (customFieldWrites.length > 0 && command.project_id && this.customFieldRepo) {
+      await this.customFieldRepo.setTaskValues({
+        taskId: task.task_id,
+        projectId: command.project_id,
+        writes: customFieldWrites,
+        actorEmpId: command.creator_emp_id,
+        historyEntries: [],
+      });
+    }
 
     // In-app notification when a task is assigned (BFD 2.5). Sub task employees get their own sub task.
     const recipients = new Set<number>();

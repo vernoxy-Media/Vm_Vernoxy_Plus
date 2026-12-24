@@ -10,6 +10,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -689,6 +690,11 @@ export class CreateTaskDto {
   @Min(0, { message: 'Story points cannot be negative.' })
   @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
   story_points?: number | null;
+
+  @ApiPropertyOptional({ type: Object, description: 'Custom field values keyed by field_id' })
+  @IsOptional()
+  @IsObject()
+  custom_fields?: Record<string, string | number | number[] | null>;
 }
 
 /** Create from Task Management. Kept apart from CreateTaskDto so the quick-task route cannot set a project. */
@@ -821,6 +827,11 @@ export class UpdateTaskDto {
   @Min(0, { message: 'Story points cannot be negative.' })
   @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
   story_points?: number | null;
+
+  @ApiPropertyOptional({ type: Object, description: 'Custom field values keyed by field_id' })
+  @IsOptional()
+  @IsObject()
+  custom_fields?: Record<string, string | number | number[] | null>;
 }
 
 export class MoveTaskStageDto {
