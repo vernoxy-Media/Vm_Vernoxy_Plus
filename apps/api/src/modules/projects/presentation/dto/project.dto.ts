@@ -6,6 +6,7 @@ import {
   IsDateString,
   IsInt,
   IsNumber,
+  IsObject,
   IsArray,
   ArrayMaxSize,
   MaxLength,
@@ -629,6 +630,11 @@ export class CreateProjectTaskDto {
   @Min(0, { message: 'Story points cannot be negative.' })
   @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
   story_points?: number | null;
+
+  @ApiPropertyOptional({ type: Object, description: 'Custom field values keyed by field_id' })
+  @IsOptional()
+  @IsObject()
+  custom_fields?: Record<string, string | number | number[] | null>;
 }
 
 export class CreateDiscussionDto {
@@ -733,6 +739,11 @@ export class CreateBugDto {
   @Min(0, { message: 'Story points cannot be negative.' })
   @Max(999.9, { message: 'Story points cannot exceed 999.9.' })
   story_points?: number | null;
+
+  @ApiPropertyOptional({ type: Object, description: 'Custom field values keyed by field_id' })
+  @IsOptional()
+  @IsObject()
+  custom_fields?: Record<string, string | number | number[] | null>;
 }
 
 export class UpdateBugStatusDto {

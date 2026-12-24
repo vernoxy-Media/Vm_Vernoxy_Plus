@@ -41,9 +41,10 @@ export async function fetchProjectRecurrences(
 export async function fetchTaskRecurrence(
   taskId: number,
 ): Promise<TaskRecurrenceItem | null> {
-  return customFetch<TaskRecurrenceItem | null>(
+  const res = await customFetch<TaskRecurrenceItem | null>(
     `/api/v1/tasks/${taskId}/recurrence`,
   );
+  return res ?? null;
 }
 
 export async function upsertTaskRecurrence(
