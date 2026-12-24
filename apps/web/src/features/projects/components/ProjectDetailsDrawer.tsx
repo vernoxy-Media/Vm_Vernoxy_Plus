@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { announceTimerChange } from '@/features/tasks/hooks/use-my-timer';
 import {
@@ -177,29 +177,39 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     try {
       setIsLoading(true);
       setError(null);
-      const [pData, sData, bSumData, tData, dData, aData, bData, empData, mentionData, labelsData] = await Promise.all([
+      // Both groups start at once. The drawer opens as soon as what the first screen shows has arrived
+      // (project, sprints, tasks); chat, activity, bugs and pickers fill in behind it.
+      const critical = Promise.all([
         fetchProjectDetail(projectId),
         fetchProjectSprints(projectId),
         fetchProjectBacklogSummary(projectId).catch(() => null),
         fetchSprintTasks(projectId),
-        fetchProjectDiscussions(projectId),
-        fetchProjectActivityLogs(projectId),
-        fetchProjectBugs(projectId),
+      ]);
+      const secondary = Promise.all([
+        fetchProjectDiscussions(projectId).catch(() => null),
+        fetchProjectActivityLogs(projectId).catch(() => null),
+        fetchProjectBugs(projectId).catch(() => null),
         fetchAssignableEmployees(),
-        fetchProjectMentionable(projectId),
+        fetchProjectMentionable(projectId).catch(() => null),
         fetchProjectLabels(projectId).catch(() => []),
       ]);
 
-      setMentionable(
-        mentionData.map((p) => ({ member_id: p.employee_id, project_id: projectId, employee_id: p.employee_id, name: p.name, email: p.email, profile_picture: p.profile_picture, role_in_project: '' })),
-      );
+      const [pData, sData, bSumData, tData] = await critical;
       setProject(pData);
       setSprints(sData);
       setBacklogSummary(bSumData);
       setTasks(tData);
-      setDiscussions(dData);
-      setActivityLogs(aData);
-      setBugs(bData);
+      setIsLoading(false);
+
+      const [dData, aData, bData, empData, mentionData, labelsData] = await secondary;
+      if (mentionData) {
+        setMentionable(
+          mentionData.map((p) => ({ member_id: p.employee_id, project_id: projectId, employee_id: p.employee_id, name: p.name, email: p.email, profile_picture: p.profile_picture, role_in_project: '' })),
+        );
+      }
+      if (dData) setDiscussions(dData);
+      if (aData) setActivityLogs(aData);
+      if (bData) setBugs(bData);
       setEmployees(empData);
       setProjectLabels(labelsData);
     } catch (err: any) {
@@ -210,8 +220,14 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     }
   }, [projectId]);
 
+  // React StrictMode (local dev) runs this effect twice on open; a second start for the same project
+  // within a second would only double every request, so it is skipped.
+  const lastOpenLoad = useRef<{ id: number; at: number } | null>(null);
   useEffect(() => {
     if (isOpen && projectId) {
+      const now = Date.now();
+      if (lastOpenLoad.current?.id === projectId && now - lastOpenLoad.current.at < 1000) return;
+      lastOpenLoad.current = { id: projectId, at: now };
       loadProjectData();
     }
   }, [isOpen, projectId, loadProjectData]);

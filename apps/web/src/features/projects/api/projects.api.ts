@@ -57,10 +57,19 @@ export async function fetchProjects(params?: ProjectsFilterParams): Promise<Proj
   }
 }
 
+// The Projects page, the project drawer and the dashboard all ask for this list when they open, often together.
+// One request serves them all for 30 s; a failed request is not kept.
+const ASSIGNABLE_TTL_MS = 30_000;
+let assignableCache: { at: number; promise: Promise<AssignableEmployee[]> } | null = null;
+
 export async function fetchAssignableEmployees(): Promise<AssignableEmployee[]> {
+  if (assignableCache && Date.now() - assignableCache.at < ASSIGNABLE_TTL_MS) return assignableCache.promise;
+  const promise = customFetch<AssignableEmployee[]>(`${BASE_URL}/assignable-employees`);
+  assignableCache = { at: Date.now(), promise };
   try {
-    return await customFetch<AssignableEmployee[]>(`${BASE_URL}/assignable-employees`);
+    return await promise;
   } catch (err) {
+    assignableCache = null;
     console.warn('Failed to fetch assignable employees:', err);
     return [];
   }

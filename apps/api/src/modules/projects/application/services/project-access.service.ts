@@ -34,21 +34,37 @@ export class ProjectAccessService {
     return Boolean(rows[0]?.ok);
   }
 
+  /** Runs on almost every project request: the project, the admin check and the membership check in one round trip. */
   async role(projectId: number, empId: number): Promise<ProjectRole> {
-    const project = await this.prisma.projects.findFirst({
-      where: { project_id: projectId, deleted_at: null },
-      select: { project_id: true, project_name: true, project_manager_id: true, category: true, start_date: true, deadline: true },
-    });
-    if (!project) throw new NotFoundException('Project not found.');
-    const [isAdmin, member] = await Promise.all([
-      this.isAdmin(empId),
-      this.prisma.project_members.findFirst({
-        where: { project_id: projectId, employee_id: empId, deleted_at: null },
-        select: { member_id: true },
-      }),
-    ]);
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        project_id: number;
+        project_name: string;
+        project_manager_id: number;
+        category: string;
+        start_date: Date;
+        deadline: Date;
+        is_admin: boolean;
+        is_member: boolean;
+      }>
+    >`
+      SELECT p.project_id, p.project_name, p.project_manager_id, p.category, p.start_date, p.deadline,
+             EXISTS (
+               SELECT 1 FROM employees e JOIN roles r ON r.role_id = e.role_id
+               WHERE e.emp_id = ${empId} AND r.is_admin = true AND e.status = 'Active' AND e.deleted_at IS NULL
+             ) AS is_admin,
+             EXISTS (
+               SELECT 1 FROM project_members m
+               WHERE m.project_id = p.project_id AND m.employee_id = ${empId} AND m.deleted_at IS NULL
+             ) AS is_member
+      FROM projects p
+      WHERE p.project_id = ${projectId} AND p.deleted_at IS NULL
+      LIMIT 1`;
+    const row = rows[0];
+    if (!row) throw new NotFoundException('Project not found.');
+    const { is_admin, is_member, ...project } = row;
     const isPM = project.project_manager_id === empId;
-    return { projectId, isAdmin, isPM, isMember: Boolean(member) || isPM, project };
+    return { projectId, isAdmin: Boolean(is_admin), isPM, isMember: Boolean(is_member) || isPM, project };
   }
 
   /** Admin, the Project Manager or a project employee. */
