@@ -15,6 +15,8 @@ export const PROJECT_TOKENS = {
 
 export interface CreateProjectInput {
   project_name: string;
+  /** Jira-style key (PWA). Left out, it is suggested from the name. */
+  project_key?: string;
   project_type: ProjectType;
   category: ProjectCategory;
   other_category?: string;
@@ -165,6 +167,8 @@ export interface StartSprintInput {
 
 export interface ProjectRepositoryPort {
   createProject(input: CreateProjectInput): Promise<ProjectEntity>;
+  /** Suggests a key for a name (no key given), or says whether a typed key is valid and free. */
+  checkProjectKey(key: string | null | undefined, name: string | null | undefined): Promise<{ key: string; available: boolean; error: string | null }>;
   getProjects(filter: ProjectsFilter): Promise<ProjectEntity[]>;
   getProjectById(projectId: number, requestingEmpId: number, isAdmin: boolean): Promise<ProjectEntity | null>;
   updateProjectStatus(

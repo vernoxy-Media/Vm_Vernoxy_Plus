@@ -1113,6 +1113,7 @@ model task_assignees {
 model tasks {
   task_id                                     Int               @id(map: "pk_tasks") @default(autoincrement())
   task_code                                   String            @db.VarChar(30)
+  legacy_task_code                            String?           @db.VarChar(30)
   title                                       String            @db.VarChar(150)
   description                                 String?
   priority                                    task_priority     @default(medium)
@@ -1445,6 +1446,8 @@ model projects {
   project_revenue                             Decimal?   @db.Decimal(14, 2)
   project_id                                       Int                    @id(map: "pk_projects") @default(autoincrement())
   project_no                                       String                 @db.VarChar(30)
+  /// Filled by trg_projects_default_key when an insert leaves it out.
+  project_key                                      String                 @unique(map: "ux_projects_project_key") @default(dbgenerated()) @db.VarChar(10)
   project_name                                     String                 @db.VarChar(150)
   project_type                                     String                 @db.VarChar(50)
   category                                         String                 @db.VarChar(50)

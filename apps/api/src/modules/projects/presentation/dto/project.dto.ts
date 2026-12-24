@@ -85,6 +85,12 @@ export class CreateProjectDto {
   @MaxLength(150)
   project_name!: string;
 
+  @ApiPropertyOptional({ description: 'Jira-style project key, 2-10 capital letters or digits starting with a letter (PWA). Suggested from the name when left out.', example: 'PWA' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  project_key?: string;
+
   @ApiProperty({ description: 'Project type (client, internal, product, maintenance, or custom lookup code)' })
   @IsString()
   @IsNotEmpty()

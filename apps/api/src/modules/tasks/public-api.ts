@@ -49,6 +49,7 @@ export type { ResolvedIssueType } from './domain/services/issue-type-rules';
 export { generateBalancedRanks, rankBetween } from './domain/services/lexorank';
 export { computeStoryPointsSummary } from './domain/services/story-points';
 export { recordActiveSprintScopeEventTx } from './infrastructure/repositories/sprint-scope-event.helper';
+export { ISSUE_CREATE_TX, nextProjectIssueKeyTx } from './infrastructure/repositories/project-issue-key.helper';
 export type {
   SprintScopeEventType,
   RecordSprintScopeEventParams,

@@ -36,8 +36,14 @@ export function validateDateRange(start: string | null | undefined, due: string 
   return start && due && start > due ? 'Start date cannot be after the Due Date.' : null;
 }
 
+/** Key of a task outside any project. Project issues use formatIssueKey instead. */
 export function formatTaskCode(year: number, sequenceNumber: number): string {
   return `TSK-${year}-${sequenceNumber.toString().padStart(4, '0')}`;
+}
+
+/** Jira-style key of a project issue or sub-task: the project key and its next number, e.g. PWA-12. */
+export function formatIssueKey(projectKey: string, issueNumber: number): string {
+  return `${projectKey}-${issueNumber}`;
 }
 
 export function canTransitionStage(

@@ -225,7 +225,8 @@ export interface TrackWorkSessionRepoInput {
 }
 
 export interface TaskRepositoryPort {
-  getNextTaskCode(year: number): Promise<string>;
+  /** PWA-12 for a project issue (the project's own counter), TSK-YYYY-NNNN for a task outside a project. */
+  getNextTaskCode(year: number, projectId?: number | null): Promise<string>;
   createTask(input: CreateTaskRepoInput): Promise<TaskEntity>;
   findById(taskId: number): Promise<TaskEntity | null>;
   findByCode(taskCode: string): Promise<TaskEntity | null>;

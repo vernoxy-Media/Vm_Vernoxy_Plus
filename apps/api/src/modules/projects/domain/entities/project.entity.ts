@@ -46,6 +46,8 @@ export interface ProjectCredentialEntity {
 export interface ProjectEntity {
   project_id: number;
   project_no: string;
+  /** Jira-style key; the project's issues are keyed PWA-1, PWA-2, ... */
+  project_key: string;
   project_name: string;
   project_type: ProjectType;
   category: ProjectCategory;

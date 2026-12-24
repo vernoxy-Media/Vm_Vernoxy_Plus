@@ -271,7 +271,7 @@ export class CreateTaskUseCase {
 
     const parentPoints = parseStoryPoints(command.story_points);
     const now = this.clock.now();
-    const taskCode = await this.taskRepo.getNextTaskCode(now.getFullYear());
+    const taskCode = await this.taskRepo.getNextTaskCode(now.getFullYear(), command.project_id ?? null);
 
     const task = await this.taskRepo.createTask({
       task_code: taskCode,

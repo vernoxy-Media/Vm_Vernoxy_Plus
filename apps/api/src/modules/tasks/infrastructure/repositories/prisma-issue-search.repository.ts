@@ -69,8 +69,9 @@ function resolveOrderBy(
         : Prisma.sql`CASE t.priority WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC, t.task_id DESC`;
     case 'task_code':
       return asc
-        ? Prisma.sql`t.task_code ASC, t.task_id DESC`
-        : Prisma.sql`t.task_code DESC, t.task_id DESC`;
+        // Key order as in Jira: by the key's prefix, then by its number (PWA-2 before PWA-10).
+        ? Prisma.sql`regexp_replace(t.task_code, '[0-9]+$', '') ASC, NULLIF(substring(t.task_code from '([0-9]+)$'), '')::bigint ASC, t.task_id DESC`
+        : Prisma.sql`regexp_replace(t.task_code, '[0-9]+$', '') DESC, NULLIF(substring(t.task_code from '([0-9]+)$'), '')::bigint DESC, t.task_id DESC`;
     case 'title':
       return asc
         ? Prisma.sql`LOWER(t.title) ASC, t.task_id DESC`
@@ -238,6 +239,7 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
       const pattern = `%${escapeLike(criteria.q)}%`;
       clauses.push(Prisma.sql`(
         t.task_code ILIKE ${pattern} ESCAPE '\\'
+        OR COALESCE(t.legacy_task_code, '') ILIKE ${pattern} ESCAPE '\\'
         OR t.title ILIKE ${pattern} ESCAPE '\\'
         OR COALESCE(t.description, '') ILIKE ${pattern} ESCAPE '\\'
       )`);

@@ -8,6 +8,7 @@ import {
   TaskStage,
 } from '../../domain/entities/task.entity';
 import { AssigneeValidationError, TaskNotFoundError } from '../../domain/errors/task.errors';
+import { ISSUE_CREATE_TX, nextProjectIssueKeyTx } from './project-issue-key.helper';
 import { collectAutoWatcherIds } from '../../domain/services/task-watcher-rules';
 import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules';
 import { generateBalancedRanks, rankBetween } from '../../domain/services/lexorank';
@@ -48,7 +49,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     private readonly fileStorage?: FileStoragePort,
   ) {}
 
-  async getNextTaskCode(year: number): Promise<string> {
+  async getNextTaskCode(year: number, projectId?: number | null): Promise<string> {
+    if (projectId) return nextProjectIssueKeyTx(this.prisma, projectId);
     const rows: any[] = await this.prisma.$queryRawUnsafe(
       `INSERT INTO entity_counters (entity_type, counter_key, last_number)
        VALUES ('TASK', $1, 1)
@@ -173,7 +175,10 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         const subRanks = generateBalancedRanks(input.sub_tasks.length);
         for (let idx = 0; idx < input.sub_tasks.length; idx++) {
           const st = input.sub_tasks[idx]!;
-          const subCode = `${input.task_code}-${String(idx + 1).padStart(2, '0')}`;
+          // In a project a sub-task takes the project's next issue key (PWA-13), as in Jira.
+          const subCode = input.project_id
+            ? await nextProjectIssueKeyTx(tx, input.project_id)
+            : `${input.task_code}-${String(idx + 1).padStart(2, '0')}`;
           const subTask = await tx.tasks.create({
             data: {
               task_code: subCode,
@@ -246,7 +251,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       }
 
       return this.fetchTaskEntity(created.task_id, tx);
-    });
+    }, ISSUE_CREATE_TX);
   }
 
   async addSubTask(parentTaskId: number, input: AddSubTaskRepoInput): Promise<{ parent: TaskEntity; sub_task: TaskEntity }> {
@@ -264,7 +269,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         const m = /-(\d+)$/.exec(c.task_code);
         return m ? Math.max(max, Number(m[1])) : max;
       }, 0) + 1;
-      const subCode = `${parent.task_code}-${String(nextNo).padStart(2, '0')}`;
+      const subCode = parent.project_id
+        ? await nextProjectIssueKeyTx(tx, parent.project_id)
+        : `${parent.task_code}-${String(nextNo).padStart(2, '0')}`;
 
       const sub = await tx.tasks.create({
         data: {
@@ -367,7 +374,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       );
 
       return { parent: await this.fetchTaskEntity(parentTaskId, tx), sub_task: await this.fetchTaskEntity(sub.task_id, tx) };
-    });
+    }, ISSUE_CREATE_TX);
   }
 
   async getTaskProjectManagerId(taskId: number): Promise<number | null> {
@@ -1989,7 +1996,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     }
 
     if (filters?.search) {
-      whereClause += ` AND (t.title ILIKE $${pIdx} OR t.task_code ILIKE $${pIdx})`;
+      whereClause += ` AND (t.title ILIKE $${pIdx} OR t.task_code ILIKE $${pIdx} OR t.legacy_task_code ILIKE $${pIdx})`;
       params.push(`%${filters.search}%`);
       pIdx++;
     }
