@@ -37,8 +37,8 @@ export const RepeatTaskModal: React.FC<{
   const todayIso = new Date().toISOString().slice(0, 10);
   const [frequency, setFrequency] = useState<RecurrenceFrequency>('weekly');
   const [intervalCount, setIntervalCount] = useState(1);
-  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([1]);
-  const [dayOfMonth, setDayOfMonth] = useState<number>(1);
+  const [daysOfWeek, setDaysOfWeek] = useState<number[]>(() => [new Date().getDay()]);
+  const [dayOfMonth, setDayOfMonth] = useState<number>(() => new Date().getDate());
   const [isLastDay, setIsLastDay] = useState(false);
   const [startDate, setStartDate] = useState(todayIso);
   const [endType, setEndType] = useState<RecurrenceEndType>('never');
@@ -197,6 +197,7 @@ export const RepeatTaskModal: React.FC<{
                     <button
                       key={w.d}
                       type="button"
+                      aria-pressed={on}
                       onClick={() =>
                         setDaysOfWeek((prev) =>
                           prev.includes(w.d) ? prev.filter((x) => x !== w.d) : [...prev, w.d],

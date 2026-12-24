@@ -427,6 +427,7 @@ export const ProjectCustomFieldsView: React.FC<{
                   </div>
                 ) : (
                   <SearchSelect
+                    aria-label="Field type"
                     value={fieldType}
                     onChange={(v) => setFieldType(v as CustomFieldType)}
                     options={TYPE_OPTIONS}

@@ -20,12 +20,25 @@ export const CustomFieldMoreFilters: React.FC<{
   useEffect(() => {
     if (!open) return;
     const onDocClick = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+      const target = e.target as Element | null;
+      // SearchSelect lists render in a portal; picking an option there is not an outside click.
+      if (target?.closest?.('[data-search-select-panel]')) return;
+      if (wrapRef.current && !wrapRef.current.contains(target as Node)) {
         setOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Let an open SearchSelect list close first.
+      if (document.querySelector('[data-search-select-panel]')) return;
+      setOpen(false);
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [open]);
 
   if (fields.length === 0) return null;

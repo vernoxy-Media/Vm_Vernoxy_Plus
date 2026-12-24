@@ -228,6 +228,7 @@ export const SearchSelect = React.forwardRef<HTMLButtonElement, SearchSelectProp
           createPortal(
             <div
               ref={panelRef}
+              data-search-select-panel="true"
               style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }}
               className="z-[70] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 ring-1 ring-slate-900/5 animate-in fade-in zoom-in-95 duration-100"
             >

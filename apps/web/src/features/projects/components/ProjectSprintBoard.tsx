@@ -778,16 +778,25 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const { data: cfMatchedIds } = useQuery({
     queryKey: ['project-cf-filter-ids', projectId, cfQueryKey],
     queryFn: async () => {
-      const qs = new URLSearchParams({
-        project_id: String(projectId!),
-        page_size: '100',
-        cf: cfQueryKey!,
-      });
-      const res = await customFetch<{ items?: Array<{ task_id: number }> }>(
-        `/api/v1/issues?${qs.toString()}`,
-      );
-      const items = (res as any)?.items ?? (res as any)?.data?.items ?? [];
-      return new Set<number>(items.map((x: { task_id: number }) => x.task_id));
+      // The search API pages at 100 rows, so walk every page or matches past
+      // the first page would vanish from the board.
+      const ids = new Set<number>();
+      for (let page = 1; page <= 20; page += 1) {
+        const qs = new URLSearchParams({
+          project_id: String(projectId!),
+          page_size: '100',
+          page: String(page),
+          cf: cfQueryKey!,
+        });
+        const res = await customFetch<{ items?: Array<{ task_id: number }>; total_pages?: number }>(
+          `/api/v1/issues?${qs.toString()}`,
+        );
+        const body = (res as any)?.items ? res : (res as any)?.data ?? {};
+        const items: Array<{ task_id: number }> = body.items ?? [];
+        items.forEach((x) => ids.add(x.task_id));
+        if (items.length === 0 || page >= Number(body.total_pages ?? 1)) break;
+      }
+      return ids;
     },
     enabled: projectId != null && Boolean(cfQueryKey),
   });
