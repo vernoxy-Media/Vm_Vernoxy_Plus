@@ -9,6 +9,7 @@ interface CreateProjectTaskModalProps {
   sprints: SprintItem[];
   defaultSprintId?: number | null;
   projectDeadline?: string | null;
+  initialTitle?: string;
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateProjectTaskPayload) => Promise<void>;
@@ -26,6 +27,7 @@ export const CreateProjectTaskModal: React.FC<CreateProjectTaskModalProps> = ({
   sprints,
   defaultSprintId,
   projectDeadline,
+  initialTitle,
   isOpen,
   onClose,
   onSubmit,
@@ -57,6 +59,7 @@ export const CreateProjectTaskModal: React.FC<CreateProjectTaskModalProps> = ({
       sprintOptions={sprintOptions}
       defaultSprintId={defaultSprintId ?? null}
       projectDeadline={projectDeadline}
+      initialTitle={initialTitle}
     />
   );
 };

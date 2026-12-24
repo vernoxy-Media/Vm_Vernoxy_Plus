@@ -14,6 +14,8 @@ import { fetchProjectEpics } from '../api/project-epics.api';
 import { fetchProjectVersions } from '@/features/projects/api/versions.api';
 import { ComponentPicker } from '@/features/projects/components/ComponentPicker';
 import { fetchAccessibleProjects } from '../api/task-reopen-quick.api';
+import { fetchProjectCustomFields } from '@/features/projects/api/custom-fields.api';
+import { CreateIssueCustomFieldInput } from '@/features/projects/components/CustomFieldInputs';
 import {
   STORY_POINTS_MAX,
   STORY_POINTS_MIN,
@@ -45,6 +47,8 @@ export interface TaskFormModalProps {
   projectDeadline?: string | null;
   /** Project Manager in Task management: Project is mandatory and Assigned To lists that project's team only. */
   projectOptions?: Array<{ id: number; label: string; memberIds: number[] }>;
+  /** Optional pre-filled summary (e.g. from Backlog Quick Create when required custom fields exist). */
+  initialTitle?: string;
 }
 
 interface SubTaskDraft {
@@ -94,6 +98,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   defaultSprintId,
   projectDeadline,
   projectOptions,
+  initialTitle,
 }) => {
   const { data: priorityLookups = [] } = useLookupsQuery('task_priority');
   const { data: typeLookups = [] } = useLookupsQuery('task_type');
@@ -136,11 +141,15 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createAnother, setCreateAnother] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
+  const [customFieldDrafts, setCustomFieldDrafts] = useState<Record<string, string | number | number[] | null>>({});
+  const [showMoreFields, setShowMoreFields] = useState(false);
 
   const resetFields = (d: any, keepSprint?: number, keepProject?: number) => {
     // With only one project there is nothing to choose, so it is picked already
     setProjectId(d?.project_id || keepProject || (projectOptions?.length === 1 ? projectOptions[0].id : undefined));
-    setTaskTitle(d?.title || '');
+    setTaskTitle(d?.title || initialTitle || '');
+    setCustomFieldDrafts({});
+    setShowMoreFields(false);
     setDescription(d?.description || '');
     setAllocatedMinutes(d?.allocated_minutes || null);
     setStoryPoints(d?.story_points != null ? String(d.story_points) : '');
@@ -207,6 +216,14 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     enabled: Boolean(isOpen && activeProjectId != null && initialData?.parent_task_id == null),
     staleTime: 30_000,
   });
+  const { data: projectCustomFields = [] } = useQuery({
+    queryKey: ['project-custom-fields', activeProjectId, 'active'],
+    queryFn: () => fetchProjectCustomFields(activeProjectId!, false),
+    enabled: Boolean(isOpen && !initialData && activeProjectId != null),
+    staleTime: 30_000,
+  });
+  const requiredCustomFields = projectCustomFields.filter((f) => f.is_required);
+  const optionalCustomFields = projectCustomFields.filter((f) => !f.is_required);
 
   const selectedQuickProject = useMemo(
     () => accessibleProjects.find((p) => p.project_id === projectId) ?? null,
@@ -336,6 +353,9 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         ...(initialData?.parent_task_id == null && activeProjectId != null && fixVersionId !== undefined ? { fix_version_id: fixVersionId } : {}),
         ...(activeProjectId != null && (componentIds.length > 0 || isEdit) ? { component_ids: componentIds } : {}),
         other_task_type: isOther(taskTypeId) ? otherTaskType.trim() : undefined,
+        ...(!isEdit && activeProjectId != null && Object.keys(customFieldDrafts).length > 0
+          ? { custom_fields: customFieldDrafts }
+          : {}),
       };
       if (isQuick && !isEdit) {
         if (projectId) {
@@ -823,6 +843,51 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             </div>
           </div>
           <Err text={errors.storyPoints} />
+        </div>
+      )}
+
+      {!isEdit && activeProjectId != null && requiredCustomFields.length > 0 && (
+        <div className="space-y-3 border-t border-[#DFE1E6] pt-3">
+          {requiredCustomFields.map((cf) => (
+            <CreateIssueCustomFieldInput
+              key={cf.field_id}
+              field={cf}
+              value={customFieldDrafts[String(cf.field_id)]}
+              members={employees.map((e) => ({ emp_id: e.emp_id, name: e.name }))}
+              onChange={(val) =>
+                setCustomFieldDrafts((prev) => ({ ...prev, [String(cf.field_id)]: val }))
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {!isEdit && activeProjectId != null && optionalCustomFields.length > 0 && (
+        <div className="border-t border-[#DFE1E6] pt-2">
+          <button
+            type="button"
+            onClick={() => setShowMoreFields((v) => !v)}
+            className="cursor-pointer text-[13px] font-medium text-[#0052CC] hover:underline"
+          >
+            {showMoreFields
+              ? 'Hide more fields'
+              : `More fields (${optionalCustomFields.length})`}
+          </button>
+          {showMoreFields && (
+            <div className="mt-3 space-y-3">
+              {optionalCustomFields.map((cf) => (
+                <CreateIssueCustomFieldInput
+                  key={cf.field_id}
+                  field={cf}
+                  value={customFieldDrafts[String(cf.field_id)]}
+                  members={employees.map((e) => ({ emp_id: e.emp_id, name: e.name }))}
+                  onChange={(val) =>
+                    setCustomFieldDrafts((prev) => ({ ...prev, [String(cf.field_id)]: val }))
+                  }
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 

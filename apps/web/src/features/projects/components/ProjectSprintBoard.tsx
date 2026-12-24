@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
+import { fetchProjectCustomFields } from '../api/custom-fields.api';
+import { CustomFieldMoreFilters } from './CustomFieldMoreFilters';
+import {
+  decodeCustomFieldFiltersFromUrl,
+  encodeCustomFieldFiltersToUrl,
+  type CustomFieldFilterValue,
+} from '../utils/custom-fields';
 import {
   DndContext,
   DragOverlay,
@@ -690,7 +698,7 @@ export interface ProjectSprintBoardProps {
   onAssigneeFilter: (value: string) => void;
   onOpenTask: (taskId: number) => void;
   /** Opens Create Task; a sprint id pre-selects that sprint, null means the backlog. */
-  onAddTask: (sprintId?: number | null) => void;
+  onAddTask: (sprintId?: number | null, initialTitle?: string) => void;
   onAddSprint: () => void;
   onMoveStage: (taskId: number, stage: TaskStage, note?: string, holdReason?: string) => void | Promise<void>;
   onStartSprint: (sprintId: number, overrides?: StartSprintPayload) => Promise<void>;
@@ -745,6 +753,44 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const cfFilters = useMemo(
+    () => decodeCustomFieldFiltersFromUrl(searchParams.get('cf')),
+    [searchParams],
+  );
+  const setCfFilters = (next: CustomFieldFilterValue[]) => {
+    const sp = new URLSearchParams(searchParams);
+    const encoded = encodeCustomFieldFiltersToUrl(next);
+    if (encoded) sp.set('cf', encoded);
+    else sp.delete('cf');
+    setSearchParams(sp, { replace: true });
+  };
+
+  const { data: projectCustomFields = [] } = useQuery({
+    queryKey: ['project-custom-fields', projectId, 'active'],
+    queryFn: () => fetchProjectCustomFields(projectId!, false),
+    enabled: projectId != null,
+    staleTime: 30_000,
+  });
+  const hasRequiredCustomFields = projectCustomFields.some((f) => f.is_required);
+
+  const cfQueryKey = encodeCustomFieldFiltersToUrl(cfFilters);
+  const { data: cfMatchedIds } = useQuery({
+    queryKey: ['project-cf-filter-ids', projectId, cfQueryKey],
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        project_id: String(projectId!),
+        page_size: '100',
+        cf: cfQueryKey!,
+      });
+      const res = await customFetch<{ items?: Array<{ task_id: number }> }>(
+        `/api/v1/issues?${qs.toString()}`,
+      );
+      const items = (res as any)?.items ?? (res as any)?.data?.items ?? [];
+      return new Set<number>(items.map((x: { task_id: number }) => x.task_id));
+    },
+    enabled: projectId != null && Boolean(cfQueryKey),
+  });
 
   useEffect(() => {
     const onNav = (e: Event) => {
@@ -924,11 +970,15 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     const byLabel = filterTasksByLabelId(byCore, labelFilter);
     const byEpic = filterTasksByEpicId(byLabel, epicFilter);
     const byBlocked = filterBlockedTasks(byEpic, blockedOnly);
-    if (activeQuickFilterIds.length === 0) return byBlocked;
+    const byCf =
+      cfFilters.length > 0 && cfMatchedIds
+        ? byBlocked.filter((t) => cfMatchedIds.has(t.task_id))
+        : byBlocked;
+    if (activeQuickFilterIds.length === 0) return byCf;
     const selectedFilters = customQuickFilters.filter((qf) => activeQuickFilterIds.includes(qf.id));
-    if (selectedFilters.length === 0) return byBlocked;
-    return byBlocked.filter((t) => selectedFilters.every((qf) => matchesQuickFilter(t, qf.criteria)));
-  }, [effectiveTasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, versionFilter, componentFilter, blockedOnly, search, activeQuickFilterIds, customQuickFilters]);
+    if (selectedFilters.length === 0) return byCf;
+    return byCf.filter((t) => selectedFilters.every((qf) => matchesQuickFilter(t, qf.criteria)));
+  }, [effectiveTasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, versionFilter, componentFilter, blockedOnly, search, activeQuickFilterIds, customQuickFilters, cfFilters, cfMatchedIds]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -943,8 +993,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return { topLevel: sortTasksByRank(top), subsOf: subs };
   }, [visible]);
 
-  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || versionFilter !== 'all' || componentFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '' || activeQuickFilterIds.length > 0;
-  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || versionFilter !== 'all' || componentFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '' || activeQuickFilterIds.length > 0;
+  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || versionFilter !== 'all' || componentFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '' || activeQuickFilterIds.length > 0 || cfFilters.length > 0;
+  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || versionFilter !== 'all' || componentFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '' || activeQuickFilterIds.length > 0 || cfFilters.length > 0;
 
   const sprintPointsSummary = useMemo(() => {
     if (!sprint) return null;
@@ -1588,6 +1638,14 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             onChange={(v) => setIssueTypeFilter(v || 'all')}
             options={ISSUE_TYPE_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
           />
+          {projectCustomFields.length > 0 && (
+            <CustomFieldMoreFilters
+              fields={projectCustomFields}
+              members={members.map((m) => ({ emp_id: m.employee_id, name: m.name }))}
+              value={cfFilters}
+              onChange={setCfFilters}
+            />
+          )}
           <button
             type="button"
             aria-pressed={blockedOnly}
@@ -1956,6 +2014,10 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                                   projectMembers={members}
                                   useProjectEndpoint={canManage}
                                   buttonLabel="Create"
+                                  hasRequiredCustomFields={hasRequiredCustomFields}
+                                  onRequireFullModal={(typedTitle) =>
+                                    onAddTask(g.sprint ? g.sprint.sprint_id : null, typedTitle)
+                                  }
                                   onCreated={() => onLabelsChanged?.()}
                                 />
                               </div>

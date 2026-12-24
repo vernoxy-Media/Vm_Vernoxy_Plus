@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { parseApiError } from '@/shared/utils/api-error';
 import {
   Check,
   CheckCircle2,
@@ -92,6 +94,11 @@ import {
   ConvertIssueTypeModal,
   MoveIssueModal,
 } from '@/features/tasks/components/CloneMoveConvertModals';
+import {
+  fetchTaskCustomFields,
+  setTaskCustomFields,
+} from '../api/custom-fields.api';
+import { IssueCustomFieldRow } from './CustomFieldInputs';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
 /* ───────────────────────────── Jira vocabulary ───────────────────────────── */
@@ -288,6 +295,12 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [cloneModalOpen, setCloneModalOpen] = useState(false);
   const [moveModalOpen, setMoveModalOpen] = useState(false);
   const [convertTypeModalOpen, setConvertTypeModalOpen] = useState(false);
+
+  const { data: customFieldValues = [], refetch: refetchCustomFields } = useQuery({
+    queryKey: ['task-custom-fields', task.task_id],
+    queryFn: () => fetchTaskCustomFields(task.task_id),
+    enabled: Boolean(task.project_id),
+  });
   const [error, setError] = useState<string | null>(null);
   const [childFilter, setChildFilter] = useState<'all' | 'todo' | 'doing' | 'review' | 'done'>('all');
   const [childLimit, setChildLimit] = useState(8);
@@ -1590,6 +1603,43 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
               </Row>
               {projectDeadline && <Row label="Project ends"><span>{fmtDate(projectDeadline)}</span></Row>}
             </dl>
+            {customFieldValues.length > 0 && (
+              <div className="border-t border-[#DFE1E6] px-4 py-3">
+                {customFieldValues.map((cf) => (
+                  <IssueCustomFieldRow
+                    key={cf.field_id}
+                    item={cf}
+                    members={members.map((m) => ({
+                      emp_id: m.employee_id,
+                      name: m.name,
+                    }))}
+                    canEdit={canEditStoryPointsRole({
+                      isAdmin,
+                      isProjectManager: Boolean(canApprove || canManage),
+                      currentEmpId,
+                      assigneeIds: task.assignees?.map((a) => a.employee_id),
+                      leadEmployeeId: task.lead_employee_id,
+                      qaAssigneeId: qa.qa_assignee_id,
+                      stage,
+                    })}
+                    onSave={async (fieldId, val) => {
+                      try {
+                        await setTaskCustomFields(task.task_id, { [String(fieldId)]: val });
+                        await refetchCustomFields();
+                        onLabelsUpdated?.();
+                      } catch (err) {
+                        window.dispatchEvent(
+                          new CustomEvent('vernoxy:toast', {
+                            detail: { message: parseApiError(err, 'Failed to update custom field').message, tone: 'error' },
+                          }),
+                        );
+                        throw err;
+                      }
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="rounded-[3px] border border-[#DFE1E6]">
