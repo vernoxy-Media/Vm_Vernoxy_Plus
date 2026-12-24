@@ -85,6 +85,12 @@ export class CreateProjectDto {
   @MaxLength(150)
   project_name!: string;
 
+  @ApiPropertyOptional({ description: 'Jira-style project key, 2-10 capital letters or digits starting with a letter (PWA). Suggested from the name when left out.', example: 'PWA' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  project_key?: string;
+
   @ApiProperty({ description: 'Project type (client, internal, product, maintenance, or custom lookup code)' })
   @IsString()
   @IsNotEmpty()
@@ -523,10 +529,18 @@ export class CreateProjectTaskDto {
   @Max(14400)
   allocated_minutes?: number | null;
 
-  @ApiProperty({ type: [Number], example: [1] })
+  @ApiPropertyOptional({ type: [Number], example: [1] })
+  @IsOptional()
   @IsArray()
   @IsInt({ each: true })
-  assignee_ids!: number[];
+  assignee_ids?: number[];
+
+  @ApiPropertyOptional({ type: [Number], example: [1, 2] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  component_ids?: number[];
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -573,6 +587,12 @@ export class CreateProjectTaskDto {
   @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt()
   epic_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 1 })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
+  fix_version_id?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()

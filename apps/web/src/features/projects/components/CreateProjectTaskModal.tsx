@@ -4,6 +4,7 @@ import type { CreateProjectTaskPayload, ProjectMember, SprintItem } from '../typ
 
 interface CreateProjectTaskModalProps {
   projectId: number;
+  projectManagerId?: number | null;
   projectMembers: ProjectMember[];
   sprints: SprintItem[];
   defaultSprintId?: number | null;
@@ -20,6 +21,7 @@ interface CreateProjectTaskModalProps {
  */
 export const CreateProjectTaskModal: React.FC<CreateProjectTaskModalProps> = ({
   projectId,
+  projectManagerId,
   projectMembers,
   sprints,
   defaultSprintId,
@@ -51,6 +53,7 @@ export const CreateProjectTaskModal: React.FC<CreateProjectTaskModalProps> = ({
       title="Create issue"
       mode="project"
       projectId={projectId}
+      projectManagerId={projectManagerId}
       sprintOptions={sprintOptions}
       defaultSprintId={defaultSprintId ?? null}
       projectDeadline={projectDeadline}

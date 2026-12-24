@@ -54,6 +54,8 @@ export interface TaskEntity {
   epic_key?: string | null;
   epic_name?: string | null;
   epic_color?: string | null;
+  fix_version_id?: number | null;
+  fix_version_name?: string | null;
   rank?: string | null;
   start_date: string | null;
   due_date: string | null;
@@ -109,9 +111,11 @@ export interface TaskEntity {
   created_by_name: string | null;
   assignees: TaskAssigneeEntity[];
   labels?: TaskLabelEntity[];
+  components?: Array<{ component_id: number; name: string }>;
   is_blocked?: boolean;
   blocked_by_count?: number;
   blocked_by_codes?: string[];
+  attachment_count?: number;
 }
 
 export interface TaskHistoryEntity {

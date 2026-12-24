@@ -29,11 +29,13 @@ import { Avatar } from '@/shared/ui/Avatar';
 import { IssueTypeIcon } from './IssueTypeIcon';
 import { IssueTypePicker } from './IssueTypePicker';
 import { EpicPicker } from './EpicPicker';
+import { ComponentPicker } from '@/features/projects/components/ComponentPicker';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsField } from './StoryPointsField';
 import { canEditStoryPointsRole } from '../utils/story-points';
 import { TaskHistoryTimeline } from './TaskHistoryTimeline';
 import { TaskLinksSection } from './TaskLinksSection';
+import { IssueAttachmentsSection } from './IssueAttachmentsSection';
 import { TaskWatchersPopover } from './TaskWatchersPopover';
 import { formatBlockerWarning } from '../utils/task-links';
 import {
@@ -559,6 +561,36 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               </div>
             )}
 
+            {task.project_id != null && (
+              <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">
+                  COMPONENTS
+                </span>
+                <div className="min-w-0 flex-1 max-w-[260px]">
+                  <ComponentPicker
+                    taskId={task.task_id}
+                    projectId={task.project_id}
+                    projectManagerId={(task as { project_manager_id?: number | null }).project_manager_id}
+                    selectedItems={(task as { components?: Array<{ component_id: number; name: string }> }).components ?? []}
+                    disabled={
+                      stage === 'completed' ||
+                      !canEditStoryPointsRole({
+                        isAdmin,
+                        isProjectManager:
+                          Boolean(canApprove) ||
+                          (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+                        currentEmpId: user?.emp_id,
+                        assigneeIds: task.assignees?.map((a) => a.employee_id),
+                        leadEmployeeId: task.lead_employee_id,
+                        qaAssigneeId: (task as { qa_assignee_id?: number | null }).qa_assignee_id,
+                        stage,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            )}
+
             {/* TIME PRECISION ENGINE CARD */}
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs space-y-3">
               <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
@@ -777,6 +809,19 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 <p className="text-xs italic text-slate-400">No description provided</p>
               )}
             </div>
+
+            {/* Attachments: directly below Description, as in Jira */}
+            <IssueAttachmentsSection
+              entityType="task"
+              taskId={task.task_id}
+              projectId={task.project_id}
+              currentEmpId={user?.emp_id}
+              canModerate={Boolean(
+                isAdmin ||
+                  canApprove ||
+                  (task as { project_manager_id?: number | null }).project_manager_id === user?.emp_id,
+              )}
+            />
 
             {/* Hold Reason Alert if present */}
             {task.hold_reason && (

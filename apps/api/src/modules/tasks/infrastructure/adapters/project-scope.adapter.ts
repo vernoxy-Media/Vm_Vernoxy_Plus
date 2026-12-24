@@ -88,6 +88,7 @@ export class ProjectScopeAdapter implements ProjectScopePort {
         project_no: r.project_no,
         project_name: r.project_name,
         is_pm: Number(r.project_manager_id) === empId,
+        project_manager_id: Number(r.project_manager_id),
         member_ids: members.map((m) => m.emp_id),
         members,
       };

@@ -87,7 +87,7 @@ export const ProjectTableView: React.FC<ProjectTableViewProps> = ({ projects, on
               <Tile project={p} size={36} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[14px] font-medium text-[color:var(--ac-main,#0052CC)]">{p.project_name}</p>
-                <p className="text-[12px] text-[#5E6C84]">{p.project_no} · <span className="capitalize">{p.project_type}</span></p>
+                <p className="text-[12px] text-[#5E6C84]">{p.project_key ?? p.project_no} · <span className="capitalize">{p.project_type}</span></p>
                 <div className="mt-2 flex items-center justify-between gap-3">
                   <Lozenge status={p.project_status} />
                   <span className={`text-[12px] ${isOverdue(p) ? 'font-semibold text-[#BF2600]' : 'text-[#5E6C84]'}`}>Due {formatDate(p.deadline)}</span>
@@ -126,7 +126,7 @@ export const ProjectTableView: React.FC<ProjectTableViewProps> = ({ projects, on
                     </div>
                   </div>
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-[#172B4D]">{p.project_no}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-[#172B4D]" title={p.project_no}>{p.project_key ?? p.project_no}</td>
                 <td className="hidden whitespace-nowrap px-3 py-2.5 capitalize text-[#42526E] lg:table-cell">{p.project_type}</td>
                 <td className="px-3 py-2.5">
                   <div className="flex items-center gap-2">

@@ -2,15 +2,19 @@ import { AccessPolicy } from '../../../auth/public-api';
 import { TaskEntity, TaskPriority, TaskStage } from '../../domain/entities/task.entity';
 import { AssigneeValidationError } from '../../domain/errors/task.errors';
 import { ProjectEpicRepositoryPort } from '../../domain/ports/project-epic.repository.port';
+import { ProjectComponentRepositoryPort } from '../../domain/ports/project-component.repository.port';
+import { ProjectVersionRepositoryPort } from '../../domain/ports/project-version.repository.port';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { canEditIssueCollaborationFields } from '../../domain/services/issue-collaboration-policy';
 import { canTransitionStage, validateAssigneeIds } from '../../domain/services/task-rules';
 import { TaskAudienceService } from '../services/task-audience.service';
 import { AttachTaskLabelUseCase, DetachTaskLabelUseCase } from './manage-task-labels.use-case';
 import { MoveTaskStageUseCase } from './move-task-stage.use-case';
+import { SetTaskComponentsUseCase } from './project-components.use-cases';
 import { UpdateTaskEpicUseCase } from './update-task-epic.use-case';
 import { UpdateTaskIssueTypeUseCase } from './update-task-issue-type.use-case';
 import { UpdateTaskStoryPointsUseCase } from './update-task-story-points.use-case';
+import { SetTaskFixVersionUseCase } from './project-versions.use-cases';
 import { UpdateTaskUseCase } from './update-task.use-case';
 
 export interface BulkTaskUpdatesInput {
@@ -20,9 +24,12 @@ export interface BulkTaskUpdatesInput {
   note?: string;
   sprint_id?: number | null;
   epic_id?: number | null;
+  fix_version_id?: number | null;
   issue_type_id?: number | null;
   add_label_ids?: number[];
   remove_label_ids?: number[];
+  add_component_ids?: number[];
+  remove_component_ids?: number[];
   priority?: TaskPriority;
   story_points?: number | null;
 }
@@ -70,6 +77,10 @@ export class BulkTasksUseCase {
     private readonly attachLabelUseCase: AttachTaskLabelUseCase,
     private readonly detachLabelUseCase: DetachTaskLabelUseCase,
     private readonly epicRepo?: ProjectEpicRepositoryPort,
+    private readonly versionRepo?: ProjectVersionRepositoryPort,
+    private readonly setFixVersionUseCase?: SetTaskFixVersionUseCase,
+    private readonly componentRepo?: ProjectComponentRepositoryPort,
+    private readonly setComponentsUseCase?: SetTaskComponentsUseCase,
   ) {}
 
   async execute(
@@ -90,9 +101,12 @@ export class BulkTasksUseCase {
         u.stage !== undefined ||
         u.sprint_id !== undefined ||
         u.epic_id !== undefined ||
+        u.fix_version_id !== undefined ||
         u.issue_type_id !== undefined ||
         (u.add_label_ids !== undefined && u.add_label_ids.length > 0) ||
         (u.remove_label_ids !== undefined && u.remove_label_ids.length > 0) ||
+        (u.add_component_ids !== undefined && u.add_component_ids.length > 0) ||
+        (u.remove_component_ids !== undefined && u.remove_component_ids.length > 0) ||
         u.priority !== undefined ||
         u.story_points !== undefined;
       if (!hasAnyField) {
@@ -135,6 +149,29 @@ export class BulkTasksUseCase {
       const epic = await this.epicRepo.findById(u.epic_id);
       if (!epic) throw new AssigneeValidationError('Selected epic does not exist.');
       validatedEpicProjectId = epic.project_id;
+    }
+
+    let validatedVersionProjectId: number | null = null;
+    if (action === 'update' && u.fix_version_id !== undefined && u.fix_version_id !== null && this.versionRepo) {
+      const ver = await this.versionRepo.findById(u.fix_version_id);
+      if (!ver) throw new AssigneeValidationError('Selected fix version does not exist.');
+      validatedVersionProjectId = ver.project_id;
+    }
+
+    let validatedComponentProjectIds: Set<number> | null = null;
+    if (
+      action === 'update' &&
+      ((u.add_component_ids?.length ?? 0) > 0 || (u.remove_component_ids?.length ?? 0) > 0) &&
+      this.componentRepo
+    ) {
+      const allIds = Array.from(
+        new Set([...(u.add_component_ids ?? []), ...(u.remove_component_ids ?? [])]),
+      );
+      const found = await this.componentRepo.findManyByIds(allIds);
+      if (found.length !== allIds.length) {
+        throw new AssigneeValidationError('One or more selected components do not exist.');
+      }
+      validatedComponentProjectIds = new Set(found.map((c) => c.project_id));
     }
 
     const results: BulkTaskItemResult[] = [];
@@ -212,10 +249,13 @@ export class BulkTasksUseCase {
 
       const needsCollab =
         u.epic_id !== undefined ||
+        u.fix_version_id !== undefined ||
         u.issue_type_id !== undefined ||
         u.story_points !== undefined ||
         (u.add_label_ids?.length ?? 0) > 0 ||
-        (u.remove_label_ids?.length ?? 0) > 0;
+        (u.remove_label_ids?.length ?? 0) > 0 ||
+        (u.add_component_ids?.length ?? 0) > 0 ||
+        (u.remove_component_ids?.length ?? 0) > 0;
       if (needsCollab) {
         const canCollab = canEditIssueCollaborationFields({
           actorEmpId: command.actorEmpId,
@@ -279,16 +319,36 @@ export class BulkTasksUseCase {
         }
       }
 
-      if ((u.epic_id !== undefined || (u.add_label_ids?.length ?? 0) > 0 || (u.remove_label_ids?.length ?? 0) > 0) && existing.project_id == null) {
-        skip('Epics and labels require a project task');
+      if (
+        (u.epic_id !== undefined ||
+          u.fix_version_id !== undefined ||
+          (u.add_label_ids?.length ?? 0) > 0 ||
+          (u.remove_label_ids?.length ?? 0) > 0 ||
+          (u.add_component_ids?.length ?? 0) > 0 ||
+          (u.remove_component_ids?.length ?? 0) > 0) &&
+        existing.project_id == null
+      ) {
+        skip('Epics, fix versions, labels, and components require a project task');
         continue;
       }
-      if (existing.parent_task_id != null && (u.epic_id !== undefined || u.issue_type_id !== undefined || u.story_points !== undefined)) {
-        skip('Issue type, epic, and story points cannot be bulk-edited on sub-tasks');
+      if (
+        validatedComponentProjectIds !== null &&
+        existing.project_id != null &&
+        (validatedComponentProjectIds.size > 1 || !validatedComponentProjectIds.has(existing.project_id))
+      ) {
+        skip('Selected components belong to a different project');
+        continue;
+      }
+      if (existing.parent_task_id != null && (u.epic_id !== undefined || u.fix_version_id !== undefined || u.issue_type_id !== undefined || u.story_points !== undefined)) {
+        skip('Issue type, epic, fix version, and story points cannot be bulk-edited on sub-tasks');
         continue;
       }
       if (u.epic_id !== undefined && u.epic_id !== null && validatedEpicProjectId !== null && validatedEpicProjectId !== existing.project_id) {
         skip('Selected epic belongs to a different project');
+        continue;
+      }
+      if (u.fix_version_id !== undefined && u.fix_version_id !== null && validatedVersionProjectId !== null && validatedVersionProjectId !== existing.project_id) {
+        skip('Selected fix version belongs to a different project');
         continue;
       }
       if (validatedIssueTypeCode && existing.parent_task_id != null) {
@@ -414,6 +474,14 @@ export class BulkTasksUseCase {
       });
     }
 
+    if (u.fix_version_id !== undefined && this.setFixVersionUseCase) {
+      await this.setFixVersionUseCase.execute({
+        taskId: existing.task_id,
+        fixVersionId: u.fix_version_id,
+        actorEmpId: command.actorEmpId,
+      });
+    }
+
     if (u.issue_type_id !== undefined) {
       await this.updateIssueTypeUseCase.execute({
         taskId: existing.task_id,
@@ -458,6 +526,20 @@ export class BulkTasksUseCase {
           });
         }
       }
+    }
+
+    if (
+      ((u.add_component_ids?.length ?? 0) > 0 || (u.remove_component_ids?.length ?? 0) > 0) &&
+      this.setComponentsUseCase
+    ) {
+      const nextSet = new Set((existing.components ?? []).map((c) => c.component_id));
+      for (const cid of u.add_component_ids ?? []) nextSet.add(cid);
+      for (const cid of u.remove_component_ids ?? []) nextSet.delete(cid);
+      await this.setComponentsUseCase.execute({
+        taskId: existing.task_id,
+        componentIds: Array.from(nextSet),
+        actorEmpId: command.actorEmpId,
+      });
     }
 
     if (u.stage !== undefined && u.stage !== existing.stage) {

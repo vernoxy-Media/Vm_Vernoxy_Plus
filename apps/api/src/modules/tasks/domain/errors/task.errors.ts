@@ -123,3 +123,66 @@ export class ProjectEpicValidationError extends TaskDomainError {
     this.name = 'ProjectEpicValidationError';
   }
 }
+
+export class IssueSearchValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'ISSUE_SEARCH_VALIDATION_ERROR');
+    this.name = 'IssueSearchValidationError';
+  }
+}
+
+export class SavedFilterNotFoundError extends TaskDomainError {
+  constructor(filterId: number) {
+    super(`Saved filter #${filterId} not found`, 'SAVED_FILTER_NOT_FOUND');
+    this.name = 'SavedFilterNotFoundError';
+  }
+}
+
+export class SavedFilterValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'SAVED_FILTER_VALIDATION_ERROR');
+    this.name = 'SavedFilterValidationError';
+  }
+}
+
+export class ProjectVersionNotFoundError extends TaskDomainError {
+  constructor(versionId: number) {
+    super(`Version #${versionId} not found`, 'PROJECT_VERSION_NOT_FOUND');
+    this.name = 'ProjectVersionNotFoundError';
+  }
+}
+
+export class ProjectVersionValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_VERSION_VALIDATION_ERROR');
+    this.name = 'ProjectVersionValidationError';
+  }
+}
+
+export class ProjectVersionConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_VERSION_CONFLICT');
+    this.name = 'ProjectVersionConflictError';
+  }
+}
+
+export class ProjectComponentNotFoundError extends TaskDomainError {
+  constructor(componentId: number) {
+    super(`Component #${componentId} not found`, 'PROJECT_COMPONENT_NOT_FOUND');
+    this.name = 'ProjectComponentNotFoundError';
+  }
+}
+
+export class ProjectComponentValidationError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_COMPONENT_VALIDATION_ERROR');
+    this.name = 'ProjectComponentValidationError';
+  }
+}
+
+export class ProjectComponentConflictError extends TaskDomainError {
+  constructor(message: string) {
+    super(message, 'PROJECT_COMPONENT_CONFLICT');
+    this.name = 'ProjectComponentConflictError';
+  }
+}

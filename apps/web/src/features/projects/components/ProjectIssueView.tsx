@@ -30,6 +30,8 @@ import {
 import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
 import { IssueTypePicker } from '@/features/tasks/components/IssueTypePicker';
 import { EpicPicker } from '@/features/tasks/components/EpicPicker';
+import { FixVersionPicker } from './FixVersionPicker';
+import { ComponentPicker } from './ComponentPicker';
 import type { TaskDetailDto, TaskStage } from '@/features/tasks/types';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { useContainerWidth } from '@/shared/ui/useContainerWidth';
@@ -81,6 +83,7 @@ import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
 import { StoryPointsField } from '@/features/tasks/components/StoryPointsField';
 import { canEditStoryPointsRole } from '@/features/tasks/utils/story-points';
 import { TaskLinksSection } from '@/features/tasks/components/TaskLinksSection';
+import { IssueAttachmentsSection } from '@/features/tasks/components/IssueAttachmentsSection';
 import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
@@ -855,6 +858,16 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
             )}
           </section>
 
+          {/* Attachments: directly below Description, as in Jira */}
+          <IssueAttachmentsSection
+            entityType="task"
+            taskId={task.task_id}
+            projectId={task.project_id}
+            currentEmpId={currentEmpId}
+            canModerate={Boolean(isAdmin || canApprove || canManage)}
+            onChanged={onLabelsUpdated}
+          />
+
           {/* Child issues */}
           {(subs.length > 0 || showAddChild) && (
             <section aria-label="Child issues">
@@ -1337,6 +1350,59 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   }}
                 />
               </Row>
+              {task.project_id != null && (
+                <Row label="Fix version">
+                  <FixVersionPicker
+                    taskId={task.task_id}
+                    projectId={task.project_id}
+                    parentTaskId={task.parent_task_id}
+                    value={(task as { fix_version_id?: number | null }).fix_version_id}
+                    versionName={(task as { fix_version_name?: string | null }).fix_version_name}
+                    disabled={
+                      stage === 'completed' ||
+                      !canEditStoryPointsRole({
+                        isAdmin,
+                        isProjectManager: Boolean(canApprove || canManage),
+                        currentEmpId,
+                        assigneeIds: task.assignees?.map((a) => a.employee_id),
+                        leadEmployeeId: task.lead_employee_id,
+                        qaAssigneeId: qa.qa_assignee_id,
+                        stage,
+                      })
+                    }
+                    onUpdated={() => {
+                      onStoryPointsUpdated?.();
+                      onLabelsUpdated?.();
+                    }}
+                  />
+                </Row>
+              )}
+              {task.project_id != null && (
+                <Row label="Components">
+                  <ComponentPicker
+                    taskId={task.task_id}
+                    projectId={task.project_id}
+                    projectManagerId={(task as { project_manager_id?: number | null }).project_manager_id}
+                    selectedItems={(task as { components?: Array<{ component_id: number; name: string }> }).components ?? []}
+                    disabled={
+                      stage === 'completed' ||
+                      !canEditStoryPointsRole({
+                        isAdmin,
+                        isProjectManager: Boolean(canApprove || canManage),
+                        currentEmpId,
+                        assigneeIds: task.assignees?.map((a) => a.employee_id),
+                        leadEmployeeId: task.lead_employee_id,
+                        qaAssigneeId: qa.qa_assignee_id,
+                        stage,
+                      })
+                    }
+                    onUpdated={() => {
+                      onStoryPointsUpdated?.();
+                      onLabelsUpdated?.();
+                    }}
+                  />
+                </Row>
+              )}
               <Row label="Work type"><span>{task.other_task_type || task.task_type_label || 'General'}</span></Row>
               {canShowTaskLabels(task.project_id) && (
                 <Row label="Labels">

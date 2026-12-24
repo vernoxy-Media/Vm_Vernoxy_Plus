@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module';
 import { ACCESS_POLICY_TOKEN, AccessPolicy } from '../auth/public-api';
 import { NotificationsModule, CreateNotificationUseCase } from '../notifications/public-api';
 import { StorageModule } from '../storage/public-api';
+import { AttachmentsModule } from '../attachments/public-api';
 import { TaskAudienceService } from './application/services/task-audience.service';
 import { ApproverResolverPort } from './domain/ports/approver-resolver.port';
 import { TaskClockPort } from './domain/ports/clock.port';
@@ -108,13 +109,56 @@ import { PrismaTimesheetRepository } from './infrastructure/repositories/prisma-
 import type { TimesheetRepositoryPort } from './domain/ports/timesheet.repository.port';
 import { TasksController } from './presentation/controllers/tasks.controller';
 import { MyTasksController } from './presentation/controllers/my-tasks.controller';
+import {
+  IssuesSearchController,
+  SavedFiltersController,
+} from './presentation/controllers/issues-search.controller';
+import { ProjectVersionsController } from './presentation/controllers/project-versions.controller';
+import { ProjectComponentsController } from './presentation/controllers/project-components.controller';
+import { TaskAttachmentsController } from './presentation/controllers/task-attachments.controller';
+import { PrismaIssueSearchRepository } from './infrastructure/repositories/prisma-issue-search.repository';
+import { PrismaSavedFilterRepository } from './infrastructure/repositories/prisma-saved-filter.repository';
+import { PrismaProjectVersionRepository } from './infrastructure/repositories/prisma-project-version.repository';
+import { PrismaProjectComponentRepository } from './infrastructure/repositories/prisma-project-component.repository';
+import type {
+  IssueSearchRepositoryPort,
+  SavedFilterRepositoryPort,
+} from './domain/ports/issue-search.repository.port';
+import type { ProjectVersionRepositoryPort } from './domain/ports/project-version.repository.port';
+import type { ProjectComponentRepositoryPort } from './domain/ports/project-component.repository.port';
+import {
+  CreateSavedFilterUseCase,
+  DeleteSavedFilterUseCase,
+  ExportIssuesUseCase,
+  GetIssueFilterOptionsUseCase,
+  ListSavedFiltersUseCase,
+  SearchIssuesUseCase,
+  StarSavedFilterUseCase,
+  UpdateSavedFilterUseCase,
+} from './application/use-cases/issue-search.use-cases';
+import {
+  CreateProjectVersionUseCase,
+  DeleteProjectVersionUseCase,
+  GetVersionReleaseNotesUseCase,
+  ListProjectVersionsUseCase,
+  ReleaseProjectVersionUseCase,
+  SetTaskFixVersionUseCase,
+  UpdateProjectVersionUseCase,
+} from './application/use-cases/project-versions.use-cases';
+import {
+  CreateProjectComponentUseCase,
+  DeleteProjectComponentUseCase,
+  ListProjectComponentsUseCase,
+  SetTaskComponentsUseCase,
+  UpdateProjectComponentUseCase,
+} from './application/use-cases/project-components.use-cases';
 import { TaskManagementGuard } from './presentation/guards/task-management.guard';
 import { ManagerScopeService } from './application/services/manager-scope.service';
 import { ProjectScopeAdapter } from './infrastructure/adapters/project-scope.adapter';
 import { ProjectScopePort } from './domain/ports/project-scope.port';
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, StorageModule],
+  imports: [PrismaModule, AuthModule, NotificationsModule, StorageModule, AttachmentsModule],
   controllers: [
     TasksController,
     MyTasksController,
@@ -123,6 +167,11 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     TimeTrackingSettingsController,
     TimesheetController,
     MyTimerController,
+    IssuesSearchController,
+    SavedFiltersController,
+    ProjectVersionsController,
+    ProjectComponentsController,
+    TaskAttachmentsController,
   ],
   providers: [
     TaskManagementGuard,
@@ -181,6 +230,72 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     },
     { provide: TASK_TOKENS.TimesheetRepository, useClass: PrismaTimesheetRepository },
     { provide: TASK_TOKENS.TaskTimerRepository, useClass: PrismaTaskTimerRepository },
+    { provide: TASK_TOKENS.IssueSearchRepository, useClass: PrismaIssueSearchRepository },
+    { provide: TASK_TOKENS.SavedFilterRepository, useClass: PrismaSavedFilterRepository },
+    { provide: TASK_TOKENS.ProjectVersionRepository, useClass: PrismaProjectVersionRepository },
+    { provide: TASK_TOKENS.ProjectComponentRepository, useClass: PrismaProjectComponentRepository },
+    {
+      provide: SearchIssuesUseCase,
+      useFactory: (repo: IssueSearchRepositoryPort, policy: AccessPolicy) =>
+        new SearchIssuesUseCase(repo, policy),
+      inject: [TASK_TOKENS.IssueSearchRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: ExportIssuesUseCase,
+      useFactory: (repo: IssueSearchRepositoryPort, policy: AccessPolicy) =>
+        new ExportIssuesUseCase(repo, policy),
+      inject: [TASK_TOKENS.IssueSearchRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: GetIssueFilterOptionsUseCase,
+      useFactory: (repo: IssueSearchRepositoryPort, policy: AccessPolicy) =>
+        new GetIssueFilterOptionsUseCase(repo, policy),
+      inject: [TASK_TOKENS.IssueSearchRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: ListSavedFiltersUseCase,
+      useFactory: (repo: SavedFilterRepositoryPort, policy: AccessPolicy) =>
+        new ListSavedFiltersUseCase(repo, policy),
+      inject: [TASK_TOKENS.SavedFilterRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: CreateSavedFilterUseCase,
+      useFactory: (
+        repo: SavedFilterRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new CreateSavedFilterUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.SavedFilterRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: UpdateSavedFilterUseCase,
+      useFactory: (
+        repo: SavedFilterRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateSavedFilterUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.SavedFilterRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: DeleteSavedFilterUseCase,
+      useFactory: (repo: SavedFilterRepositoryPort, policy: AccessPolicy) =>
+        new DeleteSavedFilterUseCase(repo, policy),
+      inject: [TASK_TOKENS.SavedFilterRepository, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: StarSavedFilterUseCase,
+      useFactory: (repo: SavedFilterRepositoryPort, policy: AccessPolicy) =>
+        new StarSavedFilterUseCase(repo, policy),
+      inject: [TASK_TOKENS.SavedFilterRepository, ACCESS_POLICY_TOKEN],
+    },
     {
       provide: TaskTimerUseCase,
       useFactory: (
@@ -229,7 +344,21 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         notif: CreateNotificationUseCase,
         epicRepo: ProjectEpicRepositoryPort,
         timeSettings: TimeTrackingSettingsPort,
-      ) => new CreateTaskUseCase(repo, dir, clock, notif, epicRepo, timeSettings),
+        versionRepo: ProjectVersionRepositoryPort,
+        componentRepo: ProjectComponentRepositoryPort,
+        projectScope: ProjectScopePort,
+      ) =>
+        new CreateTaskUseCase(
+          repo,
+          dir,
+          clock,
+          notif,
+          epicRepo,
+          timeSettings,
+          versionRepo,
+          componentRepo,
+          projectScope,
+        ),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
@@ -237,6 +366,9 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         CreateNotificationUseCase,
         TASK_TOKENS.ProjectEpicRepository,
         TASK_TOKENS.TimeTrackingSettings,
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectComponentRepository,
+        TASK_TOKENS.ProjectScope,
       ],
     },
     {
@@ -265,7 +397,20 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         audience: TaskAudienceService,
         epicRepo: ProjectEpicRepositoryPort,
         timeSettings: TimeTrackingSettingsPort,
-      ) => new UpdateTaskUseCase(repo, dir, notif, watcherRepo, audience, epicRepo, timeSettings),
+        versionRepo: ProjectVersionRepositoryPort,
+        componentRepo: ProjectComponentRepositoryPort,
+      ) =>
+        new UpdateTaskUseCase(
+          repo,
+          dir,
+          notif,
+          watcherRepo,
+          audience,
+          epicRepo,
+          timeSettings,
+          versionRepo,
+          componentRepo,
+        ),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.EmployeeDirectory,
@@ -274,6 +419,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TaskAudienceService,
         TASK_TOKENS.ProjectEpicRepository,
         TASK_TOKENS.TimeTrackingSettings,
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectComponentRepository,
       ],
     },
     {
@@ -619,6 +766,164 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       ],
     },
     {
+      provide: ListProjectVersionsUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ListProjectVersionsUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: CreateProjectVersionUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new CreateProjectVersionUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: UpdateProjectVersionUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateProjectVersionUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: ReleaseProjectVersionUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+        notif: CreateNotificationUseCase,
+      ) => new ReleaseProjectVersionUseCase(repo, projectScope, policy, notif),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+        CreateNotificationUseCase,
+      ],
+    },
+    {
+      provide: DeleteProjectVersionUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new DeleteProjectVersionUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: GetVersionReleaseNotesUseCase,
+      useFactory: (
+        repo: ProjectVersionRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new GetVersionReleaseNotesUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectVersionRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: SetTaskFixVersionUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: ProjectVersionRepositoryPort,
+        policy: AccessPolicy,
+      ) => new SetTaskFixVersionUseCase(getDetail, repo, policy),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectVersionRepository,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: ListProjectComponentsUseCase,
+      useFactory: (
+        repo: ProjectComponentRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ListProjectComponentsUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectComponentRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: CreateProjectComponentUseCase,
+      useFactory: (
+        repo: ProjectComponentRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new CreateProjectComponentUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectComponentRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: UpdateProjectComponentUseCase,
+      useFactory: (
+        repo: ProjectComponentRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateProjectComponentUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectComponentRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: DeleteProjectComponentUseCase,
+      useFactory: (
+        repo: ProjectComponentRepositoryPort,
+        projectScope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new DeleteProjectComponentUseCase(repo, projectScope, policy),
+      inject: [
+        TASK_TOKENS.ProjectComponentRepository,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: SetTaskComponentsUseCase,
+      useFactory: (
+        getDetail: GetTaskDetailUseCase,
+        repo: ProjectComponentRepositoryPort,
+        policy: AccessPolicy,
+      ) => new SetTaskComponentsUseCase(getDetail, repo, policy),
+      inject: [
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectComponentRepository,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
       provide: BulkTasksUseCase,
       useFactory: (
         taskRepo: TaskRepositoryPort,
@@ -632,6 +937,10 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         attachLabel: AttachTaskLabelUseCase,
         detachLabel: DetachTaskLabelUseCase,
         epicRepo: ProjectEpicRepositoryPort,
+        versionRepo: ProjectVersionRepositoryPort,
+        setFixVersion: SetTaskFixVersionUseCase,
+        componentRepo: ProjectComponentRepositoryPort,
+        setComponents: SetTaskComponentsUseCase,
       ) =>
         new BulkTasksUseCase(
           taskRepo,
@@ -645,6 +954,10 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
           attachLabel,
           detachLabel,
           epicRepo,
+          versionRepo,
+          setFixVersion,
+          componentRepo,
+          setComponents,
         ),
       inject: [
         TASK_TOKENS.TaskRepository,
@@ -658,6 +971,10 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         AttachTaskLabelUseCase,
         DetachTaskLabelUseCase,
         TASK_TOKENS.ProjectEpicRepository,
+        TASK_TOKENS.ProjectVersionRepository,
+        SetTaskFixVersionUseCase,
+        TASK_TOKENS.ProjectComponentRepository,
+        SetTaskComponentsUseCase,
       ],
     },
     {

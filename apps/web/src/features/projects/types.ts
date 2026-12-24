@@ -57,6 +57,8 @@ export interface ProjectCredential {
 export interface ProjectItem {
   project_id: number;
   project_no: string;
+  /** Jira-style key; the project's issues are keyed PWA-1, PWA-2, ... */
+  project_key?: string;
   project_name: string;
   project_type: ProjectType;
   category: ProjectCategory;
@@ -93,6 +95,7 @@ export interface ProjectItem {
 
 export interface CreateProjectPayload {
   project_name: string;
+  project_key?: string;
   project_type: ProjectType;
   category: ProjectCategory;
   other_category?: string;
@@ -295,6 +298,8 @@ export interface ProjectTaskItem {
   epic_key?: string | null;
   epic_name?: string | null;
   epic_color?: string | null;
+  fix_version_id?: number | null;
+  fix_version_name?: string | null;
   rank?: string | null;
   sprint_id?: number | null;
   parent_task_id?: number | null;
@@ -333,9 +338,14 @@ export interface ProjectTaskItem {
     created_at?: string;
     updated_at?: string;
   }>;
+  components?: Array<{
+    component_id: number;
+    name: string;
+  }>;
   is_blocked?: boolean;
   blocked_by_count?: number;
   blocked_by_codes?: string[];
+  attachment_count?: number;
   created_at: string;
 }
 

@@ -289,6 +289,15 @@ export class ProjectsController {
     return this.projectRepo.getClientOptions();
   }
 
+  @Get('key-check')
+  @ApiOperation({ summary: 'Suggest a project key for a name, or check that a typed key is free (Admin only)' })
+  async checkProjectKey(@Req() req: Request, @Query('key') key?: string, @Query('name') name?: string) {
+    if (!(await this.access.isAdmin(req.user!.emp_id))) {
+      throw new ForbiddenException('Only the Admin can create a project.');
+    }
+    return this.projectRepo.checkProjectKey(key, name);
+  }
+
   @Get('assignable-employees')
   @ApiOperation({ summary: 'Get active employees assignable as PM or team members' })
   async getAssignableEmployees() {
@@ -694,8 +703,11 @@ export class ProjectsController {
     }
     this.eventsService.emitToProject(id, 'task:created', task);
     this.eventsService.emitToBoard('task:created', task);
-    if (dto.assignee_ids?.length) {
-      dto.assignee_ids.forEach((aId) =>
+    const createdAssigneeIds: number[] = Array.isArray(task?.assignees)
+      ? task.assignees.map((a: any) => Number(a.employee_id ?? a.emp_id)).filter((n: number) => Number.isInteger(n) && n > 0)
+      : (dto.assignee_ids || []);
+    if (createdAssigneeIds.length) {
+      createdAssigneeIds.forEach((aId) =>
         this.eventsService.emitToUser(aId, 'task:assigned', task),
       );
     }

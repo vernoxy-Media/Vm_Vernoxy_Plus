@@ -22,6 +22,8 @@ export interface TaskBoardCard {
   epic_key: string | null;
   epic_name: string | null;
   epic_color: string | null;
+  fix_version_id: number | null;
+  fix_version_name: string | null;
   rank: string | null;
   due_date: string | null;
   allocated_minutes: number | null;
@@ -67,6 +69,7 @@ export interface TaskBoardCard {
     avatar_url: string | null;
   }[];
   labels?: TaskLabelEntity[];
+  components?: Array<{ component_id: number; name: string }>;
   is_blocked?: boolean;
   blocked_by_count?: number;
   blocked_by_codes?: string[];
@@ -111,6 +114,8 @@ export interface TaskBoardFilters {
   issue_type_id?: number;
   issue_type?: string;
   epic_id?: number;
+  fix_version_id?: number;
+  component_id?: number;
   assignee_id?: number;
   stage?: TaskStage;
   source?: TaskSource;
@@ -149,6 +154,9 @@ export interface CreateTaskRepoInput {
   task_type_id?: number | null;
   issue_type_id?: number | null;
   epic_id?: number | null;
+  fix_version_id?: number | null;
+  fix_version_history_note?: string | null;
+  component_ids?: number[];
   due_date?: string | null;
   start_date?: string | null;
   allocated_minutes?: number | null;
@@ -177,6 +185,9 @@ export interface UpdateTaskRepoInput {
   issue_type_history_note?: string | null;
   epic_id?: number | null;
   epic_history_note?: string | null;
+  fix_version_id?: number | null;
+  fix_version_history_note?: string | null;
+  component_ids?: number[];
   due_date?: string | null;
   start_date?: string | null;
   allocated_minutes?: number | null;
@@ -214,7 +225,8 @@ export interface TrackWorkSessionRepoInput {
 }
 
 export interface TaskRepositoryPort {
-  getNextTaskCode(year: number): Promise<string>;
+  /** PWA-12 for a project issue (the project's own counter), TSK-YYYY-NNNN for a task outside a project. */
+  getNextTaskCode(year: number, projectId?: number | null): Promise<string>;
   createTask(input: CreateTaskRepoInput): Promise<TaskEntity>;
   findById(taskId: number): Promise<TaskEntity | null>;
   findByCode(taskCode: string): Promise<TaskEntity | null>;

@@ -24,7 +24,7 @@ const ago = (iso: string) => {
 };
 
 const PAGE = 15;
-/** A comment written on an issue is saved as "[TSK-2026-0021] text"; the key tells which issue it belongs to. */
+/** A comment written on an issue is saved as "[PWA-12] text" (older ones "[TSK-2026-0021] text"); the key tells which issue it belongs to. */
 const KEY_RE = /^\[([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\]\s*/;
 const splitKey = (m: string) => {
   const x = KEY_RE.exec(m);

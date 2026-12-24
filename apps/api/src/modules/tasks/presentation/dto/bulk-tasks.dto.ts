@@ -56,6 +56,12 @@ export class BulkTaskUpdatesDto {
   @IsOptional()
   @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
   @IsInt()
+  fix_version_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === '' ? null : value === undefined ? undefined : Number(value)))
+  @IsInt()
   issue_type_id?: number | null;
 
   @ApiPropertyOptional({ type: [Number] })
@@ -71,6 +77,20 @@ export class BulkTaskUpdatesDto {
   @Type(() => Number)
   @IsInt({ each: true })
   remove_label_ids?: number[];
+
+  @ApiPropertyOptional({ type: [Number] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  add_component_ids?: number[];
+
+  @ApiPropertyOptional({ type: [Number] })
+  @IsOptional()
+  @IsArray()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  remove_component_ids?: number[];
 
   @ApiPropertyOptional({ enum: ['low', 'medium', 'high'] })
   @IsOptional()

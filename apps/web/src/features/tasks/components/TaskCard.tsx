@@ -28,6 +28,7 @@ import { IssueTypeIcon } from './IssueTypeIcon';
 import { EpicChip } from './EpicChip';
 import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
+import { Paperclip } from 'lucide-react';
 import { TaskLabelChips } from './TaskLabels';
 import { canReporterApprove } from '../utils/task-quick-reopen';
 import { formatMinutesToHuman } from './DurationField';
@@ -242,6 +243,15 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <StoryPointsBadge points={(task as { story_points?: number | null }).story_points} />
+          {((task as { attachment_count?: number }).attachment_count ?? 0) > 0 && (
+            <span
+              title={`${(task as { attachment_count?: number }).attachment_count} attachment(s)`}
+              className="inline-flex items-center gap-0.5 rounded bg-[#F4F5F7] px-1.5 py-0.5 text-[11px] font-medium text-[#5E6C84]"
+            >
+              <Paperclip className="h-3 w-3" />
+              {(task as { attachment_count?: number }).attachment_count}
+            </span>
+          )}
           <BlockedBadge
             isBlocked={(task as { is_blocked?: boolean }).is_blocked}
             blockedByCodes={(task as { blocked_by_codes?: string[] }).blocked_by_codes}

@@ -40,12 +40,32 @@ import {
   Inbox,
   Loader2,
   Lock,
+  Layers,
+  Paperclip,
   Plus,
   Search,
+  Settings,
   Tag,
   X,
   Zap,
+  Package,
 } from 'lucide-react';
+import { fetchProjectVersions } from '../api/versions.api';
+import { fetchProjectComponents } from '../api/components.api';
+import {
+  DEFAULT_BOARD_CARD_FIELDS,
+  fetchBoardSettings,
+  type BoardCardField,
+} from '../api/board-settings.api';
+import {
+  countByStage,
+  groupTasksIntoSwimlanes,
+  isWipExceeded,
+  matchesQuickFilter,
+  parseDroppableColumnId,
+  type SwimlaneGroup,
+} from '../utils/board-settings';
+import { BoardSettingsModal } from './BoardSettingsModal';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { FilterButton } from '@/shared/ui/FilterButton';
 import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
@@ -212,10 +232,12 @@ const BoardCard: React.FC<{
   /** Why this user cannot move the card; shown when they try to drag it. */
   lockedReason?: string;
   overlay?: boolean;
+  cardFields?: BoardCardField[];
   onOpen: (id: number) => void;
   onOpenEpic?: (epicId: number) => void;
   onBlocked?: (message: string) => void;
-}> = ({ task, subs, draggable, lockedReason, overlay = false, onOpen, onOpenEpic, onBlocked }) => {
+}> = ({ task, subs, draggable, lockedReason, overlay = false, cardFields = DEFAULT_BOARD_CARD_FIELDS, onOpen, onOpenEpic, onBlocked }) => {
+  const fieldSet = new Set(cardFields);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.task_id, disabled: !draggable || overlay });
   const [showSubs, setShowSubs] = useState(false);
   const press = useRef<{ x: number; y: number } | null>(null);
@@ -252,9 +274,9 @@ const BoardCard: React.FC<{
       }`}
     >
       <p className={`text-[14px] font-medium leading-5 ${JIRA.text}`}>{task.title}</p>
-      {(task.epic_name || (task.labels && task.labels.length > 0)) && (
+      {( (fieldSet.has('epic') && task.epic_name) || (fieldSet.has('fix_version') && task.fix_version_name) || (fieldSet.has('components') && task.components && task.components.length > 0) || (fieldSet.has('labels') && task.labels && task.labels.length > 0) ) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {task.epic_name && (
+          {fieldSet.has('epic') && task.epic_name && (
             <EpicChip
               epicKey={task.epic_key}
               name={task.epic_name}
@@ -263,14 +285,29 @@ const BoardCard: React.FC<{
               onClick={task.epic_id != null && onOpenEpic ? () => onOpenEpic(task.epic_id!) : undefined}
             />
           )}
-          {task.labels && task.labels.length > 0 && (
+          {fieldSet.has('fix_version') && task.fix_version_name && (
+            <span className="inline-flex items-center gap-1 rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1.5 py-0.5 text-[10px] font-semibold text-[color:var(--ac-dark,#0747A6)]">
+              <Package className="h-2.5 w-2.5" />
+              {task.fix_version_name}
+            </span>
+          )}
+          {fieldSet.has('components') && task.components && task.components.length > 0 && task.components.slice(0, 2).map((c) => (
+            <span
+              key={c.component_id}
+              className="inline-flex items-center gap-1 rounded-[3px] bg-[#EAE6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#403294]"
+            >
+              <Layers className="h-2.5 w-2.5" />
+              {c.name}
+            </span>
+          ))}
+          {fieldSet.has('labels') && task.labels && task.labels.length > 0 && (
             <TaskLabelChips labels={task.labels} max={2} />
           )}
         </div>
       )}
-      {(task.due_date || task.qa_assignee_name || task.review_note) && (
+      {((fieldSet.has('due_date') && task.due_date) || task.qa_assignee_name || task.review_note) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <DueChip task={task} />
+          {fieldSet.has('due_date') && <DueChip task={task} />}
           {task.review_note && (task.stage === 'assigned' || task.stage === 'in_progress') && (
             <span title={`Returned for rework: ${task.review_note}`} className="inline-flex items-center gap-1 rounded-md bg-[#FFEBE6] px-1.5 py-px text-[12px] font-semibold text-[#BF2600]">
               Rework
@@ -310,7 +347,7 @@ const BoardCard: React.FC<{
                     className="flex w-full cursor-pointer items-center gap-2 rounded-[3px] px-1 py-1 text-left transition hover:bg-[rgba(9,30,66,0.06)]"
                   >
                     <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STAGE_DOT[s.stage ?? 'assigned'] ?? STAGE_DOT.assigned}`} />
-                    <span className="shrink-0 text-[11px] text-[#5E6C84]">#{(s.task_code ?? '').split('-').pop()}</span>
+                    <span className="shrink-0 text-[11px] text-[#5E6C84]">{s.task_code}</span>
                     <span className={`min-w-0 flex-1 truncate text-[12px] ${s.stage === 'completed' ? 'text-[#5E6C84] line-through' : 'text-[#172B4D]'}`}>{s.title}</span>
                     {s.assignees?.[0] && <Avatar person={s.assignees[0]} size={16} ring={false} />}
                   </button>
@@ -332,15 +369,24 @@ const BoardCard: React.FC<{
           {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#36B37E]" />}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <StoryPointsBadge points={task.story_points} />
+          {fieldSet.has('story_points') && <StoryPointsBadge points={task.story_points} />}
+          {(task.attachment_count ?? 0) > 0 && (
+            <span
+              title={`${task.attachment_count} attachment(s)`}
+              className="inline-flex items-center gap-0.5 rounded bg-[#F4F5F7] px-1.5 py-0.5 text-[11px] font-medium text-[#5E6C84]"
+            >
+              <Paperclip className="h-3 w-3" />
+              {task.attachment_count}
+            </span>
+          )}
           <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
           {!draggable && !overlay && !done && lockedReason && (
             <span title={lockedReason} aria-label={lockedReason} className="flex text-[#97A0AF]">
               <Lock className="h-3.5 w-3.5" />
             </span>
           )}
-          <PriorityIcon priority={task.priority} />
-          <Avatars people={task.assignees ?? []} max={1} />
+          {fieldSet.has('priority') && <PriorityIcon priority={task.priority} />}
+          {fieldSet.has('assignee') && <Avatars people={task.assignees ?? []} max={1} />}
         </div>
       </div>
     </div>
@@ -353,13 +399,16 @@ const BoardCard: React.FC<{
  */
 const BoardColumn: React.FC<{
   col: (typeof COLUMNS)[number];
+  droppableId?: string;
   count: number;
+  wipLimit?: number | null;
   collapsed: boolean;
   onToggle: () => void;
   children: React.ReactNode;
-}> = ({ col, count, collapsed, onToggle, children }) => {
-  const { setNodeRef, isOver } = useDroppable({ id: `col:${col.stage}` });
+}> = ({ col, droppableId, count, wipLimit, collapsed, onToggle, children }) => {
+  const { setNodeRef, isOver } = useDroppable({ id: droppableId ?? `col:${col.stage}` });
   const dot = STAGE_DOT[col.stage] ?? STAGE_DOT.assigned;
+  const wipExceeded = isWipExceeded(count, wipLimit);
 
   if (collapsed) {
     return (
@@ -384,10 +433,26 @@ const BoardColumn: React.FC<{
       aria-label={col.label}
       className={`flex max-h-[calc(100dvh-16rem)] min-h-[240px] w-[78vw] max-w-[380px] shrink-0 snap-start flex-col rounded-xl border transition-colors sm:w-auto sm:min-w-[240px] sm:flex-1 sm:basis-0 ${isOver ? 'border-[color:var(--ac-400,#4C9AFF)] bg-[color:var(--ac-50,#DEEBFF)]' : `border-slate-200 ${JIRA.column}`}`}
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-slate-200/70 px-3 py-2.5">
+      <header
+        data-testid={`board-col-header-${col.stage}`}
+        className={`flex shrink-0 items-center gap-2 border-b px-3 py-2.5 transition-colors ${
+          wipExceeded
+            ? 'border-[#FF8F73] bg-[#FFEBE6] rounded-t-xl'
+            : 'border-slate-200/70'
+        }`}
+      >
         <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
-        <h4 className="min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-wide text-slate-600">{col.label}</h4>
-        <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-white px-1.5 text-[12px] font-semibold text-slate-600 shadow-[inset_0_0_0_1px_rgb(226,232,240)]">{count}</span>
+        <h4 className={`min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-wide ${wipExceeded ? 'text-[#BF2600]' : 'text-slate-600'}`}>{col.label}</h4>
+        <span
+          data-testid={`board-col-count-${col.stage}`}
+          className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold ${
+            wipExceeded
+              ? 'border border-[#FF8F73] bg-white text-[#BF2600]'
+              : 'bg-white text-slate-600 shadow-[inset_0_0_0_1px_rgb(226,232,240)]'
+          }`}
+        >
+          {wipLimit != null && wipLimit > 0 ? `${count} / ${wipLimit}` : count}
+        </span>
         {col.stage === 'completed' && <Check className="h-3.5 w-3.5 text-[#36B37E]" strokeWidth={3} />}
         <button type="button" onClick={onToggle} title={`Collapse ${col.label}`} aria-label={`Collapse ${col.label}`} className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-white hover:text-slate-700">
           <ChevronLeft className="h-4 w-4" />
@@ -402,6 +467,76 @@ const BoardColumn: React.FC<{
         )}
       </div>
     </section>
+  );
+};
+
+/* ───────────────────────── Swimlanes (Jira board layout) ───────────────────────── */
+
+const SWIMLANE_COL_MIN = 240;
+const SWIMLANE_GAP = 8;
+/** Every swimlane row and the header row share this grid, so the columns always line up. */
+const SWIMLANE_GRID: React.CSSProperties = {
+  gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(${SWIMLANE_COL_MIN}px, 1fr))`,
+  columnGap: SWIMLANE_GAP,
+};
+const SWIMLANE_MIN_WIDTH = COLUMNS.length * SWIMLANE_COL_MIN + (COLUMNS.length - 1) * SWIMLANE_GAP;
+
+/** One lane × column cell: a drop target with no header of its own (the column header lives once, at the top). */
+const SwimlaneCell: React.FC<{ droppableId: string; label: string; empty: boolean; children: React.ReactNode }> = ({
+  droppableId,
+  label,
+  empty,
+  children,
+}) => {
+  const { setNodeRef, isOver } = useDroppable({ id: droppableId });
+  return (
+    <div
+      ref={setNodeRef}
+      aria-label={label}
+      data-testid={`swimlane-cell-${droppableId}`}
+      className={`min-h-[88px] space-y-2 rounded-[3px] p-1.5 transition-colors ${
+        isOver ? 'bg-[color:var(--ac-50,#DEEBFF)] ring-2 ring-inset ring-[color:var(--ac-400,#4C9AFF)]' : 'bg-[#F4F5F7]'
+      }`}
+    >
+      {children}
+      {empty && isOver && (
+        <div className="flex h-16 items-center justify-center text-[12px] text-[#5E6C84]">Drop here</div>
+      )}
+    </div>
+  );
+};
+
+/** Lane header: chevron, the lane's avatar / epic colour / priority icon, its name and its issue count. */
+const SwimlaneHeader: React.FC<{
+  lane: SwimlaneGroup;
+  collapsed: boolean;
+  onToggle: () => void;
+  className?: string;
+}> = ({ lane, collapsed, onToggle, className = '' }) => {
+  const n = lane.tasks.length;
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      data-testid={`swimlane-toggle-${lane.key}`}
+      className={`flex cursor-pointer items-center gap-2 rounded-[3px] px-1.5 py-1.5 text-left text-[14px] font-semibold text-[#172B4D] hover:bg-[rgba(9,30,66,0.08)] ${className}`}
+    >
+      {collapsed ? <ChevronRight className="h-4 w-4 shrink-0 text-[#5E6C84]" /> : <ChevronDown className="h-4 w-4 shrink-0 text-[#5E6C84]" />}
+      {lane.person ? (
+        <JiraAvatar name={lane.person.name} id={lane.person.emp_id} src={lane.person.profile_picture} size={20} />
+      ) : lane.key === 'unassigned' ? (
+        <span aria-hidden className="flex h-5 w-5 items-center justify-center rounded-full bg-[#DFE1E6] text-[10px] text-[#5E6C84]">?</span>
+      ) : lane.priority ? (
+        <PriorityIcon priority={lane.priority} />
+      ) : lane.color ? (
+        <span aria-hidden className="h-3 w-3 shrink-0 rounded-[2px]" style={{ backgroundColor: lane.color }} />
+      ) : null}
+      <span className="truncate">{lane.label}</span>
+      <span className="shrink-0 text-[12px] font-normal text-[#5E6C84]">
+        ({n} {n === 1 ? 'issue' : 'issues'})
+      </span>
+    </button>
   );
 };
 
@@ -594,6 +729,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [labelFilter, setLabelFilter] = useState<string>('all');
   const [issueTypeFilter, setIssueTypeFilter] = useState<string>('all');
   const [epicFilter, setEpicFilter] = useState<string>('all');
+  const [versionFilter, setVersionFilter] = useState<string>('all');
+  const [componentFilter, setComponentFilter] = useState<string>('all');
   const [epicsPanelOpen, setEpicsPanelOpen] = useState(true);
   const [mobileEpicsOpen, setMobileEpicsOpen] = useState(false);
   const [createEpicOpen, setCreateEpicOpen] = useState(false);
@@ -601,10 +738,37 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const [detailEpicId, setDetailEpicId] = useState<number | null>(null);
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
+  const [boardSettingsOpen, setBoardSettingsOpen] = useState(false);
+  const [activeQuickFilterIds, setActiveQuickFilterIds] = useState<string[]>([]);
+  const [collapsedSwimlanes, setCollapsedSwimlanes] = useState<Record<string, boolean>>({});
+
+  const { data: boardSettings } = useQuery({
+    queryKey: ['project-board-settings', projectId],
+    queryFn: () => fetchBoardSettings(projectId!),
+    enabled: projectId != null,
+  });
+  const activeSwimlane = boardSettings?.swimlane ?? 'none';
+  const activeCardFields = boardSettings?.card_fields?.length
+    ? boardSettings.card_fields
+    : DEFAULT_BOARD_CARD_FIELDS;
+  const activeWipLimits = boardSettings?.wip_limits ?? {};
+  const customQuickFilters = boardSettings?.quick_filters ?? [];
 
   const { data: projectEpics = [] } = useQuery({
     queryKey: ['project-epics', projectId],
     queryFn: () => fetchProjectEpics(projectId!),
+    enabled: projectId != null,
+    staleTime: 30_000,
+  });
+  const { data: projectVersions = [] } = useQuery({
+    queryKey: ['project-versions', projectId],
+    queryFn: () => fetchProjectVersions(projectId!),
+    enabled: projectId != null,
+    staleTime: 30_000,
+  });
+  const { data: projectComponents = [] } = useQuery({
+    queryKey: ['project-components', projectId],
+    queryFn: () => fetchProjectComponents(projectId!),
     enabled: projectId != null,
     staleTime: 30_000,
   });
@@ -673,13 +837,19 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         const effectiveCode = t.parent_task_id != null ? 'subtask' : (t.issue_type_code || 'task');
         if (effectiveCode !== issueTypeFilter) return false;
       }
+      if (versionFilter !== 'all' && String(t.fix_version_id ?? '') !== versionFilter) return false;
+      if (componentFilter !== 'all' && !t.components?.some((c) => String(c.component_id) === componentFilter)) return false;
       if (q && !`${t.task_code ?? ''} ${t.title}`.toLowerCase().includes(q)) return false;
       return true;
     });
     const byLabel = filterTasksByLabelId(byCore, labelFilter);
     const byEpic = filterTasksByEpicId(byLabel, epicFilter);
-    return filterBlockedTasks(byEpic, blockedOnly);
-  }, [effectiveTasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, blockedOnly, search]);
+    const byBlocked = filterBlockedTasks(byEpic, blockedOnly);
+    if (activeQuickFilterIds.length === 0) return byBlocked;
+    const selectedFilters = customQuickFilters.filter((qf) => activeQuickFilterIds.includes(qf.id));
+    if (selectedFilters.length === 0) return byBlocked;
+    return byBlocked.filter((t) => selectedFilters.every((qf) => matchesQuickFilter(t, qf.criteria)));
+  }, [effectiveTasks, sprintFilter, assigneeFilter, issueTypeFilter, labelFilter, epicFilter, versionFilter, componentFilter, blockedOnly, search, activeQuickFilterIds, customQuickFilters]);
 
   /** Sub-tasks grouped under their parent; a sub-task whose parent is hidden is shown as a normal task. */
   const { topLevel, subsOf } = useMemo(() => {
@@ -694,8 +864,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     return { topLevel: sortTasksByRank(top), subsOf: subs };
   }, [visible]);
 
-  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
-  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '';
+  const hasFilters = sprintFilter !== 'all' || assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || versionFilter !== 'all' || componentFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '' || activeQuickFilterIds.length > 0;
+  const hasContentFilters = assigneeFilter !== 'all' || issueTypeFilter !== 'all' || epicFilter !== 'all' || versionFilter !== 'all' || componentFilter !== 'all' || labelFilter !== 'all' || blockedOnly || search !== '' || activeQuickFilterIds.length > 0;
 
   const sprintPointsSummary = useMemo(() => {
     if (!sprint) return null;
@@ -886,7 +1056,10 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
 
   const handleDragEnd = (e: DragEndEvent) => {
     setDragId(null);
-    const target = e.over ? String(e.over.id).replace('col:', '') : null;
+    const target = parseDroppableColumnId(
+      e.over?.id,
+      COLUMNS.map((c) => c.stage),
+    );
     const task = tasks.find((t) => t.task_id === Number(e.active.id));
     if (!target || !task || task.stage === target) return;
     if (!COLUMNS.some((c) => c.stage === target)) return;
@@ -1020,6 +1193,21 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             onClick={task.epic_id != null ? () => setDetailEpicId(task.epic_id!) : undefined}
           />
         )}
+        {task.fix_version_name && (
+          <span className="inline-flex items-center gap-1 rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1.5 py-0.5 text-[10px] font-semibold text-[color:var(--ac-dark,#0747A6)]">
+            <Package className="h-2.5 w-2.5" />
+            {task.fix_version_name}
+          </span>
+        )}
+        {task.components && task.components.length > 0 && task.components.slice(0, 2).map((c) => (
+          <span
+            key={c.component_id}
+            className="hidden lg:inline-flex items-center gap-1 rounded-[3px] bg-[#EAE6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#403294]"
+          >
+            <Layers className="h-2.5 w-2.5" />
+            {c.name}
+          </span>
+        ))}
         {task.labels && task.labels.length > 0 && (
           <div className="hidden lg:block">
             <TaskLabelChips labels={task.labels} max={2} />
@@ -1291,6 +1479,22 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               options={projectLabels.map((l) => ({ value: String(l.label_id), label: l.name }))}
             />
           )}
+          {(projectVersions.length > 0 || versionFilter !== 'all') && (
+            <FilterButton
+              label="Version"
+              value={versionFilter === 'all' ? '' : versionFilter}
+              onChange={(v) => setVersionFilter(v || 'all')}
+              options={projectVersions.map((v) => ({ value: String(v.version_id), label: v.name }))}
+            />
+          )}
+          {(projectComponents.length > 0 || componentFilter !== 'all') && (
+            <FilterButton
+              label="Component"
+              value={componentFilter === 'all' ? '' : componentFilter}
+              onChange={(v) => setComponentFilter(v || 'all')}
+              options={projectComponents.map((c) => ({ value: String(c.component_id), label: c.name }))}
+            />
+          )}
           <FilterButton
             label="Type"
             value={issueTypeFilter === 'all' ? '' : issueTypeFilter}
@@ -1305,6 +1509,24 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           >
             Blocked
           </button>
+          {customQuickFilters.map((qf) => {
+            const on = activeQuickFilterIds.includes(qf.id);
+            return (
+              <button
+                key={qf.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  setActiveQuickFilterIds((cur) =>
+                    cur.includes(qf.id) ? cur.filter((id) => id !== qf.id) : [...cur, qf.id],
+                  )
+                }
+                className={quickFilterClass(on)}
+              >
+                {qf.name}
+              </button>
+            );
+          })}
           {projectId != null && (
             <button
               type="button"
@@ -1337,7 +1559,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             </button>
           )}
           {hasFilters && (
-            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setEpicFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setEpicFilter('all'); setVersionFilter('all'); setComponentFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); setActiveQuickFilterIds([]); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
               Clear filters
             </button>
           )}
@@ -1345,6 +1567,14 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             <button type="button" onClick={() => onAddTask(sprint && sprint.status !== 'completed' ? sprint.sprint_id : undefined)} className={BTN_PRIMARY}>
               <Plus className="h-4 w-4" strokeWidth={2.5} /> Create
             </button>
+          )}
+          {/* Jira keeps board configuration in the board's ⋯ menu (PM/Admin only) */}
+          {canManage && projectId != null && view === 'board' && (
+            <RowActionsMenu
+              id="board-actions-menu"
+              label="Board actions"
+              actions={[{ label: 'Configure board', icon: Settings, onClick: () => setBoardSettingsOpen(true) }]}
+            />
           )}
         </div>
       </div>
@@ -1361,24 +1591,158 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         </div>
       ) : view === 'board' ? (
         <DndContext sensors={sensors} collisionDetection={collision} onDragStart={(e: DragStartEvent) => setDragId(Number(e.active.id))} onDragCancel={() => setDragId(null)} onDragEnd={handleDragEnd}>
-          <div className="-mx-1 flex items-stretch gap-2 overflow-x-auto overscroll-x-contain px-1 pb-4 max-sm:snap-x max-sm:snap-proximity max-sm:scroll-px-1 [scrollbar-width:thin] sm:gap-3">
-            {COLUMNS.map((col) => {
-              const cards = topLevel.filter((t) => (t.stage ?? 'assigned') === col.stage);
+          {activeSwimlane === 'none' ? (
+            <div className="-mx-1 flex items-stretch gap-2 overflow-x-auto overscroll-x-contain px-1 pb-4 max-sm:snap-x max-sm:snap-proximity max-sm:scroll-px-1 [scrollbar-width:thin] sm:gap-3">
+              {COLUMNS.map((col) => {
+                const cards = topLevel.filter((t) => (t.stage ?? 'assigned') === col.stage);
+                return (
+                  <BoardColumn
+                    key={col.stage}
+                    col={col}
+                    count={cards.length}
+                    wipLimit={activeWipLimits[col.stage]}
+                    collapsed={dragId === null && !(colOpen[col.stage] ?? true)}
+                    onToggle={() => setColOpen((cur) => ({ ...cur, [col.stage]: !(cur[col.stage] ?? true) }))}
+                  >
+                    {cards.map((t) => <BoardCard key={t.task_id} task={t} subs={subsOf.get(t.task_id) ?? []} draggable={canDrag(t)} lockedReason={lockReason(t)} cardFields={activeCardFields} onBlocked={flash} onOpen={onOpenTask} onOpenEpic={(epId) => setDetailEpicId(epId)} />)}
+                  </BoardColumn>
+                );
+              })}
+            </div>
+          ) : (
+            (() => {
+              const lanes = groupTasksIntoSwimlanes(topLevel, activeSwimlane);
+              // WIP limits apply to the whole column, so totals are counted across every lane.
+              const totalByStage = countByStage(topLevel, COLUMNS.map((c) => c.stage));
+              const toggleLane = (key: string) =>
+                setCollapsedSwimlanes((cur) => ({ ...cur, [key]: !cur[key] }));
               return (
-                <BoardColumn
-                  key={col.stage}
-                  col={col}
-                  count={cards.length}
-                  collapsed={dragId === null && !(colOpen[col.stage] ?? true)}
-                  onToggle={() => setColOpen((cur) => ({ ...cur, [col.stage]: !(cur[col.stage] ?? true) }))}
-                >
-                  {cards.map((t) => <BoardCard key={t.task_id} task={t} subs={subsOf.get(t.task_id) ?? []} draggable={canDrag(t)} lockedReason={lockReason(t)} onBlocked={flash} onOpen={onOpenTask} onOpenEpic={(epId) => setDetailEpicId(epId)} />)}
-                </BoardColumn>
+                <div className="pb-4">
+                  {/* Desktop: one scroll area, column headers once at the top, lanes share the same grid */}
+                  <div
+                    data-testid="swimlane-board"
+                    className="hidden max-h-[calc(100dvh-15rem)] overflow-auto overscroll-contain [scrollbar-width:thin] sm:block"
+                  >
+                    <div style={{ minWidth: SWIMLANE_MIN_WIDTH }}>
+                      <div className="sticky top-0 z-10 grid bg-white pb-2" style={SWIMLANE_GRID}>
+                        {COLUMNS.map((col) => {
+                          const cnt = totalByStage[col.stage] ?? 0;
+                          const wip = activeWipLimits[col.stage];
+                          const over = isWipExceeded(cnt, wip);
+                          const dot = STAGE_DOT[col.stage] ?? STAGE_DOT.assigned;
+                          return (
+                            <div
+                              key={`hdr-${col.stage}`}
+                              data-testid={`board-col-header-${col.stage}`}
+                              title={wip != null && wip > 0 ? `Maximum ${wip} issue(s) in ${col.label}` : undefined}
+                              className={`flex items-center gap-2 rounded-[3px] border px-3 py-2 ${
+                                over ? 'border-[#FF8F73] bg-[#FFEBE6]' : 'border-transparent bg-[#F4F5F7]'
+                              }`}
+                            >
+                              <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
+                              <span className={`min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-wide ${over ? 'text-[#BF2600]' : 'text-[#5E6C84]'}`}>
+                                {col.label}
+                              </span>
+                              <span
+                                data-testid={`board-col-count-${col.stage}`}
+                                className={`shrink-0 rounded-full px-1.5 text-[12px] font-semibold ${
+                                  over ? 'border border-[#FF8F73] bg-white text-[#BF2600]' : 'bg-white text-[#42526E]'
+                                }`}
+                              >
+                                {wip != null && wip > 0 ? `${cnt} / ${wip}` : cnt}
+                              </span>
+                              {col.stage === 'completed' && <Check className="h-3.5 w-3.5 text-[#36B37E]" strokeWidth={3} />}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {lanes.map((lane) => {
+                        const isCollapsed = Boolean(collapsedSwimlanes[lane.key]);
+                        return (
+                          <div key={lane.key} data-testid={`swimlane-${lane.key}`} className="border-t border-[#DFE1E6] pb-2 pt-1">
+                            {/* Sticky on the left so the lane name stays visible while the board scrolls sideways */}
+                            <div className="sticky left-0 z-[5] w-fit max-w-[min(100%,480px)] bg-white">
+                              <SwimlaneHeader lane={lane} collapsed={isCollapsed} onToggle={() => toggleLane(lane.key)} className="max-w-full" />
+                            </div>
+                            {!isCollapsed && (
+                              <div className="mt-1 grid" style={SWIMLANE_GRID}>
+                                {COLUMNS.map((col) => {
+                                  const cards = lane.tasks.filter((t) => (t.stage ?? 'assigned') === col.stage);
+                                  return (
+                                    <SwimlaneCell
+                                      key={`${lane.key}:${col.stage}`}
+                                      droppableId={`col:${lane.key}:${col.stage}`}
+                                      label={`${lane.label} · ${col.label}`}
+                                      empty={cards.length === 0}
+                                    >
+                                      {cards.map((t) => (
+                                        <BoardCard
+                                          key={t.task_id}
+                                          task={t}
+                                          subs={subsOf.get(t.task_id) ?? []}
+                                          draggable={canDrag(t)}
+                                          lockedReason={lockReason(t)}
+                                          cardFields={activeCardFields}
+                                          onBlocked={flash}
+                                          onOpen={onOpenTask}
+                                          onOpenEpic={(epId) => setDetailEpicId(epId)}
+                                        />
+                                      ))}
+                                    </SwimlaneCell>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Mobile: each lane is an accordion; inside it, cards are grouped by status (no horizontal scroll) */}
+                  <div className="space-y-2 sm:hidden">
+                    {lanes.map((lane) => {
+                      const isCollapsed = Boolean(collapsedSwimlanes[lane.key]);
+                      return (
+                        <div key={`m-${lane.key}`} data-testid={`swimlane-mobile-${lane.key}`} className="rounded-[3px] border border-[#DFE1E6] bg-white">
+                          <SwimlaneHeader lane={lane} collapsed={isCollapsed} onToggle={() => toggleLane(lane.key)} className="w-full px-2.5 py-2.5" />
+                          {!isCollapsed && (
+                            <div className="space-y-3 border-t border-[#EBECF0] p-2">
+                              {COLUMNS.map((col) => {
+                                const cards = lane.tasks.filter((t) => (t.stage ?? 'assigned') === col.stage);
+                                if (cards.length === 0) return null;
+                                return (
+                                  <div key={`m-${lane.key}:${col.stage}`} className="space-y-2">
+                                    <span className={`inline-flex rounded-[3px] px-1.5 py-0.5 text-[11px] font-bold uppercase ${LOZENGE[col.stage] ?? LOZENGE.assigned}`}>
+                                      {col.label} · {cards.length}
+                                    </span>
+                                    {cards.map((t) => (
+                                      <BoardCard
+                                        key={t.task_id}
+                                        task={t}
+                                        subs={subsOf.get(t.task_id) ?? []}
+                                        draggable={false}
+                                        cardFields={activeCardFields}
+                                        onOpen={onOpenTask}
+                                        onOpenEpic={(epId) => setDetailEpicId(epId)}
+                                      />
+                                    ))}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               );
-            })}
-          </div>
+            })()
+          )}
           <DragOverlay dropAnimation={null}>
-            {dragged ? <BoardCard task={dragged} subs={subsOf.get(dragged.task_id) ?? []} draggable={false} overlay onOpen={() => undefined} /> : null}
+            {dragged ? <BoardCard task={dragged} subs={subsOf.get(dragged.task_id) ?? []} draggable={false} cardFields={activeCardFields} overlay onOpen={() => undefined} /> : null}
           </DragOverlay>
         </DndContext>
       ) : (
@@ -1693,6 +2057,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                 canDelete={canManage}
                 sprints={sprints}
                 epics={projectEpics}
+                versions={projectVersions}
+                components={projectComponents}
                 labels={projectLabels}
                 employees={
                   members.length > 0
@@ -1713,6 +2079,18 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           </>
         );
       })()}
+
+      {projectId != null && boardSettings && (
+        <BoardSettingsModal
+          projectId={projectId}
+          settings={boardSettings}
+          columns={COLUMNS}
+          epics={projectEpics}
+          members={members}
+          isOpen={boardSettingsOpen}
+          onClose={() => setBoardSettingsOpen(false)}
+        />
+      )}
     </div>
   );
 };

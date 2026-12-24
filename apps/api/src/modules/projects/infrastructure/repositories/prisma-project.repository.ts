@@ -4,10 +4,13 @@ import { computeBugTimes, totalBugSeconds, type BugStatusMove } from '../../doma
 import {
   computeStoryPointsSummary,
   generateBalancedRanks,
+  ISSUE_CREATE_TX,
+  nextProjectIssueKeyTx,
   rankBetween,
   recordActiveSprintScopeEventTx,
   resolveDerivedIssueType,
 } from '../../../tasks/public-api';
+import { firstFreeProjectKey, normalizeProjectKey, projectKeyError, suggestProjectKey } from '../../domain/services/project-key';
 import {
   buildSprintReport,
   buildVelocityReport,
@@ -174,6 +177,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     return {
       project_id: p.project_id,
       project_no: p.project_no,
+      project_key: p.project_key,
       project_name: p.project_name,
       project_type: p.project_type as ProjectType,
       category: p.category as ProjectCategory,
@@ -209,6 +213,42 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     };
   }
 
+  /**
+   * The key the new project gets: the one typed on the form (it must be free), or the suggestion from the
+   * name with a number added when taken (PWA, PWA2). A key is never reused, not even from a deleted project.
+   */
+  private async resolveNewProjectKey(tx: any, requested: string | null | undefined, name: string): Promise<string> {
+    const typed = normalizeProjectKey(requested);
+    if (typed) {
+      const err = projectKeyError(typed);
+      if (err) throw new BadRequestException(err);
+      const used = await tx.projects.findFirst({ where: { project_key: typed }, select: { project_name: true } });
+      if (used) throw new BadRequestException(`Project key ${typed} is already used by "${used.project_name}".`);
+      return typed;
+    }
+    const base = suggestProjectKey(name);
+    const rows: Array<{ project_key: string }> = await tx.projects.findMany({
+      where: { project_key: { startsWith: base.slice(0, 8) } },
+      select: { project_key: true },
+    });
+    return firstFreeProjectKey(base, new Set(rows.map((r) => r.project_key)));
+  }
+
+  /** Whether a key is free for a new project, and the key suggested for a name. */
+  async checkProjectKey(key: string | null | undefined, name: string | null | undefined): Promise<{ key: string; available: boolean; error: string | null }> {
+    const typed = normalizeProjectKey(key);
+    if (!typed) {
+      const suggested = await this.resolveNewProjectKey(this.prisma, null, name ?? '');
+      return { key: suggested, available: true, error: null };
+    }
+    const err = projectKeyError(typed);
+    if (err) return { key: typed, available: false, error: err };
+    const used = await this.prisma.projects.findFirst({ where: { project_key: typed }, select: { project_name: true } });
+    return used
+      ? { key: typed, available: false, error: `Project key ${typed} is already used by "${used.project_name}".` }
+      : { key: typed, available: true, error: null };
+  }
+
   async createProject(input: CreateProjectInput): Promise<ProjectEntity> {
     const prefix = this.getProjectPrefix(input.project_type);
 
@@ -225,11 +265,13 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       const counter = { last_number: counterRows[0]?.last_number ?? 1 };
 
       const projectNo = `${prefix}${String(counter.last_number).padStart(3, '0')}`;
+      const projectKey = await this.resolveNewProjectKey(tx, input.project_key, input.project_name);
 
       // 2. Create project record
       const project = await tx.projects.create({
         data: {
           project_no: projectNo,
+          project_key: projectKey,
           project_name: input.project_name.trim(),
           project_type: input.project_type as any,
           category: input.category as any,
@@ -354,6 +396,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         OR: [
           { project_name: { contains: q, mode: 'insensitive' } },
           { project_no: { contains: q, mode: 'insensitive' } },
+          { project_key: { contains: q, mode: 'insensitive' } },
           { client_name: { contains: q, mode: 'insensitive' } },
         ],
       });
@@ -1259,18 +1302,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         throw new NotFoundException('Project not found.');
       }
 
-      // Generate task code using task_counters
-      const year = new Date().getFullYear();
-      const counterRows: any[] = await tx.$queryRawUnsafe(
-        `INSERT INTO entity_counters (entity_type, counter_key, last_number)
-         VALUES ('TASK', $1, 1)
-         ON CONFLICT (entity_type, counter_key)
-         DO UPDATE SET last_number = entity_counters.last_number + 1
-         RETURNING last_number;`,
-        String(year),
-      );
-      const seq = counterRows[0]?.last_number ?? 1;
-      const taskCode = `TSK-${year}-${seq.toString().padStart(4, '0')}`;
+      // Jira-style key from the project's own counter, e.g. PWA-12
+      const taskCode = await nextProjectIssueKeyTx(tx, input.project_id);
 
       const targetSprintId = input.sprint_id || null;
       const appendRank = await this.computeAppendRank(tx, input.project_id, targetSprintId, input.created_by);
@@ -1283,6 +1316,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           priority: (input.priority || 'medium') as any,
           project_id: input.project_id,
           sprint_id: targetSprintId,
+          fix_version_id: input.fix_version_id ?? null,
           rank: appendRank,
           due_date: input.due_date ? new Date(input.due_date) : null,
           allocated_minutes: input.allocated_minutes || null,
@@ -1376,7 +1410,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         }),
         created_at: created.created_at.toISOString(),
       };
-    });
+    }, ISSUE_CREATE_TX);
   }
 
   async getSprintTasks(projectId: number, sprintId?: number): Promise<ProjectTaskEntity[]> {
@@ -1394,10 +1428,15 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         project_sprints: true,
         issue_type_lookup: true,
         project_epics: true,
-        tasks: { select: { project_epics: true } },
+        project_versions: true,
+        tasks: { select: { project_epics: true, project_versions: true } },
         task_label_assignments: {
           where: { deleted_at: null, project_labels: { deleted_at: null } },
           include: { project_labels: true },
+        },
+        task_components: {
+          where: { deleted_at: null, project_components: { deleted_at: null } },
+          include: { project_components: { select: { component_id: true, name: true } } },
         },
         task_assignees: {
           where: { deleted_at: null },
@@ -1430,11 +1469,12 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
 
     const rowIds = rows.map((t) => t.task_id);
     const blockedByMap = new Map<number, string[]>();
+    const attachmentCountMap = new Map<number, number>();
     const timeByTaskMap = new Map<number, ProjectTaskEntity['time_by_employee']>();
     const loggedMinutesByTask = new Map<number, number>();
     const categoryTotalsByTask = new Map<number, { development_minutes: number; qa_minutes: number; bug_fix_minutes: number; total_minutes: number }>();
     if (rowIds.length > 0) {
-      const [blockerRows, workLogByEmpRows, workLogCatRows] = await Promise.all([
+      const [blockerRows, workLogByEmpRows, workLogCatRows, attachmentCountRows] = await Promise.all([
         this.prisma.task_links.findMany({
           where: {
             target_task_id: { in: rowIds },
@@ -1481,7 +1521,19 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           WHERE deleted_at IS NULL AND task_id = ANY(${rowIds}::int[])
           GROUP BY task_id
         `,
+        this.prisma.attachments.groupBy({
+          by: ['entity_id'],
+          where: {
+            entity_type: 'TASK',
+            entity_id: { in: rowIds },
+            deleted_at: null,
+          },
+          _count: { attachment_id: true },
+        }),
       ]);
+      for (const ac of attachmentCountRows) {
+        attachmentCountMap.set(ac.entity_id, ac._count.attachment_id);
+      }
       for (const b of blockerRows) {
         const list = blockedByMap.get(b.target_task_id) ?? [];
         const code = b.tasks_task_links_source_task_idTotasks?.task_code;
@@ -1521,6 +1573,11 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           ? (t as any).tasks?.project_epics
           : (t as any).project_epics;
       const epicObj = activeEpic && activeEpic.deleted_at == null ? activeEpic : null;
+      const activeVersion =
+        t.parent_task_id != null
+          ? (t as any).tasks?.project_versions
+          : (t as any).project_versions;
+      const versionObj = activeVersion && activeVersion.deleted_at == null ? activeVersion : null;
       return {
       task_id: t.task_id,
       task_code: t.task_code,
@@ -1565,6 +1622,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       epic_key: epicObj?.epic_key ?? null,
       epic_name: epicObj?.name ?? null,
       epic_color: epicObj?.color ?? null,
+      fix_version_id: versionObj?.version_id ?? null,
+      fix_version_name: versionObj?.name ?? null,
       rank: t.rank ?? null,
       qa_assignee_id: t.qa_assignee_id ?? null,
       review_note: t.review_note ?? null,
@@ -1598,9 +1657,17 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           description: a.project_labels.description ?? null,
         }))
         .sort((x: any, y: any) => x.name.localeCompare(y.name)),
+      components: ((t as any).task_components || [])
+        .filter((tc: any) => tc.project_components)
+        .map((tc: any) => ({
+          component_id: tc.project_components.component_id,
+          name: tc.project_components.name,
+        }))
+        .sort((x: any, y: any) => x.name.localeCompare(y.name)),
       is_blocked: (blockedByMap.get(t.task_id)?.length ?? 0) > 0,
       blocked_by_count: blockedByMap.get(t.task_id)?.length ?? 0,
       blocked_by_codes: blockedByMap.get(t.task_id) ?? [],
+      attachment_count: attachmentCountMap.get(t.task_id) ?? 0,
       created_at: t.created_at.toISOString(),
     };
     });

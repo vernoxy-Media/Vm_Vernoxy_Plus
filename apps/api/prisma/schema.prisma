@@ -549,6 +549,26 @@ model employees {
   task_work_logs_task_work_logs_created_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_created_byToemployees")
   task_work_logs_task_work_logs_updated_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_updated_byToemployees")
   task_work_logs_task_work_logs_deleted_byToemployees                                        task_work_logs[]                  @relation("task_work_logs_deleted_byToemployees")
+  saved_filters_saved_filters_owner_emp_idToemployees                                        saved_filters[]                   @relation("saved_filters_owner_emp_idToemployees")
+  saved_filters_saved_filters_created_byToemployees                                          saved_filters[]                   @relation("saved_filters_created_byToemployees")
+  saved_filters_saved_filters_updated_byToemployees                                          saved_filters[]                   @relation("saved_filters_updated_byToemployees")
+  saved_filters_saved_filters_deleted_byToemployees                                          saved_filters[]                   @relation("saved_filters_deleted_byToemployees")
+  saved_filter_stars_saved_filter_stars_emp_idToemployees                                    saved_filter_stars[]              @relation("saved_filter_stars_emp_idToemployees")
+  saved_filter_stars_saved_filter_stars_created_byToemployees                                saved_filter_stars[]              @relation("saved_filter_stars_created_byToemployees")
+  saved_filter_stars_saved_filter_stars_deleted_byToemployees                                saved_filter_stars[]              @relation("saved_filter_stars_deleted_byToemployees")
+  project_versions_project_versions_released_byToemployees                                   project_versions[]                @relation("project_versions_released_byToemployees")
+  project_versions_project_versions_created_byToemployees                                    project_versions[]                @relation("project_versions_created_byToemployees")
+  project_versions_project_versions_updated_byToemployees                                    project_versions[]                @relation("project_versions_updated_byToemployees")
+  project_versions_project_versions_deleted_byToemployees                                    project_versions[]                @relation("project_versions_deleted_byToemployees")
+  project_components_project_components_lead_emp_idToemployees                               project_components[]              @relation("project_components_lead_emp_idToemployees")
+  project_components_project_components_created_byToemployees                                project_components[]              @relation("project_components_created_byToemployees")
+  project_components_project_components_updated_byToemployees                                project_components[]              @relation("project_components_updated_byToemployees")
+  project_components_project_components_deleted_byToemployees                                project_components[]              @relation("project_components_deleted_byToemployees")
+  project_board_settings_created_byToemployees                                             project_board_settings[]          @relation("project_board_settings_created_byToemployees")
+  project_board_settings_updated_byToemployees                                             project_board_settings[]          @relation("project_board_settings_updated_byToemployees")
+  project_board_settings_deleted_byToemployees                                             project_board_settings[]          @relation("project_board_settings_deleted_byToemployees")
+  task_components_task_components_created_byToemployees                                      task_components[]                 @relation("task_components_created_byToemployees")
+  task_components_task_components_deleted_byToemployees                                      task_components[]                 @relation("task_components_deleted_byToemployees")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1093,6 +1113,7 @@ model task_assignees {
 model tasks {
   task_id                                     Int               @id(map: "pk_tasks") @default(autoincrement())
   task_code                                   String            @db.VarChar(30)
+  legacy_task_code                            String?           @db.VarChar(30)
   title                                       String            @db.VarChar(150)
   description                                 String?
   priority                                    task_priority     @default(medium)
@@ -1137,12 +1158,14 @@ model tasks {
   story_points                                Decimal?          @db.Decimal(5, 1)
   issue_type_id                               Int?
   epic_id                                     Int?
+  fix_version_id                              Int?
   rank                                        String?           @db.VarChar(64)
   calendar_events                             calendar_events[]
   project_bugs                                project_bugs[]
   task_assignees                              task_assignees[]
   task_comments                               task_comments[]
   task_label_assignments                      task_label_assignments[]
+  task_components                             task_components[]
   task_watchers                               task_watchers[]
   task_links_task_links_source_task_idTotasks task_links[]      @relation("task_links_source_task_idTotasks")
   task_links_task_links_target_task_idTotasks task_links[]      @relation("task_links_target_task_idTotasks")
@@ -1157,6 +1180,7 @@ model tasks {
   master_lookup                               master_lookup?    @relation("tasks_task_type_idTomaster_lookup", fields: [task_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_task_type_id")
   issue_type_lookup                           master_lookup?    @relation("tasks_issue_type_idTomaster_lookup", fields: [issue_type_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_issue_type_id")
   project_epics                               project_epics?        @relation(fields: [epic_id], references: [epic_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_epic_id")
+  project_versions                            project_versions?     @relation(fields: [fix_version_id], references: [version_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_fix_version_id")
   sprint_scope_events                         sprint_scope_events[]
   task_work_logs                              task_work_logs[]
   employees_tasks_timer_started_byToemployees employees?            @relation("tasks_timer_started_byToemployees", fields: [timer_started_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_timer_started_by")
@@ -1422,6 +1446,8 @@ model projects {
   project_revenue                             Decimal?   @db.Decimal(14, 2)
   project_id                                       Int                    @id(map: "pk_projects") @default(autoincrement())
   project_no                                       String                 @db.VarChar(30)
+  /// Filled by trg_projects_default_key when an insert leaves it out.
+  project_key                                      String                 @unique(map: "ux_projects_project_key") @default(dbgenerated()) @db.VarChar(10)
   project_name                                     String                 @db.VarChar(150)
   project_type                                     String                 @db.VarChar(50)
   category                                         String                 @db.VarChar(50)
@@ -1456,9 +1482,13 @@ model projects {
   project_deployments                              project_deployments?
   project_discussions                              project_discussions[]
   project_epics                                    project_epics[]
+  project_components                               project_components[]
+  project_board_settings                           project_board_settings?
   project_labels                                   project_labels[]
   project_members                                  project_members[]
   project_sprints                                  project_sprints[]
+  project_versions                                 project_versions[]
+  saved_filters                                    saved_filters[]
   employees_projects_created_byToemployees         employees?             @relation("projects_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_created_by")
   employees_projects_deleted_byToemployees         employees?             @relation("projects_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_deleted_by")
   employees_projects_project_manager_idToemployees employees              @relation("projects_project_manager_idToemployees", fields: [project_manager_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_project_manager_id")
@@ -3648,4 +3678,124 @@ model sprint_scope_events {
 
   @@index([sprint_id, occurred_at, event_id], map: "ix_sprint_scope_events_sprint_time")
   @@index([task_id, occurred_at], map: "ix_sprint_scope_events_task")
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model saved_filters {
+  filter_id                                     Int                  @id(map: "pk_saved_filters") @default(autoincrement())
+  name                                          String               @db.VarChar(100)
+  owner_emp_id                                  Int
+  share_scope                                   String               @default("private") @db.VarChar(20)
+  project_id                                    Int?
+  criteria                                      Json                 @default("{}")
+  row_version                                   Int                  @default(1)
+  created_at                                    DateTime             @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                    Int?
+  updated_at                                    DateTime?            @db.Timestamptz(6)
+  updated_by                                    Int?
+  deleted_at                                    DateTime?            @db.Timestamptz(6)
+  deleted_by                                    Int?
+  employees_saved_filters_owner_emp_idToemployees employees          @relation("saved_filters_owner_emp_idToemployees", fields: [owner_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filters_owner")
+  projects                                      projects?            @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_saved_filters_project")
+  employees_saved_filters_created_byToemployees employees?           @relation("saved_filters_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filters_created_by")
+  employees_saved_filters_updated_byToemployees employees?           @relation("saved_filters_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filters_updated_by")
+  employees_saved_filters_deleted_byToemployees employees?           @relation("saved_filters_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filters_deleted_by")
+  saved_filter_stars                            saved_filter_stars[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model saved_filter_stars {
+  star_id                                            Int           @id(map: "pk_saved_filter_stars") @default(autoincrement())
+  filter_id                                          Int
+  emp_id                                             Int
+  created_at                                         DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                         Int?
+  deleted_at                                         DateTime?     @db.Timestamptz(6)
+  deleted_by                                         Int?
+  saved_filters                                      saved_filters @relation(fields: [filter_id], references: [filter_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_saved_filter_stars_filter")
+  employees_saved_filter_stars_emp_idToemployees     employees     @relation("saved_filter_stars_emp_idToemployees", fields: [emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filter_stars_emp")
+  employees_saved_filter_stars_created_byToemployees employees?    @relation("saved_filter_stars_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filter_stars_created_by")
+  employees_saved_filter_stars_deleted_byToemployees employees?    @relation("saved_filter_stars_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_saved_filter_stars_deleted_by")
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model project_versions {
+  version_id                                        Int        @id(map: "pk_project_versions") @default(autoincrement())
+  project_id                                        Int
+  name                                              String     @db.VarChar(100)
+  description                                       String?
+  start_date                                        DateTime?  @db.Date
+  release_date                                      DateTime?  @db.Date
+  status                                            String     @default("unreleased") @db.VarChar(20)
+  released_at                                       DateTime?  @db.Timestamptz(6)
+  released_by                                       Int?
+  row_version                                       Int        @default(1)
+  created_at                                        DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                        Int?
+  updated_at                                        DateTime?  @db.Timestamptz(6)
+  updated_by                                        Int?
+  deleted_at                                        DateTime?  @db.Timestamptz(6)
+  deleted_by                                        Int?
+  projects                                          projects   @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_versions_project")
+  employees_project_versions_released_byToemployees employees? @relation("project_versions_released_byToemployees", fields: [released_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_versions_released_by")
+  employees_project_versions_created_byToemployees  employees? @relation("project_versions_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_versions_created_by")
+  employees_project_versions_updated_byToemployees  employees? @relation("project_versions_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_versions_updated_by")
+  employees_project_versions_deleted_byToemployees  employees? @relation("project_versions_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_versions_deleted_by")
+  tasks                                             tasks[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations.
+model project_components {
+  component_id                                       Int               @id(map: "pk_project_components") @default(autoincrement())
+  project_id                                         Int
+  name                                               String            @db.VarChar(100)
+  description                                        String?
+  lead_emp_id                                        Int?
+  default_assignee                                   String            @default("none") @db.VarChar(20)
+  row_version                                        Int               @default(1)
+  created_at                                         DateTime          @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                         Int?
+  updated_at                                         DateTime?         @db.Timestamptz(6)
+  updated_by                                         Int?
+  deleted_at                                         DateTime?         @db.Timestamptz(6)
+  deleted_by                                         Int?
+  projects                                           projects          @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_components_project")
+  employees_project_components_lead_emp_idToemployees employees?       @relation("project_components_lead_emp_idToemployees", fields: [lead_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_components_lead")
+  employees_project_components_created_byToemployees employees?        @relation("project_components_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_components_created_by")
+  employees_project_components_updated_byToemployees employees?        @relation("project_components_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_components_updated_by")
+  employees_project_components_deleted_byToemployees employees?        @relation("project_components_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_components_deleted_by")
+  task_components                                    task_components[]
+}
+
+model task_components {
+  id                                              Int                @id(map: "pk_task_components") @default(autoincrement())
+  task_id                                         Int
+  component_id                                    Int
+  created_at                                      DateTime           @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                      Int?
+  deleted_at                                      DateTime?          @db.Timestamptz(6)
+  deleted_by                                      Int?
+  tasks                                           tasks              @relation(fields: [task_id], references: [task_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_task_components_task")
+  project_components                              project_components @relation(fields: [component_id], references: [component_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_task_components_component")
+  employees_task_components_created_byToemployees employees?         @relation("task_components_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_components_created_by")
+  employees_task_components_deleted_byToemployees employees?         @relation("task_components_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_components_deleted_by")
+}
+
+model project_board_settings {
+  project_id                                   Int        @id
+  swimlane                                     String     @default("none") @db.VarChar(20)
+  wip_limits                                   Json       @default("{}")
+  card_fields                                  Json       @default("[\"story_points\",\"labels\",\"epic\",\"due_date\",\"fix_version\",\"components\",\"priority\",\"assignee\"]")
+  quick_filters                                Json       @default("[]")
+  row_version                                  Int        @default(1)
+  created_at                                   DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                   Int?
+  updated_at                                   DateTime?  @db.Timestamptz(6)
+  updated_by                                   Int?
+  deleted_at                                   DateTime?  @db.Timestamptz(6)
+  deleted_by                                   Int?
+  projects                                     projects   @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_board_settings_project")
+  employees_project_board_settings_created_byToemployees employees? @relation("project_board_settings_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_created_by")
+  employees_project_board_settings_updated_byToemployees employees? @relation("project_board_settings_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_updated_by")
+  employees_project_board_settings_deleted_byToemployees employees? @relation("project_board_settings_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_deleted_by")
 }

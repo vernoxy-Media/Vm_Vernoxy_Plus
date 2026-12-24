@@ -44,8 +44,8 @@ export const canMoveBug = (v: Viewer, bug: BugRef, from: string): boolean => {
   return false;
 };
 
-/** The [TSK-2026-0016] a task comment starts with, or null for a plain team message. */
-export const taskKeyOfMessage = (message: string): string | null => /^\[([A-Z]{2,5}-[\w-]+)\]\s/.exec(message)?.[1] ?? null;
+/** The [PWA-12] (or older [TSK-2026-0016]) a task comment starts with, or null for a plain team message. */
+export const taskKeyOfMessage = (message: string): string | null => /^\[([A-Z][A-Z0-9]{1,9}-[\w-]+)\]\s/.exec(message)?.[1] ?? null;
 
 /**
  * Team messages are for everyone in the project. A comment on a task is for the people who can see that task,

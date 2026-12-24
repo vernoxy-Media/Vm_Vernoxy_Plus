@@ -46,6 +46,8 @@ export interface ProjectCredentialEntity {
 export interface ProjectEntity {
   project_id: number;
   project_no: string;
+  /** Jira-style key; the project's issues are keyed PWA-1, PWA-2, ... */
+  project_key: string;
   project_name: string;
   project_type: ProjectType;
   category: ProjectCategory;
@@ -149,6 +151,8 @@ export interface ProjectTaskEntity {
   epic_key?: string | null;
   epic_name?: string | null;
   epic_color?: string | null;
+  fix_version_id?: number | null;
+  fix_version_name?: string | null;
   rank?: string | null;
   /** Tester a finished task goes to before approval; null when the task has no QA step. */
   qa_assignee_id?: number | null;
@@ -180,9 +184,14 @@ export interface ProjectTaskEntity {
     color: string;
     description: string | null;
   }>;
+  components?: Array<{
+    component_id: number;
+    name: string;
+  }>;
   is_blocked?: boolean;
   blocked_by_count?: number;
   blocked_by_codes?: string[];
+  attachment_count?: number;
   created_at: string;
   created_by?: number | null;
   created_by_name?: string | null;

@@ -225,7 +225,8 @@ export const ProjectSummaryView: React.FC<ProjectSummaryViewProps> = ({ project,
               )}
             </h3>
             <dl className="space-y-3.5 p-4">
-              <Row label="Key">{project.project_no}</Row>
+              <Row label="Key">{project.project_key ?? project.project_no}</Row>
+              <Row label="Project number">{project.project_no}</Row>
               <Row label="Status"><span className={`inline-block rounded-[3px] px-1.5 py-px text-[11px] font-bold uppercase ${status.cls}`}>{status.label}</span></Row>
               <Row label="Type"><span className="capitalize">{project.project_type.replace(/_/g, ' ')}</span></Row>
               <Row label="Category"><span className="capitalize"><CategoryName code={project.category} other={project.other_category} /></span></Row>
