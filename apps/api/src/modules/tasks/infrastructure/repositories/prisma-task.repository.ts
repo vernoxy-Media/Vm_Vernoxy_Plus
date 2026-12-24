@@ -9,6 +9,7 @@ import {
 } from '../../domain/entities/task.entity';
 import { AssigneeValidationError, TaskNotFoundError } from '../../domain/errors/task.errors';
 import { ISSUE_CREATE_TX, nextProjectIssueKeyTx } from './project-issue-key.helper';
+import { findTaskByAnyKey } from './task-key-lookup.helper';
 import { collectAutoWatcherIds } from '../../domain/services/task-watcher-rules';
 import { resolveDerivedIssueType } from '../../domain/services/issue-type-rules';
 import { generateBalancedRanks, rankBetween } from '../../domain/services/lexorank';
@@ -485,12 +486,15 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
   }
 
   async findByCode(taskCode: string): Promise<TaskEntity | null> {
-    const task = await this.prisma.tasks.findFirst({
-      where: { task_code: taskCode, deleted_at: null },
-      select: { task_id: true },
-    });
-    if (!task) return null;
-    return this.fetchTaskEntity(task.task_id, this.prisma);
+    const resolved = await findTaskByAnyKey(this.prisma, taskCode);
+    if (!resolved) return null;
+    return this.fetchTaskEntity(resolved.task_id, this.prisma);
+  }
+
+  async resolveIssueKey(
+    key: string,
+  ): Promise<{ task_id: number; project_id: number | null; task_code: string } | null> {
+    return findTaskByAnyKey(this.prisma, key);
   }
 
   async updateTask(taskId: number, input: UpdateTaskRepoInput): Promise<TaskEntity> {
@@ -1996,7 +2000,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     }
 
     if (filters?.search) {
-      whereClause += ` AND (t.title ILIKE $${pIdx} OR t.task_code ILIKE $${pIdx} OR t.legacy_task_code ILIKE $${pIdx})`;
+      whereClause += ` AND (t.title ILIKE $${pIdx} OR t.task_code ILIKE $${pIdx} OR t.legacy_task_code ILIKE $${pIdx} OR EXISTS (SELECT 1 FROM task_key_history tkh WHERE tkh.task_id = t.task_id AND tkh.old_task_code ILIKE $${pIdx}))`;
       params.push(`%${filters.search}%`);
       pIdx++;
     }
@@ -3264,6 +3268,737 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         newPoints: existing.story_points != null ? Number(existing.story_points) : null,
         actorEmpId: input.actor_emp_id,
       });
+
+      return this.fetchTaskEntity(taskId, tx);
+    });
+  }
+
+  async cloneTask(
+    taskId: number,
+    input: {
+      title: string;
+      include_subtasks: boolean;
+      include_links: boolean;
+      include_labels_components: boolean;
+      actor_emp_id: number;
+    },
+  ): Promise<TaskEntity> {
+    return this.prisma.$transaction(async (tx) => {
+      const src = await tx.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        include: {
+          task_assignees: { where: { deleted_at: null }, select: { employee_id: true } },
+          task_label_assignments: { where: { deleted_at: null }, select: { label_id: true } },
+          task_components: { where: { deleted_at: null }, select: { component_id: true } },
+          other_tasks: {
+            where: { deleted_at: null },
+            orderBy: [{ rank: 'asc' }, { task_id: 'asc' }],
+            include: {
+              task_assignees: { where: { deleted_at: null }, select: { employee_id: true } },
+              task_label_assignments: { where: { deleted_at: null }, select: { label_id: true } },
+              task_components: { where: { deleted_at: null }, select: { component_id: true } },
+            },
+          },
+        },
+      });
+      if (!src) throw new TaskNotFoundError(taskId);
+
+      const nextCode =
+        src.project_id != null
+          ? await nextProjectIssueKeyTx(tx, src.project_id)
+          : await this.getNextTaskCode(new Date().getFullYear());
+
+      const [rank] = await generateBalancedRanks(1);
+      const subTasksToClone = input.include_subtasks ? src.other_tasks : [];
+
+      const cloned = await tx.tasks.create({
+        data: {
+          task_code: nextCode,
+          title: input.title,
+          description: src.description,
+          priority: src.priority,
+          task_type_id: src.task_type_id,
+          issue_type_id: src.issue_type_id,
+          epic_id: src.epic_id,
+          fix_version_id: src.fix_version_id,
+          due_date: src.due_date,
+          start_date: src.start_date,
+          allocated_minutes: src.allocated_minutes,
+          remaining_estimate_minutes: src.allocated_minutes,
+          story_points: src.story_points,
+          stage: 'assigned',
+          project_id: src.project_id,
+          sprint_id: null,
+          source: src.source,
+          lead_employee_id: src.lead_employee_id,
+          qa_assignee_id: src.qa_assignee_id,
+          has_sub_tasks: subTasksToClone.length > 0,
+          rank,
+          actual_minutes: 0,
+          created_by: input.actor_emp_id,
+        },
+      });
+
+      const assigneeIds = Array.from(new Set(src.task_assignees.map((a) => a.employee_id)));
+      if (assigneeIds.length > 0) {
+        await tx.task_assignees.createMany({
+          data: assigneeIds.map((empId) => ({
+            task_id: cloned.task_id,
+            employee_id: empId,
+            created_by: input.actor_emp_id,
+          })),
+        });
+      }
+
+      const watcherIds = collectAutoWatcherIds({
+        createdBy: input.actor_emp_id,
+        assigneeIds,
+        leadEmployeeId: src.lead_employee_id,
+      });
+      if (watcherIds.length > 0) {
+        await tx.task_watchers.createMany({
+          data: watcherIds.map((empId) => ({
+            task_id: cloned.task_id,
+            employee_id: empId,
+            created_by: input.actor_emp_id,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      if (input.include_labels_components) {
+        if (src.task_label_assignments.length > 0) {
+          await tx.task_label_assignments.createMany({
+            data: src.task_label_assignments.map((l) => ({
+              task_id: cloned.task_id,
+              label_id: l.label_id,
+              created_by: input.actor_emp_id,
+            })),
+            skipDuplicates: true,
+          });
+        }
+        if (src.task_components.length > 0) {
+          await tx.task_components.createMany({
+            data: src.task_components.map((c) => ({
+              task_id: cloned.task_id,
+              component_id: c.component_id,
+              created_by: input.actor_emp_id,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      if (subTasksToClone.length > 0) {
+        const subRanks = await generateBalancedRanks(subTasksToClone.length);
+        for (let i = 0; i < subTasksToClone.length; i++) {
+          const sub = subTasksToClone[i]!;
+          const subCode =
+            src.project_id != null
+              ? await nextProjectIssueKeyTx(tx, src.project_id)
+              : await this.getNextTaskCode(new Date().getFullYear());
+          const clonedSub = await tx.tasks.create({
+            data: {
+              task_code: subCode,
+              title: sub.title,
+              description: sub.description,
+              priority: sub.priority,
+              task_type_id: sub.task_type_id,
+              due_date: sub.due_date,
+              start_date: sub.start_date,
+              allocated_minutes: sub.allocated_minutes,
+              remaining_estimate_minutes: sub.allocated_minutes,
+              story_points: sub.story_points,
+              stage: 'assigned',
+              project_id: src.project_id,
+              sprint_id: null,
+              source: src.source,
+              parent_task_id: cloned.task_id,
+              lead_employee_id: sub.lead_employee_id,
+              qa_assignee_id: sub.qa_assignee_id,
+              rank: subRanks[i],
+              actual_minutes: 0,
+              created_by: input.actor_emp_id,
+            },
+          });
+          const subAssignees = Array.from(new Set(sub.task_assignees.map((a) => a.employee_id)));
+          if (subAssignees.length > 0) {
+            await tx.task_assignees.createMany({
+              data: subAssignees.map((empId) => ({
+                task_id: clonedSub.task_id,
+                employee_id: empId,
+                created_by: input.actor_emp_id,
+              })),
+            });
+          }
+          if (input.include_labels_components) {
+            if (sub.task_label_assignments.length > 0) {
+              await tx.task_label_assignments.createMany({
+                data: sub.task_label_assignments.map((l) => ({
+                  task_id: clonedSub.task_id,
+                  label_id: l.label_id,
+                  created_by: input.actor_emp_id,
+                })),
+                skipDuplicates: true,
+              });
+            }
+            if (sub.task_components.length > 0) {
+              await tx.task_components.createMany({
+                data: sub.task_components.map((c) => ({
+                  task_id: clonedSub.task_id,
+                  component_id: c.component_id,
+                  created_by: input.actor_emp_id,
+                })),
+                skipDuplicates: true,
+              });
+            }
+          }
+        }
+      }
+
+      if (input.include_links) {
+        const existingLinks = await tx.task_links.findMany({
+          where: {
+            deleted_at: null,
+            OR: [{ source_task_id: taskId }, { target_task_id: taskId }],
+          },
+        });
+        for (const link of existingLinks) {
+          const newSource = link.source_task_id === taskId ? cloned.task_id : link.source_task_id;
+          const newTarget = link.target_task_id === taskId ? cloned.task_id : link.target_task_id;
+          if (newSource !== newTarget) {
+            await tx.task_links.create({
+              data: {
+                source_task_id: newSource,
+                target_task_id: newTarget,
+                link_type_id: link.link_type_id,
+                created_by: input.actor_emp_id,
+              },
+            }).catch(() => undefined);
+          }
+        }
+      }
+
+      // Add 'clones' link from new issue -> original issue
+      const clonesLookup = await tx.master_lookup.findFirst({
+        where: { lookup_type: 'task_link_type', code: 'clones', deleted_at: null, is_active: true },
+        select: { lookup_id: true },
+      });
+      if (clonesLookup) {
+        await tx.task_links.create({
+          data: {
+            source_task_id: cloned.task_id,
+            target_task_id: taskId,
+            link_type_id: clonesLookup.lookup_id,
+            created_by: input.actor_emp_id,
+          },
+        });
+      }
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: cloned.task_id,
+          event: 'task_created',
+          summary: `Cloned from ${src.task_code}`,
+          details: { cloned_from_task_id: taskId, cloned_from_code: src.task_code },
+          performed_by: input.actor_emp_id,
+        },
+      });
+
+      if (src.project_id != null) {
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'PROJECT',
+            entity_id: src.project_id,
+            event: 'task_created',
+            summary: `Issue ${cloned.task_code} ("${cloned.title}") was cloned from ${src.task_code}.`,
+            performed_by: input.actor_emp_id,
+          },
+        });
+      }
+
+      return this.fetchTaskEntity(cloned.task_id, tx);
+    }, ISSUE_CREATE_TX);
+  }
+
+  async getMoveProjectPreview(taskId: number, targetProjectId: number) {
+    const [task, targetProj] = await Promise.all([
+      this.prisma.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        include: {
+          project_sprints: { select: { sprint_name: true } },
+          project_epics: { select: { name: true, epic_key: true } },
+          project_versions: { select: { name: true } },
+          task_label_assignments: {
+            where: { deleted_at: null },
+            include: { project_labels: { select: { name: true } } },
+          },
+          task_components: {
+            where: { deleted_at: null },
+            include: { project_components: { select: { name: true } } },
+          },
+          task_assignees: {
+            where: { deleted_at: null },
+            include: {
+              employees_task_assignees_employee_idToemployees: { select: { emp_id: true, name: true } },
+            },
+          },
+          employees_tasks_lead_employee_idToemployees: { select: { emp_id: true, name: true } },
+          other_tasks: {
+            where: { deleted_at: null },
+            select: { task_id: true },
+          },
+        },
+      }),
+      this.prisma.projects.findFirst({
+        where: { project_id: targetProjectId, deleted_at: null },
+        select: {
+          project_id: true,
+          project_key: true,
+          project_name: true,
+          project_manager_id: true,
+          project_members: { where: { deleted_at: null }, select: { employee_id: true } },
+        },
+      }),
+    ]);
+
+    if (!task || !targetProj) return null;
+
+    const targetMembers = new Set<number>(targetProj.project_members.map((m) => m.employee_id));
+    targetMembers.add(targetProj.project_manager_id);
+
+    const counter = await this.prisma.entity_counters.findUnique({
+      where: {
+        entity_type_counter_key: {
+          entity_type: 'PROJECT_ISSUE',
+          counter_key: String(targetProjectId),
+        },
+      },
+      select: { last_number: true },
+    });
+    const nextNum = (counter?.last_number ?? 0) + 1;
+
+    const subIds = task.other_tasks.map((s) => s.task_id);
+    const allMovedIds = [task.task_id, ...subIds];
+
+    const [qaEmp, bugs] = await Promise.all([
+      task.qa_assignee_id
+        ? this.prisma.employees.findUnique({ where: { emp_id: task.qa_assignee_id }, select: { emp_id: true, name: true } })
+        : Promise.resolve(null),
+      this.prisma.project_bugs.findMany({
+        where: { task_id: { in: allMovedIds }, deleted_at: null },
+        include: {
+          employees_project_bugs_assigned_toToemployees: { select: { emp_id: true, name: true } },
+        },
+      }),
+    ]);
+
+    return {
+      task_id: task.task_id,
+      task_code: task.task_code,
+      source_project_id: task.project_id,
+      target_project_id: targetProj.project_id,
+      target_project_key: targetProj.project_key,
+      target_project_name: targetProj.project_name,
+      target_project_manager_id: targetProj.project_manager_id,
+      next_key_preview: `${targetProj.project_key}-${nextNum}`,
+      subtasks_count: subIds.length,
+      cleared_sprint_name: task.project_sprints?.sprint_name ?? null,
+      cleared_epic_name: task.project_epics ? `${task.project_epics.epic_key} ${task.project_epics.name}` : null,
+      cleared_fix_version_name: task.project_versions?.name ?? null,
+      cleared_labels: task.task_label_assignments.map((l) => l.project_labels.name),
+      cleared_components: task.task_components.map((c) => c.project_components.name),
+      cleared_assignees: task.task_assignees
+        .filter((a) => !targetMembers.has(a.employee_id))
+        .map((a) => a.employees_task_assignees_employee_idToemployees.name),
+      cleared_lead_name:
+        task.lead_employee_id && !targetMembers.has(task.lead_employee_id)
+          ? (task.employees_tasks_lead_employee_idToemployees?.name ?? `Employee #${task.lead_employee_id}`)
+          : null,
+      cleared_qa_name:
+        qaEmp && !targetMembers.has(qaEmp.emp_id) ? qaEmp.name : null,
+      moved_bugs: bugs.map((b) => b.bug_code),
+      cleared_bug_assignees: bugs
+        .filter((b) => b.assigned_to != null && !targetMembers.has(b.assigned_to))
+        .map((b) => ({
+          bug_code: b.bug_code,
+          assignee_name:
+            b.employees_project_bugs_assigned_toToemployees?.name ?? `Employee #${b.assigned_to}`,
+        })),
+    };
+  }
+
+  async moveTaskToProject(
+    taskId: number,
+    input: { target_project_id: number; actor_emp_id: number },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL vernoxy.allow_task_move = 'on'`);
+
+      const src = await tx.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        include: {
+          other_tasks: {
+            where: { deleted_at: null },
+            orderBy: [{ created_at: 'asc' }, { task_id: 'asc' }],
+          },
+        },
+      });
+      if (!src || src.project_id == null) {
+        throw new TaskNotFoundError(taskId);
+      }
+
+      const sourceProjectId = src.project_id;
+      const targetProjectId = input.target_project_id;
+
+      const [sourceProj, targetProj] = await Promise.all([
+        tx.projects.findUnique({
+          where: { project_id: sourceProjectId },
+          select: { project_no: true, project_name: true, project_key: true },
+        }),
+        tx.projects.findUnique({
+          where: { project_id: targetProjectId },
+          select: {
+            project_no: true,
+            project_name: true,
+            project_key: true,
+            project_manager_id: true,
+            project_members: { where: { deleted_at: null }, select: { employee_id: true } },
+          },
+        }),
+      ]);
+      if (!targetProj) throw new TaskNotFoundError(targetProjectId);
+
+      const targetMembers = new Set<number>(targetProj.project_members.map((m) => m.employee_id));
+      targetMembers.add(targetProj.project_manager_id);
+
+      const allTasks = [src, ...src.other_tasks];
+      const allTaskIds = allTasks.map((t) => t.task_id);
+
+      // Record sprint scope removal if parent was in an active sprint
+      if (src.sprint_id != null) {
+        await recordActiveSprintScopeEventTx(tx, {
+          sprintId: src.sprint_id,
+          taskId: src.task_id,
+          parentTaskId: null,
+          eventType: 'removed',
+          oldPoints: src.story_points != null ? Number(src.story_points) : null,
+          actorEmpId: input.actor_emp_id,
+        });
+      }
+
+      const now = new Date();
+      let newParentCode = src.task_code;
+
+      for (const item of allTasks) {
+        const oldCode = item.task_code;
+        const newCode = await nextProjectIssueKeyTx(tx, targetProjectId);
+        if (item.task_id === src.task_id) newParentCode = newCode;
+
+        await tx.tasks.update({
+          where: { task_id: item.task_id },
+          data: {
+            task_code: newCode,
+            project_id: targetProjectId,
+            sprint_id: null,
+            epic_id: null,
+            fix_version_id: null,
+            lead_employee_id:
+              item.lead_employee_id != null && targetMembers.has(item.lead_employee_id)
+                ? item.lead_employee_id
+                : null,
+            qa_assignee_id:
+              item.qa_assignee_id != null && targetMembers.has(item.qa_assignee_id)
+                ? item.qa_assignee_id
+                : null,
+            updated_by: input.actor_emp_id,
+            updated_at: now,
+          },
+        });
+
+        await tx.task_key_history.create({
+          data: {
+            task_id: item.task_id,
+            old_task_code: oldCode,
+            new_task_code: newCode,
+            old_project_id: sourceProjectId,
+            new_project_id: targetProjectId,
+            moved_by: input.actor_emp_id,
+            moved_at: now,
+          },
+        });
+      }
+
+      // Clear project-scoped labels & components
+      await tx.task_label_assignments.updateMany({
+        where: { task_id: { in: allTaskIds }, deleted_at: null },
+        data: { deleted_at: now, deleted_by: input.actor_emp_id },
+      });
+      await tx.task_components.updateMany({
+        where: { task_id: { in: allTaskIds }, deleted_at: null },
+        data: { deleted_at: now, deleted_by: input.actor_emp_id },
+      });
+
+      const nonCompletedTaskIds = allTasks
+        .filter((t) => t.stage !== 'completed')
+        .map((t) => t.task_id);
+
+      // Clear non-member assignees on non-completed tasks (completed tasks lock assignees in DB).
+      // Because DB enforces >= 1 active assignee per task, ensure target PM is assigned first if all current assignees would be removed.
+      if (nonCompletedTaskIds.length > 0) {
+        const targetMemberList = Array.from(targetMembers);
+        for (const tId of nonCompletedTaskIds) {
+          const remainingCount = await tx.task_assignees.count({
+            where: {
+              task_id: tId,
+              deleted_at: null,
+              employee_id: { in: targetMemberList },
+            },
+          });
+          if (remainingCount === 0) {
+            await tx.task_assignees.create({
+              data: {
+                task_id: tId,
+                employee_id: targetProj.project_manager_id,
+                created_by: input.actor_emp_id,
+              },
+            });
+          }
+        }
+        await tx.task_assignees.updateMany({
+          where: {
+            task_id: { in: nonCompletedTaskIds },
+            deleted_at: null,
+            employee_id: { notIn: targetMemberList },
+          },
+          data: { deleted_at: now, deleted_by: input.actor_emp_id },
+        });
+      }
+
+      // Clear non-member watchers (keep admins)
+      const adminRows = await tx.employees.findMany({
+        where: {
+          deleted_at: null,
+          roles_employees_role_idToroles: { is_admin: true },
+        },
+        select: { emp_id: true },
+      });
+      const keepWatcherIds = new Set<number>([
+        ...targetMembers,
+        ...adminRows.map((a) => a.emp_id),
+      ]);
+      await tx.task_watchers.updateMany({
+        where: {
+          task_id: { in: allTaskIds },
+          deleted_at: null,
+          employee_id: { notIn: Array.from(keepWatcherIds) },
+        },
+        data: { deleted_at: now, deleted_by: input.actor_emp_id },
+      });
+
+      // Move linked bugs and record bug history
+      const linkedBugs = await tx.project_bugs.findMany({
+        where: { task_id: { in: allTaskIds }, deleted_at: null },
+      });
+      for (const bug of linkedBugs) {
+        const assigneeCleared = bug.assigned_to != null && !targetMembers.has(bug.assigned_to);
+        await tx.project_bugs.update({
+          where: { bug_id: bug.bug_id },
+          data: {
+            project_id: targetProjectId,
+            assigned_to: assigneeCleared ? targetProj.project_manager_id : bug.assigned_to,
+            updated_by: input.actor_emp_id,
+            updated_at: now,
+          },
+        });
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'BUG',
+            entity_id: bug.bug_id,
+            event: 'moved_project',
+            summary: assigneeCleared
+              ? `Bug moved from ${sourceProj?.project_name ?? sourceProjectId} to ${targetProj.project_name} with issue ${newParentCode}; assignee reassigned to target project manager (previous assignee not in target project)`
+              : `Bug moved from ${sourceProj?.project_name ?? sourceProjectId} to ${targetProj.project_name} with issue ${newParentCode}`,
+            details: {
+              from_project_id: sourceProjectId,
+              to_project_id: targetProjectId,
+              assignee_reassigned: assigneeCleared,
+              previous_assigned_to: bug.assigned_to,
+            },
+            performed_by: input.actor_emp_id,
+            performed_at: now,
+          },
+        });
+      }
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'TASK',
+          entity_id: src.task_id,
+          event: 'moved_project',
+          summary: `Moved from ${sourceProj?.project_name ?? sourceProjectId} (${src.task_code}) to ${targetProj.project_name} (${newParentCode})`,
+          details: {
+            old_task_code: src.task_code,
+            new_task_code: newParentCode,
+            old_project_id: sourceProjectId,
+            new_project_id: targetProjectId,
+          },
+          performed_by: input.actor_emp_id,
+          performed_at: now,
+        },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'PROJECT',
+          entity_id: sourceProjectId,
+          event: 'task_moved_out',
+          summary: `Issue ${src.task_code} ("${src.title}") moved to ${targetProj.project_name} as ${newParentCode}.`,
+          performed_by: input.actor_emp_id,
+          performed_at: now,
+        },
+      });
+
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'PROJECT',
+          entity_id: targetProjectId,
+          event: 'task_moved_in',
+          summary: `Issue ${newParentCode} ("${src.title}") moved in from ${sourceProj?.project_name ?? sourceProjectId} (${src.task_code}).`,
+          performed_by: input.actor_emp_id,
+          performed_at: now,
+        },
+      });
+
+      const updatedTask = await this.fetchTaskEntity(src.task_id, tx);
+      return {
+        task: updatedTask,
+        old_task_code: src.task_code,
+        new_task_code: newParentCode,
+        source_project_id: sourceProjectId,
+        target_project_id: targetProjectId,
+        moved_subtask_count: src.other_tasks.length,
+      };
+    }, ISSUE_CREATE_TX);
+  }
+
+  async convertTaskHierarchyType(
+    taskId: number,
+    input: {
+      convert_to_subtask: boolean;
+      parent_task_id?: number | null;
+      issue_type_id?: number | null;
+      history_note: string;
+      actor_emp_id: number;
+    },
+  ): Promise<TaskEntity> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.tasks.findFirst({
+        where: { task_id: taskId, deleted_at: null },
+        select: {
+          task_id: true,
+          task_code: true,
+          parent_task_id: true,
+          sprint_id: true,
+          epic_id: true,
+        },
+      });
+      if (!existing) throw new TaskNotFoundError(taskId);
+      const now = new Date();
+
+      if (input.convert_to_subtask) {
+        const parent = await tx.tasks.findFirst({
+          where: { task_id: input.parent_task_id!, deleted_at: null },
+          select: { task_id: true, task_code: true, sprint_id: true, epic_id: true },
+        });
+        if (!parent) throw new TaskNotFoundError(input.parent_task_id!);
+
+        await tx.tasks.update({
+          where: { task_id: taskId },
+          data: {
+            parent_task_id: parent.task_id,
+            issue_type_id: null,
+            sprint_id: parent.sprint_id,
+            epic_id: null, // sub-tasks cannot have explicit epic_id per fn_tasks_integrity; inherits from parent in display
+            fix_version_id: null,
+            updated_by: input.actor_emp_id,
+            updated_at: now,
+          },
+        });
+
+        await tx.tasks.update({
+          where: { task_id: parent.task_id },
+          data: { has_sub_tasks: true, updated_by: input.actor_emp_id, updated_at: now },
+        });
+
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: input.history_note,
+            performed_by: input.actor_emp_id,
+            performed_at: now,
+          },
+        });
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: parent.task_id,
+            event: 'edited',
+            summary: `Issue ${existing.task_code} was converted into a sub-task of this issue.`,
+            performed_by: input.actor_emp_id,
+            performed_at: now,
+          },
+        });
+      } else {
+        const oldParentId = existing.parent_task_id;
+        await tx.tasks.update({
+          where: { task_id: taskId },
+          data: {
+            parent_task_id: null,
+            issue_type_id: input.issue_type_id ?? null,
+            updated_by: input.actor_emp_id,
+            updated_at: now,
+          },
+        });
+
+        if (oldParentId != null) {
+          const remainingSubs = await tx.tasks.count({
+            where: { parent_task_id: oldParentId, deleted_at: null },
+          });
+          await tx.tasks.update({
+            where: { task_id: oldParentId },
+            data: {
+              has_sub_tasks: remainingSubs > 0,
+              updated_by: input.actor_emp_id,
+              updated_at: now,
+            },
+          });
+          await tx.activity_logs.create({
+            data: {
+              entity_type: 'TASK',
+              entity_id: oldParentId,
+              event: 'edited',
+              summary: `Sub-task ${existing.task_code} was converted to a top-level issue.`,
+              performed_by: input.actor_emp_id,
+              performed_at: now,
+            },
+          });
+        }
+
+        await tx.activity_logs.create({
+          data: {
+            entity_type: 'TASK',
+            entity_id: taskId,
+            event: 'edited',
+            summary: input.history_note,
+            performed_by: input.actor_emp_id,
+            performed_at: now,
+          },
+        });
+      }
 
       return this.fetchTaskEntity(taskId, tx);
     });

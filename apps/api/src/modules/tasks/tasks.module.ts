@@ -51,6 +51,9 @@ import {
   UpdateTimeTrackingSettingsUseCase,
 } from './application/use-cases/manage-time-tracking-settings.use-case';
 import { UpdateTaskIssueTypeUseCase } from './application/use-cases/update-task-issue-type.use-case';
+import { CloneTaskUseCase } from './application/use-cases/clone-task.use-case';
+import { MoveTaskProjectUseCase } from './application/use-cases/move-task-project.use-case';
+import { ResolveIssueKeyUseCase } from './application/use-cases/resolve-issue-key.use-case';
 import { UpdateTaskEpicUseCase } from './application/use-cases/update-task-epic.use-case';
 import { ReopenTaskUseCase } from './application/use-cases/reopen-task.use-case';
 import { ConvertQuickTaskUseCase } from './application/use-cases/convert-quick-task.use-case';
@@ -726,6 +729,24 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskRepositoryPort) =>
         new UpdateTaskIssueTypeUseCase(getDetail, repo),
       inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository],
+    },
+    {
+      provide: CloneTaskUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskRepositoryPort) =>
+        new CloneTaskUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository],
+    },
+    {
+      provide: MoveTaskProjectUseCase,
+      useFactory: (getDetail: GetTaskDetailUseCase, repo: TaskRepositoryPort) =>
+        new MoveTaskProjectUseCase(getDetail, repo),
+      inject: [GetTaskDetailUseCase, TASK_TOKENS.TaskRepository],
+    },
+    {
+      provide: ResolveIssueKeyUseCase,
+      useFactory: (repo: TaskRepositoryPort, getDetail: GetTaskDetailUseCase) =>
+        new ResolveIssueKeyUseCase(repo, getDetail),
+      inject: [TASK_TOKENS.TaskRepository, GetTaskDetailUseCase],
     },
     {
       provide: ListProjectEpicsUseCase,

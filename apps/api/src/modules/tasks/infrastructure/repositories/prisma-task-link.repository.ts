@@ -497,7 +497,7 @@ export class PrismaTaskLinkRepository implements TaskLinkRepositoryPort {
 
     if (input.query) {
       const likeParam = `%${input.query}%`;
-      whereClause += ` AND (t.task_code ILIKE $${pIdx} OR t.legacy_task_code ILIKE $${pIdx} OR t.title ILIKE $${pIdx})`;
+      whereClause += ` AND (t.task_code ILIKE $${pIdx} OR t.legacy_task_code ILIKE $${pIdx} OR t.title ILIKE $${pIdx} OR EXISTS (SELECT 1 FROM task_key_history tkh WHERE tkh.task_id = t.task_id AND tkh.old_task_code ILIKE $${pIdx}))`;
       params.push(likeParam);
       pIdx++;
     }

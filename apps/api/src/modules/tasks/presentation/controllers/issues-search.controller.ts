@@ -25,6 +25,9 @@ import {
   StarSavedFilterUseCase,
   UpdateSavedFilterUseCase,
 } from '../../application/use-cases/issue-search.use-cases';
+import { ResolveIssueKeyUseCase } from '../../application/use-cases/resolve-issue-key.use-case';
+import { ACCESS_POLICY_TOKEN, AccessPolicy } from '../../../auth/public-api';
+import { Inject, Optional } from '@nestjs/common';
 import {
   CreateSavedFilterDto,
   IssueSearchQueryDto,
@@ -45,7 +48,20 @@ export class IssuesSearchController {
     private readonly searchIssuesUseCase: SearchIssuesUseCase,
     private readonly exportIssuesUseCase: ExportIssuesUseCase,
     private readonly getFilterOptionsUseCase: GetIssueFilterOptionsUseCase,
+    @Optional() private readonly resolveIssueKeyUseCase?: ResolveIssueKeyUseCase,
+    @Optional() @Inject(ACCESS_POLICY_TOKEN) private readonly accessPolicy?: AccessPolicy,
   ) {}
+
+  @Get('resolve/:key')
+  async resolveKey(@Req() req: AuthReq, @Param('key') key: string) {
+    try {
+      const empId = req.user!.emp_id;
+      const isAdmin = this.accessPolicy ? await this.accessPolicy.canManageTasks(empId) : false;
+      return await this.resolveIssueKeyUseCase!.execute(key, empId, isAdmin);
+    } catch (err) {
+      throw mapTaskErrorToHttp(err);
+    }
+  }
 
   @Get()
   async search(@Req() req: AuthReq, @Query() query: IssueSearchQueryDto) {

@@ -240,6 +240,11 @@ export class PrismaIssueSearchRepository implements IssueSearchRepositoryPort {
       clauses.push(Prisma.sql`(
         t.task_code ILIKE ${pattern} ESCAPE '\\'
         OR COALESCE(t.legacy_task_code, '') ILIKE ${pattern} ESCAPE '\\'
+        OR EXISTS (
+          SELECT 1 FROM task_key_history tkh
+          WHERE tkh.task_id = t.task_id
+            AND tkh.old_task_code ILIKE ${pattern} ESCAPE '\\'
+        )
         OR t.title ILIKE ${pattern} ESCAPE '\\'
         OR COALESCE(t.description, '') ILIKE ${pattern} ESCAPE '\\'
       )`);
