@@ -119,12 +119,15 @@ import {
 import { ProjectVersionsController } from './presentation/controllers/project-versions.controller';
 import { ProjectComponentsController } from './presentation/controllers/project-components.controller';
 import { CustomFieldsController } from './presentation/controllers/custom-fields.controller';
+import { TaskRecurrenceController } from './presentation/controllers/task-recurrence.controller';
 import { TaskAttachmentsController } from './presentation/controllers/task-attachments.controller';
 import { PrismaIssueSearchRepository } from './infrastructure/repositories/prisma-issue-search.repository';
 import { PrismaSavedFilterRepository } from './infrastructure/repositories/prisma-saved-filter.repository';
 import { PrismaProjectVersionRepository } from './infrastructure/repositories/prisma-project-version.repository';
 import { PrismaProjectComponentRepository } from './infrastructure/repositories/prisma-project-component.repository';
 import { PrismaCustomFieldRepository } from './infrastructure/repositories/prisma-custom-field.repository';
+import { PrismaTaskRecurrenceRepository } from './infrastructure/repositories/prisma-task-recurrence.repository';
+import { TaskRecurrenceJob } from './infrastructure/jobs/task-recurrence.job';
 import type {
   IssueSearchRepositoryPort,
   SavedFilterRepositoryPort,
@@ -132,6 +135,7 @@ import type {
 import type { ProjectVersionRepositoryPort } from './domain/ports/project-version.repository.port';
 import type { ProjectComponentRepositoryPort } from './domain/ports/project-component.repository.port';
 import type { CustomFieldRepositoryPort } from './domain/ports/custom-field.repository.port';
+import type { TaskRecurrenceRepositoryPort } from './domain/ports/task-recurrence.repository.port';
 import {
   CreateSavedFilterUseCase,
   DeleteSavedFilterUseCase,
@@ -167,6 +171,14 @@ import {
   SetTaskCustomFieldsUseCase,
   UpdateProjectCustomFieldUseCase,
 } from './application/use-cases/custom-fields.use-cases';
+import {
+  DeleteTaskRecurrenceUseCase,
+  GetTaskRecurrenceUseCase,
+  ListProjectRecurrencesUseCase,
+  ProcessTaskRecurrencesUseCase,
+  UpdateTaskRecurrenceStatusUseCase,
+  UpsertTaskRecurrenceUseCase,
+} from './application/use-cases/task-recurrence.use-cases';
 import { TaskManagementGuard } from './presentation/guards/task-management.guard';
 import { ManagerScopeService } from './application/services/manager-scope.service';
 import { ProjectScopeAdapter } from './infrastructure/adapters/project-scope.adapter';
@@ -187,10 +199,16 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     ProjectVersionsController,
     ProjectComponentsController,
     CustomFieldsController,
+    TaskRecurrenceController,
     TaskAttachmentsController,
   ],
   providers: [
     TaskManagementGuard,
+    TaskRecurrenceJob,
+    {
+      provide: TASK_TOKENS.TaskRecurrenceRepository,
+      useClass: PrismaTaskRecurrenceRepository,
+    },
     {
       provide: TASK_TOKENS.CustomFieldRepository,
       useClass: PrismaCustomFieldRepository,
@@ -1131,6 +1149,75 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TASK_TOKENS.ProjectScope,
         ACCESS_POLICY_TOKEN,
       ],
+    },
+    {
+      provide: ListProjectRecurrencesUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new ListProjectRecurrencesUseCase(repo, scope, policy),
+      inject: [TASK_TOKENS.TaskRecurrenceRepository, TASK_TOKENS.ProjectScope, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: GetTaskRecurrenceUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        policy: AccessPolicy,
+      ) => new GetTaskRecurrenceUseCase(repo, getDetail, policy),
+      inject: [TASK_TOKENS.TaskRecurrenceRepository, GetTaskDetailUseCase, ACCESS_POLICY_TOKEN],
+    },
+    {
+      provide: UpsertTaskRecurrenceUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpsertTaskRecurrenceUseCase(repo, getDetail, scope, policy),
+      inject: [
+        TASK_TOKENS.TaskRecurrenceRepository,
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: UpdateTaskRecurrenceStatusUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new UpdateTaskRecurrenceStatusUseCase(repo, getDetail, scope, policy),
+      inject: [
+        TASK_TOKENS.TaskRecurrenceRepository,
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: DeleteTaskRecurrenceUseCase,
+      useFactory: (
+        repo: TaskRecurrenceRepositoryPort,
+        getDetail: GetTaskDetailUseCase,
+        scope: ProjectScopePort,
+        policy: AccessPolicy,
+      ) => new DeleteTaskRecurrenceUseCase(repo, getDetail, scope, policy),
+      inject: [
+        TASK_TOKENS.TaskRecurrenceRepository,
+        GetTaskDetailUseCase,
+        TASK_TOKENS.ProjectScope,
+        ACCESS_POLICY_TOKEN,
+      ],
+    },
+    {
+      provide: ProcessTaskRecurrencesUseCase,
+      useFactory: (repo: TaskRecurrenceRepositoryPort) =>
+        new ProcessTaskRecurrencesUseCase(repo),
+      inject: [TASK_TOKENS.TaskRecurrenceRepository],
     },
   ],
   exports: [
