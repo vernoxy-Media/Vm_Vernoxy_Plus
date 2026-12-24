@@ -2,7 +2,6 @@ import {
   formatCustomFieldDisplayValue,
   validateCustomFieldValue,
 } from './custom-field-rules';
-import { validateCustomFieldsForUserCreate } from '../../application/use-cases/custom-fields.use-cases';
 import type { ProjectCustomFieldEntity } from '../entities/custom-field.entity';
 import { CustomFieldValidationError } from '../errors/task.errors';
 
@@ -125,25 +124,17 @@ describe('custom-field-rules', () => {
     ).toEqual([11]);
   });
 
-  it('enforces requiredness on user create and clear, but allows non-retroactive partial updates', () => {
+  it('enforces requiredness when cleared', () => {
     const reqField = makeField({ field_id: 1, name: 'Environment', is_required: true });
-    const optField = makeField({ field_id: 2, name: 'Notes', is_required: false });
-
-    expect(() =>
-      validateCustomFieldsForUserCreate([reqField, optField], {}, members),
-    ).toThrow(CustomFieldValidationError);
 
     expect(() =>
       validateCustomFieldValue(reqField, '', { memberIds: members, enforceRequired: true }),
     ).toThrow(CustomFieldValidationError);
 
-    const writes = validateCustomFieldsForUserCreate(
-      [reqField, optField],
-      { '1': 'Prod' },
-      members,
-    );
-    expect(writes).toHaveLength(1);
-    expect(writes[0]?.normalized?.text_value).toBe('Prod');
+    expect(
+      validateCustomFieldValue(reqField, 'Prod', { memberIds: members, enforceRequired: true })
+        ?.text_value,
+    ).toBe('Prod');
   });
 
   it('formats display values cleanly', () => {

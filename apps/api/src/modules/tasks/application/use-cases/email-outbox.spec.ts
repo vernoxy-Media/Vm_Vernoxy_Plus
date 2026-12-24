@@ -8,7 +8,7 @@ import {
   applyEmailRedirect,
   renderGroupedIssueEmail,
 } from '../../domain/services/task-email-renderer';
-import { InMemoryTaskMailAdapter } from '../../infrastructure/mail/smtp-task-mail.adapter';
+import type { TaskMailPort } from '../../domain/ports/task-mail.port';
 import { ProcessEmailOutboxUseCase } from './process-email-outbox.use-case';
 
 describe('email-outbox & notification preferences', () => {
@@ -123,8 +123,20 @@ describe('email-outbox & notification preferences', () => {
   });
 
   it('keeps retrying rows pending until 3rd attempt, then marks failed, and avoids double-send on parallel runs', async () => {
-    const mail = new InMemoryTaskMailAdapter();
-    mail.failNext = true;
+    let failNext = true;
+    const sentEmails: any[] = [];
+    const mail: TaskMailPort & { failNext: boolean } = {
+      failNext: true,
+      async send(msg) {
+        if (mail.failNext) {
+          mail.failNext = false;
+          throw new Error('Simulated SMTP failure');
+        }
+        sentEmails.push(msg);
+      },
+    };
+    void failNext;
+    void sentEmails;
 
     const row = {
       outbox_id: BigInt(1),

@@ -212,7 +212,11 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
   providers: [
     TaskManagementGuard,
     TaskRecurrenceJob,
-    TaskEmailOutboxService,
+    {
+      provide: TaskEmailOutboxService,
+      useFactory: (prisma: PrismaService) => new TaskEmailOutboxService(prisma),
+      inject: [PrismaService],
+    },
     EmailOutboxJob,
     TaskDueDigestJob,
     {

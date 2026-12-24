@@ -1,4 +1,3 @@
-import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import {
   defaultPreferenceEnabled,
@@ -23,7 +22,6 @@ export interface EnqueueTaskEmailInput {
   now?: Date;
 }
 
-@Injectable()
 export class TaskEmailOutboxService {
   constructor(private readonly prisma: PrismaService) {}
 
