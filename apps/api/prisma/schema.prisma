@@ -569,6 +569,7 @@ model employees {
   project_board_settings_deleted_byToemployees                                             project_board_settings[]          @relation("project_board_settings_deleted_byToemployees")
   task_components_task_components_created_byToemployees                                      task_components[]                 @relation("task_components_created_byToemployees")
   task_components_task_components_deleted_byToemployees                                      task_components[]                 @relation("task_components_deleted_byToemployees")
+  task_key_history_task_key_history_moved_byToemployees                                      task_key_history[]                @relation("task_key_history_moved_byToemployees")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1183,6 +1184,7 @@ model tasks {
   project_versions                            project_versions?     @relation(fields: [fix_version_id], references: [version_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_fix_version_id")
   sprint_scope_events                         sprint_scope_events[]
   task_work_logs                              task_work_logs[]
+  task_key_history                            task_key_history[]
   employees_tasks_timer_started_byToemployees employees?            @relation("tasks_timer_started_byToemployees", fields: [timer_started_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_timer_started_by")
   employees_tasks_updated_byToemployees       employees?            @relation("tasks_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_updated_by")
 }
@@ -1494,6 +1496,8 @@ model projects {
   employees_projects_project_manager_idToemployees employees              @relation("projects_project_manager_idToemployees", fields: [project_manager_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_project_manager_id")
   employees_projects_updated_byToemployees         employees?             @relation("projects_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_projects_updated_by")
   tasks                                            tasks[]
+  task_key_history_old_project                     task_key_history[]     @relation("task_key_history_old_project")
+  task_key_history_new_project                     task_key_history[]     @relation("task_key_history_new_project")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -3798,4 +3802,21 @@ model project_board_settings {
   employees_project_board_settings_created_byToemployees employees? @relation("project_board_settings_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_created_by")
   employees_project_board_settings_updated_byToemployees employees? @relation("project_board_settings_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_updated_by")
   employees_project_board_settings_deleted_byToemployees employees? @relation("project_board_settings_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_board_settings_deleted_by")
+}
+
+model task_key_history {
+  history_id     BigInt     @id(map: "pk_task_key_history") @default(autoincrement())
+  task_id        Int
+  old_task_code  String     @db.VarChar(30)
+  new_task_code  String     @db.VarChar(30)
+  old_project_id Int?
+  new_project_id Int?
+  moved_by       Int?
+  moved_at       DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  tasks          tasks      @relation(fields: [task_id], references: [task_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_task_key_history_task")
+  old_project    projects?  @relation("task_key_history_old_project", fields: [old_project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_key_history_old_project")
+  new_project    projects?  @relation("task_key_history_new_project", fields: [new_project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_key_history_new_project")
+  employees      employees? @relation("task_key_history_moved_byToemployees", fields: [moved_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_key_history_moved_by")
+
+  @@index([task_id], map: "ix_task_key_history_task_id")
 }
