@@ -126,10 +126,34 @@ The UI review found gaps against the Jira standard. All of them are fixed on thi
 
 New test: dragging the PM's To Do card into another person's lane, In Progress column, changes **only the stage**: the card stays in the PM's lane (assignee unchanged).
 
-Not changed: issues created in the app get `TSK-YYYY-NNNN` keys for every task (that is the app's existing numbering). The `PW4-…` keys in the screenshots come from the Playwright seed, which inserts them directly. Switching to per-project keys would be a separate decision.
+Issue keys: at first left as `TSK-YYYY-NNNN`; the user then asked for Jira-style per-project keys (section 8).
 
 ### Verification after the fixes
 - `tsc --noEmit` (web): 0 errors. No API code changed.
 - Web unit tests: **175 passed, 0 failed** (2 new swimlane tests).
 - `arch:check`: **71** (unchanged).
 - Playwright `jira-phase4.spec.ts`: **6/6 passed** against the `pulse_test` DB (API on 3210 with local file storage, web on 5181).
+
+## 8. Jira project keys
+
+Every project has a **key** (`PWA`) and its issues are numbered `PWA-1`, `PWA-2`, ... as in Jira. Sub-tasks take the next number of their project too (`PWA-3`, not `PWA-1-01`). Tasks outside any project keep `TSK-YYYY-NNNN`.
+
+| Part | What it does |
+|---|---|
+| Migration `20261223150000_project_issue_keys.sql` | Adds `projects.project_key` (2-10 capitals or digits, starting with a letter; unique, never reused) and `tasks.legacy_task_code`. Gives every project a key from its name (initials of up to 4 words, or the first 3 letters of one word, numbered when taken: `TP1`, `TP2`). Renumbers the issues of each project in creation order and keeps the old code in `legacy_task_code`. Rewrites old `[TSK-…]` comment prefixes in the team chat. Seeds one counter per project. A project inserted without a key (scripts, seeds, tests) gets one from a trigger. The down migration restores the old codes. |
+| Create project form | New **Key** field under the name. It follows the name until the user types their own, keeps capitals and digits only, shows "Issues will be keyed KEY-1, KEY-2, ...", and warns at once when the key is taken (`GET /projects/key-check`, Admin only). In Edit the key is read-only, next to the project number. |
+| API | `POST /projects` accepts `project_key` (suggested when left out; 400 when malformed, reserved (`TSK`, `BUG`) or taken). Issues created from a project, from the task form with a project, and sub-tasks all use the project counter. Search (Issues, link picker, task list) also finds the old `TSK-…` code. The Issues table sorts keys by number (`PWA-2` before `PWA-10`). |
+| Screens | Projects list, project sidebar, drawer header and Summary show the key (the project number stays as its own row or tooltip). The Issues table shows the project name under the key. The board's sub-task list shows the full sub-task key. |
+
+Not done: changing a project's key after creation. Jira allows it and keeps old keys working; here the key is fixed once set.
+
+Applied on `pulse_test` and on the DEV DB (old codes backed up first). Not applied on QA.
+
+### Verification
+- `tsc --noEmit`: API 0 errors, web 0 errors.
+- API unit tests (projects + tasks): **285 passed**, including the new `project-key.spec.ts`.
+- Web unit tests: **178 passed**, including the new `project-key.spec.ts`.
+- API e2e `project-issue-keys.e2e-spec.ts`: **2/2** (suggestion, taken and malformed keys refused, `KEY-1`, `KEY-2`, sub-task `KEY-3`, a separate counter per project).
+- Playwright `jira-project-keys.spec.ts` + `jira-phase4.spec.ts`: **7/7 passed**.
+- Migration rolled back and re-applied on `pulse_test`: the old codes come back exactly.
+- `arch:check`: **71** (unchanged).

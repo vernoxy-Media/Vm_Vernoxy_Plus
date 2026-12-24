@@ -722,8 +722,8 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
               <div className="px-4 sm:px-6 pt-4 pb-3 border-b border-[#DFE1E6] bg-white shrink-0">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="text-[12px] font-medium text-[#5E6C84]">
-                      {project.project_no}
+                    <span className="text-[12px] font-medium text-[#5E6C84]" title={project.project_no}>
+                      {project.project_key ?? project.project_no}
                     </span>
 
                     {/* Status: a lozenge, with a menu when the user may change it */}
@@ -771,7 +771,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
               <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
               <ProjectWorkspaceNav
                 projectName={project.project_name}
-                projectKey={project.project_no}
+                projectKey={project.project_key ?? project.project_no}
                 subtitle={project.project_type ? `${String(project.project_type).replace(/_/g, ' ')} project` : undefined}
                 groups={navGroups}
                 activeId={navId}

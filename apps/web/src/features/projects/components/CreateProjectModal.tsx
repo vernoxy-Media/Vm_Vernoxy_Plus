@@ -13,6 +13,14 @@ import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, JBanner, JField, JiraModal } from
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { ClientPicker } from './ClientPicker';
 import { TechMultiSelect, joinTech, parseTech } from './TechMultiSelect';
+import { customFetch } from '@vernoxy-pulse/api-client';
+import { cleanProjectKeyInput, projectKeyError, suggestProjectKey } from '../utils/project-key';
+
+interface KeyCheck {
+  key: string;
+  available: boolean;
+  error: string | null;
+}
 
 const DEFAULT_PROJECT_TYPES = [
   { code: 'client', label: 'Client Project (VM-CL)' },
@@ -54,6 +62,10 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 
   // Form Fields
   const [projectName, setProjectName] = useState('');
+  // Jira-style key: follows the name until the user types their own.
+  const [projectKey, setProjectKey] = useState('');
+  const [keyTouched, setKeyTouched] = useState(false);
+  const [keyTaken, setKeyTaken] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [projectType, setProjectType] = useState<ProjectType>('client');
   const [pickedCategory, setCategory] = useState<ProjectCategory>('');
@@ -100,6 +112,9 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
         setSelectedMemberIds(initialData.members?.map((m) => m.employee_id) || []);
       } else {
         setProjectName('');
+        setProjectKey('');
+        setKeyTouched(false);
+        setKeyTaken(null);
         setDescription('');
         setProjectType('client');
         setCategory('');
@@ -121,6 +136,39 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       setErrors({});
     }
   }, [isOpen, initialData, mode]);
+
+  // While the key follows the name, ask the server for the free variant (PWA2 when PWA is taken).
+  // A key the user typed is checked too, so a taken key shows before Create is pressed.
+  useEffect(() => {
+    if (!isOpen || mode === 'edit') return;
+    const typed = keyTouched ? projectKey : '';
+    if (keyTouched ? projectKeyError(projectKey) : !projectName.trim()) {
+      setKeyTaken(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const qs = new URLSearchParams(typed ? { key: typed } : { name: projectName.trim() });
+      customFetch<KeyCheck>(`/api/v1/projects/key-check?${qs.toString()}`)
+        .then((res) => {
+          if (cancelled) return;
+          if (!keyTouched) setProjectKey(res.key);
+          setKeyTaken(res.available ? null : res.error);
+        })
+        .catch(() => {
+          if (!cancelled) setKeyTaken(null);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, mode, projectName, projectKey, keyTouched]);
+
+  const onNameChange = (value: string) => {
+    setProjectName(value);
+    if (!keyTouched) setProjectKey(suggestProjectKey(value));
+  };
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -155,6 +203,9 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 
   const handleClose = () => {
     setProjectName('');
+    setProjectKey('');
+    setKeyTouched(false);
+    setKeyTaken(null);
     setDescription('');
     setProjectType('client');
     setCategory('');
@@ -175,6 +226,10 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
   const validate = () => {
     const e: Record<string, string> = {};
     if (!projectName.trim()) e.name = 'Project name is required.';
+    if (mode !== 'edit') {
+      const keyErr = projectKeyError(projectKey) ?? keyTaken;
+      if (keyErr) e.key = keyErr;
+    }
     if (!startDate) e.start = 'Start date is required.';
     if (!deadline) e.end = 'End date / deadline is required.';
     else if (startDate && new Date(startDate) > new Date(deadline)) e.end = 'The deadline cannot be before the start date.';
@@ -195,6 +250,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 
       const payload: CreateProjectPayload = {
         project_name: projectName.trim(),
+        ...(mode !== 'edit' ? { project_key: projectKey } : {}),
         project_type: projectType,
         category,
         other_category: category === 'other' ? otherCategory.trim() : undefined,
@@ -246,18 +302,47 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       <p className="text-[12px] text-[#5E6C84]">Required fields are marked with an asterisk <span className="text-[#DE350B]">*</span></p>
       {error && <JBanner>{error}</JBanner>}
 
-      {isEdit && initialData?.project_no && (
-        <JField label="Key" htmlFor="project-key">
-          <input id="project-key" value={initialData.project_no} disabled className={J_INPUT} />
-        </JField>
-      )}
-
       <JField label="Project name" required htmlFor="project-name" error={errors.name}>
-        <input id="project-name" autoFocus type="text" value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="e.g. Website redesign" className={J_INPUT} />
+        <input id="project-name" autoFocus type="text" value={projectName} onChange={(e) => onNameChange(e.target.value)} placeholder="e.g. Website redesign" className={J_INPUT} />
       </JField>
 
+      {isEdit ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <JField label="Key" htmlFor="project-key" hint="Issues of this project are keyed with it. It can't be changed.">
+            <input id="project-key" value={initialData?.project_key ?? ''} disabled className={`${J_INPUT} font-medium tracking-wide`} />
+          </JField>
+          <JField label="Project number" htmlFor="project-no">
+            <input id="project-no" value={initialData?.project_no ?? ''} disabled className={J_INPUT} />
+          </JField>
+        </div>
+      ) : (
+        <div className="sm:w-1/2 sm:pr-2">
+          <JField
+            label="Key"
+            required
+            htmlFor="project-key"
+            error={errors.key || keyTaken || undefined}
+            hint={projectKey ? `Issues will be keyed ${projectKey}-1, ${projectKey}-2, ...` : 'Generated from the project name. You can change it.'}
+          >
+            <input
+              id="project-key"
+              type="text"
+              value={projectKey}
+              maxLength={10}
+              onChange={(e) => {
+                setKeyTouched(true);
+                setProjectKey(cleanProjectKeyInput(e.target.value));
+                setErrors((prev) => ({ ...prev, key: '' }));
+              }}
+              placeholder="e.g. WEB"
+              className={`${J_INPUT} font-medium tracking-wide`}
+            />
+          </JField>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <JField label="Project type" required htmlFor="project-type" hint={!isEdit && prefix ? `Keys start with ${prefix}` : undefined}>
+        <JField label="Project type" required htmlFor="project-type" hint={!isEdit && prefix ? `Project numbers start with ${prefix}` : undefined}>
           <select id="project-type" value={projectType} onChange={(e) => setProjectType(e.target.value as ProjectType)} className={J_INPUT}>
             {projectTypeOptions.map((opt) => (
               <option key={opt.code} value={opt.code}>{opt.label}</option>

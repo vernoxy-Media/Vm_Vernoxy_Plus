@@ -139,6 +139,7 @@ export const ProjectsPage: React.FC = () => {
       (p) =>
         p.project_name.toLowerCase().includes(q) ||
         p.project_no.toLowerCase().includes(q) ||
+        (p.project_key ?? '').toLowerCase().includes(q) ||
         (p.client_name && p.client_name.toLowerCase().includes(q)) ||
         p.project_manager_name.toLowerCase().includes(q)
     );

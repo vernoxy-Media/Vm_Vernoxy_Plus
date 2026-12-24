@@ -347,7 +347,7 @@ const BoardCard: React.FC<{
                     className="flex w-full cursor-pointer items-center gap-2 rounded-[3px] px-1 py-1 text-left transition hover:bg-[rgba(9,30,66,0.06)]"
                   >
                     <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${STAGE_DOT[s.stage ?? 'assigned'] ?? STAGE_DOT.assigned}`} />
-                    <span className="shrink-0 text-[11px] text-[#5E6C84]">#{(s.task_code ?? '').split('-').pop()}</span>
+                    <span className="shrink-0 text-[11px] text-[#5E6C84]">{s.task_code}</span>
                     <span className={`min-w-0 flex-1 truncate text-[12px] ${s.stage === 'completed' ? 'text-[#5E6C84] line-through' : 'text-[#172B4D]'}`}>{s.title}</span>
                     {s.assignees?.[0] && <Avatar person={s.assignees[0]} size={16} ring={false} />}
                   </button>

@@ -1196,15 +1196,15 @@ export const IssuesPage: React.FC = () => {
                         </td>
                         <td className="overflow-hidden whitespace-nowrap px-3 py-2">
                           <div className="truncate font-mono text-[12px] font-medium text-[#5E6C84]">{item.task_code}</div>
-                          {item.project_no && (
+                          {item.project_id && (item.project_name || item.project_no) && (
                             <Link
                               to={`/projects/${item.project_id}`}
                               onClick={(e) => e.stopPropagation()}
-                              className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[#7A869A] hover:text-[#0052CC] hover:underline"
-                              title={item.project_name ?? undefined}
+                              className="mt-0.5 flex max-w-full items-center gap-1 text-[11px] text-[#7A869A] hover:text-[#0052CC] hover:underline"
+                              title={item.project_no ?? undefined}
                             >
-                              <FolderKanban className="h-3 w-3" />
-                              {item.project_no}
+                              <FolderKanban className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{item.project_name || item.project_no}</span>
                             </Link>
                           )}
                         </td>
