@@ -1,6 +1,7 @@
 import React from 'react';
 import { Search, LayoutGrid, List, Kanban, X } from 'lucide-react';
 import type { AssignableEmployee } from '../types';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
 
 export type ViewMode = 'grid' | 'list' | 'kanban';
 
@@ -75,19 +76,17 @@ export const ProjectFilterBar: React.FC<ProjectFilterBarProps> = ({
         />
       </div>
 
-      <select
-        value={projectManagerId}
-        onChange={(e) => onProjectManagerChange(e.target.value)}
-        aria-label="Project manager"
-        className={`${CONTROL} max-w-[180px] truncate`}
-      >
-        <option value="all">All managers</option>
-        {managers.map((m) => (
-          <option key={m.emp_id} value={m.emp_id}>
-            {m.name}
-          </option>
-        ))}
-      </select>
+      <div className="w-[180px]">
+        <SearchSelect
+          aria-label="Project manager"
+          value={projectManagerId}
+          onChange={(v) => onProjectManagerChange(v || 'all')}
+          options={[{ value: 'all', label: 'All managers' }, ...managers.map((m) => ({ value: String(m.emp_id), label: m.name }))]}
+          searchPlaceholder="Search managers"
+          buttonClassName={`${CONTROL} w-full`}
+          renderTrigger={(sel) => <span className="truncate">{sel?.label ?? 'All managers'}</span>}
+        />
+      </div>
 
       <div className="flex items-center gap-1.5 text-[13px] text-[#5E6C84]">
         <input type="date" value={startDate} onChange={(e) => onStartDateChange(e.target.value)} aria-label="Start date from" title="Start date from" className={`${CONTROL} w-[140px]`} />
