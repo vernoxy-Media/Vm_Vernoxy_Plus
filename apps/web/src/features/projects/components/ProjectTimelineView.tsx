@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bug, CalendarDays, ChevronDown, ChevronRight, Inbox } from 'lucide-react';
 import type { ProjectBugItem, ProjectItem, ProjectTaskItem, SprintItem } from '../types';
-import { fetchProjectEpics, type ProjectEpicItem } from '@/features/tasks/api/project-epics.api';
+import { fetchProjectEpics, updateProjectEpic, type ProjectEpicItem } from '@/features/tasks/api/project-epics.api';
+import { updateTaskDates } from '../api/projects.api';
+import { applyDrag, dayToIso, dependencyPairs, pxToDays, type DragMode } from '../utils/timeline';
 import { EpicIcon } from '@/features/tasks/components/EpicChip';
 import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
 import { computeEpicProgressPct } from '@/features/tasks/utils/epic';
@@ -70,7 +72,8 @@ const STAGE_BAR: Record<string, string> = {
 const STAGE_LABEL: Record<string, string> = { assigned: 'To Do', in_progress: 'In Progress', hold: 'On Hold', requested: 'In Review', completed: 'Done' };
 const SPRINT_BAR: Record<string, string> = { planned: 'bg-[#B3BAC5]', active: 'bg-[color:var(--ac-400,#4C9AFF)]', completed: 'bg-[#79F2C0]' };
 
-const SCALES = { day: 28, week: 12, month: 4 } as const;
+const SCALES = { day: 28, week: 12, month: 4, quarter: 2 } as const;
+const SCALE_LABEL: Record<Scale, string> = { day: 'Days', week: 'Weeks', month: 'Months', quarter: 'Quarters' };
 type Scale = keyof typeof SCALES;
 const LABEL_W = 'w-44 sm:w-60';
 const ROW_H = 40;
@@ -87,17 +90,38 @@ interface ProjectTimelineViewProps {
   bugs?: ProjectBugItem[];
   onOpenIssue: (taskId: number) => void;
   onOpenBug?: (bugId: number) => void;
+  /** Project managers and admins drag and resize issue and epic bars to change their dates. */
+  canEdit?: boolean;
+  /** Called after a drag saved new dates, so the page reloads its issues. */
+  onDatesChanged?: () => void;
+}
+
+interface DragState {
+  key: string;
+  mode: DragMode;
+  x0: number;
+  bar0: Bar;
+  delta: number;
 }
 
 /**
  * Jira's Timeline: the project, its sprints and their issues as bars on one calendar.
  * A sprint's issues sit under it, and an issue's bar runs from its sprint's start to its due date.
  */
-export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ project, sprints, tasks, bugs = [], onOpenIssue, onOpenBug }) => {
+export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ project, sprints, tasks, bugs = [], onOpenIssue, onOpenBug, canEdit = false, onDatesChanged }) => {
   const today = todayDay();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [chosen, setChosen] = useState<Scale | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  const qc = useQueryClient();
+  /* Dates a drag has saved, shown until the reloaded data catches up */
+  const [over, setOver] = useState<Record<string, Bar>>({});
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [arrows, setArrows] = useState<string[]>([]);
+  /** A drag that moved a bar is not also a click that opens it. */
+  const dragged = useRef(false);
 
   const { data: epics = [] } = useQuery({
     queryKey: ['project-epics', project.project_id],
@@ -173,10 +197,90 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
   }, [projectBar, epics, sprints, groups, bugs, today]);
 
   const total = max - min + 1;
-  const scale: Scale = chosen ?? (total <= 45 ? 'day' : total <= 150 ? 'week' : 'month');
+  const scale: Scale = chosen ?? (total <= 45 ? 'day' : total <= 150 ? 'week' : total <= 400 ? 'month' : 'quarter');
   const px = SCALES[scale];
   const width = total * px;
   const x = (d: number) => (d - min) * px;
+
+  /* ── Drag and resize (Jira's roadmap): a bar snaps to whole days and saves when let go ── */
+  const shown = (key: string, bar: Bar): Bar => (drag?.key === key ? applyDrag(drag.bar0, drag.mode, drag.delta) : over[key] ?? bar);
+
+  const save = async (key: string, next: Bar, prev: Bar) => {
+    setOver((cur) => ({ ...cur, [key]: next }));
+    setSaveError(null);
+    const dates = { start_date: dayToIso(next.start), due_date: dayToIso(next.end) };
+    const id = Number(key.slice(2));
+    try {
+      if (key.startsWith('e:')) {
+        await updateProjectEpic(project.project_id, id, dates);
+        await qc.invalidateQueries({ queryKey: ['project-epics', project.project_id] });
+      } else {
+        await updateTaskDates(id, dates);
+        onDatesChanged?.();
+      }
+    } catch (err) {
+      setOver((cur) => ({ ...cur, [key]: prev }));
+      setSaveError(err instanceof Error && err.message ? err.message : 'Could not save the new dates.');
+    }
+  };
+
+  const dragRef = useRef<DragState | null>(null);
+  dragRef.current = drag;
+  const dragActive = drag !== null;
+  useEffect(() => {
+    if (!dragActive) return;
+    const move = (e: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur) return;
+      const delta = pxToDays(e.clientX - cur.x0, px);
+      if (delta !== 0) dragged.current = true;
+      if (delta !== cur.delta) setDrag({ ...cur, delta });
+    };
+    const up = () => {
+      const cur = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      setTimeout(() => { dragged.current = false; }, 0);
+      if (cur && cur.delta !== 0) void save(cur.key, applyDrag(cur.bar0, cur.mode, cur.delta), cur.bar0);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragActive, px]);
+
+  const startDrag = (key: string, bar: Bar, mode: DragMode) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragged.current = false;
+    setDrag({ key, mode, x0: e.clientX, bar0: bar, delta: 0 });
+  };
+
+  /* ── Dependency arrows: from a blocker's end to the start of the issue it blocks ── */
+  const deps = useMemo(() => dependencyPairs(tasks), [tasks]);
+  useLayoutEffect(() => {
+    const root = canvas.current;
+    if (!root) return;
+    const box = root.getBoundingClientRect();
+    const rectOf = (id: number) => root.querySelector<HTMLElement>(`[data-bar-key="t:${id}"]`)?.getBoundingClientRect();
+    const next: string[] = [];
+    for (const { from, to } of deps) {
+      const a = rectOf(from);
+      const b = rectOf(to);
+      if (!a || !b) continue;
+      const x1 = a.right - box.left;
+      const y1 = a.top + a.height / 2 - box.top;
+      const x2 = b.left - box.left;
+      const y2 = b.top + b.height / 2 - box.top;
+      const mid = x2 - 8 > x1 + 8 ? (x1 + x2) / 2 : x1 + 8;
+      next.push(x2 - 8 > x1 + 8 ? `M${x1},${y1} H${mid} V${y2} H${x2 - 2}` : `M${x1},${y1} H${x1 + 8} V${(y1 + y2) / 2} H${x2 - 10} V${y2} H${x2 - 2}`);
+    }
+    if (next.join('|') !== arrows.join('|')) setArrows(next);
+  });
 
   const hasAnyDate = projectBar !== null || epics.some((ep) => epicBar(ep)) || sprints.some((s) => sprintBar(s)) || groups.some((g) => g.issues.some((t) => issueBar(t, g.sprint))) || bugs.some((b) => bugBar(b));
 
@@ -198,13 +302,13 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
     const out: Array<{ label: string; from: number; to: number }> = [];
     for (let d = min; d <= max; d++) {
       const dt = new Date(d * DAY);
-      const label = dt.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const label = scale === 'quarter' ? `Q${Math.floor(dt.getUTCMonth() / 3) + 1} ${dt.getUTCFullYear()}` : dt.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
       const last = out[out.length - 1];
       if (last && last.label === label) last.to = d;
       else out.push({ label, from: d, to: d });
     }
     return out;
-  }, [min, max]);
+  }, [min, max, scale]);
 
   const ticks = useMemo(() => {
     const out: Array<{ d: number; text: string; weekend: boolean }> = [];
@@ -212,13 +316,14 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
       const dow = new Date(d * DAY).getUTCDay();
       if (scale === 'day') out.push({ d, text: String(new Date(d * DAY).getUTCDate()), weekend: dow === 0 || dow === 6 });
       else if (scale === 'week' && dow === 1) out.push({ d, text: String(new Date(d * DAY).getUTCDate()), weekend: false });
+      else if (scale === 'quarter' && new Date(d * DAY).getUTCDate() === 1) out.push({ d, text: new Date(d * DAY).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }), weekend: false });
     }
     return out;
   }, [min, max, scale]);
 
   const grid: React.CSSProperties = {
     width,
-    backgroundImage: scale === 'month' ? undefined : `linear-gradient(to right, #EBECF0 1px, transparent 1px)`,
+    backgroundImage: scale === 'month' || scale === 'quarter' ? undefined : `linear-gradient(to right, #EBECF0 1px, transparent 1px)`,
     backgroundSize: scale === 'day' ? `${px}px 100%` : `${px * 7}px 100%`,
     backgroundPosition: scale === 'day' ? '0 0' : `${((8 - (new Date(min * DAY).getUTCDay() || 7)) % 7) * px}px 0`,
   };
@@ -227,31 +332,63 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
     <span aria-hidden className="pointer-events-none absolute inset-y-0 z-[1] w-px bg-[#DE350B]" style={{ left: x(today) + px / 2 }} />
   );
 
-  const Cell: React.FC<{ children?: React.ReactNode; h?: number }> = ({ children, h = ROW_H }) => (
+  // Plain render functions, not components: a component made inside render remounts its DOM on every render
+  const renderCell = ({ children, h = ROW_H }: { children?: React.ReactNode; h?: number }) => (
     <div className="relative" style={{ ...grid, height: h }}>
       {todayLine}
       {children}
     </div>
   );
 
-  const BarEl: React.FC<{ bar: Bar; color: string; bgHex?: string; label?: string; title: string; progress?: number; overdue?: boolean; onClick?: () => void }> = ({ bar, color, bgHex, label, title, progress, overdue, onClick }) => {
+  const renderBar = ({ bar: given, color, bgHex, label, title, progress, overdue, onClick, dragKey, editable }: { bar: Bar; color: string; bgHex?: string; label?: string; title: string; progress?: number; overdue?: boolean; onClick?: () => void; dragKey?: string; editable?: boolean }) => {
+    const bar = dragKey ? shown(dragKey, given) : given;
+    const canDrag = Boolean(dragKey && editable && canEdit);
+    const moving = Boolean(dragKey && drag?.key === dragKey);
     const w = (bar.end - bar.start + 1) * px;
+    const dates = `${fmt(bar.start)} – ${fmt(bar.end, true)}`;
     const common = {
-      title,
-      className: `absolute top-1/2 z-[2] flex h-6 -translate-y-1/2 items-center overflow-hidden rounded-[3px] px-2 text-left text-[12px] font-medium ${color} ${overdue ? 'ring-2 ring-[#DE350B]/50' : ''} ${onClick ? 'cursor-pointer hover:brightness-95' : ''}`,
+      title: canDrag ? `${title}\nDrag to move · drag an edge to change dates` : title,
+      'data-bar-key': dragKey,
+      onPointerDown: canDrag ? startDrag(dragKey!, bar, 'move') : undefined,
+      className: `group/bar absolute top-1/2 z-[2] flex h-6 -translate-y-1/2 touch-none select-none items-center overflow-hidden rounded-[3px] px-2 text-left text-[12px] font-medium ${color} ${overdue ? 'ring-2 ring-[#DE350B]/50' : ''} ${canDrag ? (moving ? 'cursor-grabbing shadow-[0_4px_8px_rgba(9,30,66,0.25)] ring-2 ring-[color:var(--ac-main,#0052CC)]' : 'cursor-grab hover:brightness-95') : onClick ? 'cursor-pointer hover:brightness-95' : ''}`,
       style: { left: x(bar.start), width: Math.max(w, 10), ...(bgHex ? { backgroundColor: bgHex } : {}) } as React.CSSProperties,
     };
+    const handle = (mode: DragMode) => (
+      <span
+        aria-hidden
+        data-handle={mode}
+        onPointerDown={startDrag(dragKey!, bar, mode)}
+        onClick={(e) => e.stopPropagation()}
+        className={`absolute inset-y-0 z-[1] w-2 cursor-ew-resize bg-black/0 hover:bg-black/20 ${mode === 'start' ? 'left-0' : 'right-0'} ${moving ? 'bg-black/20' : ''}`}
+      />
+    );
     const inner = (
       <>
         {progress !== undefined && progress > 0 && <span aria-hidden className="absolute inset-y-0 left-0 bg-black/15" style={{ width: `${progress}%` }} />}
+        {canDrag && handle('start')}
         {w > 70 && <span className={`relative truncate ${color.includes('#79F2C0') || color.includes('#B3BAC5') ? 'text-[#172B4D]' : 'text-white'}`}>{label}</span>}
+        {canDrag && handle('end')}
       </>
     );
-    const el = onClick ? <button type="button" onClick={onClick} {...common}>{inner}</button> : <div {...common}>{inner}</div>;
+    const click = onClick
+      ? () => {
+          if (dragged.current) {
+            dragged.current = false;
+            return;
+          }
+          onClick();
+        }
+      : undefined;
+    const el = click ? <button type="button" onClick={click} {...common}>{inner}</button> : <div {...common}>{inner}</div>;
     // A bar too short to hold its name gets the name beside it
     return (
       <>
         {el}
+        {moving && (
+          <span role="status" className="pointer-events-none absolute -top-0.5 z-[3] whitespace-nowrap rounded-[3px] bg-[#172B4D] px-1.5 py-0.5 text-[11px] font-medium text-white" style={{ left: x(bar.start) }}>
+            {dates}
+          </span>
+        )}
         {w <= 70 && label && (
           <span className="pointer-events-none absolute top-1/2 z-[2] -translate-y-1/2 truncate text-[12px] font-medium text-[#42526E]" style={{ left: x(bar.start) + Math.max(w, 10) + 6, maxWidth: 240 }}>
             {label}
@@ -278,7 +415,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
         <div className="flex items-center gap-2">
           <button type="button" onClick={goToday} className="h-8 cursor-pointer rounded-[3px] bg-[rgba(9,30,66,0.04)] px-3 text-[14px] font-medium text-[#42526E] transition hover:bg-[rgba(9,30,66,0.08)]">Today</button>
           <div role="tablist" aria-label="Timeline scale" className="inline-flex rounded-[3px] bg-[rgba(9,30,66,0.04)] p-0.5">
-            {(['day', 'week', 'month'] as const).map((sc) => (
+            {(['day', 'week', 'month', 'quarter'] as const).map((sc) => (
               <button
                 key={sc}
                 type="button"
@@ -287,16 +424,32 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                 onClick={() => setChosen(sc)}
                 className={`h-7 cursor-pointer rounded-[3px] px-3 text-[13px] font-medium capitalize transition ${scale === sc ? 'bg-white text-[color:var(--ac-main,#0052CC)] shadow-[0_1px_1px_rgba(9,30,66,0.25)]' : 'text-[#42526E] hover:text-[#172B4D]'}`}
               >
-                {sc === 'day' ? 'Days' : sc === 'week' ? 'Weeks' : 'Months'}
+                {SCALE_LABEL[sc]}
               </button>
             ))}
           </div>
         </div>
       </div>
 
+      {saveError && (
+        <p role="alert" className="rounded-[3px] bg-[#FFEBE6] px-3 py-2 text-[13px] text-[#BF2600]">{saveError}</p>
+      )}
+
       <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
         <div ref={scroller} className="overflow-x-auto">
-          <div className="min-w-max">
+          <div ref={canvas} className="relative min-w-max">
+            {arrows.length > 0 && (
+              <svg aria-label="Dependencies" data-testid="timeline-dependencies" className="pointer-events-none absolute inset-0 z-[3] h-full w-full overflow-visible">
+                <defs>
+                  <marker id="tl-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                    <path d="M0,0 L8,4 L0,8 z" fill="#5E6C84" />
+                  </marker>
+                </defs>
+                {arrows.map((d, i) => (
+                  <path key={i} d={d} data-dependency fill="none" stroke="#5E6C84" strokeWidth={1.5} markerEnd="url(#tl-arrow)" />
+                ))}
+              </svg>
+            )}
             {/* Header: months and days */}
             <div className="flex border-b border-[#DFE1E6] bg-[#FAFBFC]">
               <div className={`sticky left-0 z-10 flex shrink-0 items-end border-r border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-[12px] font-semibold text-[#5E6C84] ${LABEL_W}`}>Work</div>
@@ -307,7 +460,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                   </div>
                 ))}
                 {ticks.map((t) => (
-                  <span key={t.d} className={`absolute top-7 flex h-5 items-center justify-center text-[11px] ${t.weekend ? 'text-[#97A0AF]' : 'text-[#5E6C84]'} ${t.d === today ? 'rounded-full bg-[#DE350B] font-bold !text-white' : ''}`} style={{ left: x(t.d), width: scale === 'day' ? px : px * 3, ...(t.d === today && scale === 'day' ? { left: x(t.d) + 2, width: px - 4 } : {}) }}>
+                  <span key={t.d} className={`absolute top-7 flex h-5 items-center justify-center text-[11px] ${t.weekend ? 'text-[#97A0AF]' : 'text-[#5E6C84]'} ${t.d === today ? 'rounded-full bg-[#DE350B] font-bold !text-white' : ''}`} style={{ left: x(t.d), width: scale === 'day' ? px : scale === 'quarter' ? px * 28 : px * 3, ...(t.d === today && scale === 'day' ? { left: x(t.d) + 2, width: px - 4 } : {}) }}>
                     {t.text}
                   </span>
                 ))}
@@ -320,13 +473,13 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                 <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] bg-[color:var(--ac-main,#0052CC)] text-[11px] font-bold text-white">{(project.project_name.trim()[0] || 'P').toUpperCase()}</span>
                 <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#172B4D]" title={project.project_name}>{project.project_name}</span>
               </div>
-              <Cell>
+              {renderCell({ children: (<>
                 {projectBar ? (
-                  <BarEl bar={projectBar} color="bg-[color:var(--ac-main,#0052CC)]" label={`${fmt(projectBar.start)} – ${fmt(projectBar.end)}`} title={`Project: ${fmt(projectBar.start, true)} – ${fmt(projectBar.end, true)}`} />
+                  renderBar({ bar: projectBar, color: "bg-[color:var(--ac-main,#0052CC)]", label: `${fmt(projectBar.start)} – ${fmt(projectBar.end)}`, title: `Project: ${fmt(projectBar.start, true)} – ${fmt(projectBar.end, true)}` })
                 ) : (
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#7A869A]">No project dates</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 whitespace-nowrap text-[12px] text-[#7A869A]">No project dates</span>
                 )}
-              </Cell>
+              </>) })}
             </div>
 
             {/* Epics (read-only timeline bars) */}
@@ -346,11 +499,11 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                       <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#172B4D]">Epics</span>
                       <span className="shrink-0 text-[12px] text-[#5E6C84]">{epics.length}</span>
                     </button>
-                    <Cell>
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#7A869A]">
-                        Read-only epic schedule
+                    {renderCell({ children: (<>
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 whitespace-nowrap text-[12px] text-[#7A869A]">
+                        {canEdit ? 'Drag a bar to reschedule an epic' : 'Epic schedule'}
                       </span>
-                    </Cell>
+                    </>) })}
                   </div>
                   {!epicsShut && epics.map((ep) => {
                     const bar = epicBar(ep);
@@ -367,22 +520,15 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                             {ep.epic_key} · {ep.name}
                           </span>
                         </div>
-                        <Cell>
+                        {renderCell({ children: (<>
                           {bar ? (
-                            <BarEl
-                              bar={bar}
-                              color=""
-                              bgHex={ep.color}
-                              progress={pct}
-                              label={`${ep.epic_key} (${ep.done_issues}/${ep.total_issues}) · ${fmt(bar.start)} – ${fmt(bar.end)}`}
-                              title={`${ep.epic_key} · ${ep.name}: ${fmt(bar.start, true)} – ${fmt(bar.end, true)} (${pct}%)`}
-                            />
+                            renderBar({ bar: bar, color: "", bgHex: ep.color, dragKey: `e:${ep.epic_id}`, editable: true, progress: pct, label: `${ep.epic_key} (${ep.done_issues}/${ep.total_issues}) · ${fmt(bar.start)} – ${fmt(bar.end)}`, title: `${ep.epic_key} · ${ep.name}: ${fmt(bar.start, true)} – ${fmt(bar.end, true)} (${pct}%)` })
                           ) : (
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#7A869A]">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 whitespace-nowrap text-[12px] text-[#7A869A]">
                               No epic dates
                             </span>
                           )}
-                        </Cell>
+                        </>) })}
                       </div>
                     );
                   })}
@@ -410,19 +556,19 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                       <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#172B4D]">{g.sprint ? g.sprint.sprint_name : 'Backlog'}</span>
                       <span className="shrink-0 text-[12px] text-[#5E6C84]">{g.issues.length}</span>
                     </button>
-                    <Cell>
+                    {renderCell({ children: (<>
                       {sb && g.sprint ? (
-                        <BarEl bar={sb} color={SPRINT_BAR[g.sprint.status] ?? SPRINT_BAR.planned} progress={pct} label={`${g.sprint.sprint_name} · ${fmt(sb.start)} – ${fmt(sb.end)}`} title={`${g.sprint.sprint_name} (${g.sprint.status}): ${fmt(sb.start, true)} – ${fmt(sb.end, true)} · ${done} of ${g.issues.length} done`} />
+                        renderBar({ bar: sb, color: SPRINT_BAR[g.sprint.status] ?? SPRINT_BAR.planned, progress: pct, label: `${g.sprint.sprint_name} · ${fmt(sb.start)} – ${fmt(sb.end)}`, title: `${g.sprint.sprint_name} (${g.sprint.status}): ${fmt(sb.start, true)} – ${fmt(sb.end, true)} · ${done} of ${g.issues.length} done` })
                       ) : (
-                        !g.sprint && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#7A869A]">Issues with a due date are shown below</span>
+                        !g.sprint && <span className="absolute left-3 top-1/2 -translate-y-1/2 whitespace-nowrap text-[12px] text-[#7A869A]">Issues with a due date are shown below</span>
                       )}
-                    </Cell>
+                    </>) })}
                   </div>
 
                   {!shut && g.issues.length === 0 && (
                     <div className="flex border-b border-[#DFE1E6]">
                       <div className={`sticky left-0 z-10 shrink-0 border-r border-[#DFE1E6] bg-white px-3 py-2.5 pl-9 text-[12px] text-[#7A869A] ${LABEL_W}`}>No issues</div>
-                      <Cell h={36} />
+                      {renderCell({ h: 36 })}
                     </div>
                   )}
 
@@ -446,20 +592,13 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                             />
                             <span className={`min-w-0 flex-1 truncate text-[13px] text-[#172B4D] ${t.stage === 'completed' ? 'line-through opacity-70' : ''}`}>{t.title}</span>
                           </button>
-                          <Cell>
+                          {renderCell({ children: (<>
                             {bar ? (
-                              <BarEl
-                                bar={bar}
-                                color={STAGE_BAR[t.stage ?? 'assigned'] ?? STAGE_BAR.assigned}
-                                label={t.title}
-                                overdue={overdue}
-                                title={`${t.task_code} · ${t.title}\n${STAGE_LABEL[t.stage ?? 'assigned'] ?? t.stage} · ${fmt(bar.start)} – ${fmt(bar.end, true)}${overdue ? ' · overdue' : ''}`}
-                                onClick={() => onOpenIssue(t.task_id)}
-                              />
+                              renderBar({ bar: bar, color: STAGE_BAR[t.stage ?? 'assigned'] ?? STAGE_BAR.assigned, label: t.title, overdue: overdue, title: `${t.task_code} · ${t.title}\n${STAGE_LABEL[t.stage ?? 'assigned'] ?? t.stage} · ${fmt(bar.start)} – ${fmt(bar.end, true)}${overdue ? ' · overdue' : ''}`, onClick: () => onOpenIssue(t.task_id), dragKey: `t:${t.task_id}`, editable: t.stage !== 'completed' })
                             ) : (
-                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#7A869A]">No due date</span>
+                              <span className="absolute left-3 top-1/2 -translate-y-1/2 whitespace-nowrap text-[12px] text-[#7A869A]">No due date</span>
                             )}
-                          </Cell>
+                          </>) })}
                         </div>
                       );
                     })}
@@ -482,7 +621,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                     <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#172B4D]">Bugs</span>
                     <span className="shrink-0 text-[12px] text-[#5E6C84]">{bugs.length}</span>
                   </button>
-                  <Cell />
+                  {renderCell({})}
                 </div>
                 {!collapsed.has('bugs') &&
                   bugs.map((b) => {
@@ -501,20 +640,13 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                           <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] bg-[#E5493A] text-white"><Bug className="h-2.5 w-2.5" strokeWidth={3} /></span>
                           <span className={`min-w-0 flex-1 truncate text-[13px] text-[#172B4D] ${finished ? 'line-through opacity-70' : ''}`}>{b.title}</span>
                         </button>
-                        <Cell>
+                        {renderCell({ children: (<>
                           {bar ? (
-                            <BarEl
-                              bar={bar}
-                              color={finished ? 'bg-[#36B37E]' : 'bg-[#E5493A]'}
-                              label={b.title}
-                              overdue={overdue}
-                              title={`${b.bug_code} · ${b.title}\n${fmt(bar.start)} – ${fmt(bar.end, true)}${overdue ? ' · overdue' : ''}`}
-                              onClick={onOpenBug ? () => onOpenBug(b.bug_id) : undefined}
-                            />
+                            renderBar({ bar: bar, color: finished ? 'bg-[#36B37E]' : 'bg-[#E5493A]', label: b.title, overdue: overdue, title: `${b.bug_code} · ${b.title}\n${fmt(bar.start)} – ${fmt(bar.end, true)}${overdue ? ' · overdue' : ''}`, onClick: onOpenBug ? () => onOpenBug(b.bug_id) : undefined })
                           ) : (
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#7A869A]">No dates</span>
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 whitespace-nowrap text-[12px] text-[#7A869A]">No dates</span>
                           )}
-                        </Cell>
+                        </>) })}
                       </div>
                     );
                   })}
@@ -532,6 +664,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
           <li key={k} className="inline-flex items-center gap-1.5"><span aria-hidden className={`h-2.5 w-4 rounded-[2px] ${STAGE_BAR[k]}`} />{label}</li>
         ))}
         <li className="inline-flex items-center gap-1.5"><span aria-hidden className="h-3 w-px bg-[#DE350B]" />Today</li>
+        {deps.length > 0 && <li className="inline-flex items-center gap-1.5"><span aria-hidden className="text-[#5E6C84]">→</span>Blocks</li>}
         <li className="inline-flex items-center gap-1.5"><span aria-hidden className="h-2.5 w-4 rounded-[2px] ring-2 ring-[#DE350B]/50" />Overdue</li>
       </ul>
     </div>

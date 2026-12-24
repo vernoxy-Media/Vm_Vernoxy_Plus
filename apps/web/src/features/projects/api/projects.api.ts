@@ -449,3 +449,12 @@ export async function addSubTask(projectId: number, taskId: number, payload: Add
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+/** Timeline drag / resize: move an issue's start and due dates (Jira's roadmap bars). */
+export function updateTaskDates(taskId: number, dates: { start_date: string; due_date: string }): Promise<unknown> {
+  return customFetch<unknown>(`/api/v1/admin/tasks/${taskId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(dates),
+  });
+}
