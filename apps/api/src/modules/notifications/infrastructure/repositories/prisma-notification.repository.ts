@@ -130,4 +130,21 @@ export class PrismaNotificationRepository implements NotificationRepositoryPort 
     });
     return res.count;
   }
+
+  async findDisabledInAppRecipients(
+    recipientIds: number[],
+    eventKey: string,
+  ): Promise<Set<number>> {
+    if (!recipientIds.length) return new Set();
+    const rows = await this.prisma.notification_preferences.findMany({
+      where: {
+        employee_id: { in: recipientIds },
+        event_key: eventKey,
+        channel: 'in_app',
+        enabled: false,
+      },
+      select: { employee_id: true },
+    });
+    return new Set(rows.map((r) => r.employee_id));
+  }
 }

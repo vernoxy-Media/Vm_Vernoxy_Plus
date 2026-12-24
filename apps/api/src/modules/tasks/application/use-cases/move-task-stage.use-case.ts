@@ -11,6 +11,7 @@ import { canTransitionStage } from '../../domain/services/task-rules';
 import { resolveWatcherNotificationRecipients } from '../../domain/services/task-watcher-rules';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
 import { TaskAudienceService } from '../services/task-audience.service';
+import type { TaskEmailOutboxService } from '../services/task-email-outbox.service';
 import { notifyParentAdvance } from './notify-parent-advance';
 
 export interface MoveTaskStageCommand {
@@ -30,6 +31,7 @@ export class MoveTaskStageUseCase {
     private readonly createNotificationUseCase: CreateNotificationUseCase,
     private readonly watcherRepo?: TaskWatcherRepositoryPort,
     private readonly taskAudience?: TaskAudienceService,
+    private readonly emailOutbox?: TaskEmailOutboxService,
   ) {}
 
   async execute(command: MoveTaskStageCommand): Promise<TaskEntity> {
@@ -297,16 +299,16 @@ export class MoveTaskStageUseCase {
         candidates.length > 0 && this.taskAudience
           ? await this.taskAudience.filterViewableEmployeeIds(task.task_id, candidates)
           : candidates;
+      const STAGE_LABEL: Record<string, string> = {
+        assigned: 'To Do',
+        in_progress: 'In Progress',
+        in_qa: 'In QA',
+        hold: 'On Hold',
+        requested: 'In Review',
+        completed: 'Done',
+      };
+      const toLabel = STAGE_LABEL[toStage] ?? toStage;
       if (viewable.length > 0) {
-        const STAGE_LABEL: Record<string, string> = {
-          assigned: 'To Do',
-          in_progress: 'In Progress',
-          in_qa: 'In QA',
-          hold: 'On Hold',
-          requested: 'In Review',
-          completed: 'Done',
-        };
-        const toLabel = STAGE_LABEL[toStage] ?? toStage;
         await this.createNotificationUseCase.executeMany(
           viewable.map((recipientId) => ({
             recipient_id: recipientId,
@@ -316,9 +318,50 @@ export class MoveTaskStageUseCase {
             entity_type: 'task',
             entity_id: task.task_id,
             created_by: command.actorEmpId,
+            event_key: 'issue_status_changed' as const,
           })),
         );
       }
+      if (this.emailOutbox) {
+        const emailRecipients = Array.from(
+          new Set([
+            ...task.assignees.map((a) => a.employee_id),
+            ...(task.created_by ? [task.created_by] : []),
+            ...watcherIds,
+          ]),
+        );
+        await this.emailOutbox
+          .enqueue({
+            recipientIds: emailRecipients,
+            actorId: command.actorEmpId,
+            actorName: command.actorName,
+            eventKey: 'issue_status_changed',
+            taskId: task.task_id,
+            taskCode: task.task_code,
+            taskTitle: task.title,
+            summaryLine: `Changed status to ${toLabel}`,
+          })
+          .catch(() => {});
+      }
+    } else if (this.emailOutbox) {
+      const emailRecipients = Array.from(
+        new Set([
+          ...task.assignees.map((a) => a.employee_id),
+          ...(task.created_by ? [task.created_by] : []),
+        ]),
+      );
+      await this.emailOutbox
+        .enqueue({
+          recipientIds: emailRecipients,
+          actorId: command.actorEmpId,
+          actorName: command.actorName,
+          eventKey: 'issue_status_changed',
+          taskId: task.task_id,
+          taskCode: task.task_code,
+          taskTitle: task.title,
+          summaryLine: `Changed status to ${toStage}`,
+        })
+        .catch(() => {});
     }
   }
 }

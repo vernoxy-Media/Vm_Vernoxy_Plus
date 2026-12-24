@@ -7,6 +7,7 @@ import {
 } from '../../domain/errors/task.errors';
 import { TaskRepositoryPort } from '../../domain/ports/task.repository.port';
 import { GetTaskDetailUseCase } from './get-task-detail.use-case';
+import type { TaskEmailOutboxService } from '../services/task-email-outbox.service';
 
 export interface MoveTaskProjectPreviewCommand {
   taskId: number;
@@ -30,6 +31,7 @@ export class MoveTaskProjectUseCase {
   constructor(
     private readonly getTaskDetail: GetTaskDetailUseCase,
     private readonly taskRepo: TaskRepositoryPort,
+    private readonly emailOutbox?: TaskEmailOutboxService,
   ) {}
 
   private async validateMove(
@@ -89,15 +91,35 @@ export class MoveTaskProjectUseCase {
   }
 
   async execute(command: MoveTaskProjectCommand) {
-    await this.validateMove(
+    const { task } = await this.validateMove(
       command.taskId,
       command.targetProjectId,
       command.actorEmpId,
       command.isAdmin,
     );
-    return this.taskRepo.moveTaskToProject(command.taskId, {
+    const res = await this.taskRepo.moveTaskToProject(command.taskId, {
       target_project_id: command.targetProjectId,
       actor_emp_id: command.actorEmpId,
     });
+    if (this.emailOutbox) {
+      const recipients = Array.from(
+        new Set([
+          ...task.assignees.map((a) => a.employee_id),
+          ...(task.created_by ? [task.created_by] : []),
+        ]),
+      );
+      await this.emailOutbox
+        .enqueue({
+          recipientIds: recipients,
+          actorId: command.actorEmpId,
+          eventKey: 'issue_moved',
+          taskId: res.task.task_id,
+          taskCode: res.new_task_code,
+          taskTitle: res.task.title,
+          summaryLine: `Moved issue from ${res.old_task_code} to ${res.new_task_code}`,
+        })
+        .catch(() => {});
+    }
+    return res;
   }
 }

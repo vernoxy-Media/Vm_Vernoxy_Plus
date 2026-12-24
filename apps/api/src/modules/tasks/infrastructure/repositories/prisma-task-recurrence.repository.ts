@@ -210,21 +210,21 @@ export class PrismaTaskRecurrenceRepository implements TaskRecurrenceRepositoryP
         where: { project_id: recurrence.project_id, deleted_at: null },
         select: {
           project_id: true,
-          status: true,
+          project_status: true,
           project_manager_id: true,
           project_members: { where: { deleted_at: null }, select: { employee_id: true } },
         },
       });
-      if (!project || project.status === 'delivered' || project.status === 'cancelled') {
+      if (!project || project.project_status === 'delivered' || project.project_status === 'cancelled') {
         const reason = !project
           ? 'Project deleted'
-          : `Project status is ${project.status}`;
+          : `Project status is ${project.project_status}`;
         await tx.task_recurrences.update({
           where: { recurrence_id: recurrence.recurrence_id },
           data: { status: 'paused', pause_reason: reason, updated_at: new Date() },
         });
         await tx.task_recurrence_runs.update({
-          where: { run_id },
+          where: { run_id: runId },
           data: { status: 'skipped', note: reason },
         });
         return { createdTaskId: null, skipped: true };
@@ -253,7 +253,7 @@ export class PrismaTaskRecurrenceRepository implements TaskRecurrenceRepositoryP
           data: { status: 'paused', pause_reason: reason, updated_at: new Date() },
         });
         await tx.task_recurrence_runs.update({
-          where: { run_id },
+          where: { run_id: runId },
           data: { status: 'skipped', note: reason },
         });
         return { createdTaskId: null, skipped: true };
@@ -407,7 +407,7 @@ export class PrismaTaskRecurrenceRepository implements TaskRecurrenceRepositoryP
       });
 
       await tx.task_recurrence_runs.update({
-        where: { run_id },
+        where: { run_id: runId },
         data: { created_task_id: created.task_id },
       });
 

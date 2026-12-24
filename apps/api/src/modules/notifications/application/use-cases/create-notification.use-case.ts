@@ -27,6 +27,26 @@ export class CreateNotificationUseCase {
   }
 
   async execute(input: CreateNotificationInput): Promise<NotificationEntity> {
+    if (input.event_key && this.notificationRepo.findDisabledInAppRecipients) {
+      const disabled = await this.notificationRepo.findDisabledInAppRecipients(
+        [input.recipient_id],
+        input.event_key,
+      );
+      if (disabled.has(input.recipient_id)) {
+        return {
+          notification_id: 0,
+          recipient_id: input.recipient_id,
+          kind: input.kind,
+          title: input.title,
+          body: input.body ?? null,
+          entity_type: input.entity_type ?? null,
+          entity_id: input.entity_id ?? null,
+          read_at: null,
+          created_at: new Date(),
+          created_by: input.created_by ?? null,
+        };
+      }
+    }
     const created = await this.notificationRepo.create(input);
     if (this.eventsService) {
       this.eventsService.emitToUser(created.recipient_id, 'notification:received', created);
@@ -37,9 +57,35 @@ export class CreateNotificationUseCase {
 
   async executeMany(inputs: CreateNotificationInput[]): Promise<number> {
     if (!inputs.length) return 0;
-    const count = await this.notificationRepo.createMany(inputs);
-    if (this.eventsService) {
+
+    let filtered = inputs;
+    if (this.notificationRepo.findDisabledInAppRecipients) {
+      const byEvent = new Map<string, Set<number>>();
       for (const inp of inputs) {
+        if (!inp.event_key) continue;
+        const set = byEvent.get(inp.event_key) ?? new Set<number>();
+        set.add(inp.recipient_id);
+        byEvent.set(inp.event_key, set);
+      }
+      if (byEvent.size > 0) {
+        const disabledByEvent = new Map<string, Set<number>>();
+        for (const [ev, ids] of byEvent.entries()) {
+          const disabled = await this.notificationRepo.findDisabledInAppRecipients(
+            Array.from(ids),
+            ev as any,
+          );
+          disabledByEvent.set(ev, disabled);
+        }
+        filtered = inputs.filter(
+          (inp) => !inp.event_key || !disabledByEvent.get(inp.event_key)?.has(inp.recipient_id),
+        );
+      }
+    }
+    if (!filtered.length) return 0;
+
+    const count = await this.notificationRepo.createMany(filtered);
+    if (this.eventsService) {
+      for (const inp of filtered) {
         this.eventsService.emitToUser(inp.recipient_id, 'notification:received', {
           recipient_id: inp.recipient_id,
           kind: inp.kind,
@@ -51,7 +97,7 @@ export class CreateNotificationUseCase {
         });
       }
     }
-    for (const inp of inputs) this.pushToDesktop(inp.recipient_id, inp);
+    for (const inp of filtered) this.pushToDesktop(inp.recipient_id, inp);
     return count;
   }
 }

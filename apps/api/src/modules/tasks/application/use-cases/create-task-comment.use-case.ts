@@ -1,4 +1,5 @@
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
+import type { TaskEmailOutboxService } from '../services/task-email-outbox.service';
 import { TaskCommentEntity } from '../../domain/entities/task-comment.entity';
 import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
 import { TaskWatcherRepositoryPort } from '../../domain/ports/task-watcher.repository.port';
@@ -35,6 +36,7 @@ export class CreateTaskCommentUseCase {
     private readonly taskAudience: TaskAudienceService,
     private readonly notifications: CreateNotificationUseCase,
     private readonly watcherRepo?: TaskWatcherRepositoryPort,
+    private readonly emailOutbox?: TaskEmailOutboxService,
   ) {}
 
   async execute(command: CreateTaskCommentCommand): Promise<TaskCommentMutationResult> {
@@ -102,6 +104,7 @@ export class CreateTaskCommentUseCase {
             entity_type: 'task',
             entity_id: task.task_id,
             created_by: command.actor_emp_id,
+            event_key: 'issue_mentioned' as const,
           })),
         ...targets.commentRecipientIds
           .filter((id) => viewableSet.has(id))
@@ -113,11 +116,46 @@ export class CreateTaskCommentUseCase {
             entity_type: 'task',
             entity_id: task.task_id,
             created_by: command.actor_emp_id,
+            event_key: 'issue_commented' as const,
           })),
       ];
 
       if (notifInputs.length > 0) {
         await this.notifications.executeMany(notifInputs);
+      }
+
+      if (this.emailOutbox) {
+        if (viewableMentionIds.length > 0) {
+          await this.emailOutbox
+            .enqueue({
+              recipientIds: viewableMentionIds,
+              actorId: command.actor_emp_id,
+              actorName,
+              eventKey: 'issue_mentioned',
+              taskId: task.task_id,
+              taskCode: task.task_code,
+              taskTitle: task.title,
+              summaryLine: `Mentioned you in a comment`,
+              commentBody: body.trim(),
+            })
+            .catch(() => {});
+        }
+        const commentOnlyIds = targets.commentRecipientIds.filter((id) => viewableSet.has(id));
+        if (commentOnlyIds.length > 0) {
+          await this.emailOutbox
+            .enqueue({
+              recipientIds: commentOnlyIds,
+              actorId: command.actor_emp_id,
+              actorName,
+              eventKey: 'issue_commented',
+              taskId: task.task_id,
+              taskCode: task.task_code,
+              taskTitle: task.title,
+              summaryLine: `Added a new comment`,
+              commentBody: body.trim(),
+            })
+            .catch(() => {});
+        }
       }
     }
 

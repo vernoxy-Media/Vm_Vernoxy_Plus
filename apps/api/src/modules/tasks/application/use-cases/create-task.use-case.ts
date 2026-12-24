@@ -17,6 +17,7 @@ import { resolveDefaultComponentAssignee } from '../../domain/services/project-c
 import { parseDueDate, validateAssigneeIds, validateDateRange, validateSubTasks } from '../../domain/services/task-rules';
 import { parseStoryPoints } from '../../domain/services/story-points';
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
+import type { TaskEmailOutboxService } from '../services/task-email-outbox.service';
 
 export interface CreateTaskCommand {
   title: string;
@@ -68,6 +69,7 @@ export class CreateTaskUseCase {
     private readonly componentRepo?: ProjectComponentRepositoryPort,
     private readonly projectScope?: ProjectScopePort,
     private readonly customFieldRepo?: CustomFieldRepositoryPort,
+    private readonly emailOutbox?: TaskEmailOutboxService,
   ) {}
 
   async execute(command: CreateTaskCommand): Promise<TaskEntity> {
@@ -351,6 +353,7 @@ export class CreateTaskUseCase {
       entity_type: 'task',
       entity_id: task.task_id,
       created_by: command.creator_emp_id,
+      event_key: 'issue_assigned' as const,
     }));
     if (qaId && qaId !== command.creator_emp_id) {
       inputs.push({
@@ -361,9 +364,26 @@ export class CreateTaskUseCase {
         entity_type: 'task',
         entity_id: task.task_id,
         created_by: command.creator_emp_id,
+        event_key: 'issue_assigned' as const,
       });
     }
-    if (inputs.length) await this.createNotificationUseCase.executeMany(inputs).catch(() => {});
+    if (inputs.length) {
+      await this.createNotificationUseCase.executeMany(inputs).catch(() => {});
+      if (this.emailOutbox) {
+        const emailRecipients = inputs.map((i) => i.recipient_id);
+        await this.emailOutbox
+          .enqueue({
+            recipientIds: emailRecipients,
+            actorId: command.creator_emp_id,
+            eventKey: 'issue_assigned',
+            taskId: task.task_id,
+            taskCode: task.task_code,
+            taskTitle: task.title,
+            summaryLine: `Assigned "${task.title}" to you`,
+          })
+          .catch(() => {});
+      }
+    }
 
     return task;
   }
