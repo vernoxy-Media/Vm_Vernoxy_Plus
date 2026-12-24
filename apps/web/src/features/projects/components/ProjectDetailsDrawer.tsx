@@ -11,12 +11,14 @@ import {
   FileText,
   AlertTriangle,
   SlidersHorizontal,
+  Repeat,
 } from 'lucide-react';
 import { BarChart2, CalendarRange, KanbanSquare, Layers, ListTodo, Package, Timer, Server } from 'lucide-react';
 import { ProjectDateRange, ProjectTimelineView } from './ProjectTimelineView';
 import { ProjectReleasesView } from './ProjectReleasesView';
 import { ProjectComponentsView } from './ProjectComponentsView';
 import { ProjectCustomFieldsView } from './ProjectCustomFieldsView';
+import { ProjectRecurringWorkView } from './ProjectRecurringWorkView';
 import { ProjectWorkspaceNav, type WorkspaceNavGroup } from './ProjectWorkspaceNav';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { useSocket } from '@/shared/socket/SocketContext';
@@ -140,7 +142,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   // Final 4 Tabs: Tasks, Discussion, Overview, Activity Logs
-  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'components' | 'custom-fields' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
+  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'components' | 'custom-fields' | 'recurring' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
   const [tasksSubTab, setTasksSubTab] = useState<'board' | 'bugs'>('board');
 
   // Filters
@@ -708,6 +710,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
             items: [
               { id: 'components', label: 'Components', icon: Layers },
               { id: 'custom-fields', label: 'Fields', icon: SlidersHorizontal },
+              { id: 'recurring', label: 'Recurring work', icon: Repeat },
             ],
           },
         ]
@@ -994,6 +997,19 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                   <ProjectCustomFieldsView
                     projectId={project.project_id}
                     canManage={isManagerOrAdmin}
+                  />
+                )}
+
+                {/* TAB: RECURRING WORK */}
+                {activeTab === 'recurring' && (
+                  <ProjectRecurringWorkView
+                    projectId={project.project_id}
+                    canManage={isManagerOrAdmin}
+                    onOpenTask={(id) => {
+                      setActiveTab('tasks');
+                      setTasksSubTab('board');
+                      setSelectedDrawerTaskId(id);
+                    }}
                   />
                 )}
 

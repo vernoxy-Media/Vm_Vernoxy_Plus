@@ -98,7 +98,13 @@ import {
   fetchTaskCustomFields,
   setTaskCustomFields,
 } from '../api/custom-fields.api';
+import {
+  deleteTaskRecurrence,
+  fetchTaskRecurrence,
+  updateTaskRecurrenceStatus,
+} from '../api/task-recurrence.api';
 import { IssueCustomFieldRow } from './CustomFieldInputs';
+import { RepeatTaskModal } from './RepeatTaskModal';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
 /* ───────────────────────────── Jira vocabulary ───────────────────────────── */
@@ -295,11 +301,18 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [cloneModalOpen, setCloneModalOpen] = useState(false);
   const [moveModalOpen, setMoveModalOpen] = useState(false);
   const [convertTypeModalOpen, setConvertTypeModalOpen] = useState(false);
+  const [repeatModalOpen, setRepeatModalOpen] = useState(false);
 
   const { data: customFieldValues = [], refetch: refetchCustomFields } = useQuery({
     queryKey: ['task-custom-fields', task.task_id],
     queryFn: () => fetchTaskCustomFields(task.task_id),
     enabled: Boolean(task.project_id),
+  });
+
+  const { data: taskRecurrence = null, refetch: refetchRecurrence } = useQuery({
+    queryKey: ['task-recurrence', task.task_id],
+    queryFn: () => fetchTaskRecurrence(task.task_id),
+    enabled: Boolean(task.project_id && task.parent_task_id == null),
   });
   const [error, setError] = useState<string | null>(null);
   const [childFilter, setChildFilter] = useState<'all' | 'todo' | 'doing' | 'review' | 'done'>('all');
@@ -878,6 +891,19 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                     className="block w-full cursor-pointer px-3 py-1.5 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7]"
                   >
                     Move
+                  </button>
+                )}
+                {!isChild && task.project_id != null && (isAdmin || canApprove || canManage) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setRepeatModalOpen(true);
+                    }}
+                    className="block w-full cursor-pointer px-3 py-1.5 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7]"
+                  >
+                    Repeat…
                   </button>
                 )}
                 {stage !== 'completed' && (isAdmin || canApprove || canManage || isAssignee || qa.qa_assignee_id === currentEmpId) && (
@@ -1640,6 +1666,69 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                 ))}
               </div>
             )}
+            {taskRecurrence && (
+              <div className="rounded-[3px] border border-[#DFE1E6] p-4 text-[13px]" aria-label="Recurring schedule">
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="font-semibold text-[#172B4D]">Recurring</h3>
+                  <span
+                    className={`rounded-[3px] px-1.5 py-0.5 text-[11px] font-semibold uppercase ${
+                      taskRecurrence.status === 'active'
+                        ? 'bg-[#E3FCEF] text-[#006644]'
+                        : taskRecurrence.status === 'paused'
+                          ? 'bg-[#FFFAE6] text-[#974F0C]'
+                          : 'bg-[#EBECF0] text-[#42526E]'
+                    }`}
+                  >
+                    {taskRecurrence.status}
+                  </span>
+                </div>
+                <p className="text-[#172B4D]">{taskRecurrence.summary_text}</p>
+                {taskRecurrence.next_run_date && (
+                  <p className="mt-1 text-[12px] text-[#5E6C84]">
+                    Next run: <span className="font-mono">{taskRecurrence.next_run_date}</span>
+                  </p>
+                )}
+                {taskRecurrence.pause_reason && (
+                  <p className="mt-1 text-[12px] text-[#974F0C]">{taskRecurrence.pause_reason}</p>
+                )}
+                {(isAdmin || canApprove || canManage) && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {taskRecurrence.status !== 'completed' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await updateTaskRecurrenceStatus(
+                            task.task_id,
+                            taskRecurrence.status === 'active' ? 'paused' : 'active',
+                          );
+                          await refetchRecurrence();
+                        }}
+                        className="cursor-pointer rounded-[3px] border border-[#DFE1E6] bg-[#FAFBFC] px-2 py-1 text-[12px] font-medium text-[#172B4D] hover:bg-[#EBECF0]"
+                      >
+                        {taskRecurrence.status === 'active' ? 'Pause' : 'Resume'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setRepeatModalOpen(true)}
+                      className="cursor-pointer rounded-[3px] border border-[#DFE1E6] bg-[#FAFBFC] px-2 py-1 text-[12px] font-medium text-[#172B4D] hover:bg-[#EBECF0]"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteTaskRecurrence(task.task_id);
+                        await refetchRecurrence();
+                      }}
+                      className="cursor-pointer rounded-[3px] border border-[#FFBDAD] bg-[#FFEBE6] px-2 py-1 text-[12px] font-medium text-[#BF2600] hover:bg-[#FFBDAD]/40"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="rounded-[3px] border border-[#DFE1E6]">
@@ -1817,6 +1906,17 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         onConverted={() => {
           onStoryPointsUpdated?.();
           onLabelsUpdated?.();
+        }}
+      />
+      <RepeatTaskModal
+        taskId={task.task_id}
+        taskCode={task.task_code}
+        initial={taskRecurrence}
+        isOpen={repeatModalOpen}
+        onClose={() => setRepeatModalOpen(false)}
+        onSaved={() => {
+          setRepeatModalOpen(false);
+          void refetchRecurrence();
         }}
       />
       <CloneIssueModal
