@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   FolderKanban,
@@ -99,7 +99,13 @@ export const ProjectsPage: React.FC = () => {
     }
   };
 
+  // Skip the second run React StrictMode (local dev) makes with the same filters, which only doubled the requests.
+  const lastLoad = useRef<{ key: string; at: number } | null>(null);
   useEffect(() => {
+    const key = [statusFilter, pmFilter, startDateFilter, endDateFilter, viewMode].join("|");
+    const now = Date.now();
+    if (lastLoad.current?.key === key && now - lastLoad.current.at < 1000) return;
+    lastLoad.current = { key, at: now };
     loadData();
   }, [statusFilter, pmFilter, startDateFilter, endDateFilter, viewMode]);
 

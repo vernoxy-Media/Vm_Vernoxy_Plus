@@ -3,6 +3,7 @@ import { PrismaService } from '../../../../core/prisma/prisma.service';
 import {
   EmployeeAuthRepository,
   EmployeeWithAuth,
+  RequestAuthRecord,
 } from '../../application/ports/auth.ports';
 import {
   FileStoragePort,
@@ -74,6 +75,28 @@ export class PrismaEmployeeAuthRepository implements EmployeeAuthRepository {
           }
         : null,
     };
+  }
+
+  /**
+   * Runs on every authenticated request, so it is one round trip instead of five
+   * (session, employee, role, department, credentials were separate queries).
+   */
+  async findRequestAuth(sessionId: string, empId: number): Promise<RequestAuthRecord | null> {
+    const rows: RequestAuthRecord[] = await this.prisma.$queryRaw`
+      SELECT s.session_id::text AS session_id, s.revoked_at, s.expires_at,
+             e.emp_id, e.name, e.email, e.status::text AS status, e.deleted_at, e.role_id, e.dep_id,
+             COALESCE(r.role_name, 'Unknown') AS role_name,
+             COALESCE((
+               SELECT c.must_change_password FROM employee_credentials c
+               WHERE c.emp_id = e.emp_id AND c.deleted_at IS NULL
+               ORDER BY c.credential_id DESC LIMIT 1
+             ), false) AS must_change_password
+      FROM auth_sessions s
+      JOIN employees e ON e.emp_id = ${empId}
+      LEFT JOIN roles r ON r.role_id = e.role_id
+      WHERE s.session_id = ${sessionId}::uuid
+      LIMIT 1`;
+    return rows[0] ?? null;
   }
 
   async findById(empId: number): Promise<EmployeeWithAuth | null> {

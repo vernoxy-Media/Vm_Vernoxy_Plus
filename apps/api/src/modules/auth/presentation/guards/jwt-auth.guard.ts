@@ -34,6 +34,8 @@ declare global {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
@@ -70,23 +72,31 @@ export class JwtAuthGuard implements CanActivate {
     const empId = Number(payload.sub);
     const sessionId = payload.sid;
 
-    // Load session by primary key
-    const session = await this.sessionRepo.findById(sessionId);
-    if (!session || session.revoked_at !== null || session.expires_at.getTime() <= this.clock.now().getTime()) {
+    if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId) || !Number.isInteger(empId)) {
       throw new UnauthorizedException('Session is revoked or expired');
     }
 
-    // Load employee
-    const emp = await this.employeeRepo.findById(empId);
-    if (!emp || emp.status !== 'Active' || emp.deleted_at !== null) {
+    // Session and employee in one query: this guard runs on every request, and each round trip to the DB counts.
+    const auth = await this.employeeRepo.findRequestAuth(sessionId, empId);
+    if (!auth) {
+      // Tell apart a missing session and a missing employee, as before.
+      throw new UnauthorizedException(
+        (await this.sessionRepo.findById(sessionId)) ? 'Employee is inactive or not found' : 'Session is revoked or expired',
+      );
+    }
+    if (auth.revoked_at !== null || new Date(auth.expires_at).getTime() <= this.clock.now().getTime()) {
+      throw new UnauthorizedException('Session is revoked or expired');
+    }
+    const emp = auth;
+    if (emp.status !== 'Active' || emp.deleted_at !== null) {
       throw new UnauthorizedException('Employee is inactive or not found');
     }
 
-    const mustChangePassword = emp.credentials?.must_change_password ?? false;
+    const mustChangePassword = Boolean(auth.must_change_password);
 
     request.user = {
       emp_id: emp.emp_id,
-      session_id: session.session_id,
+      session_id: auth.session_id,
       name: emp.name,
       email: emp.email,
       role_id: emp.role_id,

@@ -81,7 +81,25 @@ export interface EmployeeWithAuth {
   } | null;
 }
 
+/** What the auth guard needs on every request: the session and the employee, read in one round trip. */
+export interface RequestAuthRecord {
+  session_id: string;
+  revoked_at: Date | null;
+  expires_at: Date;
+  emp_id: number;
+  name: string;
+  email: string;
+  status: string;
+  deleted_at: Date | null;
+  role_id: number;
+  role_name: string;
+  dep_id: number;
+  must_change_password: boolean;
+}
+
 export interface EmployeeAuthRepository {
+  /** Session + employee + role + latest credential in a single query (null when either is missing). */
+  findRequestAuth(sessionId: string, empId: number): Promise<RequestAuthRecord | null>;
   findByEmail(email: string): Promise<EmployeeWithAuth | null>;
   findById(empId: number): Promise<EmployeeWithAuth | null>;
   incrementFailedAttempts(empId: number): Promise<{ failedAttempts: number; lockedUntil: Date | null }>;
