@@ -13,6 +13,7 @@ import {
 import { PURPOSE_MAX, REASON_MAX } from './follow-up-validator.service';
 import { statusAfterConversation } from './lead-workflow.service';
 import { isValidLink, MSG } from './company-validator.service';
+import { parseImportDateParts } from '../../../data-transfer/public-api';
 
 /**
  * The extra sheets of the bulk import (Contacts, Leads, Interactions, Follow-ups, Won, Notes).
@@ -172,21 +173,9 @@ export function parseYesNo(v: string | null): boolean | null | undefined {
   return null;
 }
 
-/** YYYY-MM-DD, or day-first DD-MM-YYYY / DD/MM/YYYY (the way dates are read in India). Returns y/m/d or null. */
+/** DD/MM/YYYY (day-first), YYYY-MM-DD, DD-MM-YYYY, or named months. Returns y/m/d or null. */
 export function parseDateParts(v: string | null): { y: number; m: number; d: number } | null {
-  if (!v) return null;
-  let y: number;
-  let m: number;
-  let d: number;
-  let hit = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/.exec(v.trim());
-  if (hit) {
-    [y, m, d] = [Number(hit[1]), Number(hit[2]), Number(hit[3])];
-  } else if ((hit = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[T\s].*)?$/.exec(v.trim()))) {
-    [d, m, y] = [Number(hit[1]), Number(hit[2]), Number(hit[3])];
-  } else return null;
-  const probe = new Date(Date.UTC(y, m - 1, d));
-  if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== m - 1 || probe.getUTCDate() !== d) return null;
-  return { y, m, d };
+  return parseImportDateParts(v, { allowNamedMonths: true, allowTimeSuffix: true });
 }
 
 /** HH:mm, H:mm, HH:mm:ss, or 3:15 PM. Returns minutes since midnight or null. */
@@ -239,7 +228,7 @@ export function readDateTime(rep: Reporter, dateField: string, timeField: string
   }
   const parts = parseDateParts(d);
   if (!parts) {
-    rep(dateField, d ? 'Use the date format YYYY-MM-DD.' : 'Please fill this field.');
+    rep(dateField, d ? 'Use the date format DD/MM/YYYY.' : 'Please fill this field.');
     return null;
   }
   const minutes = t === null ? (required ? null : 0) : parseTimeMinutes(t);
@@ -263,7 +252,7 @@ export function readLeadFields(get: CellGetter, rep: Reporter, now: Date, row: n
   let dateAdded: Date | null = null;
   if (added) {
     const parts = parseDateParts(added);
-    if (!parts) rep('Date Added', 'Use the date format YYYY-MM-DD.');
+    if (!parts) rep('Date Added', 'Use the date format DD/MM/YYYY.');
     else {
       dateAdded = toInstant(parts, 9 * 60);
       if (dateAdded.getTime() > now.getTime() + FUTURE_SLACK_MS) rep('Date Added', 'The date cannot be in the future.');
@@ -289,7 +278,7 @@ export function readLeadFields(get: CellGetter, rep: Reporter, now: Date, row: n
   const holdDate = get('On Hold Date');
   if (holdDate) {
     const parts = parseDateParts(holdDate);
-    if (!parts) rep('On Hold Date', 'Use the date format YYYY-MM-DD.');
+    if (!parts) rep('On Hold Date', 'Use the date format DD/MM/YYYY.');
     else lead.on_hold_date = toInstant(parts, 9 * 60);
   }
   return lead;
@@ -352,7 +341,7 @@ export function readWonFields(get: CellGetter, rep: Reporter, findUser: UserFind
   const parts = parseDateParts(wonRaw);
   let wonOn: Date | null = null;
   if (!wonRaw) rep('Won On', 'Please fill this field.');
-  else if (!parts) rep('Won On', 'Use the date format YYYY-MM-DD.');
+  else if (!parts) rep('Won On', 'Use the date format DD/MM/YYYY.');
   else {
     wonOn = toInstant(parts, 9 * 60);
     if (wonOn.getTime() > now.getTime() + FUTURE_SLACK_MS) rep('Won On', 'The date cannot be in the future.');
@@ -600,7 +589,7 @@ export function buildHistory(
     let createdOn: Date | null = null;
     if (created) {
       const parts = parseDateParts(created);
-      if (!parts) report('notes', r.rowNumber, key, 'Created On', 'Use the date format YYYY-MM-DD.');
+      if (!parts) report('notes', r.rowNumber, key, 'Created On', 'Use the date format DD/MM/YYYY.');
       else {
         createdOn = toInstant(parts, 9 * 60);
         if (createdOn.getTime() > now.getTime() + FUTURE_SLACK_MS) report('notes', r.rowNumber, key, 'Created On', 'The date cannot be in the future.');

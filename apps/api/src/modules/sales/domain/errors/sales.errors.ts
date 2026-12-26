@@ -1,3 +1,5 @@
+import type { CompanyDiffItem } from '../services/company-merge.service';
+
 export interface FieldError {
   field: string;
   message: string;
@@ -45,14 +47,19 @@ export interface DuplicateMatch {
   name: string;
   city: string | null;
   reason: 'SAME_NAME_CITY' | 'SAME_MOBILE' | 'SAME_EMAIL';
+  diffs?: CompanyDiffItem[];
 }
 
 /**
  * "Duplicate is a warning, not a wall": the caller may repeat the request with
- * confirm_duplicate = true to confirm it is a different company.
+ * confirm_duplicate = true to confirm it is a different company, or merge_mode
+ * to update/enrich the existing company.
  */
 export class DuplicateCompanyError extends SalesDomainError {
-  constructor(public readonly matches: DuplicateMatch[]) {
+  constructor(
+    public readonly matches: DuplicateMatch[],
+    public readonly canEdit = true,
+  ) {
     super(
       `This company already exists as ${matches[0].company_code ?? 'COM-' + matches[0].company_id}. Open it?`,
       'DUPLICATE_COMPANY',

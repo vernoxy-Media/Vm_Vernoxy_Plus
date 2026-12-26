@@ -21,10 +21,28 @@ const errors = (b: ReturnType<typeof build>) => b.issues.filter((i) => i.severit
 
 describe('import history: parsing helpers', () => {
   it('reads dates day-first and ISO, and rejects impossible dates', () => {
+    expect(parseDateParts('05/06/2026')).toEqual({ y: 2026, m: 6, d: 5 });
+    expect(parseDateParts('31/12/2026')).toEqual({ y: 2026, m: 12, d: 31 });
+    expect(parseDateParts('29/02/2028')).toEqual({ y: 2028, m: 2, d: 29 });
     expect(parseDateParts('2026-11-20')).toEqual({ y: 2026, m: 11, d: 20 });
     expect(parseDateParts('20/11/2026')).toEqual({ y: 2026, m: 11, d: 20 });
+    expect(parseDateParts('29/02/2026')).toBeNull();
+    expect(parseDateParts('31/02/2026')).toBeNull();
     expect(parseDateParts('31-02-2026')).toBeNull();
     expect(parseDateParts('soon')).toBeNull();
+  });
+
+  it('rejects impossible dates like 31/02/2026 and 29/02/2026 naming row and column', () => {
+    const s = sample();
+    s.won = [row(4, { company_key: 'CMP001', won_on: '31/02/2026', win_note: 'Contract signed' })];
+    s.notes = [row(5, { company_key: 'CMP001', note_type: 'Budget', note: 'Note', created_on: '29/02/2026' })];
+    const errs = errors(build(s));
+    expect(errs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sheet: 'Won', row: 4, field: 'Won On', message: 'Use the date format DD/MM/YYYY.' }),
+        expect.objectContaining({ sheet: 'Notes', row: 5, field: 'Created On', message: 'Use the date format DD/MM/YYYY.' }),
+      ]),
+    );
   });
   it('reads times', () => {
     expect(parseTimeMinutes('14:30')).toBe(870);

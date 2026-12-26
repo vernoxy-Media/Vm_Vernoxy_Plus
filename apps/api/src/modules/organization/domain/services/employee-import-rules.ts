@@ -1,4 +1,5 @@
 import { randomInt } from 'crypto';
+import { parseImportDateUtc } from '../../../data-transfer/public-api';
 import { ValidationDomainError } from '../errors/organization.errors';
 
 /**
@@ -67,39 +68,12 @@ export function readCell(cells: Record<string, string>, key: EmployeeImportColum
   return (cells[normalizeHeaderKey(EMPLOYEE_IMPORT_COLUMNS[key])] ?? '').trim();
 }
 
-const MONTHS: Record<string, number> = {
-  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
-};
-
-function buildUtcDate(year: number, month: number, day: number): Date | null {
-  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const d = new Date(Date.UTC(year, month - 1, day));
-  // Rejects 31-Feb and the like (JavaScript would roll them into the next month)
-  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
-  return d;
-}
-
 /**
- * Reads a date typed in the sheet. Accepted: 20-Nov-2026, 20-11-2026, 20/11/2026, 2026-11-20.
- * A number date is always day first (Indian format), so 05-06-2026 is 5 June. Returns null when it is not a real date.
+ * Reads a date typed in the sheet. Accepted: DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD, 20-Nov-2026.
+ * A number date is always day first (Indian format), so 05/06/2026 is 5 June. Returns null when it is not a real date.
  */
 export function parseImportDate(raw: string): Date | null {
-  const v = (raw ?? '').trim();
-  if (!v) return null;
-
-  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v);
-  if (m) return buildUtcDate(Number(m[1]), Number(m[2]), Number(m[3]));
-
-  m = /^(\d{1,2})[-/. ]([A-Za-z]{3,9})[-/. ,]+(\d{4})$/.exec(v);
-  if (m) {
-    const month = MONTHS[m[2].toLowerCase().slice(0, 4)] ?? MONTHS[m[2].toLowerCase().slice(0, 3)];
-    return month ? buildUtcDate(Number(m[3]), month, Number(m[1])) : null;
-  }
-
-  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(v);
-  if (m) return buildUtcDate(Number(m[3]), Number(m[2]), Number(m[1]));
-
-  return null;
+  return parseImportDateUtc(raw);
 }
 
 /** A money / number cell: 25,000 and ₹25000.50 are fine. Returns null when blank, NaN when not a number. */

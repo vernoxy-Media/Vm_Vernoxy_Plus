@@ -2213,6 +2213,281 @@
         ]
       }
     },
+    "/api/v1/admin/templates/categories": {
+      "get": {
+        "operationId": "TemplateMasterController_getCategories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List predefined template categories and supported placeholders",
+        "tags": [
+          "Admin - Template Master"
+        ]
+      }
+    },
+    "/api/v1/admin/templates": {
+      "get": {
+        "operationId": "TemplateMasterController_list",
+        "parameters": [
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Search by template name or purpose",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "quotation",
+                "salary_slip",
+                "internship_confirmation",
+                "internship_completion"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List all templates with search, category, status, and pagination",
+        "tags": [
+          "Admin - Template Master"
+        ]
+      },
+      "post": {
+        "operationId": "TemplateMasterController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTemplateMasterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a new template under a predefined category",
+        "tags": [
+          "Admin - Template Master"
+        ]
+      }
+    },
+    "/api/v1/admin/templates/{id}": {
+      "get": {
+        "operationId": "TemplateMasterController_getById",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get a single template by ID",
+        "tags": [
+          "Admin - Template Master"
+        ]
+      },
+      "patch": {
+        "operationId": "TemplateMasterController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTemplateMasterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update an existing template",
+        "tags": [
+          "Admin - Template Master"
+        ]
+      },
+      "delete": {
+        "operationId": "TemplateMasterController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Soft delete a template",
+        "tags": [
+          "Admin - Template Master"
+        ]
+      }
+    },
+    "/api/v1/admin/templates/{id}/activate": {
+      "patch": {
+        "operationId": "TemplateMasterController_activate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Activate a template",
+        "tags": [
+          "Admin - Template Master"
+        ]
+      }
+    },
+    "/api/v1/admin/templates/{id}/deactivate": {
+      "patch": {
+        "operationId": "TemplateMasterController_deactivate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Deactivate a template",
+        "tags": [
+          "Admin - Template Master"
+        ]
+      }
+    },
     "/api/v1/industries": {
       "get": {
         "operationId": "IndustryController_list",
@@ -9496,6 +9771,63 @@
         ]
       }
     },
+    "/api/v1/payroll/my-slips": {
+      "get": {
+        "operationId": "MyPayrollController_listMySlips",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Employee self-service: list own released salary slips",
+        "tags": [
+          "My Salary Slips"
+        ]
+      }
+    },
+    "/api/v1/payroll/my-slips/{year}/{month}": {
+      "get": {
+        "operationId": "MyPayrollController_getMySlip",
+        "parameters": [
+          {
+            "name": "year",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "month",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Employee self-service: view own released salary slip for a period",
+        "tags": [
+          "My Salary Slips"
+        ]
+      }
+    },
     "/api/v1/payroll/settings": {
       "get": {
         "operationId": "PayrollController_getSettings",
@@ -9993,6 +10325,63 @@
         ]
       }
     },
+    "/api/v1/payroll/salary-slip-templates": {
+      "get": {
+        "operationId": "PayrollController_listSalarySlipTemplates",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List active Salary Slip templates for payroll generation",
+        "tags": [
+          "Payroll"
+        ]
+      }
+    },
+    "/api/v1/payroll/{year}/{month}/slips": {
+      "get": {
+        "operationId": "PayrollController_listRunSlips",
+        "parameters": [
+          {
+            "name": "year",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "month",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List generated/released salary slips for a payroll run (Admin review)",
+        "tags": [
+          "Payroll"
+        ]
+      }
+    },
     "/api/v1/payroll/{year}/{month}/slips/generate": {
       "post": {
         "operationId": "PayrollController_generateSlips",
@@ -10014,6 +10403,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateSalarySlipsDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -10051,6 +10450,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseSalarySlipsDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -26383,6 +26792,73 @@
           "pending_documents"
         ]
       },
+      "CreateTemplateMasterDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Standard Monthly Salary Slip"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "salary_slip",
+              "internship_confirmation",
+              "internship_completion"
+            ]
+          },
+          "purpose": {
+            "type": "string",
+            "example": "Monthly compensation statement for active employees."
+          },
+          "description": {
+            "type": "object"
+          },
+          "content_html": {
+            "type": "string",
+            "description": "HTML template format content"
+          },
+          "is_active": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "purpose",
+          "content_html",
+          "is_active"
+        ]
+      },
+      "UpdateTemplateMasterDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "salary_slip",
+              "internship_confirmation",
+              "internship_completion"
+            ]
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "description": {
+            "type": "object"
+          },
+          "content_html": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        }
+      },
       "IndustryParentDto": {
         "type": "object",
         "properties": {
@@ -31788,6 +32264,34 @@
         "required": [
           "payment_date"
         ]
+      },
+      "GenerateSalarySlipsDto": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "number",
+            "description": "Template ID from Template Master (salary_slip category)"
+          },
+          "emp_ids": {
+            "description": "Optional list of emp_ids for selective bulk generation",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "ReleaseSalarySlipsDto": {
+        "type": "object",
+        "properties": {
+          "emp_ids": {
+            "description": "Optional list of emp_ids to release; defaults to all GENERATED slips in the run",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
       },
       "CreateLeaveTypeDto": {
         "type": "object",

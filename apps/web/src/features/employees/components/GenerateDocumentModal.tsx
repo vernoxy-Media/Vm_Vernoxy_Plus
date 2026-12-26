@@ -13,12 +13,14 @@ import {
   FileCheck,
   Lock,
 } from 'lucide-react';
+import { getAccessToken } from '@vernoxy-pulse/api-client';
 import {
   useDocumentTemplatesQuery,
   useGenerateDocumentDraftMutation,
   useFinalizeDocumentDraftMutation,
   useEmployeeDocumentsQuery,
 } from '../hooks/use-employee-documents';
+import { LetterRichTextEditor } from './LetterRichTextEditor';
 
 interface GenerateDocumentModalProps {
   isOpen: boolean;
@@ -89,6 +91,11 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
   const [draftContent, setDraftContent] = useState<string>(initialDraftContent || '');
   const [isFinalized, setIsFinalized] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [step3Tab, setStep3Tab] = useState<'preview' | 'edit'>('preview');
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  const isInternshipPdf =
+    docType === 'internship_confirmation' || docType === 'internship_completion';
 
   const resetModal = () => {
     const targetDocType = initialDocType || 'offer_letter';
@@ -104,6 +111,7 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
     setOfferValidTillDate('');
     setCustomSalary(employee.salary ? Number(employee.salary) : 0);
     setDraftContent(initialDraftContent || '');
+    setStep3Tab('preview');
     setIsFinalized(false);
     setErrorMessage(null);
   };
@@ -119,13 +127,45 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
   const generateDraftMutation = useGenerateDocumentDraftMutation();
   const finalizeMutation = useFinalizeDocumentDraftMutation();
 
-  const filteredTemplates = templates?.filter((t) => t.document_type === docType) || [];
+  const filteredTemplates =
+    templates?.filter((t) =>
+      docType === 'salary_slip' ? t.document_type === 'salary_slip_final' : t.document_type === docType,
+    ) || [];
 
   useEffect(() => {
     if (filteredTemplates.length > 0 && !selectedTemplateId) {
       setSelectedTemplateId(filteredTemplates[0].template_id);
     }
   }, [filteredTemplates, selectedTemplateId]);
+
+  const handleDownloadIssuedPdf = async () => {
+    setErrorMessage(null);
+    setIsDownloadingPdf(true);
+    try {
+      const token = getAccessToken();
+      const url = `/api/v1/employees/${employee.emp_id}/documents/${docType}/download?type=issued`;
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        throw new Error('Failed to generate PDF.');
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      const cleanName = employee.name.replace(/[^a-zA-Z0-9]/g, '_');
+      a.download = `${docType}_${cleanName}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(objUrl);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to download PDF.');
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -208,6 +248,10 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                   ? 'Generate Official Offer Letter'
                   : docType === 'joining_letter'
                   ? 'Generate Official Joining Letter'
+                  : docType === 'internship_confirmation'
+                  ? 'Generate Internship Confirmation Letter'
+                  : docType === 'internship_completion'
+                  ? 'Generate Internship Completion Letter'
                   : 'Generate Company Document'}
               </h3>
               <p className="text-xs text-slate-500">
@@ -301,12 +345,14 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                 <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                   Select Document Category
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   {[
                     { id: 'offer_letter', label: 'Offer Letter' },
                     { id: 'joining_letter', label: 'Joining Letter' },
                     { id: 'nda_signed', label: 'NDA Agreement' },
                     { id: 'experience_letter', label: 'Experience Letter' },
+                    { id: 'internship_confirmation', label: 'Internship Confirmation' },
+                    { id: 'internship_completion', label: 'Internship Completion' },
                   ].map((cat) => {
                     const isJoiningLocked = cat.id === 'joining_letter' && !isOfferLetterAccepted;
                     const isExitLocked = cat.id === 'experience_letter' && employee.status !== 'Inactive';
@@ -664,30 +710,87 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Edit Fields</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadWordDraft}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 transition shadow-2xs cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Word (.doc)</span>
-                  </button>
+                  {isInternshipPdf ? (
+                    isFinalized && (
+                      <button
+                        type="button"
+                        disabled={isDownloadingPdf}
+                        onClick={handleDownloadIssuedPdf}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50"
+                      >
+                        {isDownloadingPdf ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>Download PDF</span>
+                      </button>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleDownloadWordDraft}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 transition shadow-2xs cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Word (.doc)</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Editable Word-like Document Canvas */}
               <div className="border border-slate-200 rounded-2xl shadow-inner bg-white overflow-hidden">
                 <div className="px-4 py-2 border-b border-slate-100 bg-slate-50 flex items-center justify-between text-2xs text-slate-500">
-                  <span className="font-semibold uppercase tracking-wider">Document Preview & Text Editor</span>
-                  <span>Directly Editable HTML/Text</span>
+                  <span className="font-semibold uppercase tracking-wider">
+                    {isInternshipPdf ? 'Letter Preview & Editor' : 'Document Preview & Text Editor'}
+                  </span>
+                  {isInternshipPdf ? (
+                    <div className="inline-flex items-center gap-1 bg-slate-200/70 p-0.5 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setStep3Tab('preview')}
+                        className={`px-2.5 py-1 rounded-md text-2xs font-semibold transition cursor-pointer ${
+                          step3Tab === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                        }`}
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStep3Tab('edit')}
+                        className={`px-2.5 py-1 rounded-md text-2xs font-semibold transition cursor-pointer ${
+                          step3Tab === 'edit' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                        }`}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  ) : (
+                    <span>Directly Editable HTML/Text</span>
+                  )}
                 </div>
-                <textarea
-                  rows={14}
-                  value={draftContent}
-                  onChange={(e) => setDraftContent(e.target.value)}
-                  className="w-full p-4 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y leading-relaxed"
-                  placeholder="Letter content..."
-                />
+                {isInternshipPdf ? (
+                  step3Tab === 'preview' ? (
+                    <div
+                      className="p-6 max-h-[380px] overflow-y-auto bg-white text-sm text-slate-800"
+                      dangerouslySetInnerHTML={{ __html: draftContent }}
+                    />
+                  ) : (
+                    <LetterRichTextEditor
+                      value={draftContent}
+                      onChange={setDraftContent}
+                    />
+                  )
+                ) : (
+                  <textarea
+                    rows={14}
+                    value={draftContent}
+                    onChange={(e) => setDraftContent(e.target.value)}
+                    className="w-full p-4 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y leading-relaxed"
+                    placeholder="Letter content..."
+                  />
+                )}
               </div>
 
               {isFinalized && (
@@ -748,7 +851,23 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
               >
                 {generateDraftMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Create Word Draft & Review</span>
+                <span>{isInternshipPdf ? 'Create Draft & Preview' : 'Create Word Draft & Review'}</span>
+              </button>
+            )}
+
+            {currentStep === 3 && isFinalized && isInternshipPdf && (
+              <button
+                type="button"
+                onClick={handleDownloadIssuedPdf}
+                disabled={isDownloadingPdf}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition disabled:opacity-50 cursor-pointer"
+              >
+                {isDownloadingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>Download PDF</span>
               </button>
             )}
 

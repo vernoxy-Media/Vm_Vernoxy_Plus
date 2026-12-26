@@ -21,11 +21,13 @@ import {
   useApproveOtMutation,
   useGenerateSalarySlipsMutation,
   useReleaseSalarySlipsMutation,
+  useSalarySlipTemplatesQuery,
 } from '../hooks/use-payroll';
 import { LockPayrollModal } from '../components/LockPayrollModal';
 import { MarkPaidModal } from '../components/MarkPaidModal';
 import { UnlockPayrollModal } from '../components/UnlockPayrollModal';
 import { SalarySlipModal } from '../components/SalarySlipModal';
+import { ReviewSalarySlipsModal } from '../components/ReviewSalarySlipsModal';
 
 export const PayrollRegisterPage: React.FC = () => {
   const { year: yearParam, month: monthParam } = useParams<{ year: string; month: string }>();
@@ -48,6 +50,14 @@ export const PayrollRegisterPage: React.FC = () => {
   const [isUnlockModalOpen, setIsUnlockModalOpen] = useState(false);
   const [isSlipModalOpen, setIsSlipModalOpen] = useState(false);
   const [selectedEmpIdForSlip, setSelectedEmpIdForSlip] = useState<number | null>(null);
+  const [selectedEmpIds, setSelectedEmpIds] = useState<number[]>([]);
+  const [isGenerateSlipsModalOpen, setIsGenerateSlipsModalOpen] = useState(false);
+  const [selectedSlipTemplateId, setSelectedSlipTemplateId] = useState<number | ''>('');
+  const [isReviewSlipsModalOpen, setIsReviewSlipsModalOpen] = useState(false);
+  const [slipGenerationFailures, setSlipGenerationFailures] = useState<
+    Array<{ emp_id: number; employee_code: string; employee_name: string; reason: string }>
+  >([]);
+  const { data: slipTemplates = [] } = useSalarySlipTemplatesQuery(isGenerateSlipsModalOpen);
 
   if (isLoading) {
     return (
@@ -145,23 +155,40 @@ export const PayrollRegisterPage: React.FC = () => {
     }
   };
 
+  const handleOpenGenerateSlipsModal = () => {
+    setSelectedSlipTemplateId('');
+    setIsGenerateSlipsModalOpen(true);
+  };
+
   const handleGenerateSlips = async () => {
+    setSlipGenerationFailures([]);
     try {
-      const res = await generateSlipsMutation.mutateAsync({ year, month });
-      alert(res.message || 'Salary slips generated successfully.');
+      const templateIdNum =
+        selectedSlipTemplateId !== ''
+          ? Number(selectedSlipTemplateId)
+          : slipTemplates[0]?.template_id;
+      const res = await generateSlipsMutation.mutateAsync({
+        year,
+        month,
+        template_id: templateIdNum,
+        emp_ids: selectedEmpIds.length > 0 ? selectedEmpIds : undefined,
+      });
+      setIsGenerateSlipsModalOpen(false);
+      if (Array.isArray(res.failures) && res.failures.length > 0) {
+        setSlipGenerationFailures(res.failures);
+      }
+      if ((res.generated_count ?? 0) > 0) {
+        setIsReviewSlipsModalOpen(true);
+      } else if (!res.failures?.length) {
+        alert(res.message || 'No salary slips were generated.');
+      }
     } catch (err: any) {
       alert(err.message || 'Failed to generate salary slips.');
     }
   };
 
-  const handleReleaseSlips = async () => {
-    if (!window.confirm('Release generated salary slips to employee self-service portals?')) return;
-    try {
-      const res = await releaseSlipsMutation.mutateAsync({ year, month });
-      alert(res.message || 'Salary slips released successfully.');
-    } catch (err: any) {
-      alert(err.message || 'Failed to release salary slips.');
-    }
+  const handleReleaseSlips = () => {
+    setIsReviewSlipsModalOpen(true);
   };
 
   return (
@@ -263,12 +290,18 @@ export const PayrollRegisterPage: React.FC = () => {
                 <button
                   type="button"
                   disabled={generateSlipsMutation.isPending}
-                  onClick={handleGenerateSlips}
+                  onClick={handleOpenGenerateSlipsModal}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 transition shadow-2xs disabled:opacity-50"
                   title="Generate/Re-generate Salary Slips"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{generateSlipsMutation.isPending ? 'Generating...' : 'Generate Slips'}</span>
+                  <span>
+                    {generateSlipsMutation.isPending
+                      ? 'Generating...'
+                      : selectedEmpIds.length > 0
+                        ? `Generate Slips (${selectedEmpIds.length})`
+                        : 'Generate Slips'}
+                  </span>
                 </button>
 
                 <button
@@ -276,15 +309,40 @@ export const PayrollRegisterPage: React.FC = () => {
                   disabled={releaseSlipsMutation.isPending}
                   onClick={handleReleaseSlips}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-50"
-                  title="Release Slips to Employee Portals"
+                  title="Review & Publish Slips to Employee Portals"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{releaseSlipsMutation.isPending ? 'Releasing...' : 'Release Slips'}</span>
+                  <span>Review &amp; Publish Slips</span>
                 </button>
               </>
             )}
           </div>
         </div>
+
+        {slipGenerationFailures.length > 0 && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-rose-800">
+                {slipGenerationFailures.length} employee salary slip(s) failed to generate:
+              </p>
+              <button
+                type="button"
+                onClick={() => setSlipGenerationFailures([])}
+                className="text-xs text-rose-600 hover:text-rose-800 font-semibold"
+              >
+                Dismiss
+              </button>
+            </div>
+            <ul className="list-disc pl-5 text-xs text-rose-700 space-y-0.5">
+              {slipGenerationFailures.map((f) => (
+                <li key={f.emp_id}>
+                  <strong>{f.employee_name}</strong>
+                  {f.employee_code ? ` (${f.employee_code})` : ''}: {f.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -416,6 +474,24 @@ export const PayrollRegisterPage: React.FC = () => {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/60 text-slate-500 font-semibold text-3xs uppercase tracking-wider">
+                      <th className="py-3.5 px-3 w-10 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all employees"
+                          checked={
+                            filteredEmployees.length > 0 &&
+                            filteredEmployees.every((e) => selectedEmpIds.includes(e.emp_id))
+                          }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedEmpIds(filteredEmployees.map((emp) => emp.emp_id));
+                            } else {
+                              setSelectedEmpIds([]);
+                            }
+                          }}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                      </th>
                       <th className="py-3.5 px-4">Employee</th>
                       <th className="py-3.5 px-2 text-center">Work Days</th>
                       <th className="py-3.5 px-2 text-center">Full</th>
@@ -434,7 +510,7 @@ export const PayrollRegisterPage: React.FC = () => {
                   <tbody className="divide-y divide-slate-100 text-slate-700">
                     {filteredEmployees.length === 0 ? (
                       <tr>
-                        <td colSpan={13} className="py-12 text-center text-slate-400">
+                        <td colSpan={14} className="py-12 text-center text-slate-400">
                           No employees match the filters.
                         </td>
                       </tr>
@@ -445,6 +521,24 @@ export const PayrollRegisterPage: React.FC = () => {
                           className="hover:bg-slate-50/80 transition cursor-pointer group"
                           onClick={() => navigate(`/admin/payroll/${year}/${month}/employee/${emp.emp_id}`)}
                         >
+                          <td
+                            className="py-3.5 px-3 text-center"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${emp.employee_name}`}
+                              checked={selectedEmpIds.includes(emp.emp_id)}
+                              onChange={(e) => {
+                                setSelectedEmpIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, emp.emp_id]
+                                    : prev.filter((id) => id !== emp.emp_id),
+                                );
+                              }}
+                              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                            />
+                          </td>
                           <td className="py-3.5 px-4">
                             <p className="font-bold text-slate-900 group-hover:text-blue-600 transition">
                               {emp.employee_name}
@@ -735,6 +829,8 @@ export const PayrollRegisterPage: React.FC = () => {
           total_salary: run.total_salary,
         }}
         checks={checks}
+        attendanceLocked={run.attendance_locked}
+        pendingOtCount={ot_entries.filter((o) => o.status === 'PENDING').length}
       />
 
       <MarkPaidModal
@@ -766,6 +862,83 @@ export const PayrollRegisterPage: React.FC = () => {
         month={month}
         empId={selectedEmpIdForSlip}
       />
+
+      <ReviewSalarySlipsModal
+        isOpen={isReviewSlipsModalOpen}
+        onClose={() => setIsReviewSlipsModalOpen(false)}
+        year={year}
+        month={month}
+        monthName={monthName}
+        onPreviewSlip={(empId) => {
+          setSelectedEmpIdForSlip(empId);
+          setIsSlipModalOpen(true);
+        }}
+      />
+
+      {isGenerateSlipsModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setIsGenerateSlipsModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Generate Salary Slips</h3>
+              <button
+                type="button"
+                onClick={() => setIsGenerateSlipsModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              {selectedEmpIds.length > 0
+                ? `Generating individual salary slips for ${selectedEmpIds.length} selected employee(s).`
+                : `Generating individual salary slips for all ${employees.length} employee(s) in this payroll run.`}
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Salary Slip Template *
+              </label>
+              <select
+                value={selectedSlipTemplateId || slipTemplates[0]?.template_id || ''}
+                onChange={(e) => setSelectedSlipTemplateId(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-hidden"
+              >
+                {slipTemplates.length === 0 ? (
+                  <option value="">Default Built-in Format (No Active Template)</option>
+                ) : (
+                  slipTemplates.map((tpl) => (
+                    <option key={tpl.template_id} value={tpl.template_id}>
+                      {tpl.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsGenerateSlipsModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={generateSlipsMutation.isPending}
+                onClick={handleGenerateSlips}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {generateSlipsMutation.isPending ? 'Generating...' : 'Generate Slips'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

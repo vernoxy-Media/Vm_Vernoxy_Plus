@@ -22,6 +22,8 @@ import {
   UnlockPayrollDto,
   MarkPaidDto,
   UpdatePayrollSettingsDto,
+  GenerateSalarySlipsDto,
+  ReleaseSalarySlipsDto,
 } from '../dto/payroll.dto';
 
 @ApiTags('Payroll')
@@ -162,15 +164,31 @@ export class PayrollController {
     return this.payrollService.markAsPaid(year, month, dto, adminId);
   }
 
+  @Get('salary-slip-templates')
+  @ApiOperation({ summary: 'List active Salary Slip templates for payroll generation' })
+  async listSalarySlipTemplates() {
+    return this.payrollService.listSalarySlipTemplates();
+  }
+
+  @Get(':year/:month/slips')
+  @ApiOperation({ summary: 'List generated/released salary slips for a payroll run (Admin review)' })
+  async listRunSlips(
+    @Param('year', ParseIntPipe) year: number,
+    @Param('month', ParseIntPipe) month: number,
+  ) {
+    return this.payrollService.listRunSlips(year, month);
+  }
+
   @Post(':year/:month/slips/generate')
   @ApiOperation({ summary: 'Generate salary slips for locked/paid payroll run' })
   async generateSlips(
     @Param('year', ParseIntPipe) year: number,
     @Param('month', ParseIntPipe) month: number,
+    @Body() dto: GenerateSalarySlipsDto,
     @Req() req: any,
   ) {
     const adminId = req.user?.emp_id || 1;
-    return this.payrollService.generateSalarySlips(year, month, adminId);
+    return this.payrollService.generateSalarySlips(year, month, adminId, dto);
   }
 
   @Post(':year/:month/slips/release')
@@ -178,10 +196,11 @@ export class PayrollController {
   async releaseSlips(
     @Param('year', ParseIntPipe) year: number,
     @Param('month', ParseIntPipe) month: number,
+    @Body() dto: ReleaseSalarySlipsDto,
     @Req() req: any,
   ) {
     const adminId = req.user?.emp_id || 1;
-    return this.payrollService.releaseSalarySlips(year, month, adminId);
+    return this.payrollService.releaseSalarySlips(year, month, adminId, dto?.emp_ids);
   }
 
   @Get(':year/:month/employee/:empId/slip')

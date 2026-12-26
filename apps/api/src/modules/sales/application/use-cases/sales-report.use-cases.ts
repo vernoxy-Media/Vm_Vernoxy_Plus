@@ -1,4 +1,5 @@
 import * as ExcelJS from 'exceljs';
+import { formatYmdToDDMMYYYY, formatYmdToFilenameDate } from '../../../data-transfer/public-api';
 import { SalesActor } from '../ports/sales-access-policy.port';
 import { CompanyCallExcelPort, SalesReportCallCounts, SalesReportCallRecord, SalesReportRepositoryPort } from '../ports/sales-report.repository.port';
 import {
@@ -50,7 +51,7 @@ export class SalesReportUseCases {
     const { items } = await this.companyCalls(query, view, actor);
     return {
       buffer: await this.excel.build(items),
-      filename: `company-wise-calls-${query.from ?? 'all'}-${query.to ?? 'today'}.xlsx`,
+      filename: `company-wise-calls-${query.from ? formatYmdToFilenameDate(query.from) : 'all'}-${query.to ? formatYmdToFilenameDate(query.to) : 'today'}.xlsx`,
       contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     };
   }
@@ -86,7 +87,7 @@ export class SalesReportUseCases {
     wsOverview.getColumn(2).width = 24;
 
     styleTitle(wsOverview.addRow(['Sales Report Overview', '']));
-    wsOverview.addRow(['Period', `${report.period.from ?? 'Start'} to ${report.period.to ?? 'Today'}`]);
+    wsOverview.addRow(['Period', `${report.period.from ? formatYmdToDDMMYYYY(report.period.from) : 'Start'} to ${report.period.to ? formatYmdToDDMMYYYY(report.period.to) : 'Today'}`]);
     wsOverview.addRow(['Sales User Filter', query.lead_by && query.lead_by !== 'all' ? query.lead_by : 'All Users']);
     wsOverview.addRow(['Campaign Filter', query.campaign_id && query.campaign_id !== 'all' ? query.campaign_id : 'All Campaigns']);
     wsOverview.addRow([]);
@@ -177,7 +178,7 @@ export class SalesReportUseCases {
     const buffer = Buffer.from(await wb.xlsx.writeBuffer());
     return {
       buffer,
-      filename: `sales-report-${report.period.from ?? 'all'}-${report.period.to ?? 'today'}.xlsx`,
+      filename: `sales-report-${report.period.from ? formatYmdToFilenameDate(report.period.from) : 'all'}-${report.period.to ? formatYmdToFilenameDate(report.period.to) : 'today'}.xlsx`,
       contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     };
   }

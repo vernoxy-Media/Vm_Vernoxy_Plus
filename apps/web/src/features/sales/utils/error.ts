@@ -8,6 +8,7 @@ export interface ParsedApiError {
   duplicateMatches?: DuplicateMatchItem[];
   /** Same as duplicateMatches. */
   matches?: DuplicateMatchItem[];
+  canEdit?: boolean;
   /** The field-level errors exactly as the API sent them. */
   errors?: ApiFieldError[];
   openLead?: { lead_id: number; lead_code: string | null; stage: string };
@@ -46,6 +47,9 @@ export function parseApiError(error: unknown): ParsedApiError {
       if (item.matches && item.matches.length > 0) {
         result.duplicateMatches = item.matches;
         result.matches = item.matches;
+      }
+      if (typeof (item as { can_edit?: unknown }).can_edit === 'boolean') {
+        result.canEdit = (item as { can_edit?: boolean }).can_edit;
       }
       if (item.lead) {
         result.openLead = item.lead;

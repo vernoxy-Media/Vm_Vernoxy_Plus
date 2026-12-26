@@ -151,11 +151,20 @@ const GroupTable: React.FC<{ rows: SalesReportCountRow[]; firstHeader: string; l
   );
 };
 
+function fmtYmd(ymd: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : ymd;
+}
+function fmtFilenameYmd(ymd: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : ymd;
+}
+
 function downloadCsv(report: SalesReportResponse, salesUser: string, campaign: string) {
   const q = (v: string | number | null) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines: string[] = [];
   const add = (...cells: Array<string | number | null>) => lines.push(cells.map(q).join(','));
-  add('Sales Report', `${report.period.from ?? 'Start'} to ${report.period.to ?? 'Today'}`);
+  add('Sales Report', `${report.period.from ? fmtYmd(report.period.from) : 'Start'} to ${report.period.to ? fmtYmd(report.period.to) : 'Today'}`);
   add('Sales User', salesUser);
   add('Campaign', campaign);
   lines.push('');
@@ -209,7 +218,7 @@ function downloadCsv(report: SalesReportResponse, salesUser: string, campaign: s
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `sales-report-${report.period.from ?? 'all'}-${report.period.to ?? 'today'}.csv`;
+  a.download = `sales-report-${report.period.from ? fmtFilenameYmd(report.period.from) : 'all'}-${report.period.to ? fmtFilenameYmd(report.period.to) : 'today'}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

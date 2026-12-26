@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 
 const csv = ({ value }: { value: unknown }) =>
@@ -123,6 +123,11 @@ export class CreateSalesCompanyBodyDto {
   @IsOptional() @ValidateNested() @Type(() => ContactBodyDto) contact?: ContactBodyDto;
   @ApiPropertyOptional({ description: 'Send true after the user confirms "This is a different company"' })
   @IsOptional() @IsBoolean() confirm_duplicate?: boolean;
+  @ApiPropertyOptional({ enum: ['update_all', 'add_new_only'] })
+  @IsOptional() @IsIn(['update_all', 'add_new_only']) merge_mode?: 'update_all' | 'add_new_only';
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) target_company_id?: number;
+  @ApiPropertyOptional({ type: [ContactBodyDto] })
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ContactBodyDto) extra_contacts?: ContactBodyDto[];
 }
 
 export class UpdateSalesCompanyBodyDto {

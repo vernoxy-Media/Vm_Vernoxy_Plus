@@ -36,6 +36,9 @@ const CandidateDetailPage = lazy(() => import('@/features/recruitment/pages/Cand
 const PayrollRunsPage = lazy(() => import('@/features/payroll/pages/PayrollRunsPage').then((m) => ({ default: m.PayrollRunsPage })));
 const PayrollRegisterPage = lazy(() => import('@/features/payroll/pages/PayrollRegisterPage').then((m) => ({ default: m.PayrollRegisterPage })));
 const EmployeeSalarySheetPage = lazy(() => import('@/features/payroll/pages/EmployeeSalarySheetPage').then((m) => ({ default: m.EmployeeSalarySheetPage })));
+const MySalarySlipsPage = lazy(() => import('@/features/payroll/pages/MySalarySlipsPage').then((m) => ({ default: m.MySalarySlipsPage })));
+const TemplateMasterListPage = lazy(() => import('@/features/templates/pages/TemplateMasterListPage').then((m) => ({ default: m.TemplateMasterListPage })));
+const TemplateMasterFormPage = lazy(() => import('@/features/templates/pages/TemplateMasterFormPage').then((m) => ({ default: m.TemplateMasterFormPage })));
 const LeavePage = lazy(() => import('@/features/leave/pages/LeavePage').then((m) => ({ default: m.LeavePage })));
 const ExpensesPage = lazy(() => import('@/features/expense/pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const ComplaintsPage = lazy(() => import('@/features/complaint/pages/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
@@ -419,6 +422,16 @@ export const App: React.FC = () => {
                 path="/payroll"
                 element={<Navigate to="/admin/payroll" replace />}
               />
+              <Route
+                path="/my-salary-slips"
+                element={
+                  <ProtectedRoute>
+                    <AppLayout>
+                      <MySalarySlipsPage />
+                    </AppLayout>
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Settings & Master Data */}
               <Route
@@ -575,6 +588,38 @@ export const App: React.FC = () => {
                 element={
                   <AdminRoute>
                     <CandidateDetailPage />
+                  </AdminRoute>
+                }
+              />
+
+              {/* Template Master Module */}
+              <Route
+                path="/admin/templates"
+                element={
+                  <AdminRoute>
+                    <AppLayout fluid>
+                      <TemplateMasterListPage />
+                    </AppLayout>
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/admin/templates/new"
+                element={
+                  <AdminRoute>
+                    <AppLayout fluid>
+                      <TemplateMasterFormPage />
+                    </AppLayout>
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/admin/templates/:id/edit"
+                element={
+                  <AdminRoute>
+                    <AppLayout fluid>
+                      <TemplateMasterFormPage />
+                    </AppLayout>
                   </AdminRoute>
                 }
               />

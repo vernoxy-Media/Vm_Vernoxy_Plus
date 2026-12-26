@@ -41,7 +41,7 @@ export class DownloadEmployeeTemplateUseCase {
           ['Employee ID', 'Do not fill it. The system gives every employee a new Employee ID (EMP-0001...). The report you download after the import lists them.'],
           ['Required columns', EMPLOYEE_IMPORT_REQUIRED.map((k) => EMPLOYEE_IMPORT_COLUMNS[k]).join(', ')],
           ['Status', 'Only rows with Status = Active are imported. Any other status is skipped.'],
-          ['Dates', 'Write dates like 20-Nov-2026. A number date is read day first (05-06-2026 is 5 June).'],
+          ['Dates', 'Write dates as DD/MM/YYYY (for example 20/11/2026). Day comes first: 05/06/2026 is 5 June.'],
           ['Master data', 'Gender, Employment Type, Departments, Designation, Leave Policy and Assigned Shift must already exist in the system. Write them exactly as they are named there.'],
           ['Several departments', 'Separate them with ; (for example: Admin; Finance & Accounts).'],
           ['Several designations', 'Separate them with ; too (for example: Admin; Accountant; Finance Manager). The first one is the main designation. Each designation must belong to one of the departments in the same row. Write only designation names here, and department names in the Departments column.'],

@@ -1,6 +1,6 @@
 import React from 'react';
 import { X, Printer, Loader2, Building2, User, Calendar, CreditCard, ShieldCheck } from 'lucide-react';
-import { useSalarySlipQuery } from '../hooks/use-payroll';
+import { useMySalarySlipDetailQuery, useSalarySlipQuery } from '../hooks/use-payroll';
 
 interface SalarySlipModalProps {
   isOpen: boolean;
@@ -8,6 +8,7 @@ interface SalarySlipModalProps {
   year: number;
   month: number;
   empId?: number | null;
+  isSelfService?: boolean;
 }
 
 export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
@@ -16,10 +17,13 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
   year,
   month,
   empId,
+  isSelfService = false,
 }) => {
-  const { data: slip, isLoading, error } = useSalarySlipQuery(year, month, empId || 0, isOpen && !!empId);
+  const adminQuery = useSalarySlipQuery(year, month, empId || 0, isOpen && !isSelfService && !!empId);
+  const selfQuery = useMySalarySlipDetailQuery(year, month, isOpen && isSelfService);
+  const { data: slip, isLoading, error } = isSelfService ? selfQuery : adminQuery;
 
-  if (!isOpen || !empId) return null;
+  if (!isOpen || (!isSelfService && !empId)) return null;
 
   const handlePrint = () => {
     window.print();
@@ -40,7 +44,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
             <div>
               <h3 className="font-bold text-slate-900 text-sm sm:text-base">Employee Salary Slip</h3>
               <p className="text-xs text-slate-500 font-medium">
-                {slip?.slip_info?.slip_number || 'Official Compensation Statement'}
+                {slip?.slip?.slip_number || slip?.slip_info?.slip_number || 'Official Compensation Statement'}
               </p>
             </div>
           </div>
@@ -89,7 +93,13 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
             </div>
           )}
 
-          {slip && (
+          {slip && slip.slip?.rendered_html ? (
+            <div
+              id="salary-slip-printable"
+              className="bg-white"
+              dangerouslySetInnerHTML={{ __html: slip.slip.rendered_html }}
+            />
+          ) : slip && (
             <div id="salary-slip-printable" className="space-y-6 text-slate-800">
               {/* Slip Header: Company Info */}
               <div className="border-b border-slate-200 pb-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -107,16 +117,16 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
                 </div>
                 <div className="text-left sm:text-right space-y-1 bg-slate-50 print:bg-transparent p-3 rounded-2xl border border-slate-100 print:border-none">
                   <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-100 text-blue-700 print:border print:border-black print:text-black">
-                    {slip.slip_info.status}
+                    {slip.slip_info?.status ?? slip.slip?.status}
                   </span>
                   <p className="text-xs font-bold text-slate-900 print:text-black">
-                    Payslip for {slip.slip_info.payroll_month}
+                    Payslip for {slip.slip_info?.payroll_month ?? slip.slip?.pay_period}
                   </p>
                   <p className="text-[11px] font-mono text-slate-500">
-                    Slip No: {slip.slip_info.slip_number}
+                    Slip No: {slip.slip_info?.slip_number ?? slip.slip?.slip_number}
                   </p>
                   <p className="text-[10px] text-slate-400">
-                    Period: {slip.slip_info.payroll_period}
+                    Period: {slip.slip_info?.payroll_period ?? slip.slip?.pay_period}
                   </p>
                 </div>
               </div>
@@ -165,7 +175,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
                     <span className="col-span-2 font-mono text-slate-800">{slip.employee.uan || 'Not Enrolled'}</span>
 
                     <span className="text-slate-400">Revision:</span>
-                    <span className="col-span-2 text-slate-700">Rev #{slip.slip_info.revision_number}</span>
+                    <span className="col-span-2 text-slate-700">Rev #{slip.slip_info?.revision_number ?? slip.slip?.revision_number ?? 1}</span>
                   </div>
                 </div>
               </div>
@@ -295,8 +305,8 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
               <div className="pt-6 border-t border-slate-200 text-center space-y-2 text-[11px] text-slate-400 print:text-slate-600">
                 <p>This is a system-generated compensation slip and does not require a physical signature.</p>
                 <p className="font-mono text-[10px]">
-                  Generated on {slip.slip_info.generated_at ? new Date(slip.slip_info.generated_at).toLocaleString('en-IN') : '—'}
-                  {slip.slip_info.released_at && ` • Released to employee portal on ${new Date(slip.slip_info.released_at).toLocaleString('en-IN')}`}
+                  Generated on {(slip.slip_info?.generated_at ?? slip.slip?.generated_at) ? new Date((slip.slip_info?.generated_at ?? slip.slip?.generated_at)!).toLocaleString('en-IN') : '—'}
+                  {(slip.slip_info?.released_at ?? slip.slip?.released_at) && ` • Released to employee portal on ${new Date((slip.slip_info?.released_at ?? slip.slip?.released_at)!).toLocaleString('en-IN')}`}
                 </p>
               </div>
             </div>

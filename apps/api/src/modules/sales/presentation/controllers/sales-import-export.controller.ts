@@ -13,7 +13,7 @@ import { FileProblemError } from '../../domain/errors/sales.errors';
 import { ImportUseCases } from '../../application/use-cases/import.use-cases';
 import { ExportUseCases } from '../../application/use-cases/export.use-cases';
 import { SalesRightsUseCases } from '../../application/use-cases/rights.use-cases';
-import { CheckImportBodyDto, ExportBodyDto, FormatQueryDto, HistoryQueryDto, ReportQueryDto, SetRightsBodyDto } from '../dto/sales-import-export.dto';
+import { CheckImportBodyDto, ConfirmImportBodyDto, ExportBodyDto, FormatQueryDto, HistoryQueryDto, ReportQueryDto, SetRightsBodyDto } from '../dto/sales-import-export.dto';
 import { ListSalesCompaniesQueryDto } from '../dto/sales-company.dto';
 import { LeadFiltersQueryDto } from '../dto/sales-lead.dto';
 import { ListFollowUpsQueryDto } from '../dto/sales-follow-up.dto';
@@ -85,10 +85,10 @@ export class SalesImportExportController {
   @Post('imports/:jobId/confirm')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Import the rows that passed the check; rows with errors are never imported' })
-  confirm(@Param('jobId', ParseUUIDPipe) jobId: string, @CurrentSalesActor() actor: SalesActor) {
+  confirm(@Param('jobId', ParseUUIDPipe) jobId: string, @CurrentSalesActor() actor: SalesActor, @Body() body?: ConfirmImportBodyDto) {
     return run(async () => {
       await this.rights.require(actor, 'import');
-      return this.imports.confirm(jobId, actor);
+      return this.imports.confirm(jobId, actor, new Date(), body);
     });
   }
 

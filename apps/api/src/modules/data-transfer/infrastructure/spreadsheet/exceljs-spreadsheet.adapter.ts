@@ -11,6 +11,7 @@ import {
   SpreadsheetWriterPort,
 } from '../../domain/ports/spreadsheet-writer.port';
 import { SpreadsheetCellNormalizer } from './spreadsheet-cell-normalizer';
+import { formatUtcDate, formatUtcTime } from '../../domain/services/transfer-date';
 import { FileInspectionError } from '../security/file-inspection.service';
 
 @Injectable()
@@ -148,7 +149,14 @@ export class ExcelJsSpreadsheetAdapter
               field: normalized,
             });
             const resultVal = (cell as any).result;
-            cellValue = resultVal !== undefined && resultVal !== null ? String(resultVal) : '';
+            if (resultVal instanceof Date) {
+              cellValue = resultVal.getUTCFullYear() < 1900 ? formatUtcTime(resultVal) : formatUtcDate(resultVal);
+            } else {
+              cellValue = resultVal !== undefined && resultVal !== null ? String(resultVal) : '';
+            }
+          } else if (cell.type === ExcelJS.ValueType.Date || cell.value instanceof Date) {
+            const d = cell.value as Date;
+            cellValue = d.getUTCFullYear() < 1900 ? formatUtcTime(d) : formatUtcDate(d);
           } else {
             cellValue = cell.text !== undefined && cell.text !== null ? cell.text : '';
           }

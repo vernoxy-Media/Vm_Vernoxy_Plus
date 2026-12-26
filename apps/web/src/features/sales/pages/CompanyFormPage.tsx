@@ -32,6 +32,7 @@ import {
 
 import { companyFormSchema, CompanyFormValues } from '../schemas/company.schema';
 import { DuplicateWarningCard } from '../components/companies/DuplicateWarningCard';
+import { DuplicateMergeModal } from '../components/companies/DuplicateMergeModal';
 import { ExtraContactsEditor, type ExtraContact } from '../components/companies/ExtraContactsEditor';
 import { AddressesEditor } from '../components/companies/AddressesEditor';
 import { addressApi, companyAddressesKey, useCompanyAddresses } from '../hooks/useCompanyAddresses';
@@ -253,6 +254,8 @@ export const CompanyFormPage: React.FC = () => {
 
   const [formError, setFormError] = useState<string | null>(null);
   const [duplicateMatches, setDuplicateMatches] = useState<DuplicateMatchItem[]>([]);
+  const [duplicateCanEdit, setDuplicateCanEdit] = useState(true);
+  const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
   const [confirmDuplicate, setConfirmDuplicate] = useState(false);
   const [openSections, setOpenSections] = useState<Set<SectionId>>(() => new Set<SectionId>(['basic', 'business']));
   const [extraContacts, setExtraContacts] = useState<ExtraContact[]>([]);
@@ -756,8 +759,13 @@ export const CompanyFormPage: React.FC = () => {
       const parsed = parseApiError(err);
       if (parsed.code === 'DUPLICATE_COMPANY' && parsed.matches && parsed.matches.length > 0) {
         setDuplicateMatches(parsed.matches);
-        setFormError(parsed.message || 'Potential duplicate company detected.');
-        document.getElementById('company-form-body')?.scrollTo({ top: 0, behavior: 'smooth' });
+        setDuplicateCanEdit(parsed.canEdit ?? true);
+        if (!isEditMode) {
+          setDuplicateModalOpen(true);
+        } else {
+          setFormError(parsed.message || 'Potential duplicate company detected.');
+          document.getElementById('company-form-body')?.scrollTo({ top: 0, behavior: 'smooth' });
+        }
       } else if (parsed.errors && parsed.errors.length > 0) {
         const formField = (field: string): keyof CompanyFormValues => {
           const key = field.startsWith('contact.') ? `contact_${field.slice('contact.'.length)}` : field;
@@ -783,6 +791,76 @@ export const CompanyFormPage: React.FC = () => {
   const handleConfirmAnyway = () => {
     setConfirmDuplicate(true);
     handleSubmit(onSubmit)();
+  };
+
+  const handleMergeDuplicate = async (mode: 'update_all' | 'add_new_only', targetCompanyId: number) => {
+    const values = allValues;
+    setFormError(null);
+    try {
+      const companyPayload = {
+        name: values.name.trim(),
+        no_of_branches: values.no_of_branches ?? undefined,
+        no_of_plants: values.no_of_plants ?? undefined,
+        full_address: values.full_address.trim() || undefined,
+        city: values.city.trim() || undefined,
+        state: values.state.trim() || undefined,
+        country: values.country.trim() || undefined,
+        pin: values.pin.trim() || undefined,
+        google_maps_url: values.google_maps_url.trim() || undefined,
+        is_gidc: values.is_gidc,
+        gidc_name: values.is_gidc ? values.gidc_name.trim() || undefined : undefined,
+        gidc_area_phase: values.is_gidc ? values.gidc_area_phase.trim() || undefined : undefined,
+        nature_of_business: values.nature_of_business.trim() || undefined,
+        industry: values.industry.trim() || undefined,
+        products_services: values.products_services.trim() || undefined,
+        estimated_employees: values.estimated_employees ?? undefined,
+        estimated_turnover: values.estimated_turnover ?? undefined,
+        year_established: values.year_established ?? undefined,
+        existing_major_clients: values.existing_major_clients.trim() || undefined,
+        website: values.website.trim() || undefined,
+        website_quality: values.website_quality.trim() || undefined,
+        developed_by: values.developed_by.trim() || undefined,
+        linkedin_url: values.linkedin_url.trim() || undefined,
+        instagram_url: values.instagram_url.trim() || undefined,
+        facebook_url: values.facebook_url.trim() || undefined,
+        youtube_url: values.youtube_url.trim() || undefined,
+        google_business_profile_url: values.google_business_profile_url.trim() || undefined,
+      };
+      const contactPayload =
+        values.contact_name?.trim() || values.contact_mobile?.trim() || values.contact_email?.trim()
+          ? {
+              name: values.contact_name.trim() || undefined,
+              designation: values.contact_designation.trim() || undefined,
+              mobile: values.contact_mobile.trim() || undefined,
+              email: values.contact_email.trim() || undefined,
+            }
+          : undefined;
+      await createMutation.mutateAsync({
+        data: {
+          company: companyPayload,
+          contact: contactPayload,
+          extra_contacts: extraContacts
+            .filter((c) => c.name.trim() || c.mobile.trim() || c.email.trim())
+            .map((c) => ({
+              name: c.name.trim() || undefined,
+              designation: c.designation.trim() || undefined,
+              mobile: c.mobile.trim() || undefined,
+              email: c.email.trim() || undefined,
+            })),
+          merge_mode: mode,
+          target_company_id: targetCompanyId,
+        } as never,
+      });
+      setDuplicateModalOpen(false);
+      setDuplicateMatches([]);
+      queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/companies'] });
+      queryClient.invalidateQueries({ queryKey: [`/api/v1/sales/companies/${targetCompanyId}`] });
+      navigate(`/sales/companies/${targetCompanyId}`, { replace: true });
+    } catch (err: unknown) {
+      const parsed = parseApiError(err);
+      setDuplicateModalOpen(false);
+      setFormError(parsed.message || 'Failed to update existing company.');
+    }
   };
 
   // ── Per-section state for the accordion headers ───────────────────
@@ -974,9 +1052,22 @@ export const CompanyFormPage: React.FC = () => {
                 </div>
               )}
 
-              {duplicateMatches.length > 0 && (
+              {isEditMode && duplicateMatches.length > 0 && (
                 <DuplicateWarningCard matches={duplicateMatches} onConfirmAnyway={handleConfirmAnyway} isSubmitting={isSubmitting} />
               )}
+
+              <DuplicateMergeModal
+                isOpen={duplicateModalOpen}
+                matches={duplicateMatches}
+                canEdit={duplicateCanEdit}
+                isSubmitting={isSubmitting}
+                onUpdateAll={(id) => handleMergeDuplicate('update_all', id)}
+                onAddNewOnly={(id) => handleMergeDuplicate('add_new_only', id)}
+                onCancel={() => {
+                  setDuplicateModalOpen(false);
+                  setDuplicateMatches([]);
+                }}
+              />
 
               {/* 1. Basic information */}
               <Section {...sectionProps('basic')} title="Basic Information" description="Company name, where it is, and who to talk to" Icon={Building2} tone="primary">

@@ -923,6 +923,25 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                       >
                         Replace
                       </button>
+                      {(doc.document_type === 'internship_confirmation' ||
+                        doc.document_type === 'internship_completion') && (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGenerateModalState({
+                                isOpen: true,
+                                docType: doc.document_type,
+                                startAtStep: 1,
+                              })
+                            }
+                            className="text-blue-600 hover:text-blue-800 px-1.5 py-1 rounded hover:bg-blue-50 cursor-pointer font-semibold"
+                          >
+                            Regenerate
+                          </button>
+                        </>
+                      )}
                     </>
                   ) : isLocked ? (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold border border-slate-200">

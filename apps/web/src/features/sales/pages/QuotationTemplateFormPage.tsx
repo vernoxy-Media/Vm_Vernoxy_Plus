@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowUp,
@@ -39,16 +39,24 @@ const emptyItem = (index: number): QuotationTemplateItemDto => ({
 
 export const QuotationTemplateFormPage: React.FC = () => {
   const { id, templateId: templateIdParam } = useParams<{ id?: string; templateId?: string }>();
+  const [searchParams] = useSearchParams();
+  const isFromTemplateMaster = searchParams.get('from') === 'template-master';
+  const fromQuery = isFromTemplateMaster ? '?from=template-master' : '';
   const clientId = id ? Number(id) : NaN;
   const hasClient = Number.isInteger(clientId) && clientId > 0;
   const baseTemplatesPath = hasClient
     ? `/sales/clients/${clientId}/quotation-master`
     : '/sales/quotation-master';
+  const backDestination = isFromTemplateMaster
+    ? '/admin/templates/new?category=quotation'
+    : baseTemplatesPath;
+  const saveDestination = `${baseTemplatesPath}${fromQuery}`;
   const templateId = templateIdParam ? Number(templateIdParam) : undefined;
   const isNew = !templateId;
   const navigate = useNavigate();
+  const location = useLocation();
   const { isAdmin } = useSalesRights();
-  const readOnly = !isAdmin;
+  const readOnly = !isAdmin || (!isNew && !location.pathname.endsWith('/edit'));
 
   const { data: existing, isLoading, isError, refetch } = useQuotationTemplate(templateId);
   const { data: defaults, isLoading: loadingDefaults } = useQuotationTemplateDefaults(isNew);
@@ -158,7 +166,7 @@ export const QuotationTemplateFormPage: React.FC = () => {
       } else if (templateId) {
         await update.mutateAsync({ id: templateId, body: payload });
       }
-      navigate(baseTemplatesPath);
+      navigate(saveDestination, { replace: true });
     } catch (err) {
       setFormError(parseApiError(err).message || 'Please check the highlighted fields.');
     }
@@ -186,8 +194,8 @@ export const QuotationTemplateFormPage: React.FC = () => {
           >
             Retry
           </button>
-          <Link to={baseTemplatesPath} className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">
-            Back to Quotation Master
+          <Link to={backDestination} className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">
+            {isFromTemplateMaster ? 'Back to Template Master' : 'Back to Quotation Master'}
           </Link>
         </div>
       </div>
@@ -202,7 +210,7 @@ export const QuotationTemplateFormPage: React.FC = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <Link
-            to={baseTemplatesPath}
+            to={backDestination}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs hover:bg-slate-50 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -509,7 +517,7 @@ export const QuotationTemplateFormPage: React.FC = () => {
 
       <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs sm:px-6">
         <Link
-          to={baseTemplatesPath}
+          to={backDestination}
           className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
         >
           <ArrowLeft className="h-4 w-4" />

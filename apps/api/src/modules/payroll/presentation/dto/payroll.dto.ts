@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsOptional,
   IsEnum,
+  IsArray,
   Min,
   Max,
   Length,
@@ -177,4 +178,26 @@ export class UpdatePayrollSettingsDto {
   @Min(1)
   @Max(28)
   pay_day?: number;
+}
+
+export class GenerateSalarySlipsDto {
+  @ApiPropertyOptional({ description: 'Template ID from Template Master (salary_slip category)' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  template_id?: number;
+
+  @ApiPropertyOptional({ description: 'Optional list of emp_ids for selective bulk generation', type: [Number] })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  emp_ids?: number[];
+}
+
+export class ReleaseSalarySlipsDto {
+  @ApiPropertyOptional({ description: 'Optional list of emp_ids to release; defaults to all GENERATED slips in the run', type: [Number] })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  emp_ids?: number[];
 }

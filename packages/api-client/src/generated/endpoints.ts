@@ -156,6 +156,7 @@ import type {
   CreateSprintDto,
   CreateSubTaskDto,
   CreateTaskDto,
+  CreateTemplateMasterDto,
   CreateVendorDto,
   CustomerTypeControllerListParams,
   CustomerTypeItemDto,
@@ -207,6 +208,7 @@ import type {
   ForgotPasswordResponseDto,
   ForwardDto,
   GenerateDocumentDraftDto,
+  GenerateSalarySlipsDto,
   HoldBodyDto,
   IndustryControllerGetOptionsParams,
   IndustryControllerListParams,
@@ -293,6 +295,7 @@ import type {
   RejectClaimDto,
   RejectCorrectionDto,
   RejectRegularizationDto,
+  ReleaseSalarySlipsDto,
   RemoveCompaniesBodyDto,
   RenewLicenseDto,
   ReopenComplaintDto,
@@ -369,6 +372,7 @@ import type {
   TaskDetailDto,
   TaskSummaryDto,
   TasksControllerGetBoardParams,
+  TemplateMasterControllerListParams,
   TodayAttendanceBlockDto,
   ToggleDocumentDto,
   TrackWorkSessionDto,
@@ -413,6 +417,7 @@ import type {
   UpdateSoftwareLicenseDto,
   UpdateSprintDto,
   UpdateTaskDto,
+  UpdateTemplateMasterDto,
   UpdateUserChartPermissionsDto,
   UpdateVendorDto,
   VerifyLoginDto,
@@ -6072,6 +6077,770 @@ export const useEmployeeDocumentControllerSendDocumentRequestEmail = <TError = u
       > => {
 
       const mutationOptions = getEmployeeDocumentControllerSendDocumentRequestEmailMutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    
+/**
+ * @summary List predefined template categories and supported placeholders
+ */
+export type templateMasterControllerGetCategoriesResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type templateMasterControllerGetCategoriesResponseSuccess = (templateMasterControllerGetCategoriesResponse200) & {
+  headers: Headers;
+};
+;
+
+export type templateMasterControllerGetCategoriesResponse = (templateMasterControllerGetCategoriesResponseSuccess)
+
+export const getTemplateMasterControllerGetCategoriesUrl = () => {
+
+
+  
+
+  return `/api/v1/admin/templates/categories`
+}
+
+export const templateMasterControllerGetCategories = async ( options?: RequestInit): Promise<templateMasterControllerGetCategoriesResponse> => {
+  
+  return customFetch<templateMasterControllerGetCategoriesResponse>(getTemplateMasterControllerGetCategoriesUrl(),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+
+
+
+
+
+export const getTemplateMasterControllerGetCategoriesQueryKey = () => {
+    return [
+    `/api/v1/admin/templates/categories`
+    ] as const;
+    }
+
+    
+export const getTemplateMasterControllerGetCategoriesQueryOptions = <TData = Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTemplateMasterControllerGetCategoriesQueryKey();
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof templateMasterControllerGetCategories>>> = ({ signal }) => templateMasterControllerGetCategories({ signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TemplateMasterControllerGetCategoriesQueryResult = NonNullable<Awaited<ReturnType<typeof templateMasterControllerGetCategories>>>
+export type TemplateMasterControllerGetCategoriesQueryError = unknown
+
+
+export function useTemplateMasterControllerGetCategories<TData = Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof templateMasterControllerGetCategories>>,
+          TError,
+          Awaited<ReturnType<typeof templateMasterControllerGetCategories>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTemplateMasterControllerGetCategories<TData = Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof templateMasterControllerGetCategories>>,
+          TError,
+          Awaited<ReturnType<typeof templateMasterControllerGetCategories>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTemplateMasterControllerGetCategories<TData = Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List predefined template categories and supported placeholders
+ */
+
+export function useTemplateMasterControllerGetCategories<TData = Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetCategories>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTemplateMasterControllerGetCategoriesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+
+/**
+ * @summary List all templates with search, category, status, and pagination
+ */
+export type templateMasterControllerListResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type templateMasterControllerListResponseSuccess = (templateMasterControllerListResponse200) & {
+  headers: Headers;
+};
+;
+
+export type templateMasterControllerListResponse = (templateMasterControllerListResponseSuccess)
+
+export const getTemplateMasterControllerListUrl = (params?: TemplateMasterControllerListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/admin/templates?${stringifiedParams}` : `/api/v1/admin/templates`
+}
+
+export const templateMasterControllerList = async (params?: TemplateMasterControllerListParams, options?: RequestInit): Promise<templateMasterControllerListResponse> => {
+  
+  return customFetch<templateMasterControllerListResponse>(getTemplateMasterControllerListUrl(params),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+
+
+
+
+
+export const getTemplateMasterControllerListQueryKey = (params?: TemplateMasterControllerListParams,) => {
+    return [
+    `/api/v1/admin/templates`, ...(params ? [params]: [])
+    ] as const;
+    }
+
+    
+export const getTemplateMasterControllerListQueryOptions = <TData = Awaited<ReturnType<typeof templateMasterControllerList>>, TError = unknown>(params?: TemplateMasterControllerListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerList>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTemplateMasterControllerListQueryKey(params);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof templateMasterControllerList>>> = ({ signal }) => templateMasterControllerList(params, { signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TemplateMasterControllerListQueryResult = NonNullable<Awaited<ReturnType<typeof templateMasterControllerList>>>
+export type TemplateMasterControllerListQueryError = unknown
+
+
+export function useTemplateMasterControllerList<TData = Awaited<ReturnType<typeof templateMasterControllerList>>, TError = unknown>(
+ params: undefined |  TemplateMasterControllerListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof templateMasterControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof templateMasterControllerList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTemplateMasterControllerList<TData = Awaited<ReturnType<typeof templateMasterControllerList>>, TError = unknown>(
+ params?: TemplateMasterControllerListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof templateMasterControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof templateMasterControllerList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTemplateMasterControllerList<TData = Awaited<ReturnType<typeof templateMasterControllerList>>, TError = unknown>(
+ params?: TemplateMasterControllerListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerList>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List all templates with search, category, status, and pagination
+ */
+
+export function useTemplateMasterControllerList<TData = Awaited<ReturnType<typeof templateMasterControllerList>>, TError = unknown>(
+ params?: TemplateMasterControllerListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerList>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTemplateMasterControllerListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+
+/**
+ * @summary Create a new template under a predefined category
+ */
+export type templateMasterControllerCreateResponse201 = {
+  data: void
+  status: 201
+}
+    
+export type templateMasterControllerCreateResponseSuccess = (templateMasterControllerCreateResponse201) & {
+  headers: Headers;
+};
+;
+
+export type templateMasterControllerCreateResponse = (templateMasterControllerCreateResponseSuccess)
+
+export const getTemplateMasterControllerCreateUrl = () => {
+
+
+  
+
+  return `/api/v1/admin/templates`
+}
+
+export const templateMasterControllerCreate = async (createTemplateMasterDto: CreateTemplateMasterDto, options?: RequestInit): Promise<templateMasterControllerCreateResponse> => {
+  
+  return customFetch<templateMasterControllerCreateResponse>(getTemplateMasterControllerCreateUrl(),
+  {      
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      createTemplateMasterDto,)
+  }
+);}
+
+
+
+
+export const getTemplateMasterControllerCreateMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerCreate>>, TError,{data: CreateTemplateMasterDto}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerCreate>>, TError,{data: CreateTemplateMasterDto}, TContext> => {
+
+const mutationKey = ['templateMasterControllerCreate'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof templateMasterControllerCreate>>, {data: CreateTemplateMasterDto}> = (props) => {
+          const {data} = props ?? {};
+
+          return  templateMasterControllerCreate(data,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TemplateMasterControllerCreateMutationResult = NonNullable<Awaited<ReturnType<typeof templateMasterControllerCreate>>>
+    export type TemplateMasterControllerCreateMutationBody = CreateTemplateMasterDto
+    export type TemplateMasterControllerCreateMutationError = unknown
+
+    /**
+ * @summary Create a new template under a predefined category
+ */
+export const useTemplateMasterControllerCreate = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerCreate>>, TError,{data: CreateTemplateMasterDto}, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof templateMasterControllerCreate>>,
+        TError,
+        {data: CreateTemplateMasterDto},
+        TContext
+      > => {
+
+      const mutationOptions = getTemplateMasterControllerCreateMutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    
+/**
+ * @summary Get a single template by ID
+ */
+export type templateMasterControllerGetByIdResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type templateMasterControllerGetByIdResponseSuccess = (templateMasterControllerGetByIdResponse200) & {
+  headers: Headers;
+};
+;
+
+export type templateMasterControllerGetByIdResponse = (templateMasterControllerGetByIdResponseSuccess)
+
+export const getTemplateMasterControllerGetByIdUrl = (id: number,) => {
+
+
+  
+
+  return `/api/v1/admin/templates/${id}`
+}
+
+export const templateMasterControllerGetById = async (id: number, options?: RequestInit): Promise<templateMasterControllerGetByIdResponse> => {
+  
+  return customFetch<templateMasterControllerGetByIdResponse>(getTemplateMasterControllerGetByIdUrl(id),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+
+
+
+
+
+export const getTemplateMasterControllerGetByIdQueryKey = (id?: number,) => {
+    return [
+    `/api/v1/admin/templates/${id}`
+    ] as const;
+    }
+
+    
+export const getTemplateMasterControllerGetByIdQueryOptions = <TData = Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError = unknown>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTemplateMasterControllerGetByIdQueryKey(id);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof templateMasterControllerGetById>>> = ({ signal }) => templateMasterControllerGetById(id, { signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TemplateMasterControllerGetByIdQueryResult = NonNullable<Awaited<ReturnType<typeof templateMasterControllerGetById>>>
+export type TemplateMasterControllerGetByIdQueryError = unknown
+
+
+export function useTemplateMasterControllerGetById<TData = Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError = unknown>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof templateMasterControllerGetById>>,
+          TError,
+          Awaited<ReturnType<typeof templateMasterControllerGetById>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTemplateMasterControllerGetById<TData = Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError = unknown>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof templateMasterControllerGetById>>,
+          TError,
+          Awaited<ReturnType<typeof templateMasterControllerGetById>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTemplateMasterControllerGetById<TData = Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError = unknown>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get a single template by ID
+ */
+
+export function useTemplateMasterControllerGetById<TData = Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError = unknown>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof templateMasterControllerGetById>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTemplateMasterControllerGetByIdQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+
+/**
+ * @summary Update an existing template
+ */
+export type templateMasterControllerUpdateResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type templateMasterControllerUpdateResponseSuccess = (templateMasterControllerUpdateResponse200) & {
+  headers: Headers;
+};
+;
+
+export type templateMasterControllerUpdateResponse = (templateMasterControllerUpdateResponseSuccess)
+
+export const getTemplateMasterControllerUpdateUrl = (id: number,) => {
+
+
+  
+
+  return `/api/v1/admin/templates/${id}`
+}
+
+export const templateMasterControllerUpdate = async (id: number,
+    updateTemplateMasterDto: UpdateTemplateMasterDto, options?: RequestInit): Promise<templateMasterControllerUpdateResponse> => {
+  
+  return customFetch<templateMasterControllerUpdateResponse>(getTemplateMasterControllerUpdateUrl(id),
+  {      
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      updateTemplateMasterDto,)
+  }
+);}
+
+
+
+
+export const getTemplateMasterControllerUpdateMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerUpdate>>, TError,{id: number;data: UpdateTemplateMasterDto}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerUpdate>>, TError,{id: number;data: UpdateTemplateMasterDto}, TContext> => {
+
+const mutationKey = ['templateMasterControllerUpdate'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof templateMasterControllerUpdate>>, {id: number;data: UpdateTemplateMasterDto}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  templateMasterControllerUpdate(id,data,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TemplateMasterControllerUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof templateMasterControllerUpdate>>>
+    export type TemplateMasterControllerUpdateMutationBody = UpdateTemplateMasterDto
+    export type TemplateMasterControllerUpdateMutationError = unknown
+
+    /**
+ * @summary Update an existing template
+ */
+export const useTemplateMasterControllerUpdate = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerUpdate>>, TError,{id: number;data: UpdateTemplateMasterDto}, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof templateMasterControllerUpdate>>,
+        TError,
+        {id: number;data: UpdateTemplateMasterDto},
+        TContext
+      > => {
+
+      const mutationOptions = getTemplateMasterControllerUpdateMutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    
+/**
+ * @summary Soft delete a template
+ */
+export type templateMasterControllerRemoveResponse204 = {
+  data: void
+  status: 204
+}
+    
+export type templateMasterControllerRemoveResponseSuccess = (templateMasterControllerRemoveResponse204) & {
+  headers: Headers;
+};
+;
+
+export type templateMasterControllerRemoveResponse = (templateMasterControllerRemoveResponseSuccess)
+
+export const getTemplateMasterControllerRemoveUrl = (id: number,) => {
+
+
+  
+
+  return `/api/v1/admin/templates/${id}`
+}
+
+export const templateMasterControllerRemove = async (id: number, options?: RequestInit): Promise<templateMasterControllerRemoveResponse> => {
+  
+  return customFetch<templateMasterControllerRemoveResponse>(getTemplateMasterControllerRemoveUrl(id),
+  {      
+    ...options,
+    method: 'DELETE'
+    
+    
+  }
+);}
+
+
+
+
+export const getTemplateMasterControllerRemoveMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerRemove>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerRemove>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['templateMasterControllerRemove'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof templateMasterControllerRemove>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  templateMasterControllerRemove(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TemplateMasterControllerRemoveMutationResult = NonNullable<Awaited<ReturnType<typeof templateMasterControllerRemove>>>
+    
+    export type TemplateMasterControllerRemoveMutationError = unknown
+
+    /**
+ * @summary Soft delete a template
+ */
+export const useTemplateMasterControllerRemove = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerRemove>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof templateMasterControllerRemove>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+
+      const mutationOptions = getTemplateMasterControllerRemoveMutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    
+/**
+ * @summary Activate a template
+ */
+export type templateMasterControllerActivateResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type templateMasterControllerActivateResponseSuccess = (templateMasterControllerActivateResponse200) & {
+  headers: Headers;
+};
+;
+
+export type templateMasterControllerActivateResponse = (templateMasterControllerActivateResponseSuccess)
+
+export const getTemplateMasterControllerActivateUrl = (id: number,) => {
+
+
+  
+
+  return `/api/v1/admin/templates/${id}/activate`
+}
+
+export const templateMasterControllerActivate = async (id: number, options?: RequestInit): Promise<templateMasterControllerActivateResponse> => {
+  
+  return customFetch<templateMasterControllerActivateResponse>(getTemplateMasterControllerActivateUrl(id),
+  {      
+    ...options,
+    method: 'PATCH'
+    
+    
+  }
+);}
+
+
+
+
+export const getTemplateMasterControllerActivateMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerActivate>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerActivate>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['templateMasterControllerActivate'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof templateMasterControllerActivate>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  templateMasterControllerActivate(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TemplateMasterControllerActivateMutationResult = NonNullable<Awaited<ReturnType<typeof templateMasterControllerActivate>>>
+    
+    export type TemplateMasterControllerActivateMutationError = unknown
+
+    /**
+ * @summary Activate a template
+ */
+export const useTemplateMasterControllerActivate = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerActivate>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof templateMasterControllerActivate>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+
+      const mutationOptions = getTemplateMasterControllerActivateMutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    
+/**
+ * @summary Deactivate a template
+ */
+export type templateMasterControllerDeactivateResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type templateMasterControllerDeactivateResponseSuccess = (templateMasterControllerDeactivateResponse200) & {
+  headers: Headers;
+};
+;
+
+export type templateMasterControllerDeactivateResponse = (templateMasterControllerDeactivateResponseSuccess)
+
+export const getTemplateMasterControllerDeactivateUrl = (id: number,) => {
+
+
+  
+
+  return `/api/v1/admin/templates/${id}/deactivate`
+}
+
+export const templateMasterControllerDeactivate = async (id: number, options?: RequestInit): Promise<templateMasterControllerDeactivateResponse> => {
+  
+  return customFetch<templateMasterControllerDeactivateResponse>(getTemplateMasterControllerDeactivateUrl(id),
+  {      
+    ...options,
+    method: 'PATCH'
+    
+    
+  }
+);}
+
+
+
+
+export const getTemplateMasterControllerDeactivateMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerDeactivate>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerDeactivate>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['templateMasterControllerDeactivate'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof templateMasterControllerDeactivate>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  templateMasterControllerDeactivate(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TemplateMasterControllerDeactivateMutationResult = NonNullable<Awaited<ReturnType<typeof templateMasterControllerDeactivate>>>
+    
+    export type TemplateMasterControllerDeactivateMutationError = unknown
+
+    /**
+ * @summary Deactivate a template
+ */
+export const useTemplateMasterControllerDeactivate = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof templateMasterControllerDeactivate>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof templateMasterControllerDeactivate>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+
+      const mutationOptions = getTemplateMasterControllerDeactivateMutationOptions(options);
 
       return useMutation(mutationOptions, queryClient);
     }
@@ -25134,6 +25903,240 @@ export const useCandidateControllerConvertToEmployee = <TError = unknown,
     }
     
 /**
+ * @summary Employee self-service: list own released salary slips
+ */
+export type myPayrollControllerListMySlipsResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type myPayrollControllerListMySlipsResponseSuccess = (myPayrollControllerListMySlipsResponse200) & {
+  headers: Headers;
+};
+;
+
+export type myPayrollControllerListMySlipsResponse = (myPayrollControllerListMySlipsResponseSuccess)
+
+export const getMyPayrollControllerListMySlipsUrl = () => {
+
+
+  
+
+  return `/api/v1/payroll/my-slips`
+}
+
+export const myPayrollControllerListMySlips = async ( options?: RequestInit): Promise<myPayrollControllerListMySlipsResponse> => {
+  
+  return customFetch<myPayrollControllerListMySlipsResponse>(getMyPayrollControllerListMySlipsUrl(),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+
+
+
+
+
+export const getMyPayrollControllerListMySlipsQueryKey = () => {
+    return [
+    `/api/v1/payroll/my-slips`
+    ] as const;
+    }
+
+    
+export const getMyPayrollControllerListMySlipsQueryOptions = <TData = Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getMyPayrollControllerListMySlipsQueryKey();
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof myPayrollControllerListMySlips>>> = ({ signal }) => myPayrollControllerListMySlips({ signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MyPayrollControllerListMySlipsQueryResult = NonNullable<Awaited<ReturnType<typeof myPayrollControllerListMySlips>>>
+export type MyPayrollControllerListMySlipsQueryError = unknown
+
+
+export function useMyPayrollControllerListMySlips<TData = Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof myPayrollControllerListMySlips>>,
+          TError,
+          Awaited<ReturnType<typeof myPayrollControllerListMySlips>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMyPayrollControllerListMySlips<TData = Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof myPayrollControllerListMySlips>>,
+          TError,
+          Awaited<ReturnType<typeof myPayrollControllerListMySlips>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMyPayrollControllerListMySlips<TData = Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Employee self-service: list own released salary slips
+ */
+
+export function useMyPayrollControllerListMySlips<TData = Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerListMySlips>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getMyPayrollControllerListMySlipsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+
+/**
+ * @summary Employee self-service: view own released salary slip for a period
+ */
+export type myPayrollControllerGetMySlipResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type myPayrollControllerGetMySlipResponseSuccess = (myPayrollControllerGetMySlipResponse200) & {
+  headers: Headers;
+};
+;
+
+export type myPayrollControllerGetMySlipResponse = (myPayrollControllerGetMySlipResponseSuccess)
+
+export const getMyPayrollControllerGetMySlipUrl = (year: number,
+    month: number,) => {
+
+
+  
+
+  return `/api/v1/payroll/my-slips/${year}/${month}`
+}
+
+export const myPayrollControllerGetMySlip = async (year: number,
+    month: number, options?: RequestInit): Promise<myPayrollControllerGetMySlipResponse> => {
+  
+  return customFetch<myPayrollControllerGetMySlipResponse>(getMyPayrollControllerGetMySlipUrl(year,month),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+
+
+
+
+
+export const getMyPayrollControllerGetMySlipQueryKey = (year?: number,
+    month?: number,) => {
+    return [
+    `/api/v1/payroll/my-slips/${year}/${month}`
+    ] as const;
+    }
+
+    
+export const getMyPayrollControllerGetMySlipQueryOptions = <TData = Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError = unknown>(year: number,
+    month: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getMyPayrollControllerGetMySlipQueryKey(year,month);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>> = ({ signal }) => myPayrollControllerGetMySlip(year,month, { signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(year && month), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MyPayrollControllerGetMySlipQueryResult = NonNullable<Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>>
+export type MyPayrollControllerGetMySlipQueryError = unknown
+
+
+export function useMyPayrollControllerGetMySlip<TData = Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError = unknown>(
+ year: number,
+    month: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>,
+          TError,
+          Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMyPayrollControllerGetMySlip<TData = Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError = unknown>(
+ year: number,
+    month: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>,
+          TError,
+          Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMyPayrollControllerGetMySlip<TData = Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError = unknown>(
+ year: number,
+    month: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Employee self-service: view own released salary slip for a period
+ */
+
+export function useMyPayrollControllerGetMySlip<TData = Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError = unknown>(
+ year: number,
+    month: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof myPayrollControllerGetMySlip>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getMyPayrollControllerGetMySlipQueryOptions(year,month,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+
+/**
  * @summary Get global payroll settings
  */
 export type payrollControllerGetSettingsResponse200 = {
@@ -26423,6 +27426,240 @@ export const usePayrollControllerMarkAsPaid = <TError = unknown,
     }
     
 /**
+ * @summary List active Salary Slip templates for payroll generation
+ */
+export type payrollControllerListSalarySlipTemplatesResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type payrollControllerListSalarySlipTemplatesResponseSuccess = (payrollControllerListSalarySlipTemplatesResponse200) & {
+  headers: Headers;
+};
+;
+
+export type payrollControllerListSalarySlipTemplatesResponse = (payrollControllerListSalarySlipTemplatesResponseSuccess)
+
+export const getPayrollControllerListSalarySlipTemplatesUrl = () => {
+
+
+  
+
+  return `/api/v1/payroll/salary-slip-templates`
+}
+
+export const payrollControllerListSalarySlipTemplates = async ( options?: RequestInit): Promise<payrollControllerListSalarySlipTemplatesResponse> => {
+  
+  return customFetch<payrollControllerListSalarySlipTemplatesResponse>(getPayrollControllerListSalarySlipTemplatesUrl(),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+
+
+
+
+
+export const getPayrollControllerListSalarySlipTemplatesQueryKey = () => {
+    return [
+    `/api/v1/payroll/salary-slip-templates`
+    ] as const;
+    }
+
+    
+export const getPayrollControllerListSalarySlipTemplatesQueryOptions = <TData = Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPayrollControllerListSalarySlipTemplatesQueryKey();
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>> = ({ signal }) => payrollControllerListSalarySlipTemplates({ signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PayrollControllerListSalarySlipTemplatesQueryResult = NonNullable<Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>>
+export type PayrollControllerListSalarySlipTemplatesQueryError = unknown
+
+
+export function usePayrollControllerListSalarySlipTemplates<TData = Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>,
+          TError,
+          Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePayrollControllerListSalarySlipTemplates<TData = Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>,
+          TError,
+          Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePayrollControllerListSalarySlipTemplates<TData = Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List active Salary Slip templates for payroll generation
+ */
+
+export function usePayrollControllerListSalarySlipTemplates<TData = Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListSalarySlipTemplates>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPayrollControllerListSalarySlipTemplatesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+
+/**
+ * @summary List generated/released salary slips for a payroll run (Admin review)
+ */
+export type payrollControllerListRunSlipsResponse200 = {
+  data: void
+  status: 200
+}
+    
+export type payrollControllerListRunSlipsResponseSuccess = (payrollControllerListRunSlipsResponse200) & {
+  headers: Headers;
+};
+;
+
+export type payrollControllerListRunSlipsResponse = (payrollControllerListRunSlipsResponseSuccess)
+
+export const getPayrollControllerListRunSlipsUrl = (year: number,
+    month: number,) => {
+
+
+  
+
+  return `/api/v1/payroll/${year}/${month}/slips`
+}
+
+export const payrollControllerListRunSlips = async (year: number,
+    month: number, options?: RequestInit): Promise<payrollControllerListRunSlipsResponse> => {
+  
+  return customFetch<payrollControllerListRunSlipsResponse>(getPayrollControllerListRunSlipsUrl(year,month),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+
+
+
+
+
+export const getPayrollControllerListRunSlipsQueryKey = (year?: number,
+    month?: number,) => {
+    return [
+    `/api/v1/payroll/${year}/${month}/slips`
+    ] as const;
+    }
+
+    
+export const getPayrollControllerListRunSlipsQueryOptions = <TData = Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError = unknown>(year: number,
+    month: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPayrollControllerListRunSlipsQueryKey(year,month);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof payrollControllerListRunSlips>>> = ({ signal }) => payrollControllerListRunSlips(year,month, { signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(year && month), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PayrollControllerListRunSlipsQueryResult = NonNullable<Awaited<ReturnType<typeof payrollControllerListRunSlips>>>
+export type PayrollControllerListRunSlipsQueryError = unknown
+
+
+export function usePayrollControllerListRunSlips<TData = Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError = unknown>(
+ year: number,
+    month: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof payrollControllerListRunSlips>>,
+          TError,
+          Awaited<ReturnType<typeof payrollControllerListRunSlips>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePayrollControllerListRunSlips<TData = Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError = unknown>(
+ year: number,
+    month: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof payrollControllerListRunSlips>>,
+          TError,
+          Awaited<ReturnType<typeof payrollControllerListRunSlips>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePayrollControllerListRunSlips<TData = Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError = unknown>(
+ year: number,
+    month: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List generated/released salary slips for a payroll run (Admin review)
+ */
+
+export function usePayrollControllerListRunSlips<TData = Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError = unknown>(
+ year: number,
+    month: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payrollControllerListRunSlips>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPayrollControllerListRunSlipsQueryOptions(year,month,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+
+/**
  * @summary Generate salary slips for locked/paid payroll run
  */
 export type payrollControllerGenerateSlipsResponse201 = {
@@ -26447,14 +27684,16 @@ export const getPayrollControllerGenerateSlipsUrl = (year: number,
 }
 
 export const payrollControllerGenerateSlips = async (year: number,
-    month: number, options?: RequestInit): Promise<payrollControllerGenerateSlipsResponse> => {
+    month: number,
+    generateSalarySlipsDto: GenerateSalarySlipsDto, options?: RequestInit): Promise<payrollControllerGenerateSlipsResponse> => {
   
   return customFetch<payrollControllerGenerateSlipsResponse>(getPayrollControllerGenerateSlipsUrl(year,month),
   {      
     ...options,
-    method: 'POST'
-    
-    
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      generateSalarySlipsDto,)
   }
 );}
 
@@ -26462,8 +27701,8 @@ export const payrollControllerGenerateSlips = async (year: number,
 
 
 export const getPayrollControllerGenerateSlipsMutationOptions = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>, TError,{year: number;month: number}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>, TError,{year: number;month: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>, TError,{year: number;month: number;data: GenerateSalarySlipsDto}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>, TError,{year: number;month: number;data: GenerateSalarySlipsDto}, TContext> => {
 
 const mutationKey = ['payrollControllerGenerateSlips'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -26475,10 +27714,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>, {year: number;month: number}> = (props) => {
-          const {year,month} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>, {year: number;month: number;data: GenerateSalarySlipsDto}> = (props) => {
+          const {year,month,data} = props ?? {};
 
-          return  payrollControllerGenerateSlips(year,month,requestOptions)
+          return  payrollControllerGenerateSlips(year,month,data,requestOptions)
         }
 
         
@@ -26487,18 +27726,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type PayrollControllerGenerateSlipsMutationResult = NonNullable<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>>
-    
+    export type PayrollControllerGenerateSlipsMutationBody = GenerateSalarySlipsDto
     export type PayrollControllerGenerateSlipsMutationError = unknown
 
     /**
  * @summary Generate salary slips for locked/paid payroll run
  */
 export const usePayrollControllerGenerateSlips = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>, TError,{year: number;month: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof payrollControllerGenerateSlips>>, TError,{year: number;month: number;data: GenerateSalarySlipsDto}, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof payrollControllerGenerateSlips>>,
         TError,
-        {year: number;month: number},
+        {year: number;month: number;data: GenerateSalarySlipsDto},
         TContext
       > => {
 
@@ -26532,14 +27771,16 @@ export const getPayrollControllerReleaseSlipsUrl = (year: number,
 }
 
 export const payrollControllerReleaseSlips = async (year: number,
-    month: number, options?: RequestInit): Promise<payrollControllerReleaseSlipsResponse> => {
+    month: number,
+    releaseSalarySlipsDto: ReleaseSalarySlipsDto, options?: RequestInit): Promise<payrollControllerReleaseSlipsResponse> => {
   
   return customFetch<payrollControllerReleaseSlipsResponse>(getPayrollControllerReleaseSlipsUrl(year,month),
   {      
     ...options,
-    method: 'POST'
-    
-    
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      releaseSalarySlipsDto,)
   }
 );}
 
@@ -26547,8 +27788,8 @@ export const payrollControllerReleaseSlips = async (year: number,
 
 
 export const getPayrollControllerReleaseSlipsMutationOptions = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>, TError,{year: number;month: number}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>, TError,{year: number;month: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>, TError,{year: number;month: number;data: ReleaseSalarySlipsDto}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>, TError,{year: number;month: number;data: ReleaseSalarySlipsDto}, TContext> => {
 
 const mutationKey = ['payrollControllerReleaseSlips'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -26560,10 +27801,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>, {year: number;month: number}> = (props) => {
-          const {year,month} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>, {year: number;month: number;data: ReleaseSalarySlipsDto}> = (props) => {
+          const {year,month,data} = props ?? {};
 
-          return  payrollControllerReleaseSlips(year,month,requestOptions)
+          return  payrollControllerReleaseSlips(year,month,data,requestOptions)
         }
 
         
@@ -26572,18 +27813,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type PayrollControllerReleaseSlipsMutationResult = NonNullable<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>>
-    
+    export type PayrollControllerReleaseSlipsMutationBody = ReleaseSalarySlipsDto
     export type PayrollControllerReleaseSlipsMutationError = unknown
 
     /**
  * @summary Release salary slips to employee portal
  */
 export const usePayrollControllerReleaseSlips = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>, TError,{year: number;month: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof payrollControllerReleaseSlips>>, TError,{year: number;month: number;data: ReleaseSalarySlipsDto}, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof payrollControllerReleaseSlips>>,
         TError,
-        {year: number;month: number},
+        {year: number;month: number;data: ReleaseSalarySlipsDto},
         TContext
       > => {
 

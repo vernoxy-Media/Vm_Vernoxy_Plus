@@ -1,6 +1,14 @@
 import * as crypto from 'crypto';
 import { PassThrough } from 'stream';
-import { DataTransferJob, SpreadsheetWriterPort, SheetDefinition, TransferJobRepository } from '../../../data-transfer/public-api';
+import {
+  DataTransferJob,
+  SpreadsheetWriterPort,
+  SheetDefinition,
+  TransferJobRepository,
+  formatFilenameDate,
+  formatIstDateTime,
+  formatUtcDate,
+} from '../../../data-transfer/public-api';
 import { SalesActor } from '../ports/sales-access-policy.port';
 import { ExportRow, ExportValue, SalesExportRepositoryPort } from '../ports/sales-export.repository.port';
 import { SalesRightsUseCases } from './rights.use-cases';
@@ -38,12 +46,15 @@ export interface ExportInput {
 const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv; charset=utf-8' } as const;
 const PAGE = 100;
 const SLICE = 500;
-const IST_MS = 5.5 * 60 * 60 * 1000;
 const NEXT_FOLLOW_UP: ExportColumn = { key: 'next_follow_up', header: 'Next Follow-up' };
 const FILE_NAMES: Record<ExportEntity, string> = { companies: 'companies', leads: 'leads', follow_ups: 'follow-ups' };
+const DATE_ONLY_KEYS = new Set(['won_on']);
 
-const istText = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 16).replace('T', ' ');
-const cell = (v: ExportValue | undefined): string | number | boolean | null => (v instanceof Date ? istText(v) : (v ?? null));
+const istText = (d: Date) => formatIstDateTime(d);
+const cell = (v: ExportValue | undefined, key?: string): string | number | boolean | null => {
+  if (!(v instanceof Date)) return v ?? null;
+  return key && DATE_ONLY_KEYS.has(key) ? formatUtcDate(v) : istText(v);
+};
 
 const streamToBuffer = async (s: NodeJS.ReadableStream): Promise<Buffer> => {
   const chunks: Buffer[] = [];
@@ -91,7 +102,7 @@ export class ExportUseCases {
           const part = ids.slice(i, i + SLICE);
           const rows = await self.fetch(entity, part, scope);
           count.rows += rows.length;
-          yield rows.map((r) => Object.fromEntries(columns.map((c) => [c.key, cell(r[c.key])])));
+          yield rows.map((r) => Object.fromEntries(columns.map((c) => [c.key, cell(r[c.key], c.key)])));
         }
       })(),
     );
@@ -119,7 +130,7 @@ export class ExportUseCases {
     const buffer = await sink;
 
     await this.record(entity, input, actor, count.rows, buffer.length);
-    const stamp = new Date(Date.now() + IST_MS).toISOString().slice(0, 10);
+    const stamp = formatFilenameDate();
     return { buffer, filename: `${FILE_NAMES[entity]}-${stamp}.${input.format}`, contentType: MIME[input.format], rows: count.rows };
   }
 
@@ -192,7 +203,7 @@ export class ExportUseCases {
     return (async function* () {
       for (let i = 0; i < ids.length; i += SLICE) {
         const rows = await load(ids.slice(i, i + SLICE));
-        yield rows.map((r) => Object.fromEntries(cols.map((c) => [c.key, cell(r[c.key])])));
+        yield rows.map((r) => Object.fromEntries(cols.map((c) => [c.key, cell(r[c.key], c.key)])));
       }
     })();
   }

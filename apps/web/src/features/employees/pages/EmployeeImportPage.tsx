@@ -89,7 +89,10 @@ function downloadReport(rows: RowResult[]) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `employee-import-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${pad(ist.getUTCDate())}-${pad(ist.getUTCMonth() + 1)}-${ist.getUTCFullYear()}`;
+  a.download = `employee-import-report-${stamp}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -225,7 +228,7 @@ export const EmployeeImportPage: React.FC = () => {
                   <dt className="font-semibold">In the sheet</dt>
                   <dd className="text-blue-800">
                     Leave Employee ID out: the system gives each employee a new one. Only rows with Status = Active are imported, the others are skipped.
-                    Write dates like 20-Nov-2026. Up to {MAX_ROWS} rows per file.
+                    Write dates as DD/MM/YYYY (for example 20/11/2026). Up to {MAX_ROWS} rows per file.
                   </dd>
                 </div>
                 <div>

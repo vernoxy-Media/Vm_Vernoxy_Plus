@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   FileText,
@@ -27,6 +27,9 @@ import { parseApiError } from '../utils/error';
 
 export const QuotationTemplatesListPage: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
+  const [searchParams] = useSearchParams();
+  const isFromTemplateMaster = searchParams.get('from') === 'template-master';
+  const fromQuery = isFromTemplateMaster ? '?from=template-master' : '';
   const clientId = id ? Number(id) : NaN;
   const hasClient = Number.isInteger(clientId) && clientId > 0;
   const baseMasterPath = hasClient
@@ -53,7 +56,7 @@ export const QuotationTemplatesListPage: React.FC = () => {
     setActionError(null);
     try {
       const copy = await duplicate.mutateAsync(t.template_id);
-      navigate(`${baseMasterPath}/${copy.template_id}/edit`);
+      navigate(`${baseMasterPath}/${copy.template_id}/edit${fromQuery}`);
     } catch (err) {
       setActionError(parseApiError(err).message || 'Could not duplicate template.');
     }
@@ -85,11 +88,21 @@ export const QuotationTemplatesListPage: React.FC = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <Link
-            to={hasClient ? `/sales/clients/${clientId}` : '/sales/clients'}
+            to={
+              isFromTemplateMaster
+                ? '/admin/templates'
+                : hasClient
+                ? `/sales/clients/${clientId}`
+                : '/sales/clients'
+            }
             className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
           >
             <ArrowLeft className="h-4 w-4" />
-            {hasClient ? 'Back to Client' : 'Back to Clients'}
+            {isFromTemplateMaster
+              ? 'Back to Template Master'
+              : hasClient
+              ? 'Back to Client'
+              : 'Back to Clients'}
           </Link>
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20">
             <FileText className="h-5 w-5" />
@@ -106,7 +119,7 @@ export const QuotationTemplatesListPage: React.FC = () => {
           {isAdmin && (
             <button
               type="button"
-              onClick={() => navigate(`${baseMasterPath}/new`)}
+              onClick={() => navigate(`${baseMasterPath}/new${fromQuery}`)}
               className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
             >
               <Plus className="h-4 w-4" />
@@ -195,7 +208,7 @@ export const QuotationTemplatesListPage: React.FC = () => {
           actionLabel={isAdmin && !search && statusFilter === 'all' ? 'New Template' : undefined}
           onAction={
             isAdmin && !search && statusFilter === 'all'
-              ? () => navigate(`${baseMasterPath}/new`)
+              ? () => navigate(`${baseMasterPath}/new${fromQuery}`)
               : undefined
           }
         />
@@ -239,7 +252,7 @@ export const QuotationTemplatesListPage: React.FC = () => {
                   <>
                     <button
                       type="button"
-                      onClick={() => navigate(`${baseMasterPath}/${t.template_id}/edit`)}
+                      onClick={() => navigate(`${baseMasterPath}/${t.template_id}/edit${fromQuery}`)}
                       className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                     >
                       <Edit2 className="h-3.5 w-3.5" />

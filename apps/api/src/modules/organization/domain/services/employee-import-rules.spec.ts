@@ -17,6 +17,9 @@ import { OrganizationNormalizationService } from './organization-normalization.s
 describe('employee import rules', () => {
   describe('parseImportDate', () => {
     it.each([
+      ['05/06/2026', '2026-06-05'],
+      ['31/12/2026', '2026-12-31'],
+      ['29/02/2028', '2028-02-29'],
       ['20-Nov-2026', '2026-11-20'],
       ['20 Nov 2026', '2026-11-20'],
       ['20-11-2026', '2026-11-20'],
@@ -27,11 +30,12 @@ describe('employee import rules', () => {
       expect(parseImportDate(input)?.toISOString().slice(0, 10)).toBe(iso);
     });
 
-    it('reads a number date day first, so 05-06-2026 is 5 June', () => {
+    it('reads a number date day first, so 05/06/2026 and 05-06-2026 are 5 June', () => {
+      expect(parseImportDate('05/06/2026')?.toISOString().slice(0, 10)).toBe('2026-06-05');
       expect(parseImportDate('05-06-2026')?.toISOString().slice(0, 10)).toBe('2026-06-05');
     });
 
-    it.each(['', 'abc', '31-02-2026', '32-01-2026', '2026-13-01', '20-Foo-2026'])('rejects %p', (input) => {
+    it.each(['', 'abc', '29/02/2026', '31/02/2026', '31-02-2026', '32-01-2026', '2026-13-01', '20-Foo-2026'])('rejects %p', (input) => {
       expect(parseImportDate(input)).toBeNull();
     });
   });

@@ -16,14 +16,31 @@ export class CheckImportBodyDto {
   @ApiPropertyOptional({ description: 'Also create a lead for rows that have Lead Source, Lead By and Service Fit' })
   @IsOptional() @IsBoolean() create_leads?: boolean;
 
-  @ApiPropertyOptional({ enum: ['skip', 'update_empty'], description: 'Rows already in the database: skip them, or fill only their empty fields' })
-  @IsOptional() @IsIn(['skip', 'update_empty']) existing_rows?: 'skip' | 'update_empty';
+  @ApiPropertyOptional({ enum: ['skip', 'update_empty', 'update_all'], description: 'Rows already in the database: skip them, fill only empty fields, or update all changed fields' })
+  @IsOptional() @IsIn(['skip', 'update_empty', 'update_all']) existing_rows?: 'skip' | 'update_empty' | 'update_all';
+
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string', enum: ['skip', 'add_new_only', 'update_all'] }, description: 'Per-row action for existing companies (row number -> action)' })
+  @IsOptional() @IsObject() existing_actions?: Record<string, 'skip' | 'add_new_only' | 'update_all'>;
+
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'object', additionalProperties: { type: 'string', enum: ['keep_saved', 'use_new'] } }, description: 'Per-row, per-field choice for differing single-value fields (row number -> field -> choice)' })
+  @IsOptional() @IsObject() field_choices?: Record<string, Record<string, 'keep_saved' | 'use_new'>>;
 
   @ApiPropertyOptional({ type: [Number], description: 'Row numbers of companies to leave out of this import (preview "Exclude").' })
   @IsOptional() @IsArray() @ArrayMaxSize(1000) @Type(() => Number) @IsInt({ each: true }) excluded_rows?: number[];
 
   @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'object', additionalProperties: { type: 'string' } }, description: 'Row number -> (file column key -> corrected value), from the preview.' })
   @IsOptional() @IsObject() overrides?: Record<string, Record<string, string>>;
+}
+
+export class ConfirmImportBodyDto {
+  @ApiPropertyOptional({ enum: ['skip', 'update_empty', 'update_all'] })
+  @IsOptional() @IsIn(['skip', 'update_empty', 'update_all']) existing_rows?: 'skip' | 'update_empty' | 'update_all';
+
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string', enum: ['skip', 'add_new_only', 'update_all'] } })
+  @IsOptional() @IsObject() existing_actions?: Record<string, 'skip' | 'add_new_only' | 'update_all'>;
+
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'object', additionalProperties: { type: 'string', enum: ['keep_saved', 'use_new'] } } })
+  @IsOptional() @IsObject() field_choices?: Record<string, Record<string, 'keep_saved' | 'use_new'>>;
 }
 
 export class ReportQueryDto {
