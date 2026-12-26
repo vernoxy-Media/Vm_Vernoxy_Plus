@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CompleteFollowUpBodyDtoOutcome } from './completeFollowUpBodyDtoOutcome';
+import type { CompleteFollowUpBodyDtoCallStatus } from './completeFollowUpBodyDtoCallStatus';
 import type { NextStepDto } from './nextStepDto';
 
 export interface CompleteFollowUpBodyDto {
@@ -14,7 +15,11 @@ export interface CompleteFollowUpBodyDto {
   outcome?: CompleteFollowUpBodyDtoOutcome;
   /** Saved as a conversation on the lead */
   what_happened?: string;
-  /** A call follow-up: how long the call lasted, in seconds (3 min 28 sec = 208) */
+  /** Required for a call follow-up */
+  call_status?: CompleteFollowUpBodyDtoCallStatus;
+  /** A call that was not received: a reason from the list */
+  not_received_reason?: string;
+  /** A received call follow-up: how long the call lasted, in seconds (3 min 28 sec = 208) */
   call_duration_seconds?: number;
   next_step?: NextStepDto;
 }

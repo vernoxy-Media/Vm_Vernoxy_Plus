@@ -8,7 +8,7 @@
 
 export type LookupControllerListAllParams = {
 /**
- * Lookup type to list. Allowed: task_type, break_type, project_category, project_status, project_type, lead_source, lost_reason, person_department, request_type, attendance_reason, shift_type, leave_type, employment_type, gender, blood_group, deactivation_reason, candidate_source, job_portal, notice_period, candidate_stage, rejection_reason, addition_category, deduction_category, day_adjustment_reason
+ * Lookup type to list. Allowed: task_type, task_priority, task_stage, task_source, bug_type, bug_priority, bug_status, break_type, project_status, project_type, lead_source, lost_reason, person_department, request_type, attendance_reason, shift_type, leave_type, leave_applies_to, leave_calendar_color, expense_payment_mode, employment_type, gender, blood_group, deactivation_reason, candidate_source, job_portal, notice_period, probation_period, candidate_stage, rejection_reason, addition_category, deduction_category, day_adjustment_reason, service_fit, designation, nature_of_business, gidc_name, gidc_phase, city, state, country, call_not_received_reason, tech_frontend, tech_backend, tech_cloud, tech_database
  */
 type: string;
 };

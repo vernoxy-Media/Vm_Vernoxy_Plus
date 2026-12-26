@@ -31,6 +31,7 @@ import { LeadToolbar } from '../components/leads/LeadToolbar';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { MarkLostModal } from '../components/leads/MarkLostModal';
 import { ExportModal } from '../components/export/ExportModal';
+import { QuotationSetupModal } from '../components/quotations/QuotationSetupModal';
 import { Pagination } from '../components/common/Pagination';
 import { TableSkeleton } from '../components/common/SkeletonLoader';
 import { EmptyState } from '../components/common/EmptyState';
@@ -84,6 +85,7 @@ export const LeadsListPage: React.FC = () => {
   const isMobile = useMediaQuery('(max-width: 767px)');
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
+  const [quotationLead, setQuotationLead] = useState<LeadListItem | null>(null);
   const refreshAll = () => queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/api/v1/sales/leads') });
   // Cards fetched per board column; grows as the user scrolls a column to its end (API limit: 100).
   const [perColumn, setPerColumn] = useState(30);
@@ -568,6 +570,7 @@ export const LeadsListPage: React.FC = () => {
                     lead={lead}
                     isSelected={selectedIds.includes(lead.lead_id)}
                     onToggleSelect={handleToggleSelect}
+                    onAddQuotation={setQuotationLead}
                   />
                 ))}
               </tbody>
@@ -582,6 +585,7 @@ export const LeadsListPage: React.FC = () => {
                 lead={lead}
                 isSelected={selectedIds.includes(lead.lead_id)}
                 onToggleSelect={handleToggleSelect}
+                onAddQuotation={setQuotationLead}
               />
             ))}
           </div>
@@ -650,6 +654,13 @@ export const LeadsListPage: React.FC = () => {
           {toast}
         </div>
       )}
+
+      <QuotationSetupModal
+        isOpen={Boolean(quotationLead)}
+        onClose={() => setQuotationLead(null)}
+        owner={quotationLead ? { type: 'lead', id: quotationLead.lead_id } : null}
+        ownerLabel={quotationLead?.company?.name}
+      />
     </div>
   );
 };

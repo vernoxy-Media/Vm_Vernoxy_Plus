@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { UpdateEmployeeDtoStatus } from './updateEmployeeDtoStatus';
+import type { EmergencyContactDto } from './emergencyContactDto';
 import type { UpdateEmployeeDtoOtRateType } from './updateEmployeeDtoOtRateType';
 import type { UpdateEmployeeDtoOtPaidAs } from './updateEmployeeDtoOtPaidAs';
 import type { UpdateEmployeeDtoPaymentMode } from './updateEmployeeDtoPaymentMode';
@@ -21,7 +22,7 @@ export interface UpdateEmployeeDto {
   /** List of Department IDs */
   department_ids?: number[];
   /**
-   * Role ID
+   * Primary Role ID
    * @nullable
    */
   role_id?: number | null;
@@ -61,6 +62,8 @@ export interface UpdateEmployeeDto {
   emergency_contact_number?: string | null;
   /** @nullable */
   emergency_contact_relation?: string | null;
+  /** All emergency contacts (up to 5). When sent they replace the single contact fields. */
+  emergency_contacts?: EmergencyContactDto[];
   /** @nullable */
   employment_type_id?: number | null;
   salary?: number;

@@ -22,8 +22,8 @@ export function configureApp(app: INestApplication, env?: EnvConfig): void {
   // Replies are sent gzipped when the browser accepts it (lists of tasks, projects, chats are mostly repeating JSON)
   app.use(gzipResponses());
   app.use(cookieParser());
-  app.use(express.json({ limit: '10kb' }));
-  app.use(express.urlencoded({ extended: true, limit: '10kb' }));
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   // CORS restricted to configured WEB_ORIGIN with credentials
   const webOrigin = env?.WEB_ORIGIN || process.env.WEB_ORIGIN;

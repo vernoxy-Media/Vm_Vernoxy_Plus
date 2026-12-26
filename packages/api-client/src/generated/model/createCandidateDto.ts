@@ -5,6 +5,7 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
+import type { CreateCandidateDtoAssignedToEmpId } from './createCandidateDtoAssignedToEmpId';
 
 export interface CreateCandidateDto {
   /** Full name as given in the resume */
@@ -65,4 +66,9 @@ export interface CreateCandidateDto {
   stage?: string;
   /** Admin notes */
   notes?: string;
+  /**
+   * Active employee who moves this candidate through the pipeline
+   * @nullable
+   */
+  assigned_to_emp_id?: CreateCandidateDtoAssignedToEmpId;
 }

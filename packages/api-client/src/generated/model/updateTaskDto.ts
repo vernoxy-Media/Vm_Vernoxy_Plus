@@ -15,10 +15,17 @@ export interface UpdateTaskDto {
   priority?: UpdateTaskDtoPriority;
   task_type_id?: number;
   due_date?: string;
+  /** Start date (YYYY-MM-DD) */
+  start_date?: string;
   allocated_minutes?: number;
   /** Optional new list of 1 to 50 active employee IDs */
   assignee_ids?: number[];
   lead_employee_id?: number;
   /** @maxLength 100 */
   other_task_type?: string;
+  /**
+   * QA assignee of a project task; null removes the QA step
+   * @nullable
+   */
+  qa_assignee_id?: number | null;
 }

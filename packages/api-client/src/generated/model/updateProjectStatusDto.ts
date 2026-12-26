@@ -10,4 +10,6 @@ import type { UpdateProjectStatusDtoStatus } from './updateProjectStatusDtoStatu
 export interface UpdateProjectStatusDto {
   status: UpdateProjectStatusDtoStatus;
   reason?: string;
+  /** Admin only: deliver the project even though work is still open (a reason is required) */
+  force?: boolean;
 }

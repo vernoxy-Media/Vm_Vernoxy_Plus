@@ -5,11 +5,22 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
+import type { CreateSubTaskDtoPriority } from './createSubTaskDtoPriority';
 
 export interface CreateSubTaskDto {
   /** @maxLength 150 */
   title: string;
   /** Allocated minutes for sub task */
   allocated_minutes?: number;
-  assignee_ids: number[];
+  /** One or many employees of the main task */
+  assignee_ids?: number[];
+  description?: string;
+  priority?: CreateSubTaskDtoPriority;
+  task_type_id?: number;
+  /** @maxLength 100 */
+  other_task_type?: string;
+  /** Due date of the sub task (YYYY-MM-DD) */
+  due_date?: string;
+  /** Start date (YYYY-MM-DD) */
+  start_date?: string;
 }

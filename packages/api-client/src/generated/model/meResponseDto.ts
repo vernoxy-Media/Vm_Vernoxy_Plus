@@ -11,6 +11,11 @@ import type { AccessSummaryDto } from './accessSummaryDto';
 
 export interface MeResponseDto {
   emp_id: number;
+  /**
+   * The stored Employee ID
+   * @nullable
+   */
+  employee_code?: string | null;
   name: string;
   email: string;
   /** @nullable */
@@ -20,8 +25,10 @@ export interface MeResponseDto {
   role: RoleSummaryDto;
   department: DepartmentSummaryDto;
   must_change_password: boolean;
-  /** The colour theme the employee chose; empty is the default
-   * @nullable */
+  /**
+   * The colour theme the employee chose; empty is the default
+   * @nullable
+   */
   ui_theme?: string | null;
   access: AccessSummaryDto;
 }

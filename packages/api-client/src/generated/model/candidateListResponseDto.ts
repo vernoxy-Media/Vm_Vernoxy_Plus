@@ -7,9 +7,12 @@
  */
 import type { CandidateItemDto } from './candidateItemDto';
 import type { CandidateStatsDto } from './candidateStatsDto';
+import type { CandidateListResponseDtoScope } from './candidateListResponseDtoScope';
 
 export interface CandidateListResponseDto {
   items: CandidateItemDto[];
   total: number;
   stats: CandidateStatsDto;
+  /** all: an Admin sees every candidate; assigned: only the ones assigned to you */
+  scope: CandidateListResponseDtoScope;
 }

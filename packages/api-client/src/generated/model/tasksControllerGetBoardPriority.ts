@@ -14,5 +14,4 @@ export const TasksControllerGetBoardPriority = {
   low: 'low',
   medium: 'medium',
   high: 'high',
-  critical: 'critical',
 } as const;

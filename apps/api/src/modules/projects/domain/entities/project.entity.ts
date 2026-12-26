@@ -59,6 +59,7 @@ export interface ProjectEntity {
   project_manager_email: string;
   project_manager_avatar?: string | null;
   status_change_reason?: string | null;
+  client_id?: number | null;
   client_name?: string | null;
   lead_received_date?: string | null;
   project_approved_date?: string | null;

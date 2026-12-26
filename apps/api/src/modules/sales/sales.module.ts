@@ -104,6 +104,20 @@ import { SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SalesCampaignRepositoryPort } fro
 import { PrismaSalesCampaignRepository } from './infrastructure/persistence/prisma-sales-campaign.repository';
 import { CampaignUseCases } from './application/use-cases/campaign.use-cases';
 import { SalesCampaignController } from './presentation/controllers/sales-campaign.controller';
+import {
+  QUOTATION_TEMPLATE_REPOSITORY_PORT_TOKEN,
+  QuotationTemplateRepositoryPort,
+} from './application/ports/quotation-template.repository.port';
+import { PrismaQuotationTemplateRepository } from './infrastructure/persistence/prisma-quotation-template.repository';
+import { QuotationTemplateUseCases } from './application/use-cases/quotation-template.use-cases';
+import { QuotationTemplateController } from './presentation/controllers/quotation-template.controller';
+import { ProjectsModule, GetProjectsUseCase, GetProjectDetailUseCase } from '../projects/public-api';
+import { QUOTATION_REPOSITORY_PORT_TOKEN, QuotationRepositoryPort } from './application/ports/quotation.repository.port';
+import { PrismaQuotationRepository } from './infrastructure/persistence/prisma-quotation.repository';
+import { QuotationUseCases } from './application/use-cases/quotation.use-cases';
+import { QuotationController, LeadQuotationController, QuotationPdfController } from './presentation/controllers/quotation.controller';
+import { QuotationPdfTokenService } from './infrastructure/pdf/quotation-pdf-token.service';
+import { QuotationPdfService } from './infrastructure/pdf/quotation-pdf.service';
 
 const useCase = <T>(cls: new (repo: SalesCompanyRepositoryPort) => T) => ({
   provide: cls,
@@ -118,7 +132,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
 });
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, CalendarModule, DataTransferModule, StorageModule],
+  imports: [PrismaModule, AuthModule, NotificationsModule, CalendarModule, DataTransferModule, StorageModule, ProjectsModule],
   controllers: [
     SalesCompanyController,
     SalesLeadController,
@@ -134,6 +148,10 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     SalesImportExportController,
     SalesDashboardController,
     SalesCampaignController,
+    QuotationTemplateController,
+    QuotationController,
+    LeadQuotationController,
+    QuotationPdfController,
   ],
   providers: [
     { provide: SalesDashboardRepositoryPort, useClass: PrismaSalesDashboardRepository },
@@ -311,6 +329,32 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
       inject: [SALES_LEAD_REPOSITORY_PORT_TOKEN, SALES_NOTIFIER_PORT_TOKEN],
       useFactory: (repo: SalesLeadRepositoryPort, notifier: SalesNotifierPort) =>
         new ConvertCompanyToLeadUseCase(repo, notifier),
+    },
+    { provide: QUOTATION_TEMPLATE_REPOSITORY_PORT_TOKEN, useClass: PrismaQuotationTemplateRepository },
+    {
+      provide: QuotationTemplateUseCases,
+      inject: [QUOTATION_TEMPLATE_REPOSITORY_PORT_TOKEN],
+      useFactory: (repo: QuotationTemplateRepositoryPort) => new QuotationTemplateUseCases(repo),
+    },
+    { provide: QUOTATION_REPOSITORY_PORT_TOKEN, useClass: PrismaQuotationRepository },
+    QuotationPdfTokenService,
+    QuotationPdfService,
+    {
+      provide: QuotationUseCases,
+      inject: [
+        QUOTATION_REPOSITORY_PORT_TOKEN,
+        SALES_CLIENT_REPOSITORY_PORT_TOKEN,
+        SALES_LEAD_REPOSITORY_PORT_TOKEN,
+        GetProjectsUseCase,
+        GetProjectDetailUseCase,
+      ],
+      useFactory: (
+        repo: QuotationRepositoryPort,
+        clients: SalesClientRepositoryPort,
+        leads: SalesLeadRepositoryPort,
+        getProjects: GetProjectsUseCase,
+        getProjectDetail: GetProjectDetailUseCase,
+      ) => new QuotationUseCases(repo, clients, leads, getProjects, getProjectDetail),
     },
   ],
 })

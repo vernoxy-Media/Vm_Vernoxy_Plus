@@ -5,21 +5,24 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
-import type { CreateBugDtoPriority } from './createBugDtoPriority';
-import type { CreateBugDtoStatus } from './createBugDtoStatus';
-import type { CreateBugDtoBugType } from './createBugDtoBugType';
 
 export interface CreateBugDto {
   task_id?: number;
   title: string;
   description: string;
-  steps_to_reproduce?: string;
-  expected_result?: string;
-  actual_result?: string;
-  assigned_to?: number;
-  priority?: CreateBugDtoPriority;
-  status?: CreateBugDtoStatus;
-  bug_type: CreateBugDtoBugType;
+  steps_to_reproduce: string;
+  expected_result: string;
+  actual_result: string;
+  assigned_to: number;
+  /** Code of an active Bug Priority in Master Data */
+  priority?: string;
+  /** Code of an active Bug Type in Master Data */
+  bug_type: string;
   other_bug_type?: string;
+  /** Storage key or URL of the uploaded file (max 5 MB) */
   attachment_url?: string;
+  /** Start date (YYYY-MM-DD) */
+  start_date?: string;
+  /** Due date (YYYY-MM-DD) */
+  due_date?: string;
 }

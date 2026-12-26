@@ -7,6 +7,6 @@
  */
 
 export interface ReviewLeaveRequestDto {
-  /** Remarks (optional for approve, required for reject) */
+  /** Optional to approve, required to reject */
   remarks?: string;
 }

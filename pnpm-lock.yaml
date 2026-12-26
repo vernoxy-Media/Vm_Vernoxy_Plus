@@ -193,7 +193,7 @@ importers:
     devDependencies:
       '@axe-core/playwright':
         specifier: ^4.13.0
-        version: 4.13.0(playwright-core@1.64.0)
+        version: 4.13.0(playwright-core@1.66.1)
       '@types/node':
         specifier: ^22.13.0
         version: 22.20.5
@@ -296,6 +296,9 @@ importers:
       nodemailer:
         specifier: ^10.0.16
         version: 10.0.16
+      playwright-core:
+        specifier: ^1.66.1
+        version: 1.66.1
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -4398,6 +4401,11 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   playwright@1.64.0:
     resolution: {integrity: sha512-kVzTnYFYEyQ9RGzBjNCd2+yEqWmVbxl3AHPynv3qQ6JTjv4a+kwRcnqQwIpuP3NnrnIrE/Q6wWAIAvMfIE2/Yg==}
     engines: {node: '>=20'}
@@ -5606,10 +5614,10 @@ snapshots:
     dependencies:
       '@types/json-schema': 7.0.15
 
-  '@axe-core/playwright@4.13.0(playwright-core@1.64.0)':
+  '@axe-core/playwright@4.13.0(playwright-core@1.66.1)':
     dependencies:
       axe-core: 4.13.0
-      playwright-core: 1.64.0
+      playwright-core: 1.66.1
 
   '@babel/code-frame@7.29.7':
     dependencies:
@@ -9951,6 +9959,8 @@ snapshots:
       pathe: 2.0.3
 
   playwright-core@1.64.0: {}
+
+  playwright-core@1.66.1: {}
 
   playwright@1.64.0:
     dependencies:

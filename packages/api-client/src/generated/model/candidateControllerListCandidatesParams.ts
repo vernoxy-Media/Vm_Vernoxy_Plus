@@ -5,13 +5,14 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
+import type { CandidateControllerListCandidatesSortBy } from './candidateControllerListCandidatesSortBy';
+import type { CandidateControllerListCandidatesSortDir } from './candidateControllerListCandidatesSortDir';
 
 export type CandidateControllerListCandidatesParams = {
-q: string;
-roleId: string;
-depId: string;
-source: string;
-stage: string;
-limit: string;
-offset: string;
+sortBy?: CandidateControllerListCandidatesSortBy;
+sortDir?: CandidateControllerListCandidatesSortDir;
+/**
+ * Admin only: the candidates assigned to this employee
+ */
+assignedTo?: number;
 };

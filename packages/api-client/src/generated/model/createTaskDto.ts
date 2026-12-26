@@ -17,6 +17,8 @@ export interface CreateTaskDto {
   priority?: CreateTaskDtoPriority;
   task_type_id?: number;
   due_date?: string;
+  /** Start date (YYYY-MM-DD) */
+  start_date?: string;
   /** Allocated minutes (max 14400) */
   allocated_minutes?: number;
   /** List of active employee IDs */
@@ -27,5 +29,7 @@ export interface CreateTaskDto {
   lead_employee_id?: number;
   /** @maxLength 100 */
   other_task_type?: string;
+  /** QA assignee (project tasks only) */
+  qa_assignee_id?: number;
   sub_tasks?: CreateSubTaskDto[];
 }

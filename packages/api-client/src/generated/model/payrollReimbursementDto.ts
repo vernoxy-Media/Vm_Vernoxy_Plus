@@ -7,6 +7,7 @@
  */
 
 export interface PayrollReimbursementDto {
-  /** Target payroll run ID to attach to */
-  payroll_run_id?: number;
+  claim_ids: string[];
+  /** A Draft payroll run */
+  payroll_run_id: number;
 }

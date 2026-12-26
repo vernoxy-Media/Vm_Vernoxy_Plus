@@ -9,7 +9,6 @@ import type { CreateLeavePolicyDtoStatus } from './createLeavePolicyDtoStatus';
 import type { LeavePolicyRuleInputDto } from './leavePolicyRuleInputDto';
 
 export interface CreateLeavePolicyDto {
-  /** Policy name (unique) */
   name: string;
   pro_rata?: boolean;
   status?: CreateLeavePolicyDtoStatus;

@@ -11,8 +11,10 @@ export interface AdjustBalanceDto {
   emp_id: number;
   leave_type_id: number;
   direction: AdjustBalanceDtoDirection;
-  /** Days to adjust (0.5 to 365 in 0.5 steps) */
+  /** 0.5 to 365 in steps of 0.5 */
   days: number;
-  /** Mandatory reason note (10 to 500 characters) */
+  /** 10 to 500 characters */
   note: string;
+  /** Leave year (defaults to the current one) */
+  leave_year?: number;
 }

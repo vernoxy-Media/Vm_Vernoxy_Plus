@@ -126,6 +126,10 @@ export class PrismaSalesClientRepository implements SalesClientRepositoryPort {
 
       await tx.leads.update({ where: { lead_id: d.lead_id }, data: { converted_client_id: client.client_id } });
       await tx.companies.update({ where: { company_id: companyId }, data: { is_client: true, client_code: clientCode, updated_by: d.actor_emp_id } });
+      await tx.quotations.updateMany({
+        where: { lead_id: d.lead_id, deleted_at: null },
+        data: { client_id: client.client_id, updated_by: d.actor_emp_id, updated_at: now },
+      });
 
       // The Win note is kept on the lead (and on the client row).
       await tx.crm_lead_notes.create({
@@ -373,6 +377,11 @@ export class PrismaSalesClientRepository implements SalesClientRepositoryPort {
       data: { lead_stage: 'Qualified', won_on: null, win_note: null, closed_at: null, converted_client_id: null, updated_by: d.actor_emp_id },
     });
     if (moved.count !== 1) throw new InvalidTransitionError('This lead is no longer Converted.');
+
+    await tx.quotations.updateMany({
+      where: { lead_id: d.lead_id, client_id: clientId, deleted_at: null },
+      data: { client_id: null, updated_by: d.actor_emp_id, updated_at: new Date() },
+    });
 
     // The client goes away only when this was its last converted lead.
     const stillConverted = await tx.leads.count({ where: { converted_client_id: clientId, deleted_at: null } });

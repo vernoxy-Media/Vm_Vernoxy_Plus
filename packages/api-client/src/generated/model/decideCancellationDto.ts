@@ -7,8 +7,8 @@
  */
 
 export interface DecideCancellationDto {
-  /** true = Agree to cancel (status Cancelled); false = Keep leave (status Approved) */
+  /** true = Agree to cancel; false = Keep leave */
   agree: boolean;
-  /** Remarks by Admin */
-  remarks: string;
+  /** Required to keep the leave */
+  remarks?: string;
 }

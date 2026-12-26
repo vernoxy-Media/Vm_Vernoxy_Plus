@@ -7,6 +7,8 @@ import {
   CalendarCheck,
   CalendarDays,
   Eye,
+  FileSpreadsheet,
+  FileText,
   Globe,
   HandCoins,
   LayoutGrid,
@@ -27,6 +29,7 @@ import { ActionMenu, type ActionMenuItem } from '../components/common/ActionMenu
 import { ConvertToLeadModal } from '../components/companies/ConvertToLeadModal';
 import { EmptyState } from '../components/common/EmptyState';
 import { Pagination } from '../components/common/Pagination';
+import { QuotationSetupModal } from '../components/quotations/QuotationSetupModal';
 import { TableSkeleton } from '../components/common/SkeletonLoader';
 import { SortMenu } from '../components/leads/SortMenu';
 import { useClientList, type ClientListItem } from '../hooks/useClientList';
@@ -59,6 +62,7 @@ export const ClientsListPage: React.FC = () => {
   const [sort, setSort] = usePersistentState<string>('clients:sort', 'won_on-desc');
   const [view, setView] = usePersistentState<'table' | 'cards'>('clients:view', 'cards');
   const [newLeadFor, setNewLeadFor] = useState<ClientListItem | null>(null);
+  const [quotationFor, setQuotationFor] = useState<ClientListItem | null>(null);
 
   const params = useMemo(() => {
     const [field, order] = sort.split('-') as ['won_on' | 'name' | 'created_at', 'asc' | 'desc'];
@@ -71,6 +75,7 @@ export const ClientsListPage: React.FC = () => {
 
   const menuFor = (c: ClientListItem): ActionMenuItem[] => [
     { key: 'view', label: 'View client', icon: Eye, onSelect: () => navigate(`/sales/clients/${c.client_id}`) },
+    { key: 'quotation', label: 'Add Quotation', icon: FileSpreadsheet, onSelect: () => setQuotationFor(c) },
     { key: 'company', label: 'View company', icon: Building2, onSelect: () => navigate(`/sales/companies/${c.company.company_id}`) },
     { key: 'lead', label: 'New lead for more work', icon: UserPlus, onSelect: () => setNewLeadFor(c) },
   ];
@@ -131,13 +136,22 @@ export const ClientsListPage: React.FC = () => {
           <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Clients</h1>
           <p className="text-sm text-slate-500">Companies that bought from us. Start a new lead when they need more.</p>
         </div>
-        <Link
-          to="/sales/leads"
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
-        >
-          <HandCoins className="h-4 w-4" />
-          Lead Pipeline
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/sales/quotation-master"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+          >
+            <FileText className="h-4 w-4" />
+            Quotation Master
+          </Link>
+          <Link
+            to="/sales/leads"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+          >
+            <HandCoins className="h-4 w-4" />
+            Lead Pipeline
+          </Link>
+        </div>
       </div>
 
       {/* Counters */}
@@ -378,6 +392,13 @@ export const ClientsListPage: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/companies'] });
           navigate(`/sales/leads/${leadId}`);
         }}
+      />
+
+      <QuotationSetupModal
+        isOpen={Boolean(quotationFor)}
+        onClose={() => setQuotationFor(null)}
+        owner={quotationFor ? { type: 'client', id: quotationFor.client_id } : null}
+        ownerLabel={quotationFor?.company.name}
       />
     </div>
   );

@@ -92,6 +92,6 @@ import { NotificationsModule } from '../notifications/public-api';
       inject: [PROJECT_TOKENS.ProjectRepository],
     },
   ],
-  exports: [PROJECT_TOKENS.ProjectRepository],
+  exports: [PROJECT_TOKENS.ProjectRepository, GetProjectsUseCase, GetProjectDetailUseCase],
 })
-export class ProjectsModule {}
+export class ProjectsModule { }

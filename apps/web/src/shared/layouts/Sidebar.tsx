@@ -144,6 +144,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, onToggleC
     child('Follow-ups', '/sales/follow-ups', starts('/sales/follow-ups'), 'sales-follow-ups', followUpBadge),
     child('Campaign Management', '/sales/campaigns', starts('/sales/campaigns'), 'sales-campaigns'),
     child('Clients', '/sales/clients', starts('/sales/clients'), 'sales-clients'),
+    child('Quotation Master', '/sales/quotation-master', starts('/sales/quotation-master'), 'sales-quotation-master'),
     child('Reports', '/sales/reports', starts('/sales/reports'), 'sales-reports'),
   ];
   const salesExtras: NavChild[] = [

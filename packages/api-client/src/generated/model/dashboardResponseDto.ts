@@ -6,11 +6,13 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TodayAttendanceBlockDto } from './todayAttendanceBlockDto';
+import type { DashboardResponseDtoShift } from './dashboardResponseDtoShift';
 import type { DashboardStatsDto } from './dashboardStatsDto';
 import type { MonthBlockDto } from './monthBlockDto';
 
 export interface DashboardResponseDto {
   today: TodayAttendanceBlockDto;
+  shift?: DashboardResponseDtoShift;
   stats: DashboardStatsDto;
   month: MonthBlockDto;
 }

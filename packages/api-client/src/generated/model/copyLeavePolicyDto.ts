@@ -7,6 +7,5 @@
  */
 
 export interface CopyLeavePolicyDto {
-  /** Name of the copied policy */
   new_name: string;
 }

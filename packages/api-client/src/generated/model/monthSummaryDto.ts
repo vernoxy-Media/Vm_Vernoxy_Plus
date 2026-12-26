@@ -8,6 +8,7 @@
 
 export interface MonthSummaryDto {
   scheduled_working_days: number;
+  working_days_so_far: number;
   days_present: number;
   days_full: number;
   days_half: number;

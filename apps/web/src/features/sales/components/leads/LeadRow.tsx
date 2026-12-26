@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { User, Eye, MapPin, } from 'lucide-react';
+import { User, Eye, MapPin, FileSpreadsheet } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge';
 import { FollowUpFlagBadge } from '../common/FollowUpFlagBadge';
 import { formatDateIST, } from '../../utils/date';
@@ -13,6 +13,7 @@ export interface LeadRowProps {
   /** "table" renders the <tr> for the desktop table, "card" the stacked card for small screens. */
   variant?: 'table' | 'card';
   onToggleSelect: (id: number) => void;
+  onAddQuotation?: (lead: LeadListItem) => void;
 }
 
 export const LeadRow: React.FC<LeadRowProps> = ({
@@ -20,6 +21,7 @@ export const LeadRow: React.FC<LeadRowProps> = ({
   lead,
   isSelected,
   onToggleSelect,
+  onAddQuotation,
 }) => {
   const companyInitials = lead.company?.initials || getInitials(lead.company?.name || 'Lead');
   const companyColor = getAvatarColor(lead.company?.name || 'Lead');
@@ -158,13 +160,25 @@ export const LeadRow: React.FC<LeadRowProps> = ({
 
         {/* Actions */}
         <td className="py-3.5 px-4 text-right">
-          <Link
-            to={`/sales/leads/${lead.lead_id}`}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 shadow-2xs transition-colors"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span>View</span>
-          </Link>
+          <div className="inline-flex items-center justify-end gap-1.5">
+            {onAddQuotation && lead.status !== 'Converted' && (
+              <button
+                type="button"
+                onClick={() => onAddQuotation(lead)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 shadow-2xs transition-colors cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Add Quotation</span>
+              </button>
+            )}
+            <Link
+              to={`/sales/leads/${lead.lead_id}`}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 shadow-2xs transition-colors"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>View</span>
+            </Link>
+          </div>
         </td>
       </tr>
       )}
@@ -241,13 +255,25 @@ export const LeadRow: React.FC<LeadRowProps> = ({
               <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-500">+{(lead.service_fit?.length ?? 0) - 2}</span>
             )}
           </div>
-          <Link
-            to={`/sales/leads/${lead.lead_id}`}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            Open
-          </Link>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onAddQuotation && lead.status !== 'Converted' && (
+              <button
+                type="button"
+                onClick={() => onAddQuotation(lead)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-200 hover:bg-blue-100 cursor-pointer"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Add Quotation
+              </button>
+            )}
+            <Link
+              to={`/sales/leads/${lead.lead_id}`}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Open
+            </Link>
+          </div>
         </div>
       </div>
 </>

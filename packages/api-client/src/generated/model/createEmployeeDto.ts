@@ -5,6 +5,7 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
+import type { EmergencyContactDto } from './emergencyContactDto';
 import type { CreateEmployeeDtoOtRateType } from './createEmployeeDtoOtRateType';
 import type { CreateEmployeeDtoOtPaidAs } from './createEmployeeDtoOtPaidAs';
 import type { CreateEmployeeDtoPaymentMode } from './createEmployeeDtoPaymentMode';
@@ -26,7 +27,7 @@ export interface CreateEmployeeDto {
   /** List of Department IDs (multi-department support) */
   department_ids?: number[];
   /**
-   * Role ID (designation)
+   * Primary Role ID (designation)
    * @nullable
    */
   role_id?: number | null;
@@ -60,6 +61,8 @@ export interface CreateEmployeeDto {
   emergency_contact_number?: string | null;
   /** @nullable */
   emergency_contact_relation?: string | null;
+  /** All emergency contacts (up to 5). When sent they replace the single contact fields. */
+  emergency_contacts?: EmergencyContactDto[];
   /**
    * Employment Type lookup ID
    * @nullable

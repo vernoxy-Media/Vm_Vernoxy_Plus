@@ -5,25 +5,20 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
-import type { LeavePolicyRuleInputDtoCreditFrequency } from './leavePolicyRuleInputDtoCreditFrequency';
 
 export interface LeavePolicyRuleInputDto {
   leave_type_id: number;
-  /** Days per year (0 to 365, null for No limit) */
+  /** Days per year (0 to 365, steps of 0.5). Empty for "No limit". */
   days_per_year?: number;
-  credit_frequency: LeavePolicyRuleInputDtoCreditFrequency;
-  /** Carry forward max days */
+  /** From lookup leave_credit_frequency */
+  credit_frequency: string;
   carry_forward_days?: number;
-  /** Max days at once */
+  /** Most Leave Days one request can cover. Empty = no limit. */
   max_at_once?: number;
-  /** Notice days required before start */
   min_notice_days?: number;
-  /** Backdated days allowed */
   backdated_days?: number;
-  /** Attachment required after days */
+  /** Attachment required when longer than these days. Empty = never. */
   attachment_after_days?: number;
-  /** Allowed during probation */
   allowed_during_probation: boolean;
-  /** Comp-off expiry days */
   comp_off_expiry_days?: number;
 }

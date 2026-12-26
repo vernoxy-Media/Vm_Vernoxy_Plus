@@ -5,7 +5,6 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
-import type { UpdateLeaveTypeDtoAppliesTo } from './updateLeaveTypeDtoAppliesTo';
 import type { UpdateLeaveTypeDtoStatus } from './updateLeaveTypeDtoStatus';
 
 export interface UpdateLeaveTypeDto {
@@ -14,7 +13,7 @@ export interface UpdateLeaveTypeDto {
   is_paid?: boolean;
   balance_tracked?: boolean;
   half_day_allowed?: boolean;
-  applies_to?: UpdateLeaveTypeDtoAppliesTo;
+  applies_to?: string;
   calendar_color?: string;
   description?: string;
   status?: UpdateLeaveTypeDtoStatus;

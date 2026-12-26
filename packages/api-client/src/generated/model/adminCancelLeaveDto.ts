@@ -7,6 +7,5 @@
  */
 
 export interface AdminCancelLeaveDto {
-  /** Reason for cancellation (required) */
   reason: string;
 }

@@ -19,4 +19,6 @@ export interface UpdateExpenseGeneralSettingsDto {
   approver_reminder_days?: number;
   /** Currency code */
   currency?: string;
+  /** Accounts users: pay claims back and see all reports (BFD 1) */
+  accounts_emp_ids?: string[];
 }

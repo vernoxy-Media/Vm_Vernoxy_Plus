@@ -10,4 +10,9 @@ export interface LookupOptionDto {
   id: number;
   code: string;
   label: string;
+  /**
+   * The row this one belongs to, such as the GIDC of an area
+   * @nullable
+   */
+  parent_id?: number | null;
 }

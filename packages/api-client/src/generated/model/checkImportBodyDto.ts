@@ -7,6 +7,7 @@
  */
 import type { CheckImportBodyDtoMapping } from './checkImportBodyDtoMapping';
 import type { CheckImportBodyDtoExistingRows } from './checkImportBodyDtoExistingRows';
+import type { CheckImportBodyDtoOverrides } from './checkImportBodyDtoOverrides';
 
 export interface CheckImportBodyDto {
   /** File column key -> field key (null = do not import). Starts as the automatic match. */
@@ -15,4 +16,8 @@ export interface CheckImportBodyDto {
   create_leads?: boolean;
   /** Rows already in the database: skip them, or fill only their empty fields */
   existing_rows?: CheckImportBodyDtoExistingRows;
+  /** Row numbers of companies to leave out of this import (preview "Exclude"). */
+  excluded_rows?: number[];
+  /** Row number -> (file column key -> corrected value), from the preview. */
+  overrides?: CheckImportBodyDtoOverrides;
 }

@@ -15,4 +15,9 @@ export interface CreateLookupDto {
   sort_order?: number;
   /** Active status */
   is_active?: boolean;
+  /**
+   * Parent row. Only a GIDC Area / Phase has one (a GIDC Name)
+   * @nullable
+   */
+  parent_id?: number | null;
 }

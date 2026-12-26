@@ -26,6 +26,8 @@ export interface TaskDetailDto {
   /** @nullable */
   due_date?: string | null;
   /** @nullable */
+  start_date?: string | null;
+  /** @nullable */
   allocated_minutes?: number | null;
   stage: TaskDetailDtoStage;
   source: TaskDetailDtoSource;
