@@ -360,6 +360,30 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
       expect(re.body.summary).toMatchObject({ ready: 1, already_in_database: 0 });
     });
 
+    it('updates many saved companies at the same time, records every one, and the undo puts all of them back', async () => {
+      const names = Array.from({ length: 25 }, (_, i) => `Many${i}`);
+      await importOne(names);
+      const before = await prisma.companies.findMany({ where: { name: { in: names.map(co) } }, select: { company_id: true, state: true, full_address: true } });
+      const ids = before.map((c) => c.company_id);
+      const people = () => prisma.company_persons.findMany({ where: { company_id: { in: ids }, deleted_at: null }, select: { company_id: true, persons: { select: { name: true, mobile: true } } }, orderBy: { company_person_id: 'asc' } });
+      const peopleBefore = await people();
+
+      const head = ['Company Name', 'City', 'State', 'Full Address', 'Contact Person', 'Mobile'];
+      const up = await upload(await workbook(names.map((n) => ({ 'Company Name': co(n), City: 'Surat', State: 'Gujarat', 'Full Address': `Plot ${n}`, 'Contact Person': `${n} New, ${n} More`, Mobile: `${phone()}, ${phone()}` })), head)).expect(200);
+      await api().post(`${U}/imports/${up.body.job_id}/check`).set(as(kishan)).send({ existing_rows: 'update_empty' }).expect(200);
+      const done = await api().post(`${U}/imports/${up.body.job_id}/confirm`).set(as(kishan)).expect(200);
+      expect(done.body).toMatchObject({ companies_updated: 25, rows_failed: 0 });
+      const batch = await prisma.crm_import_batches.findFirstOrThrow({ where: { job_id: up.body.job_id } });
+      expect((batch.companies_updated as { company_id: number }[]).map((e) => e.company_id).sort()).toEqual([...ids].sort());
+      expect(await people()).toHaveLength(75);
+      expect(await prisma.companies.count({ where: { company_id: { in: ids }, state: 'Gujarat', full_address: { startsWith: 'Plot Many' } } })).toBe(25);
+
+      await api().post(`${U}/imports/${up.body.job_id}/undo`).set(as(boss)).expect(200);
+      expect(await people()).toEqual(peopleBefore);
+      expect(await prisma.companies.findMany({ where: { company_id: { in: ids } }, select: { company_id: true, state: true, full_address: true }, orderBy: { company_id: 'asc' } })).toEqual(before.sort((x, y) => x.company_id - y.company_id));
+      expect(await prisma.persons.count({ where: { name: { in: names.map((n) => `${n} New`) }, deleted_at: null, company_persons: { some: { company_id: { in: ids } } } } })).toBe(0);
+    });
+
     it('is refused when a conversation, note or follow-up was added, and names the companies', async () => {
       const { job } = await importOne(['UndoD', 'UndoE'], true);
       const lead = await prisma.leads.findFirstOrThrow({ where: { companies: { name: co('UndoD') } } });

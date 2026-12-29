@@ -1,3 +1,4 @@
+import { numberedList } from '../../domain/services/import-contacts.service';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { ExportRow, SalesExportRepositoryPort } from '../../application/ports/sales-export.repository.port';
@@ -44,12 +45,8 @@ export class PrismaSalesExportRepository implements SalesExportRepositoryPort {
       const otherContacts = c.company_persons.filter((cp) => cp !== p);
       const orderedContacts = p ? [p, ...otherContacts] : otherContacts;
 
-      const formatList = (items: Array<string | null | undefined>): string | null => {
-        const clean = items.map((v) => (v ?? '').trim()).filter(Boolean);
-        if (clean.length === 0) return null;
-        if (clean.length === 1) return clean[0];
-        return clean.map((v, idx) => `${idx + 1}. ${v}`).join('\n');
-      };
+      // Each value keeps the number of its contact (or address), so an import gives it back to the same one
+      const formatList = numberedList;
 
       const contactNamesText =
         orderedContacts.length > 0
@@ -60,18 +57,8 @@ export class PrismaSalesExportRepository implements SalesExportRepositoryPort {
           ? formatList(orderedContacts.map((oc) => oc.designation))
           : c.designation;
 
-      const allMobiles = [
-        ...new Set(
-          [p?.persons.mobile ?? c.mobile, ...otherContacts.map((oc) => oc.persons.mobile)].filter((m): m is string => Boolean(m)),
-        ),
-      ];
-      const allEmails = [
-        ...new Set(
-          [p?.persons.email ?? c.email, ...otherContacts.map((oc) => oc.persons.email)].filter((e): e is string => Boolean(e)),
-        ),
-      ];
-      const mobileText = formatList(allMobiles);
-      const emailText = formatList(allEmails);
+      const mobileText = orderedContacts.length > 0 ? formatList(orderedContacts.map((oc) => oc.persons.mobile)) : c.mobile;
+      const emailText = orderedContacts.length > 0 ? formatList(orderedContacts.map((oc) => oc.persons.email)) : c.email;
 
       const primaryAddrText = c.full_address ?? c.address;
       const hasExtraAddresses = c.company_addresses.length > 0;

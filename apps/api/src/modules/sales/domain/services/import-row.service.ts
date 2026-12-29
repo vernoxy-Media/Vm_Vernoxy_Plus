@@ -5,7 +5,7 @@ import { applyCompanyDefaults, validateCompany, WEBSITE_QUALITY_ALIASES } from '
 import { mergeCompanyFields, mergeContact } from './company-input.service';
 import { nameKey } from './sales-normalization.service';
 
-import { cleanText, normalizeMobile } from './sales-normalization.service';
+import { PairedContact, mainAddressValue, pairContacts } from './import-contacts.service';
 
 export interface ImportLeadPart {
   lead_source: string | null;
@@ -18,8 +18,8 @@ export interface ConvertedRow {
   row_number: number;
   company: CompanyFields;
   contact: ContactFields;
-  /** Additional 10-digit mobile numbers when the Mobile cell contains multiple numbers. */
-  extra_mobiles: string[];
+  /** The other contacts of the row, when its cells hold several names, numbers or emails. */
+  extra_contacts: PairedContact[];
   lead: ImportLeadPart;
   errors: FieldError[];
   warnings: string[];
@@ -63,8 +63,9 @@ export function splitList(value: string): string[] {
  * Turns the values of one file row into the same shape as the Add Company form and applies the
  * same rules (BFD section 3, Part 2: "every row is checked with the same rules as the Add Company
  * form"). Master values (Industry, Lead Source, ...) are checked later against the database.
+ * `main` is the primary contact of the Contacts sheet: it takes the first place, before the contacts of the row.
  */
-export function convertRow(rowNumber: number, v: Record<string, string>, now = new Date()): ConvertedRow {
+export function convertRow(rowNumber: number, v: Record<string, string>, now = new Date(), main: PairedContact | null = null): ConvertedRow {
   const errors: FieldError[] = [];
   const warnings: string[] = [];
   const err = (field: string, message: string) => errors.push({ field, message });
@@ -78,6 +79,9 @@ export function convertRow(rowNumber: number, v: Record<string, string>, now = n
   ]) {
     const t = text(k);
     if (t !== undefined) raw[k] = t;
+  }
+  for (const k of ['full_address', 'city', 'state', 'country', 'pin', 'google_maps_url']) {
+    if (v[k] !== undefined) raw[k] = k === 'full_address' ? mainAddressValue(k, v[k]) : mainAddressValue(k, v[k])?.replace(/\s+/g, ' ');
   }
   for (const k of ['no_of_branches', 'no_of_plants', 'estimated_employees', 'estimated_turnover', 'year_established']) {
     const t = text(k);
@@ -93,40 +97,14 @@ export function convertRow(rowNumber: number, v: Record<string, string>, now = n
     if (canonical) raw.website_quality = canonical;
   }
 
-  // Support multiple mobile numbers in a single cell (e.g. "9824012345, 9824012346" or "1. 9824012345\n2. 9824012346")
-  const mobileParts = (v.mobile ?? '')
-    .split(/[,;/|\n]+/)
-    .map((s) => cleanText(s.replace(/^\d+[.)]\s*/, '')))
-    .filter((s): s is string => s !== null);
-  const emailParts = (v.email ?? '')
-    .split(/[,;\n]+/)
-    .map((s) => cleanText(s.replace(/^\d+[.)]\s*/, '')))
-    .filter((s): s is string => s !== null);
-  const primaryMobile = mobileParts[0] ?? v.mobile;
-  const primaryEmail = emailParts[0] ?? v.email;
-  const extraMobiles: string[] = [];
-  for (const part of mobileParts.slice(1)) {
-    const norm = normalizeMobile(part);
-    if (!norm || !/^\d{10}$/.test(norm)) {
-      err('Mobile', 'The mobile number must be 10 digits.');
-    } else if (!extraMobiles.includes(norm)) {
-      extraMobiles.push(norm);
-    }
-  }
-
-  const firstItem = (val?: string) => {
-    if (!val) return val;
-    const parts = val.split(/\n+/).map((s) => s.replace(/^\d+[.)]\s*/, '').trim()).filter(Boolean);
-    return parts[0] ?? val;
-  };
+  // Several names, numbers and emails in the cells of one row: "Rahul, Priya" with "9824012345, 9824012346"
+  const pairing = pairContacts(v);
+  errors.push(...pairing.errors);
+  warnings.push(...pairing.warnings);
+  const first = main ?? pairing.contacts[0];
 
   const company = applyCompanyDefaults(mergeCompanyFields(null, raw));
-  const contact = mergeContact(null, {
-    name: firstItem(v.contact_name),
-    designation: firstItem(v.designation),
-    mobile: primaryMobile,
-    email: primaryEmail,
-  });
+  const contact = mergeContact(null, first ? { ...first } : { designation: v.designation });
 
   for (const e of validateCompany(company, contact, now)) err(columnFor(e.field), e.message);
 
@@ -137,7 +115,7 @@ export function convertRow(rowNumber: number, v: Record<string, string>, now = n
     row_number: rowNumber,
     company,
     contact,
-    extra_mobiles: extraMobiles.filter((m) => m !== contact.mobile),
+    extra_contacts: main ? pairing.contacts : pairing.contacts.slice(1),
     lead: {
       lead_source: v.lead_source ?? null,
       lead_by: v.lead_by ?? null,

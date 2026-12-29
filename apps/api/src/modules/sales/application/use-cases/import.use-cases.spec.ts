@@ -52,12 +52,13 @@ async function workbook(mutate?: (sheets: Record<string, ExcelJS.Worksheet>) => 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-function build(opts: { existingByName?: boolean; historyFails?: boolean } = {}) {
+function build(opts: { existingByName?: boolean; historyFails?: boolean; contactGroups?: 'work' | 'fail' } = {}) {
   const store = new Map<string, Buffer>();
   const jobs = new Map<string, DataTransferJob>();
   const committed: ImportCommitRow[][] = [];
   const history: HistoryCommitData[] = [];
   const discarded: number[] = [];
+  const groups: number[][] = [];
   let nextId = 100;
 
   const batch: ImportBatch = { batch_id: 1, job_id: null, file_name: 'x', imported_by: 7, imported_at: new Date(), can_undo_until: new Date(Date.now() + 3600_000), is_undone: false, undone_at: null, companies_created: [], leads_created: [], companies_updated: [] };
@@ -86,6 +87,13 @@ function build(opts: { existingByName?: boolean; historyFails?: boolean } = {}) 
       history.push(d);
       return { contacts: d.plan.contacts.filter((c) => !c.is_primary).length, addresses: d.plan.addresses?.length ?? 0, interactions: d.plan.interactions.length, follow_ups: d.plan.follow_ups.length, notes: d.plan.notes.length, won: !!d.plan.won };
     },
+    ...(opts.contactGroups && {
+      commitContacts: async (d: { companies: { company_id: number; contacts: unknown[] }[] }) => {
+        groups.push(d.companies.map((c) => c.company_id));
+        if (opts.contactGroups === 'fail') throw new Error('one contact is not valid');
+        return new Map(d.companies.map((c) => [c.company_id, c.contacts.length]));
+      },
+    }),
     discardCompany: async (d) => { discarded.push(d.company_id); },
     listImported: async () => ({ addresses: [], communications: [], follow_ups: [], notes: [], clients: [], leads: [] }),
     undo: async () => ({ addresses: 0, conversations: 1, follow_ups: 2, notes: 1, clients: 1 }),
@@ -108,7 +116,7 @@ function build(opts: { existingByName?: boolean; historyFails?: boolean } = {}) 
     repo, {} as never, jobRepo as never, storage as never, new FileInspectionService(), { xlsx, csv }, { xlsx, csv },
     { send: async () => undefined } as never, historyRepo,
   );
-  return { uc, committed, history, discarded };
+  return { uc, committed, history, discarded, groups };
 }
 
 describe('ImportUseCases: multi-sheet file', () => {
@@ -215,7 +223,7 @@ describe('ImportUseCases: multi-sheet file', () => {
     expect(undone).toMatchObject({ companies_removed: 1, conversations: 1, follow_ups: 2, notes: 1, clients: 1 });
   });
 
-  it('imports Communications and Follow-ups for a Companies-sheet contact (including Alt contacts) when Contacts sheet is empty', async () => {
+  it('imports Communications and Follow-ups for a Companies-sheet contact (including one without a name) when Contacts sheet is empty', async () => {
     const { uc, committed, history } = build();
     const buf = await workbook((s) => {
       // Remove all rows from Contacts sheet
@@ -226,9 +234,9 @@ describe('ImportUseCases: multi-sheet file', () => {
       s.companies.getRow(1).getCell(nextCol + 1).value = 'Mobile';
       s.companies.getRow(2).getCell(nextCol).value = 'Ramesh Patel';
       s.companies.getRow(2).getCell(nextCol + 1).value = '9824012345, 9824012346';
-      // Reference both main contact (different case/spaces) and (Alt 1) contact
+      // Reference both main contact (different case/spaces) and the contact without a name
       s.interactions.getRow(2).getCell(2).value = '  ramesh   PATEL ';
-      s.followups.getRow(2).getCell(2).value = 'Ramesh Patel (Alt 1)';
+      s.followups.getRow(2).getCell(2).value = 'Unknown 1';
     });
 
     const up = await uc.upload(buf, 'sales.xlsx', actor);
@@ -241,7 +249,81 @@ describe('ImportUseCases: multi-sheet file', () => {
     expect(history).toHaveLength(1);
     expect(history[0].plan.interactions).toHaveLength(1);
     expect(history[0].plan.follow_ups).toHaveLength(2);
-    expect(history[0].plan.contacts.map((c) => c.name)).toEqual(['Ramesh Patel (Alt 1)']);
+    expect(history[0].plan.contacts.map((c) => c.name)).toEqual(['Unknown 1']);
+  });
+
+  it('several contacts in one row: shown before importing, corrected there, and saved as shown', async () => {
+    const { uc, committed, history } = build();
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Companies');
+    ws.addRow(['Company Name', 'City', 'Contact Person', 'Mobile', 'Email']);
+    ws.addRow(['Acme', 'Surat', 'Rahul, Priya', '9824000001, 9824000002, 9824000003, 9824000004', 'priya@x.in']);
+    ws.addRow(['Beta', 'Surat', 'Mehul', '9824000009', '']);
+    const up = await uc.upload(Buffer.from(await wb.xlsx.writeBuffer()), 'c.xlsx', actor);
+    expect(up.summary).toMatchObject({ ready: 2, with_errors: 0 });
+    expect(up.will_create.contacts).toBe(3);
+    expect(up.contact_rows).toHaveLength(1); // one contact with a name needs no look
+    expect(up.contact_rows[0].contacts.map((c) => [c.name, c.mobile, c.email, c.unknown])).toEqual([
+      ['Rahul', '9824000001', 'priya@x.in', false], ['Priya', '9824000002', null, false], ['Unknown 1', '9824000003', null, true], ['Unknown 2', '9824000004', null, true],
+    ]);
+    expect(up.contact_rows[0].warnings).toHaveLength(2);
+
+    const fixed = await uc.check(up.job_id, { overrides: { '2': { contact_person: '1. Rahul\n2. Priya\n3. Asha', email: '2. priya@x.in' } } }, actor);
+    expect(fixed.contact_rows[0].contacts.map((c) => [c.name, c.email])).toEqual([['Rahul', null], ['Priya', 'priya@x.in'], ['Asha', null], ['Unknown 1', null]]);
+    await uc.confirm(up.job_id, actor);
+    expect(committed[0][0].contact).toMatchObject({ name: 'Rahul', mobile: '9824000001', email: null });
+    expect(history[0].plan.contacts.map((c) => [c.name, c.mobile, c.email])).toEqual([['Priya', '9824000002', 'priya@x.in'], ['Asha', '9824000003', null], ['Unknown 1', '9824000004', null]]);
+  });
+
+  it.each(['work', 'fail'] as const)('saves the extra contacts of many companies together, or one by one when the group cannot be saved (%s)', async (contactGroups) => {
+    const { uc, history, groups, discarded } = build({ contactGroups });
+    const lines = Array.from({ length: 120 }, (_, i) => `Company ${i},Surat,"Rahul, Priya","${9824000000 + i * 2}, ${9824000001 + i * 2}"`);
+    const up = await uc.upload(Buffer.from(['Company Name,City,Contact Person,Mobile', ...lines].join('\n')), 'c.csv', actor);
+    const done = await uc.confirm(up.job_id, actor);
+    expect(done).toMatchObject({ companies_created: 120, rows_failed: 0 });
+    expect(groups.map((g) => g.length)).toEqual([100, 20]);
+    expect(history).toHaveLength(contactGroups === 'work' ? 0 : 120);
+    expect(discarded).toHaveLength(0);
+  });
+
+  it('reads names and numbers typed on lines of their own (Alt+Enter), and joins the lines of other cells', async () => {
+    const { uc, committed, history } = build();
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Companies');
+    ws.addRow(['Company Name', 'City', 'Contact Person', 'Mobile', 'Industry']);
+    ws.addRow(['Acme\nTools', 'Surat', 'Rahul\nPriya', '9824000001\n9824000002', 'Engineering &\nIndustrial']);
+    const up = await uc.upload(Buffer.from(await wb.xlsx.writeBuffer()), 'c.xlsx', actor);
+    expect(up.errors).toEqual([]);
+    await uc.confirm(up.job_id, actor);
+    expect(committed[0][0].company.name).toBe('Acme Tools');
+    expect(committed[0][0].contact).toMatchObject({ name: 'Rahul', mobile: '9824000001' });
+    expect(history[0].plan.contacts.map((c) => [c.name, c.mobile])).toEqual([['Priya', '9824000002']]);
+  });
+
+  it('keeps the contacts of a row next to those of the Contacts sheet, without repeating anybody', async () => {
+    const { uc, history } = build();
+    const up = await uc.upload(await workbook((s) => {
+      s.companies.getRow(1).getCell(11).value = 'Contact Person';
+      s.companies.getRow(1).getCell(12).value = 'Mobile';
+      s.companies.getRow(2).getCell(11).value = 'Asha, ramesh patel';
+      s.companies.getRow(2).getCell(12).value = '9824000001, 9824012345, 9824000003';
+    }), 'sales.xlsx', actor);
+    expect(up.contact_rows[0].contacts.map((c) => c.name)).toEqual(['Ramesh Patel', 'Asha', 'Unknown 1']);
+    await uc.confirm(up.job_id, actor);
+    expect(history[0].plan.contacts.filter((c) => !c.is_primary).map((c) => [c.name, c.mobile])).toEqual([['Asha', '9824000001'], ['Unknown 1', '9824000003']]);
+  });
+
+  it('a second row of the same company adds its contacts, also one with the same name', async () => {
+    const { uc, history } = build();
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Companies');
+    ws.addRow(['Company Name', 'City', 'Contact Person', 'Mobile']);
+    ws.addRow(['Acme', 'Surat', '', '9824000001']);
+    ws.addRow(['Acme', 'Surat', ', Rahul', '9824000002, 9824000003']);
+    ws.addRow(['Acme', 'Surat', 'Rahul', '9824000004']);
+    const up = await uc.upload(Buffer.from(await wb.xlsx.writeBuffer()), 'c.xlsx', actor);
+    await uc.confirm(up.job_id, actor);
+    expect(history[0].plan.contacts.map((c) => [c.name, c.mobile])).toEqual([['Unknown 2', '9824000002'], ['Rahul', '9824000003'], ['Rahul (2)', '9824000004']]);
   });
 });
 

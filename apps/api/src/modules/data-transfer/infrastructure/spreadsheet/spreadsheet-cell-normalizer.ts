@@ -46,10 +46,11 @@ export class SpreadsheetCellNormalizer {
   }
 
   /**
-   * Trims and collapses multiple spaces into a single space.
+   * Trims and collapses multiple spaces into a single space. Line breaks count as spaces unless they are kept.
    */
-  static normalizeText(value: string): string {
+  static normalizeText(value: string, keepLineBreaks = false): string {
     if (!value || typeof value !== 'string') return '';
+    if (keepLineBreaks) return value.split(/\r\n|\r|\n/).map((line) => line.replace(/\s+/g, ' ').trim()).join('\n').trim();
     return value.replace(/\s+/g, ' ').trim();
   }
 }

@@ -7,6 +7,8 @@ import {
   ImportedHistoryIds,
   SalesImportHistoryRepositoryPort,
 } from '../../application/ports/sales-import-history.repository.port';
+import { CompanyPlan } from '../../domain/services/import-history.service';
+import { isUnknownName } from '../../domain/services/import-contacts.service';
 import { nameKey } from '../../domain/services/sales-normalization.service';
 import { WriteCtx, applyLeadOutcome, insertCommunication, insertFollowUp, insertNote, logFor, tagImported } from './prisma-import-writers';
 
@@ -33,18 +35,9 @@ export class PrismaSalesImportHistoryRepository implements SalesImportHistoryRep
       const counts: HistoryCommitCounts = { contacts: 0, addresses: 0, interactions: 0, follow_ups: 0, notes: 0, won: false };
 
       // ---- contacts: the primary one was saved with the company; the others are added now.
-      const links = await tx.company_persons.findMany({ where: { company_id: companyId, deleted_at: null }, select: { person_id: true, persons: { select: { name: true, mobile: true } } } });
-      const personOf = new Map<string, number>(links.map((l) => [nameKey(l.persons.name), l.person_id]));
-      const existingMobiles = new Set<string>(links.map((l) => l.persons.mobile).filter((m): m is string => Boolean(m)));
-      for (const ct of plan.contacts) {
-        if (personOf.has(nameKey(ct.name))) continue;
-        if (ct.mobile && existingMobiles.has(ct.mobile) && !ct.email && !ct.designation) continue;
-        const p = await tx.persons.create({ data: { name: ct.name, mobile: ct.mobile, email: ct.email, created_by: actor }, select: { person_id: true } });
-        await tx.company_persons.create({ data: { company_id: companyId, person_id: p.person_id, designation: ct.designation, is_primary: false, created_by: actor } });
-        personOf.set(nameKey(ct.name), p.person_id);
-        if (ct.mobile) existingMobiles.add(ct.mobile);
-        counts.contacts++;
-      }
+      const added = await this.addContacts(tx, actor, [{ company_id: companyId, contacts: plan.contacts }]);
+      const { personOf } = added.get(companyId)!;
+      counts.contacts = added.get(companyId)!.added;
 
       // ---- addresses: branch offices, plants, warehouses, etc.
       for (const addr of plan.addresses ?? []) {
@@ -104,6 +97,58 @@ export class PrismaSalesImportHistoryRepository implements SalesImportHistoryRep
       if (leadId !== null && plan.lead) counts.won = await applyLeadOutcome(c, leadId, plan.lead, plan.won);
       return counts;
     }, TX);
+  }
+
+  async commitContacts(d: { actor_emp_id: number; companies: { company_id: number; contacts: CompanyPlan['contacts'] }[] }): Promise<Map<number, number>> {
+    const added = await this.prisma.$transaction((tx) => this.addContacts(tx, d.actor_emp_id, d.companies), TX);
+    return new Map([...added].map(([id, r]) => [id, r.added]));
+  }
+
+  /** Adds the contacts these companies do not have yet, with a fixed number of queries however many there are. */
+  private async addContacts(
+    tx: Tx,
+    actor: number,
+    companies: { company_id: number; contacts: CompanyPlan['contacts'] }[],
+  ): Promise<Map<number, { personOf: Map<string, number>; added: number }>> {
+    const links = await tx.company_persons.findMany({
+      where: { company_id: { in: companies.map((c) => c.company_id) }, deleted_at: null },
+      select: { company_id: true, person_id: true, persons: { select: { name: true, mobile: true } } },
+    });
+    const out = new Map<number, { personOf: Map<string, number>; added: number }>();
+    const toAdd: { company_id: number; contact: CompanyPlan['contacts'][number] }[] = [];
+    for (const { company_id, contacts } of companies) {
+      const saved = links.filter((l) => l.company_id === company_id);
+      const names = new Set(saved.map((l) => nameKey(l.persons.name)));
+      const mobiles = new Set(saved.map((l) => l.persons.mobile).filter((m): m is string => Boolean(m)));
+      out.set(company_id, { personOf: new Map(saved.map((l) => [nameKey(l.persons.name), l.person_id])), added: 0 });
+      for (const contact of contacts) {
+        if (names.has(nameKey(contact.name))) continue;
+        if (isUnknownName(contact.name) && contact.mobile && mobiles.has(contact.mobile) && !contact.email && !contact.designation) continue;
+        names.add(nameKey(contact.name));
+        if (contact.mobile) mobiles.add(contact.mobile);
+        toAdd.push({ company_id, contact });
+      }
+    }
+    if (toAdd.length === 0) return out;
+
+    // The database does not promise the order of the returned rows, so each person is found again by its own values.
+    const valuesKey = (p: { name: string; mobile: string | null; email: string | null }) => JSON.stringify([p.name, p.mobile, p.email]);
+    const persons = await tx.persons.createManyAndReturn({
+      data: toAdd.map(({ contact: ct }) => ({ name: ct.name, mobile: ct.mobile, email: ct.email, created_by: actor })),
+      select: { person_id: true, name: true, mobile: true, email: true },
+    });
+    const idsOf = new Map<string, number[]>();
+    for (const p of persons) idsOf.set(valuesKey(p), [...(idsOf.get(valuesKey(p)) ?? []), p.person_id]);
+    const newLinks = toAdd.map(({ company_id, contact: ct }) => {
+      const personId = idsOf.get(valuesKey({ name: ct.name, mobile: ct.mobile ?? null, email: ct.email ?? null }))?.shift();
+      if (personId === undefined) throw new Error(`The contact "${ct.name}" could not be saved.`);
+      const company = out.get(company_id)!;
+      company.personOf.set(nameKey(ct.name), personId);
+      company.added++;
+      return { company_id, person_id: personId, designation: ct.designation, is_primary: false, created_by: actor };
+    });
+    await tx.company_persons.createMany({ data: newLinks });
+    return out;
   }
 
   async discardCompany(d: { company_id: number; lead_id: number | null; actor_emp_id: number }): Promise<void> {

@@ -31,6 +31,7 @@ export class CsvSpreadsheetAdapter
       maxRowsBySheet?: Record<string, number>;
       maxColumns?: number;
       maxCellLength?: number;
+      keepLineBreaks?: boolean;
     },
   ): Promise<ParsedWorkbook> {
     // Strip UTF-8 BOM if present
@@ -129,7 +130,7 @@ export class CsvSpreadsheetAdapter
 
         // Strip injection quote if next char is = + - @
         cellVal = SpreadsheetCellNormalizer.stripInjectionPrefix(cellVal);
-        cellVal = SpreadsheetCellNormalizer.normalizeText(cellVal);
+        cellVal = SpreadsheetCellNormalizer.normalizeText(cellVal, options?.keepLineBreaks);
 
         if (cellVal.length > maxCellLength) {
           rowWarnings.push({

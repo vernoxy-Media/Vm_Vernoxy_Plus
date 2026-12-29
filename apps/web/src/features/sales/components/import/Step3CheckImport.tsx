@@ -18,6 +18,7 @@ import {
   type FieldChoice,
   type ImportDuplicateAction,
 } from './ImportDuplicatesModal';
+import { ImportContactPairs } from './ImportContactPairs';
 import type {
   ImportCheckResponse,
   ImportConfirmResponse,
@@ -30,6 +31,8 @@ export interface Step3CheckImportProps {
   /** The file has no Company Name column, so nothing in it can be imported. */
   missingCompanyName?: boolean;
   onBack: () => void;
+  /** The file was checked again after a correction. */
+  onRechecked: (data: ImportCheckResponse) => void;
   onConfirmed: (data: ImportConfirmResponse) => void;
 }
 
@@ -38,6 +41,7 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
   ignoredColumns = [],
   missingCompanyName = false,
   onBack,
+  onRechecked,
   onConfirmed,
 }) => {
   const queryClient = useQueryClient();
@@ -62,6 +66,24 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
       alert('Failed to download error rows.');
     } finally {
       setIsDownloadingErrors(false);
+    }
+  };
+
+  const correctRow = async (row: number, cells: Record<string, string>): Promise<boolean> => {
+    setErrorMessage(null);
+    try {
+      const before = checkData.edits?.overrides ?? {};
+      const response = await checkMutation.mutateAsync({
+        jobId: checkData.job_id,
+        data: { overrides: { ...before, [row]: { ...before[row], ...cells } } },
+      });
+      onRechecked(
+        (response as unknown as { data?: ImportCheckResponse })?.data ?? (response as unknown as ImportCheckResponse),
+      );
+      return true;
+    } catch (err: unknown) {
+      setErrorMessage(parseApiError(err).message || 'The correction could not be checked. Please try again.');
+      return false;
     }
   };
 
@@ -266,6 +288,15 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
           )}
         </ul>
       </div>
+
+      {!missingCompanyName && (
+        <ImportContactPairs
+          rows={checkData.contact_rows ?? []}
+          mapping={checkData.mapping ?? {}}
+          isSaving={checkMutation.isPending || confirmMutation.isPending}
+          onCorrect={correctRow}
+        />
+      )}
 
       {/* Skipped Exact Duplicates List */}
       {exactDuplicateRows.length > 0 && (

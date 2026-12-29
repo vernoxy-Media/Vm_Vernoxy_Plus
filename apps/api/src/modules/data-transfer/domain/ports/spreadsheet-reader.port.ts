@@ -21,6 +21,8 @@ export interface SpreadsheetReaderPort {
       maxRowsBySheet?: Record<string, number>;
       maxColumns?: number;
       maxCellLength?: number;
+      /** Keep the lines of a cell typed with Alt+Enter. Without it they are joined with a space. */
+      keepLineBreaks?: boolean;
     },
   ): Promise<ParsedWorkbook>;
 }

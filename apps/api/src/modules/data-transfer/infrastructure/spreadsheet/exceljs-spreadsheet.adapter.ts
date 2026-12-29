@@ -31,6 +31,7 @@ export class ExcelJsSpreadsheetAdapter
       maxRowsBySheet?: Record<string, number>;
       maxColumns?: number;
       maxCellLength?: number;
+      keepLineBreaks?: boolean;
     },
   ): Promise<ParsedWorkbook> {
     const workbook = new ExcelJS.Workbook();
@@ -175,7 +176,7 @@ export class ExcelJsSpreadsheetAdapter
 
           // Strip injection quote if next char is = + - @
           cellValue = SpreadsheetCellNormalizer.stripInjectionPrefix(cellValue);
-          cellValue = SpreadsheetCellNormalizer.normalizeText(cellValue);
+          cellValue = SpreadsheetCellNormalizer.normalizeText(cellValue, options?.keepLineBreaks);
 
           if (cellValue.length > maxCellLength) {
             rowWarnings.push({

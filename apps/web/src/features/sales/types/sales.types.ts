@@ -529,6 +529,18 @@ export interface ImportPreviewRow {
   cells: Record<string, string>;
 }
 
+/** A company with several contacts, or one without a name: who gets which number and email. */
+export interface ImportContactRow {
+  row: number;
+  company: string;
+  status: 'ready' | 'existing' | 'error' | 'skipped';
+  /** As they will be saved; the first one is the main contact. */
+  contacts: Array<{ name: string; designation: string | null; mobile: string | null; email: string | null; unknown: boolean }>;
+  /** The contacts written in the company row itself, which can be corrected. */
+  own: Array<{ name: string; designation: string | null; mobile: string | null; email: string | null }>;
+  warnings: string[];
+}
+
 export interface ImportPreviewEdits {
   excluded_rows: number[];
   /** row number -> (file column key -> corrected value) */
@@ -561,6 +573,7 @@ export interface ImportCheckResponse {
   extra_issues_truncated?: boolean;
   preview?: ImportPreviewRow[];
   preview_truncated?: boolean;
+  contact_rows?: ImportContactRow[];
   edits?: ImportPreviewEdits;
   errors: Array<{ row: number; company: string | null; field: string; problem: string }>;
   errors_truncated: boolean;

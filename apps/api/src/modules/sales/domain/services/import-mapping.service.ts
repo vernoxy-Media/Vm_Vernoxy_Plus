@@ -72,12 +72,15 @@ export function validateMapping(mapping: ColumnMapping, columns: FileColumn[]): 
 }
 
 /** Picks the values of one file row by field key, dropping empty cells. */
+/** The fields where one cell can hold several values, one on each line; in every other field a line break is a space. */
+const FIELDS_WITH_LINES = new Set(['contact_name', 'designation', 'mobile', 'email', 'full_address', 'city', 'state', 'country', 'pin', 'google_maps_url']);
+
 export function pickValues(cells: Record<string, string>, mapping: ColumnMapping): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [col, field] of Object.entries(mapping)) {
     if (!field) continue;
     const v = (cells[col] ?? '').trim();
-    if (v !== '') out[field] = v;
+    if (v !== '') out[field] = FIELDS_WITH_LINES.has(field) ? v : v.replace(/\s+/g, ' ');
   }
   return out;
 }

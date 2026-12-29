@@ -95,6 +95,7 @@ export const ImportPage: React.FC = () => {
           ignoredColumns={ignoredColumns}
           missingCompanyName={missingCompanyName}
           onBack={handleReset}
+          onRechecked={(check) => setUploadData((prev) => (prev ? { ...prev, ...check } : prev))}
           onConfirmed={handleConfirmed}
         />
       )}

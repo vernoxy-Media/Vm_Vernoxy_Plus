@@ -556,7 +556,7 @@ describe('Sales import duplicate comparison and per-company merge', () => {
       persons: { updateMany: jest.fn(async () => ({ count: 1 })) },
       companies: {
         updateMany: jest.fn(async () => ({ count: 0 })),
-        findUnique: jest.fn(async () => ({ company_id: 1, website: 'https://new.com' })),
+        findMany: jest.fn(async () => [{ company_id: 1, website: 'https://new.com' }]),
         update: jest.fn(async () => ({})),
       },
       company_addresses: {

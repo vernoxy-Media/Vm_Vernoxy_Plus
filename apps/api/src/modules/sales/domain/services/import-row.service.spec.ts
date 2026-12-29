@@ -89,7 +89,9 @@ describe('a row is checked with the same rules as the Add Company form', () => {
       'Is GIDC': 'Please enter Yes or No.',
     });
     expect(byField['Website Quality']).toMatch(/Choose one of/);
-    expect(byField['Contact Person']).toBe('Please fill this field.'); // mobile / email without a contact name
+    expect(byField['Contact Person']).toBeUndefined(); // a number or email without a name is saved as Unknown 1
+    expect(r.contact.name).toBe('Unknown 1');
+    expect(convertRow(8, { name: 'Acme', designation: 'Director' }).errors.map((e) => e.field)).toEqual(['Contact Person']);
   });
 
   it('GIDC Name and Area are needed only when Is GIDC is Yes', () => {

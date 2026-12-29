@@ -33,6 +33,11 @@ export interface ImportedHistoryIds {
 export interface SalesImportHistoryRepositoryPort {
   /** One company, all or nothing. Throws on failure; nothing of the company's history is kept then. */
   commitCompany(data: HistoryCommitData): Promise<HistoryCommitCounts>;
+  /**
+   * Many companies whose plan holds only contacts, in one go: all of them or (it throws) none.
+   * Returns how many contacts each company got. The same rules as `commitCompany`.
+   */
+  commitContacts?(data: { actor_emp_id: number; companies: { company_id: number; contacts: CompanyPlan['contacts'] }[] }): Promise<Map<number, number>>;
   /** Removes a company the import just created when its history could not be saved, so no half-imported company stays. */
   discardCompany(data: { company_id: number; lead_id: number | null; actor_emp_id: number }): Promise<void>;
   listImported(batchId: number): Promise<ImportedHistoryIds>;

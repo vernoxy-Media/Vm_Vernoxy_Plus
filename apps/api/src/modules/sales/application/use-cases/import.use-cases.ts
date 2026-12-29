@@ -69,6 +69,7 @@ import {
   headerOf,
   identityKeys,
 } from '../../domain/services/import-row.service';
+import { PairedContact, isUnknownName, pairContacts, uniqueContactName } from '../../domain/services/import-contacts.service';
 import { canEditSalesCompany } from '../../domain/services/company-duplicate.service';
 import {
   CompanyDiffItem,
@@ -76,6 +77,8 @@ import {
   IncomingAddressEntry,
   IncomingContactEntry,
   computeCompanyDiff,
+  normalizeIncomingContacts,
+  resolveUnknownContacts,
   IncomingCompanyData,
   MergeMode,
   planCompanyMerge,
@@ -97,6 +100,8 @@ const DEFAULT_OPTIONS: ImportOptions = { create_leads: true, existing_rows: 'ski
 export const SALES_IMPORT_ENTITY = 'sales_import';
 export const PREVIEW_VALID_MS = 24 * 60 * 60 * 1000;
 const CHUNK = 250;
+/** Companies whose extra contacts are saved in one transaction. */
+const CONTACTS_CHUNK = 100;
 const MAX_ISSUES_STORED = 500;
 export const MAX_ROWS_RETURNED = 200;
 
@@ -154,6 +159,17 @@ export interface PreviewRow {
   cells: Record<string, string>;
 }
 
+export interface ContactRow {
+  row: number;
+  company: string;
+  status: PreviewRow['status'];
+  /** As they will be saved; the first one is the main contact. */
+  contacts: Array<PairedContact & { unknown: boolean }>;
+  /** The contacts written in the company row itself: these can be corrected before importing. */
+  own: PairedContact[];
+  warnings: string[];
+}
+
 export interface HistoryTotals {
   contacts: number;
   addresses: number;
@@ -171,6 +187,10 @@ export interface RowOutcome {
   company_key?: string | null;
   /** What the extra sheets say about this company, when the file has any. */
   plan?: CompanyPlan | null;
+  /** Every contact that comes with the company, as it will be saved, and what to look at before importing. */
+  contacts?: PairedContact[];
+  own_contacts?: PairedContact[];
+  contact_warnings?: string[];
   /** The cells of the row as checked (after preview corrections), for the preview table. */
   cells?: Record<string, string>;
   status: 'ready' | 'existing' | 'error';
@@ -208,6 +228,8 @@ export interface CheckResult {
   /** The companies of the file for the preview table: rows with problems first, at most 200. */
   preview: PreviewRow[];
   preview_truncated: boolean;
+  /** Companies with several contacts, or with one that has no name: who gets which number and email. */
+  contact_rows: ContactRow[];
   /** Companies the user left out of this import, and the cell corrections made in the preview. */
   edits: PreviewEdits;
   errors: Array<{ row: number; company: string | null; field: string; problem: string }>;
@@ -435,6 +457,7 @@ export class ImportUseCases {
       const commitRows = slice.map((o) => o.commit as ImportCommitRow);
       const saved = await this.commit(batchId, commitRows, lookups, actor, results, slice);
       failed += slice.length - saved.length;
+      const contactsSaved = await this.commitContactPlans(saved, slice, actor);
       for (const s of saved) {
         const o = slice.find((x) => x.row_number === s.row_number)!;
         let note: string | undefined;
@@ -442,7 +465,10 @@ export class ImportUseCases {
           // The extra sheets of this company, all or nothing; if they cannot be saved the company is removed again.
           try {
             if (o.plan.lead && s.lead_id === null) throw new Error('The lead of this company could not be created.');
-            const c = await this.historyRepo.commitCompany({ batch_id: batchId, actor_emp_id: actor.emp_id, company_id: s.company_id, lead_id: s.lead_id, plan: o.plan });
+            const done = contactsSaved.get(s.company_id);
+            const c = done !== undefined
+              ? { contacts: done, addresses: 0, interactions: 0, follow_ups: 0, notes: 0, won: false }
+              : await this.historyRepo.commitCompany({ batch_id: batchId, actor_emp_id: actor.emp_id, company_id: s.company_id, lead_id: s.lead_id, plan: o.plan });
             totals.contacts += c.contacts;
             totals.addresses += c.addresses;
             totals.interactions += c.interactions;
@@ -599,6 +625,30 @@ export class ImportUseCases {
   }
 
   /** One chunk. If it cannot be saved as a whole (a race with someone else), its rows are tried one by one. */
+  /**
+   * The companies that only have more contacts, saved together (one by one a large file takes many minutes).
+   * A group that cannot be saved is left out of the answer, so its companies are then saved one by one.
+   */
+  private async commitContactPlans(saved: { row_number: number; company_id: number }[], slice: RowOutcome[], actor: SalesActor): Promise<Map<number, number>> {
+    const done = new Map<number, number>();
+    if (!this.historyRepo?.commitContacts) return done;
+    const rowOf = new Map(slice.map((o) => [o.row_number, o]));
+    const companies = saved.flatMap((s) => {
+      const p = rowOf.get(s.row_number)?.plan;
+      const onlyContacts = p && !p.lead && !p.won && !p.addresses?.length && !p.interactions.length && !p.follow_ups.length && !p.notes.length;
+      return onlyContacts ? [{ company_id: s.company_id, contacts: p.contacts }] : [];
+    });
+    for (let i = 0; i < companies.length; i += CONTACTS_CHUNK) {
+      try {
+        const counts = await this.historyRepo.commitContacts({ actor_emp_id: actor.emp_id, companies: companies.slice(i, i + CONTACTS_CHUNK) });
+        for (const [id, n] of counts) done.set(id, n);
+      } catch {
+        // Nothing of this group was kept: `commitCompany` tries each company and reports the one that fails.
+      }
+    }
+    return done;
+  }
+
   private async commit(
     batchId: number,
     rows: ImportCommitRow[],
@@ -839,7 +889,7 @@ export class ImportUseCases {
   private async parse(file: Buffer, format: 'xlsx' | 'csv'): Promise<ParsedFile> {
     let parsed;
     try {
-      parsed = await this.readers[format].parseWorkbook(file, format, { phoneColumns: ['mobile', 'phone', 'pin'], maxColumns: 60, maxCellLength: 2000 });
+      parsed = await this.readers[format].parseWorkbook(file, format, { phoneColumns: ['mobile', 'phone', 'pin'], maxColumns: 60, maxCellLength: 2000, keepLineBreaks: true });
     } catch (err) {
       const e = err as { message: string; statusCode?: 413 | 415 | 422; code?: string };
       throw new FileProblemError(e.message ?? 'The file could not be read.', e.code ?? 'FILE_INVALID', e.statusCode ?? 422);
@@ -860,7 +910,7 @@ export class ImportUseCases {
       if (list.length > MAX_EXTRA_SHEET_ROWS) {
         throw new FileProblemError(`The ${name} sheet has ${list.length} rows. A sheet can have up to ${MAX_EXTRA_SHEET_ROWS.toLocaleString('en-US')} rows.`, 'TOO_MANY_ROWS', 422);
       }
-      extra[wanted] = list.map((r) => ({ rowNumber: r.rowNumber, cells: r.cells }));
+      extra[wanted] = list.map((r) => ({ rowNumber: r.rowNumber, cells: Object.fromEntries(Object.entries(r.cells).map(([k, v]) => [k, v.replace(/\s+/g, ' ')])) }));
     }
     return {
       rows: sheetRows.map((r) => ({ rowNumber: r.rowNumber, cells: r.cells })),
@@ -965,6 +1015,16 @@ export class ImportUseCases {
           cells: o.cells ?? {},
         })),
       preview_truncated: outcomes.length > MAX_ROWS_RETURNED,
+      contact_rows: outcomes
+        .filter((o) => !o.combined_into && !o.is_exact_duplicate && ((o.contacts?.length ?? 0) > 1 || o.contacts?.some((c) => isUnknownName(c.name))))
+        .map((o) => ({
+          row: o.row_number,
+          company: o.company_name,
+          status: o.status,
+          contacts: (o.contacts ?? []).map((c) => ({ ...c, unknown: isUnknownName(c.name) })),
+          own: o.own_contacts ?? [],
+          warnings: o.contact_warnings ?? [],
+        })),
       edits,
       errors: errorList.slice(0, MAX_ROWS_RETURNED),
       errors_truncated: errorList.length > MAX_ROWS_RETURNED,
@@ -992,13 +1052,6 @@ export class ImportUseCases {
     for (const [k, v] of Object.entries(rawValues)) {
       if (v && v.trim() !== '') explicitKeys.add(k);
     }
-    const baseName = o.converted.contact.name ?? o.converted.company.name;
-    const extraContacts = o.converted.extra_mobiles.map((mob, idx) => ({
-      name: `${baseName} (Alt ${idx + 1})`,
-      designation: o.converted.contact.designation,
-      mobile: mob,
-      email: null,
-    }));
     const sheetContacts = (o.plan?.contacts ?? []).filter((c) => !c.is_primary).map((c) => ({
       name: c.name,
       designation: c.designation,
@@ -1021,7 +1074,7 @@ export class ImportUseCases {
       fields: o.converted.company,
       explicitKeys,
       contact: o.converted.contact.name || o.converted.contact.mobile || o.converted.contact.email ? o.converted.contact : null,
-      extraContacts: [...extraContacts, ...(o.combined_contacts ?? []), ...sheetContacts],
+      extraContacts: [...o.converted.extra_contacts, ...(o.combined_contacts ?? []), ...sheetContacts],
       extraAddresses,
       interactions: (o.plan?.interactions ?? []).map((i) => ({
         contact_name: i.contact_name,
@@ -1049,6 +1102,11 @@ export class ImportUseCases {
     };
   }
 
+  private contactsOf(o: RowOutcome, mapping: ColumnMapping, saved?: SavedCompanySnapshot): PairedContact[] {
+    const data = this.toIncomingData(o, mapping);
+    return normalizeIncomingContacts(saved ? resolveUnknownContacts(saved.contacts, data) : data).map((c) => ({ ...c, name: c.name ?? '' }));
+  }
+
   // -------------------------------------------------------------- analysis ----
 
   /** Converts and checks every row: the form rules, the masters, duplicates in the file and in the database. */
@@ -1073,33 +1131,8 @@ export class ImportUseCases {
     const keyed = new Map<string, CompanyKeySeed & { name: string }>();
     const keyOfRow = new Map<number, string>();
     const dupKeyErrors = new Map<number, string>();
-    const extractSeedContacts = (r: RawRow, values: Record<string, string>, rowName: string): CompanyKeyContactSeed[] => {
-      const converted = convertRow(r.rowNumber, values);
-      const out: CompanyKeyContactSeed[] = [];
-      if (converted.contact.name) {
-        out.push({
-          row: r.rowNumber,
-          name: converted.contact.name,
-          designation: converted.contact.designation,
-          mobile: converted.contact.mobile,
-          email: converted.contact.email,
-          is_primary: true,
-        });
-      }
-      if (converted.extra_mobiles.length > 0) {
-        const baseName = converted.contact.name ?? (rowName || converted.company.name);
-        converted.extra_mobiles.forEach((mob, idx) => {
-          out.push({
-            row: r.rowNumber,
-            name: `${baseName} (Alt ${idx + 1})`,
-            designation: converted.contact.designation,
-            mobile: mob,
-            email: null,
-            is_primary: false,
-          });
-        });
-      }
-      return out;
+    const extractSeedContacts = (r: RawRow, values: Record<string, string>): CompanyKeyContactSeed[] => {
+      return pairContacts(values).contacts.map((c, i) => ({ row: r.rowNumber, ...c, is_primary: i === 0 }));
     };
     for (const r of corrected) {
       if (excluded.has(r.rowNumber)) continue;
@@ -1107,7 +1140,7 @@ export class ImportUseCases {
       if (!key) continue;
       const values = pickValues(r.cells, mapping);
       const rowName = cleanText(values.name) ?? '';
-      const seedContacts = extractSeedContacts(r, values, rowName);
+      const seedContacts = extractSeedContacts(r, values);
       if (keyed.has(key)) {
         const first = keyed.get(key)!;
         if (nameKey(rowName) !== nameKey(first.name)) {
@@ -1135,29 +1168,26 @@ export class ImportUseCases {
       const isFirstForKey = !key || keyed.get(key)?.row === r.rowNumber;
       let plan = key && built && isFirstForKey && !dupKeyErrors.has(r.rowNumber) ? (built.plans.get(key) ?? null) : null;
       const o = this.checkRow(r, mapping, options, lookups, plan);
-      if (o.converted.extra_mobiles.length > 0) {
-        const baseName = o.converted.contact.name ?? o.converted.company.name;
-        const extraContacts = o.converted.extra_mobiles.map((mob, idx) => ({
-          row: r.rowNumber,
-          name: `${baseName} (Alt ${idx + 1})`,
-          designation: o.converted.contact.designation,
-          mobile: mob,
-          email: null,
-          is_primary: false,
-        }));
-        if (plan) {
-          const existingNames = new Set(plan.contacts.map((c) => nameKey(c.name)));
-          const newExtras = extraContacts.filter((c) => !existingNames.has(nameKey(c.name)));
-          if (newExtras.length > 0) {
-            plan = { ...plan, contacts: [...plan.contacts, ...newExtras] };
-          }
-        } else {
-          plan = { key: key ?? `ROW-${r.rowNumber}`, contacts: extraContacts, addresses: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null };
+      if (o.converted.extra_contacts.length > 0) {
+        // Those the Contacts sheet has already are not added again: by name, or by number when the row gives no name
+        const main = o.converted.contact;
+        const listed = [...(main.name ? [{ name: main.name, mobile: main.mobile }] : []), ...(plan?.contacts ?? [])];
+        o.converted.extra_contacts = o.converted.extra_contacts.filter(
+          (c) => !listed.some((l) => nameKey(l.name) === nameKey(c.name) || (isUnknownName(c.name) && c.mobile !== null && l.mobile === c.mobile)),
+        );
+        const extras = o.converted.extra_contacts.map((c) => ({ row: r.rowNumber, ...c, is_primary: false }));
+        if (extras.length > 0) {
+          plan = plan
+            ? { ...plan, contacts: [...plan.contacts, ...extras] }
+            : { key: key ?? `ROW-${r.rowNumber}`, contacts: extras, addresses: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null };
         }
       }
       o.company_key = key;
       o.plan = plan;
       o.cells = r.cells;
+      const pairing = pairContacts(pickValues(r.cells, mapping));
+      o.own_contacts = pairing.contacts;
+      o.contact_warnings = pairing.warnings;
       if (hasExtra && !key) o.warnings.push('This row has no Company Key, so nothing from the other sheets is imported for it.');
       const dup = dupKeyErrors.get(r.rowNumber);
       if (dup) {
@@ -1261,12 +1291,14 @@ export class ImportUseCases {
       );
       for (const o of existingRows) {
         const snap = snapshots.get(o.existing!.company_id);
+        o.contacts = this.contactsOf(o, mapping, snap);
         o.diffs = snap ? computeCompanyDiff(snap, this.toIncomingData(o, mapping)) : [];
         if (snap && o.diffs.length === 0) {
           o.is_exact_duplicate = true;
         }
       }
     }
+    for (const o of outcomes) o.contacts ??= this.contactsOf(o, mapping);
     return { outcomes, extraIssues };
   }
 
@@ -1329,32 +1361,35 @@ export class ImportUseCases {
     }
 
     // Add any new contacts from incoming row
-    const incContacts: IncomingContactEntry[] = [];
-    if (incData.contact) incContacts.push(incData.contact);
-    if (incData.extraContacts) incContacts.push(...incData.extraContacts);
+    const listed = normalizeIncomingContacts(targetData).map((c) => ({ company_person_id: 0, person_id: 0, name: c.name ?? '', designation: c.designation, mobile: c.mobile, email: c.email, is_primary: false }));
+    const names = new Set(listed.map((c) => nameKey(c.name)));
+    const incContacts = normalizeIncomingContacts(resolveUnknownContacts(listed, incData));
     if (incContacts.length > 0) {
       target.combined_contacts ??= [];
       const existingMobs = new Set<string>(
         [
           normalizeMobile(target.converted.contact.mobile),
-          ...target.converted.extra_mobiles.map((m) => normalizeMobile(m)),
+          ...target.converted.extra_contacts.map((c) => normalizeMobile(c.mobile)),
           ...target.combined_contacts.map((c) => normalizeMobile(c.mobile)),
         ].filter((x): x is string => Boolean(x)),
       );
       const existingEmails = new Set<string>(
         [
           normalizeEmail(target.converted.contact.email),
+          ...target.converted.extra_contacts.map((c) => normalizeEmail(c.email)),
           ...target.combined_contacts.map((c) => normalizeEmail(c.email)),
         ].filter((x): x is string => Boolean(x)),
       );
       for (const c of incContacts) {
         const mob = normalizeMobile(c.mobile);
         const em = normalizeEmail(c.email);
-        const nm = cleanText(c.name);
+        const given = cleanText(c.name);
         const isDupMob = mob && existingMobs.has(mob);
         const isDupEm = em && existingEmails.has(em);
-        const isDupName = nm && nameKey(nm) === nameKey(target.converted.contact.name) && !mob && !em;
-        if ((mob && !isDupMob) || (em && !isDupEm) || (!isDupMob && !isDupEm && nm && !isDupName)) {
+        const isDupName = given && names.has(nameKey(given)) && !mob && !em;
+        if ((mob && !isDupMob) || (em && !isDupEm) || (!isDupMob && !isDupEm && given && !isDupName)) {
+          // Contact names are unique inside a company, or the second one would not be saved
+          const nm = given ? uniqueContactName(given, names) : null;
           target.combined_contacts.push({
             name: nm ?? target.company_name,
             designation: cleanText(c.designation),
@@ -1448,27 +1483,10 @@ export class ImportUseCases {
   private checkRow(r: RawRow, mapping: ColumnMapping, options: ImportOptions, lk: ImportLookups, plan: CompanyPlan | null = null): RowOutcome {
     // A multi-sheet file keeps the contact and the lead in their own sheets: they feed the same checks as the company row.
     const values = pickValues(r.cells, mapping);
+    let main: PairedContact | null = null;
     if (plan) {
       const primary = plan.contacts.find((c) => c.is_primary) ?? (!values.contact_name ? plan.contacts[0] : undefined);
-      if (primary) {
-        if (values.contact_name && nameKey(values.contact_name) !== nameKey(primary.name)) {
-          const alreadyListed = plan.contacts.some((c) => nameKey(c.name) === nameKey(values.contact_name));
-          if (!alreadyListed) {
-            plan.contacts.push({
-              row: r.rowNumber,
-              name: values.contact_name,
-              designation: values.designation ?? null,
-              mobile: values.mobile ?? null,
-              email: values.email ?? null,
-              is_primary: false,
-            });
-          }
-        }
-        values.contact_name = primary.name;
-        if (primary.designation) values.designation = primary.designation;
-        if (primary.mobile) values.mobile = primary.mobile;
-        if (primary.email) values.email = primary.email;
-      }
+      if (primary) main = { name: primary.name, designation: primary.designation, mobile: primary.mobile, email: primary.email };
       if (plan.lead) {
         if (plan.lead.lead_source) values.lead_source = plan.lead.lead_source;
         if (plan.lead.lead_by) values.lead_by = plan.lead.lead_by;
@@ -1476,7 +1494,7 @@ export class ImportUseCases {
         options = { ...options, create_leads: true };
       }
     }
-    const row = convertRow(r.rowNumber, values);
+    const row = convertRow(r.rowNumber, values, undefined, main);
     const errors = [...row.errors];
     const warnings = [...row.warnings];
     const err = (field: string, message: string) => errors.push({ field, message });
@@ -1491,6 +1509,7 @@ export class ImportUseCases {
     };
     c.nature_of_business = master(c.nature_of_business, lk.nature_of_business, headerOf('nature_of_business'));
     row.contact.designation = master(row.contact.designation, lk.designation, headerOf('designation'));
+    for (const x of row.extra_contacts) x.designation = master(x.designation, lk.designation, headerOf('designation'));
     c.gidc_name = master(c.gidc_name, lk.gidc_names, headerOf('gidc_name'));
     c.gidc_area_phase = master(c.gidc_area_phase, lk.gidc_areas, headerOf('gidc_area_phase'));
     let industryId: number | null = null;

@@ -1,4 +1,5 @@
 import { CompanyFields } from '../entities/sales-company';
+import { isUnknownName, nextUnknownName } from './import-contacts.service';
 import { cleanText, nameKey, normalizeEmail, normalizeMobile } from './sales-normalization.service';
 
 export type MergeMode = 'update_all' | 'add_new_only';
@@ -223,7 +224,7 @@ function valuesEqual(a: unknown, b: unknown): boolean {
   return String(a).trim() === String(b).trim();
 }
 
-function normalizeIncomingContacts(incoming: IncomingCompanyData): Array<{
+export function normalizeIncomingContacts(incoming: IncomingCompanyData): Array<{
   name: string | null;
   designation: string | null;
   mobile: string | null;
@@ -253,19 +254,53 @@ function findMatchingContact(
   saved: SavedContactSnapshot[],
   inc: { name: string | null; mobile: string | null; email: string | null },
 ): SavedContactSnapshot | undefined {
+  // Two people can share a number or an email: among them, the one with the same name comes first.
+  const sameName = (s: SavedContactSnapshot) => Boolean(inc.name) && nameKey(s.name) === nameKey(inc.name);
   if (inc.mobile) {
-    const byMob = saved.find((s) => normalizeMobile(s.mobile) === inc.mobile);
-    if (byMob) return byMob;
+    const byMob = saved.filter((s) => normalizeMobile(s.mobile) === inc.mobile);
+    if (byMob.length > 0) return byMob.find(sameName) ?? byMob[0];
   }
-  if (inc.email) {
-    const byEmail = saved.find((s) => normalizeEmail(s.email) === inc.email);
-    if (byEmail) return byEmail;
-  }
-  if (inc.name) {
-    const byName = saved.find((s) => nameKey(s.name) === nameKey(inc.name));
-    if (byName) return byName;
-  }
-  return undefined;
+  return saved.find(sameName) ?? (inc.email ? saved.find((s) => normalizeEmail(s.email) === inc.email) : undefined);
+}
+
+/**
+ * "Unknown 1" of a file only means "no name given". When the company already has that number or email, the saved name
+ * is kept; otherwise the contact gets the next free "Unknown N", so it is never taken for another nameless contact.
+ * Conversations and follow-ups of the file that name the contact go along with it.
+ */
+export function resolveUnknownContacts(savedContacts: SavedContactSnapshot[], incoming: IncomingCompanyData): IncomingCompanyData {
+  const all = [...(incoming.contact ? [incoming.contact] : []), ...(incoming.extraContacts ?? [])];
+  if (!all.some((c) => isUnknownName(c.name))) return incoming;
+
+  const taken = new Set([
+    ...savedContacts.map((s) => nameKey(s.name)),
+    ...all.filter((c) => !savedContacts.some((s) => nameKey(s.name) === nameKey(c.name))).map((c) => nameKey(c.name)),
+  ]);
+  const renamed = new Map<string, string>();
+  const resolve = (c: IncomingContactEntry): IncomingContactEntry => {
+    if (!isUnknownName(c.name)) return c;
+    const mobile = normalizeMobile(c.mobile);
+    const email = normalizeEmail(c.email);
+    const byMobile = mobile ? savedContacts.find((s) => normalizeMobile(s.mobile) === mobile) : undefined;
+    const byEmail = email ? savedContacts.find((s) => normalizeEmail(s.email) === email) : undefined;
+    const known = byMobile ?? (mobile ? undefined : byEmail);
+    let name = renamed.get(nameKey(c.name));
+    if (!name) {
+      if (known) name = known.name;
+      else name = savedContacts.some((s) => nameKey(s.name) === nameKey(c.name)) ? nextUnknownName(taken) : (c.name as string);
+      renamed.set(nameKey(c.name), name);
+    }
+    // A new number next to an email somebody else already has: the email stays with that person
+    return { ...c, name, email: !known && byEmail ? null : c.email };
+  };
+  const nameOf = (name: string) => renamed.get(nameKey(name)) ?? name;
+  return {
+    ...incoming,
+    contact: incoming.contact ? resolve(incoming.contact) : incoming.contact,
+    extraContacts: incoming.extraContacts?.map(resolve),
+    interactions: incoming.interactions?.map((i) => ({ ...i, contact_name: nameOf(i.contact_name) })),
+    follow_ups: incoming.follow_ups?.map((f) => ({ ...f, contact_name: nameOf(f.contact_name) })),
+  };
 }
 
 /**
@@ -273,7 +308,8 @@ function findMatchingContact(
  * - Blank incoming values are ignored (Rule 1).
  * - Repeated contacts, phones, or emails are not reported as new (Rule 3).
  */
-export function computeCompanyDiff(saved: SavedCompanySnapshot, incoming: IncomingCompanyData): CompanyDiffItem[] {
+export function computeCompanyDiff(saved: SavedCompanySnapshot, data: IncomingCompanyData): CompanyDiffItem[] {
+  const incoming = resolveUnknownContacts(saved.contacts, data);
   const diffs: CompanyDiffItem[] = [];
 
   for (const { key, label } of COMPARED_FIELDS) {
@@ -320,7 +356,7 @@ export function computeCompanyDiff(saved: SavedCompanySnapshot, incoming: Incomi
           label: 'Contact Person',
           saved: matched.name,
           incoming: inc.name,
-          kind: 'changed',
+          kind: isUnknownName(matched.name) ? 'new' : 'changed',
         });
       }
       if (inc.designation && !valuesEqual(matched.designation, inc.designation)) {
@@ -564,10 +600,11 @@ export interface MergePlan {
  */
 export function planCompanyMerge(
   saved: SavedCompanySnapshot,
-  incoming: IncomingCompanyData,
+  data: IncomingCompanyData,
   mode: MergeMode,
   fieldChoices?: Record<string, FieldChoice>,
 ): MergePlan {
+  const incoming = resolveUnknownContacts(saved.contacts, data);
   const companySet: Partial<CompanyFields> = {};
   const companyPrev: Record<string, unknown> = {};
   const changes: Record<string, { from: unknown; to: unknown }> = {};
@@ -622,7 +659,7 @@ export function planCompanyMerge(
       const personPrev: { name?: string; mobile?: string | null; email?: string | null } = {};
 
       if (inc.name && nameKey(inc.name) !== nameKey(matched.name)) {
-        if (shouldUseNew(matched.name, contactChoiceKey('contact_name'), 'contact_name')) {
+        if (shouldUseNew(isUnknownName(matched.name) ? null : matched.name, contactChoiceKey('contact_name'), 'contact_name')) {
           personSet.name = inc.name;
           personPrev.name = matched.name;
           changes[`Contact (${matched.name}) Name`] = { from: matched.name, to: inc.name };
