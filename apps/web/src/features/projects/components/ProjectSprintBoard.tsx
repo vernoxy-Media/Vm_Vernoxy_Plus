@@ -75,6 +75,8 @@ import {
   type SwimlaneGroup,
 } from '../utils/board-settings';
 import { BoardSettingsModal } from './BoardSettingsModal';
+import { AssigneeFilter } from './AssigneeFilter';
+import { buildAssigneeOptions } from '../utils/assignee-filter';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { FilterButton } from '@/shared/ui/FilterButton';
 import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
@@ -678,7 +680,7 @@ export interface ProjectSprintBoardProps {
   tasks: ProjectTaskItem[];
   sprints: SprintItem[];
   backlogSummary?: ProjectBacklogSummary | null;
-  members: Array<{ employee_id: number; name: string }>;
+  members: Array<{ employee_id: number; name: string; profile_picture?: string | null }>;
   projectLabels?: TaskLabel[];
   canManageLabels?: boolean;
   onLabelsChanged?: () => void;
@@ -954,7 +956,9 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   const sprint = sprints.find((s) => String(s.sprint_id) === sprintFilter) ?? null;
   const activeSprint = sprints.find((s) => s.status === 'active') ?? null;
 
-  /** Everyone who has work in this project, for Jira's avatar quick filter. */
+  const assigneeOptions = useMemo(() => buildAssigneeOptions(effectiveTasks, members), [effectiveTasks, members]);
+
+  /** Everyone who has work in this project. */
   const people = useMemo(() => {
     const map = new Map<number, Assignee>();
     effectiveTasks.forEach((t) => t.assignees?.forEach((a) => map.set(a.emp_id, a)));
@@ -1591,20 +1595,8 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
           </div>
 
           {/* Jira's avatar quick filter */}
-          {canManage && people.length > 0 && (
-            <div className="flex items-center" role="group" aria-label="Filter by assignee">
-              <div className="flex -space-x-1">
-                {people.slice(0, 6).map((p) => {
-                  const on = assigneeFilter === String(p.emp_id);
-                  return (
-                    <button key={p.emp_id} type="button" onClick={() => onAssigneeFilter(on ? 'all' : String(p.emp_id))} aria-pressed={on} title={p.name} className={`cursor-pointer rounded-full transition hover:-translate-y-0.5 ${on ? 'z-10 ring-2 ring-[color:var(--ac-main,#0052CC)]' : ''}`}>
-                      <Avatar person={p} size={32} />
-                    </button>
-                  );
-                })}
-              </div>
-              {people.length > 6 && <span className="ml-1.5 text-[12px] font-medium text-[#5E6C84]">+{people.length - 6}</span>}
-            </div>
+          {canManage && assigneeOptions.length > 0 && (
+            <AssigneeFilter people={assigneeOptions} value={assigneeFilter} onChange={onAssigneeFilter} />
           )}
 
           {canManage && currentEmpId && (
