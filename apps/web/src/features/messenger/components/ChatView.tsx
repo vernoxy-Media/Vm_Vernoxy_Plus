@@ -8,12 +8,12 @@ import { useSocket } from '@/shared/socket/SocketContext';
 import { errorMessage, messengerApi } from '../api';
 import { MessagesCache, msgKeys, useMessenger } from '../MessengerContext';
 import type { Conversation, ConversationDetail, Message } from '../types';
-import { conversationTitle, dayLabel, formatTime, presenceLabel, messagePreview } from '../utils';
+import { canPreviewFile, conversationTitle, dayLabel, formatTime, presenceLabel, messagePreview } from '../utils';
 import { Composer } from './Composer';
 import { DeleteDialog, ForwardDialog, InfoDialog } from './dialogs';
 import { MessageBubble } from './MessageBubble';
 import { EmojiPanel } from './EmojiPicker';
-import { Lightbox, Modal, PersonAvatar } from './parts';
+import { downloadMessageFile, Lightbox, Modal, PersonAvatar } from './parts';
 
 interface Props {
   conversation: Conversation;
@@ -391,7 +391,10 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
         ? `${conv.peer?.name} has notifications paused`
         : null;
 
-  const fileMessages = useMemo(() => messages.filter((m) => m.kind === 'file' && m.file && !m.deleted && m.message_id > 0), [messages]);
+  const fileMessages = useMemo(
+    () => messages.filter((m) => m.kind === 'file' && m.file && canPreviewFile(m.file.mime) && !m.deleted && m.message_id > 0),
+    [messages],
+  );
   const pinned = detail?.pinned_messages ?? [];
   const pinnedShown = pinned.length ? pinned[Math.min(pinIdx, pinned.length - 1)] : null;
 
@@ -457,6 +460,12 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
           onMoreReactions={() => setReactFor(m)}
           onCopy={() => copy([m])}
           onOpenFile={() => {
+            // Unsupported office formats (including Apple Pages) cannot render in a browser viewer.
+            // Open their download directly instead of showing an empty preview screen.
+            if (!canPreviewFile(m.file?.mime ?? '')) {
+              void downloadMessageFile(m).catch(() => undefined);
+              return;
+            }
             const i = fileMessages.findIndex((f) => f.message_id === m.message_id);
             if (i >= 0) setViewer(i);
           }}

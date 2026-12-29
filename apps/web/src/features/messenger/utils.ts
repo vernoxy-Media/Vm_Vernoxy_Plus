@@ -49,6 +49,11 @@ export function isImage(mime: string) {
   return mime.startsWith('image/');
 }
 
+/** File types the browser-based messenger viewer can render inline. */
+export function canPreviewFile(mime: string) {
+  return isImage(mime) || mime === 'application/pdf' || mime.startsWith('video/') || mime.startsWith('audio/');
+}
+
 export type Presence = 'online' | 'away' | 'busy' | 'dnd' | 'offline';
 
 export function presenceOf(p: PresenceState | undefined): Presence {
