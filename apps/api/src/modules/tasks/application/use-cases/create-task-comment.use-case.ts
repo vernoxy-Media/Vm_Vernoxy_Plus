@@ -1,4 +1,5 @@
 import { CreateNotificationUseCase } from '../../../notifications/public-api';
+import type { TaskAutomationContext } from '../../domain/ports/automation-event.port';
 import type { TaskEmailOutboxService } from '../services/task-email-outbox.service';
 import { TaskCommentEntity } from '../../domain/entities/task-comment.entity';
 import { TaskCommentRepositoryPort } from '../../domain/ports/task-comment.repository.port';
@@ -21,6 +22,7 @@ export interface CreateTaskCommentCommand {
   attachment_ids?: number[];
   actor_emp_id: number;
   is_admin: boolean;
+  automationContext?: TaskAutomationContext;
 }
 
 export interface TaskCommentMutationResult {
@@ -67,6 +69,8 @@ export class CreateTaskCommentUseCase {
       body,
       mentioned_emp_ids: mentionedEmpIds,
       attachment_ids: attachmentIds,
+      author_type: command.automationContext ? 'automation' : 'employee',
+      automation_rule_id: command.automationContext?.ruleId ?? null,
     });
 
     const participantIds = [

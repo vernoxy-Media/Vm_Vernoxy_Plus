@@ -25,6 +25,9 @@ export interface TaskCommentEntity {
   author_emp_id: number;
   author_name: string;
   author_avatar: string | null;
+  author_type?: 'employee' | 'automation';
+  automation_rule_id?: number | null;
+  automation_rule_name?: string | null;
   body: string;
   mentioned_emp_ids: number[];
   mentioned_employees: TaskCommentMentionedEmployee[];

@@ -6,6 +6,7 @@ import {
   TaskSource,
   TaskStage,
 } from '../entities/task.entity';
+import type { TaskAutomationContext } from './automation-event.port';
 
 export interface TaskBoardCard {
   task_id: number;
@@ -144,6 +145,7 @@ export interface CreateSubTaskRepoInput {
 
 export interface AddSubTaskRepoInput extends CreateSubTaskRepoInput {
   actor_emp_id: number;
+  automation_context?: TaskAutomationContext;
 }
 
 export interface CreateTaskRepoInput {
@@ -174,6 +176,7 @@ export interface CreateTaskRepoInput {
   sprint_id?: number | null;
   /** Tester a finished project task goes to before approval; null for no QA step. */
   qa_assignee_id?: number | null;
+  automation_context?: TaskAutomationContext;
 }
 
 export interface UpdateTaskRepoInput {
@@ -198,6 +201,7 @@ export interface UpdateTaskRepoInput {
   qa_assignee_id?: number | null;
   story_points?: number | null;
   story_points_history_note?: string | null;
+  automation_context?: TaskAutomationContext;
 }
 
 export interface UpdateTaskEstimatesRepoInput {
@@ -215,6 +219,7 @@ export interface MoveStageRepoInput {
   note?: string | null;
   hold_reason?: string | null;
   self_approved?: boolean;
+  automation_context?: TaskAutomationContext;
 }
 
 export interface TrackWorkSessionRepoInput {

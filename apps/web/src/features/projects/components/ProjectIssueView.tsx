@@ -105,6 +105,11 @@ import {
 } from '../api/task-recurrence.api';
 import { IssueCustomFieldRow } from './CustomFieldInputs';
 import { RepeatTaskModal } from './RepeatTaskModal';
+import {
+  listManualAutomationsForTask,
+  runManualAutomationOnTask,
+  type AutomationRuleItem,
+} from '../api/automation.api';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 
 /* ───────────────────────────── Jira vocabulary ───────────────────────────── */
@@ -302,6 +307,9 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [moveModalOpen, setMoveModalOpen] = useState(false);
   const [convertTypeModalOpen, setConvertTypeModalOpen] = useState(false);
   const [repeatModalOpen, setRepeatModalOpen] = useState(false);
+  const [manualAutoOpen, setManualAutoOpen] = useState(false);
+  const [manualRules, setManualRules] = useState<AutomationRuleItem[]>([]);
+  const [manualLoading, setManualLoading] = useState(false);
 
   const { data: customFieldValues = [], refetch: refetchCustomFields } = useQuery({
     queryKey: ['task-custom-fields', task.task_id],
@@ -904,6 +912,28 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                     className="block w-full cursor-pointer px-3 py-1.5 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7]"
                   >
                     Repeat…
+                  </button>
+                )}
+                {task.project_id != null && stage !== 'completed' && (isAdmin || canApprove || canManage || isAssignee || qa.qa_assignee_id === currentEmpId) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      setMoreMenuOpen(false);
+                      setManualAutoOpen(true);
+                      setManualLoading(true);
+                      try {
+                        const list = await listManualAutomationsForTask(task.task_id);
+                        setManualRules(list);
+                      } catch {
+                        setManualRules([]);
+                      } finally {
+                        setManualLoading(false);
+                      }
+                    }}
+                    className="block w-full cursor-pointer px-3 py-1.5 text-left text-[13px] text-[#172B4D] hover:bg-[#F4F5F7]"
+                  >
+                    Run automation
                   </button>
                 )}
                 {stage !== 'completed' && (isAdmin || canApprove || canManage || isAssignee || qa.qa_assignee_id === currentEmpId) && (
@@ -1919,6 +1949,66 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
           void refetchRecurrence();
         }}
       />
+      {manualAutoOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-[3px] bg-white p-5 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#DFE1E6] pb-2">
+              <h4 className="text-[15px] font-semibold text-[#172B4D]">Run automation</h4>
+              <button
+                type="button"
+                onClick={() => setManualAutoOpen(false)}
+                className="text-[13px] text-[#5E6C84] hover:text-[#172B4D]"
+              >
+                Close
+              </button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {manualLoading ? (
+                <p className="text-[13px] text-[#5E6C84]">Loading manual rules…</p>
+              ) : manualRules.length === 0 ? (
+                <p className="text-[13px] text-[#5E6C84]">
+                  No enabled manual automation rules for this project.
+                </p>
+              ) : (
+                manualRules.map((r) => (
+                  <button
+                    key={r.rule_id}
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await runManualAutomationOnTask(task.task_id, r.rule_id);
+                        setManualAutoOpen(false);
+                        window.dispatchEvent(
+                          new CustomEvent('vernoxy:toast', {
+                            detail: {
+                              message: `Automation "${r.name}" ran (${res.status}).`,
+                              tone: res.status === 'FAILED' ? 'error' : 'success',
+                            },
+                          }),
+                        );
+                        void loadComments();
+                      } catch (err: any) {
+                        window.dispatchEvent(
+                          new CustomEvent('vernoxy:toast', {
+                            detail: {
+                              message: err?.message || 'Failed to run automation.',
+                              tone: 'error',
+                            },
+                          }),
+                        );
+                      }
+                    }}
+                    className="flex w-full items-center justify-between rounded-[3px] border border-[#DFE1E6] px-3 py-2 text-left text-[13px] hover:bg-[#F4F5F7]"
+                  >
+                    <span className="font-semibold text-[#172B4D]">{r.name}</span>
+                    <span className="text-[12px] font-medium text-[#0052CC]">Run</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <CloneIssueModal
         task={task}
         isOpen={cloneModalOpen}

@@ -246,6 +246,12 @@ model employees {
   task_recurrences_deleted_by                                                                task_recurrences[]                @relation("task_recurrences_deleted_by")
   notification_preferences                                                                   notification_preferences[]
   email_outbox_recipient                                                                     email_outbox[]                    @relation("email_outbox_recipient")
+  automation_rules_owner                                                                     automation_rules[]                @relation("automation_rules_owner")
+  automation_rules_created_by                                                                automation_rules[]                @relation("automation_rules_created_by")
+  automation_rules_updated_by                                                                automation_rules[]                @relation("automation_rules_updated_by")
+  automation_rules_deleted_by                                                                automation_rules[]                @relation("automation_rules_deleted_by")
+  automation_event_queue_initiator                                                           automation_event_queue[]          @relation("automation_queue_initiator")
+  automation_executions_initiator                                                            automation_executions[]           @relation("automation_exec_initiator")
   email_outbox_actor                                                                         email_outbox[]                    @relation("email_outbox_actor")
   app_settings_app_settings_created_byToemployees                                            app_settings[]                    @relation("app_settings_created_byToemployees")
   app_settings_app_settings_deleted_byToemployees                                            app_settings[]                    @relation("app_settings_deleted_byToemployees")
@@ -1203,6 +1209,8 @@ model tasks {
   task_recurrences                            task_recurrences[]
   task_recurrence_runs                        task_recurrence_runs[]
   email_outbox                                email_outbox[]
+  automation_event_queue                      automation_event_queue[]
+  automation_executions                       automation_executions[]
   employees_tasks_timer_started_byToemployees employees?            @relation("tasks_timer_started_byToemployees", fields: [timer_started_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_timer_started_by")
   employees_tasks_updated_byToemployees       employees?            @relation("tasks_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_updated_by")
 }
@@ -1505,6 +1513,9 @@ model projects {
   project_components                               project_components[]
   project_custom_fields                            project_custom_fields[]
   task_recurrences                                 task_recurrences[]
+  automation_rules                                 automation_rules[]
+  automation_event_queue                           automation_event_queue[]
+  automation_executions                            automation_executions[]
   project_board_settings                           project_board_settings?
   project_labels                                   project_labels[]
   project_members                                  project_members[]
@@ -3285,6 +3296,8 @@ model task_comments {
   is_edited                                        Boolean                  @default(false)
   edited_at                                        DateTime?                @db.Timestamptz(6)
   legacy_discussion_id                             BigInt?
+  author_type                                      String                   @default("employee") @db.VarChar(20)
+  automation_rule_id                               Int?
   created_at                                       DateTime                 @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   created_by                                       Int?
   updated_at                                       DateTime?                @db.Timestamptz(6)
@@ -3298,6 +3311,7 @@ model task_comments {
   task_comments                                    task_comments?           @relation("task_commentsTotask_comments", fields: [parent_comment_id], references: [comment_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_comments_parent_comment_id")
   other_task_comments                              task_comments[]          @relation("task_commentsTotask_comments")
   tasks                                            tasks                    @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_comments_task_id")
+  automation_rules                                 automation_rules?        @relation(fields: [automation_rule_id], references: [rule_id], onDelete: NoAction, onUpdate: NoAction)
   employees_task_comments_updated_byToemployees    employees?               @relation("task_comments_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_comments_updated_by")
 }
 
@@ -3986,4 +4000,91 @@ model email_outbox {
   recipient       employees  @relation("email_outbox_recipient", fields: [recipient_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
   actor           employees? @relation("email_outbox_actor", fields: [actor_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
   tasks           tasks?     @relation(fields: [task_id], references: [task_id], onDelete: SetNull, onUpdate: NoAction)
+}
+
+model automation_rules {
+  rule_id                Int                      @id @default(autoincrement())
+  project_id             Int
+  name                   String                   @db.VarChar(150)
+  description            String?                  @db.VarChar(500)
+  is_enabled             Boolean                  @default(true)
+  disabled_reason        String?                  @db.VarChar(50)
+  owner_emp_id           Int
+  trigger_type           String                   @db.VarChar(40)
+  definition_version     Int                      @default(1) @db.SmallInt
+  definition             Json
+  allow_other_rules      Boolean                  @default(false)
+  notify_owner_on_error  Boolean                  @default(true)
+  next_run_at            DateTime?                @db.Timestamptz(6)
+  last_run_at            DateTime?                @db.Timestamptz(6)
+  last_run_status        String?                  @db.VarChar(30)
+  created_by             Int?
+  updated_by             Int?
+  created_at             DateTime                 @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at             DateTime?                @db.Timestamptz(6)
+  deleted_at             DateTime?                @db.Timestamptz(6)
+  deleted_by             Int?
+  projects               projects                 @relation(fields: [project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction)
+  owner                  employees                @relation("automation_rules_owner", fields: [owner_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  creator                employees?               @relation("automation_rules_created_by", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  updater                employees?               @relation("automation_rules_updated_by", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  deleter                employees?               @relation("automation_rules_deleted_by", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  automation_executions  automation_executions[]
+  automation_event_queue automation_event_queue[]
+  task_comments          task_comments[]
+}
+
+model automation_event_queue {
+  event_id              BigInt                  @id @default(autoincrement())
+  project_id            Int
+  task_id               Int?
+  trigger_type          String                  @db.VarChar(40)
+  initiator_emp_id      Int?
+  payload               Json                    @default("{}")
+  source_rule_id        Int?
+  chain_depth           Int                     @default(0)
+  status                String                  @default("pending") @db.VarChar(20)
+  attempts              Int                     @default(0)
+  next_attempt_at       DateTime                @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  claimed_at            DateTime?               @db.Timestamptz(6)
+  last_error            String?
+  created_at            DateTime                @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  projects              projects                @relation(fields: [project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction)
+  tasks                 tasks?                  @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction)
+  initiator             employees?              @relation("automation_queue_initiator", fields: [initiator_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  source_rule           automation_rules?       @relation(fields: [source_rule_id], references: [rule_id], onDelete: NoAction, onUpdate: NoAction)
+  automation_executions automation_executions[]
+}
+
+model automation_executions {
+  execution_id                 BigInt                        @id @default(autoincrement())
+  rule_id                      Int
+  project_id                   Int
+  event_id                     BigInt?
+  trigger_type                 String                        @db.VarChar(40)
+  task_id                      Int?
+  issue_key                    String?                       @db.VarChar(30)
+  initiator_emp_id             Int?
+  status                       String                        @db.VarChar(20)
+  error_message                String?
+  started_at                   DateTime                      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  duration_ms                  Int                           @default(0)
+  chain_depth                  Int                           @default(0)
+  automation_rules             automation_rules              @relation(fields: [rule_id], references: [rule_id], onDelete: NoAction, onUpdate: NoAction)
+  projects                     projects                      @relation(fields: [project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction)
+  automation_event_queue       automation_event_queue?       @relation(fields: [event_id], references: [event_id], onDelete: SetNull, onUpdate: NoAction)
+  tasks                        tasks?                        @relation(fields: [task_id], references: [task_id], onDelete: NoAction, onUpdate: NoAction)
+  initiator                    employees?                    @relation("automation_exec_initiator", fields: [initiator_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  automation_execution_actions automation_execution_actions[]
+}
+
+model automation_execution_actions {
+  action_exec_id        BigInt                @id @default(autoincrement())
+  execution_id          BigInt
+  action_index          Int
+  action_type           String                @db.VarChar(40)
+  status                String                @db.VarChar(20)
+  message               String?
+  duration_ms           Int                   @default(0)
+  automation_executions automation_executions @relation(fields: [execution_id], references: [execution_id], onDelete: Cascade, onUpdate: NoAction)
 }

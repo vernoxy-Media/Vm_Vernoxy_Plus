@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   SlidersHorizontal,
   Repeat,
+  Zap,
 } from 'lucide-react';
 import { BarChart2, CalendarRange, KanbanSquare, Layers, ListTodo, Package, Timer, Server } from 'lucide-react';
 import { ProjectDateRange, ProjectTimelineView } from './ProjectTimelineView';
@@ -19,6 +20,7 @@ import { ProjectReleasesView } from './ProjectReleasesView';
 import { ProjectComponentsView } from './ProjectComponentsView';
 import { ProjectCustomFieldsView } from './ProjectCustomFieldsView';
 import { ProjectRecurringWorkView } from './ProjectRecurringWorkView';
+import { ProjectAutomationView } from './automation/ProjectAutomationView';
 import { ProjectWorkspaceNav, type WorkspaceNavGroup } from './ProjectWorkspaceNav';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { useSocket } from '@/shared/socket/SocketContext';
@@ -142,7 +144,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   // Final 4 Tabs: Tasks, Discussion, Overview, Activity Logs
-  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'components' | 'custom-fields' | 'recurring' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
+  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'components' | 'custom-fields' | 'recurring' | 'automation' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
   const [tasksSubTab, setTasksSubTab] = useState<'board' | 'bugs'>('board');
 
   // Filters
@@ -711,6 +713,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
               { id: 'components', label: 'Components', icon: Layers },
               { id: 'custom-fields', label: 'Fields', icon: SlidersHorizontal },
               { id: 'recurring', label: 'Recurring work', icon: Repeat },
+              { id: 'automation', label: 'Automation', icon: Zap },
             ],
           },
         ]
@@ -1010,6 +1013,18 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                       setTasksSubTab('board');
                       setSelectedDrawerTaskId(id);
                     }}
+                  />
+                )}
+
+                {/* TAB: AUTOMATION */}
+                {activeTab === 'automation' && (
+                  <ProjectAutomationView
+                    projectId={project.project_id}
+                    members={(project.members ?? []).map((m) => ({
+                      emp_id: m.employee_id,
+                      name: m.name,
+                    }))}
+                    canManage={isManagerOrAdmin}
                   />
                 )}
 

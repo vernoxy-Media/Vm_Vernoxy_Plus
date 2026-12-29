@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { computeBugTimes, totalBugSeconds, type BugStatusMove } from '../../domain/services/bug-time';
 import {
@@ -9,7 +9,9 @@ import {
   rankBetween,
   recordActiveSprintScopeEventTx,
   resolveDerivedIssueType,
+  TASK_TOKENS,
 } from '../../../tasks/public-api';
+import type { AutomationDispatchPort, AutomationEventQueuePort } from '../../../tasks/public-api';
 import { firstFreeProjectKey, normalizeProjectKey, projectKeyError, suggestProjectKey } from '../../domain/services/project-key';
 import {
   buildSprintReport,
@@ -65,7 +67,35 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(TASK_TOKENS.AutomationEventQueuePort)
+    private readonly automationQueue?: AutomationEventQueuePort,
+    @Optional()
+    @Inject(TASK_TOKENS.AutomationDispatchPort)
+    private readonly automationDispatch?: AutomationDispatchPort,
   ) {}
+
+  /** Board/backlog sprint moves fire the "Field value changed: Sprint" automation trigger. */
+  private async enqueueSprintChangedTx(
+    tx: any,
+    eventIds: number[],
+    projectId: number,
+    taskId: number,
+    actorId: number,
+    fromSprintId: number | null,
+    toSprintId: number | null,
+  ): Promise<void> {
+    if (!this.automationQueue) return;
+    eventIds.push(
+      await this.automationQueue.enqueueTx(tx, {
+        projectId,
+        taskId,
+        triggerType: 'field_changed',
+        initiatorEmpId: actorId,
+        payload: { fieldKey: 'sprint', fromSprintId, toSprintId },
+      }),
+    );
+  }
 
   private getProjectPrefix(type: string): string {
     switch (type) {
@@ -968,8 +998,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       }
       sprintName = sprint.sprint_name;
     }
+    const eventIds: number[] = [];
     await this.prisma.$transaction(async (tx) => {
       if (task.sprint_id !== sprintId) {
+        await this.enqueueSprintChangedTx(tx, eventIds, projectId, taskId, actorId, task.sprint_id, sprintId);
         const pts = task.story_points != null ? Number(task.story_points) : null;
         if (task.sprint_id != null) {
           await recordActiveSprintScopeEventTx(tx, {
@@ -1011,10 +1043,12 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         },
       });
     });
+    this.automationDispatch?.dispatch(eventIds);
   }
 
   async rankTask(input: RankProjectTaskInput): Promise<RankProjectTaskResult> {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const ranked = await this.prisma.$transaction(async (tx) => {
       const taskRows: any[] = await tx.$queryRawUnsafe(
         `SELECT task_id, task_code, project_id, sprint_id, parent_task_id, stage, rank, story_points
          FROM tasks
@@ -1177,6 +1211,15 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
             performed_by: input.actor_emp_id,
           },
         });
+        await this.enqueueSprintChangedTx(
+          tx,
+          eventIds,
+          input.project_id,
+          input.task_id,
+          input.actor_emp_id,
+          task.sprint_id,
+          targetSprintId,
+        );
       }
 
       return {
@@ -1187,6 +1230,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         moved_sprint: movedSprint,
       };
     });
+    this.automationDispatch?.dispatch(eventIds);
+    return ranked;
   }
 
   async completeSprint(

@@ -127,6 +127,10 @@ import { PrismaProjectVersionRepository } from './infrastructure/repositories/pr
 import { PrismaProjectComponentRepository } from './infrastructure/repositories/prisma-project-component.repository';
 import { PrismaCustomFieldRepository } from './infrastructure/repositories/prisma-custom-field.repository';
 import { PrismaTaskRecurrenceRepository } from './infrastructure/repositories/prisma-task-recurrence.repository';
+import {
+  AutomationDispatchBridge,
+  PrismaAutomationEventRepository,
+} from './infrastructure/repositories/prisma-automation-event.repository';
 import { TaskRecurrenceJob } from './infrastructure/jobs/task-recurrence.job';
 import { SmtpTaskMailAdapter } from './infrastructure/mail/smtp-task-mail.adapter';
 import { EmailOutboxJob } from './infrastructure/jobs/email-outbox.job';
@@ -216,6 +220,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
       provide: TaskEmailOutboxService,
       useFactory: (prisma: PrismaService) => new TaskEmailOutboxService(prisma),
       inject: [PrismaService],
+    },
+    AutomationDispatchBridge,
+    {
+      provide: TASK_TOKENS.AutomationDispatchPort,
+      useExisting: AutomationDispatchBridge,
+    },
+    {
+      provide: TASK_TOKENS.AutomationEventQueuePort,
+      useClass: PrismaAutomationEventRepository,
     },
     EmailOutboxJob,
     TaskDueDigestJob,
@@ -1270,9 +1283,19 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     TASK_TOKENS.CustomFieldRepository,
     TASK_TOKENS.TaskMailPort,
     TaskEmailOutboxService,
+    AutomationDispatchBridge,
+    TASK_TOKENS.AutomationEventQueuePort,
+    TASK_TOKENS.AutomationDispatchPort,
     ProcessEmailOutboxUseCase,
     CreateTaskUseCase,
     AddSubTaskUseCase,
+    MoveTaskStageUseCase,
+    UpdateTaskUseCase,
+    CreateTaskCommentUseCase,
+    AttachTaskLabelUseCase,
+    DetachTaskLabelUseCase,
+    SetTaskCustomFieldsUseCase,
+    GetTaskDetailUseCase,
     ListProjectLabelsUseCase,
     CreateProjectLabelUseCase,
     UpdateProjectLabelUseCase,

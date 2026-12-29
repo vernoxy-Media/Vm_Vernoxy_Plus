@@ -30,6 +30,7 @@ export class AttachTaskLabelUseCase {
     labelId: number;
     actorEmpId: number;
     isAdmin: boolean;
+    automationContext?: import('../../domain/ports/automation-event.port').TaskAutomationContext;
   }): Promise<TaskLabelsMutationResult> {
     const { task } = await this.getTaskDetail.execute(
       command.taskId,
@@ -74,6 +75,7 @@ export class AttachTaskLabelUseCase {
       command.taskId,
       command.labelId,
       command.actorEmpId,
+      command.automationContext,
     );
     const { viewer_emp_ids } = await this.taskAudience.getTaskProjectAndViewers(command.taskId);
 
@@ -98,6 +100,7 @@ export class DetachTaskLabelUseCase {
     labelId: number;
     actorEmpId: number;
     isAdmin: boolean;
+    automationContext?: import('../../domain/ports/automation-event.port').TaskAutomationContext;
   }): Promise<TaskLabelsMutationResult> {
     const { task } = await this.getTaskDetail.execute(
       command.taskId,
@@ -127,6 +130,7 @@ export class DetachTaskLabelUseCase {
       command.taskId,
       command.labelId,
       command.actorEmpId,
+      command.automationContext,
     );
     const { viewer_emp_ids } = await this.taskAudience.getTaskProjectAndViewers(command.taskId);
 

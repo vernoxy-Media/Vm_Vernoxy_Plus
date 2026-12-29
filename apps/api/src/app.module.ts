@@ -34,6 +34,7 @@ import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { ClientPortalModule } from './modules/client-portal/client-portal.module';
 import { PreferencesModule } from './modules/preferences/preferences.module';
 import { HomeDashboardModule } from './modules/home-dashboard/public-api';
+import { AutomationModule } from './modules/automation/public-api';
 
 @Module({
 
@@ -73,6 +74,7 @@ import { HomeDashboardModule } from './modules/home-dashboard/public-api';
     ClientPortalModule,
     PreferencesModule,
     HomeDashboardModule,
+    AutomationModule,
   ],
   controllers: [HealthController],
   providers: [

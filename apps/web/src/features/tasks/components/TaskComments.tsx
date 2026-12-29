@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownUp,
+  Bot,
   CornerDownRight,
   Loader2,
   Paperclip,
@@ -424,9 +425,10 @@ export const SingleCommentItem: React.FC<SingleCommentRowProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [emojiMenuOpen, setEmojiMenuOpen] = useState(false);
 
-  const canEdit = currentEmpId != null && comment.author_emp_id === currentEmpId;
+  const isAutomation = comment.author_type === 'automation';
+  const canEdit = !isAutomation && currentEmpId != null && comment.author_emp_id === currentEmpId;
   const canDelete =
-    currentEmpId != null && (isAdmin || comment.author_emp_id === currentEmpId);
+    currentEmpId != null && (isAdmin || (!isAutomation && comment.author_emp_id === currentEmpId));
 
   const segments = useMemo(
     () => tokenizeCommentMentions(comment.body, comment.mentioned_employees ?? []),
@@ -455,17 +457,37 @@ export const SingleCommentItem: React.FC<SingleCommentRowProps> = ({
 
   return (
     <div className="flex gap-3">
-      <JiraAvatar
-        name={comment.author_name}
-        id={comment.author_emp_id}
-        src={comment.author_avatar}
-        size={isReply ? 26 : 32}
-      />
+      {isAutomation ? (
+        <div
+          title={comment.automation_rule_name ? `Rule: ${comment.automation_rule_name}` : 'Automation'}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#DEEBFF] text-[#0052CC]"
+        >
+          <Bot className="h-4 w-4" />
+        </div>
+      ) : (
+        <JiraAvatar
+          name={comment.author_name}
+          id={comment.author_emp_id}
+          src={comment.author_avatar}
+          size={isReply ? 26 : 32}
+        />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-[13px] font-semibold text-[#172B4D]">
+          <span
+            className="text-[13px] font-semibold text-[#172B4D]"
+            title={isAutomation && comment.automation_rule_name ? `Rule: ${comment.automation_rule_name}` : undefined}
+          >
             {comment.author_name}
           </span>
+          {isAutomation && (
+            <span
+              title={comment.automation_rule_name ? `Rule: ${comment.automation_rule_name}` : undefined}
+              className="rounded-[3px] bg-[#DEEBFF] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#0052CC]"
+            >
+              BOT
+            </span>
+          )}
           <span
             className="text-[12px] text-[#5E6C84]"
             title={new Date(comment.created_at).toLocaleString()}
