@@ -1,6 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, CheckSquare, Square, Eye, Check, ClipboardCheck } from 'lucide-react';
 import { fetchRegularizations, bulkApproveRegularizationRequests } from '../api/attendance.api';
+import { useDepartmentOptionsQuery } from '@/features/organization/hooks/use-organization';
+import { parseApiError } from '@/shared/utils/api-error';
+import { useRefreshAttendance } from '../hooks/use-attendance';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import type { AttendanceRegularization } from '../types/attendance.types';
 import { RegularizationDetailModal } from './RegularizationDetailModal';
@@ -17,7 +20,9 @@ const field =
 export const ApprovalsPanel: React.FC<{
   /** An administrator looking at one employee: only that employee's requests are listed */
   viewing?: { emp_id: number; name: string } | null;
-}> = ({ viewing }) => {
+  /** Administrators see every request; a manager only the ones they approve */
+  isAdmin: boolean;
+}> = ({ viewing, isAdmin }) => {
   const [activeTab, setActiveTab] = useState<Tab>('pending');
   const [department, setDepartment] = useState('All');
   const [requestType, setRequestType] = useState('All');
@@ -34,14 +39,22 @@ export const ApprovalsPanel: React.FC<{
       : ['Missing Check-in', 'Missing Check-out', 'Incorrect Time', 'Full Day Missed', 'On Duty / Field Work'];
 
   const [requests, setRequests] = useState<AttendanceRegularization[]>([]);
+  const { data: departments = [] } = useDepartmentOptionsQuery({ enabled: isAdmin });
+  const refresh = useRefreshAttendance();
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; failed: Array<{ id: number; label: string; reason: string }> } | null>(null);
+  /** Only the newest answer counts when the filters change quickly */
+  const asked = useRef(0);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [selectedRequest, setSelectedRequest] = useState<AttendanceRegularization | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isBulkApproving, setIsBulkApproving] = useState(false);
 
   const loadRequests = async () => {
+    const ticket = ++asked.current;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const data = await fetchRegularizations({
         tab: activeTab,
@@ -53,12 +66,15 @@ export const ApprovalsPanel: React.FC<{
         search: search || undefined,
         scope: 'team',
       });
+      if (ticket !== asked.current) return;
       setRequests(data);
       setSelectedIds([]);
-    } catch {
+    } catch (err) {
+      if (ticket !== asked.current) return;
       setRequests([]);
+      setLoadError(parseApiError(err, 'The requests could not be loaded.').message);
     } finally {
-      setIsLoading(false);
+      if (ticket === asked.current) setIsLoading(false);
     }
   };
 
@@ -67,33 +83,46 @@ export const ApprovalsPanel: React.FC<{
   }, [activeTab, department, requestType, fromDate, toDate, viewing?.emp_id]);
 
   // debounced search
+  const firstSearch = useRef(true);
   useEffect(() => {
+    if (firstSearch.current) {
+      firstSearch.current = false;
+      return;
+    }
     const timer = setTimeout(loadRequests, 300);
     return () => clearTimeout(timer);
   }, [search]);
 
   useEffect(() => setPage(1), [activeTab, department, requestType, fromDate, toDate, search, pageSize, viewing?.emp_id]);
 
-  const departments = useMemo(() => {
-    const list = new Set<string>();
-    requests.forEach((r) => r.departmentName && list.add(r.departmentName));
-    return Array.from(list);
-  }, [requests]);
-
+  const emptyText = loadError ?? (activeTab === 'pending' ? 'Nothing is waiting for approval.' : `No ${activeTab} requests.`);
   const rows = requests.slice((page - 1) * pageSize, page * pageSize);
-  const allOnPageSelected = rows.length > 0 && rows.every((r) => selectedIds.includes(r.correctionId));
+  const selectable = rows.filter((r) => r.canDecide);
+  const allOnPageSelected = selectable.length > 0 && selectable.every((r) => selectedIds.includes(r.correctionId));
 
   const toggleSelect = (id: number) => setSelectedIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const togglePage = () =>
-    setSelectedIds((p) => (allOnPageSelected ? p.filter((id) => !rows.some((r) => r.correctionId === id)) : [...new Set([...p, ...rows.map((r) => r.correctionId)])]));
+    setSelectedIds((p) => (allOnPageSelected ? p.filter((id) => !rows.some((r) => r.correctionId === id)) : [...new Set([...p, ...selectable.map((r) => r.correctionId)])]));
 
   const handleBulkApprove = async () => {
     if (selectedIds.length === 0) return;
     setIsBulkApproving(true);
+    setNotice(null);
     try {
-      await bulkApproveRegularizationRequests(selectedIds);
-      loadRequests();
+      const res = await bulkApproveRegularizationRequests(selectedIds);
+      const nameOf = (id: number) => {
+        const r = requests.find((x) => x.correctionId === id);
+        return r ? `${r.employeeName ?? r.requestId}, ${formatDay(r.workDate).date}` : `Request ${id}`;
+      };
+      setNotice({
+        text: `${res.successCount} ${res.successCount === 1 ? 'request' : 'requests'} approved${res.failedCount ? `, ${res.failedCount} left out` : ''}.`,
+        failed: res.failed.map((x) => ({ id: x.id, label: nameOf(x.id), reason: x.reason })),
+      });
+    } catch (err) {
+      setNotice({ text: parseApiError(err, 'The requests could not be approved.').message, failed: [{ id: 0, label: 'Nothing was approved', reason: 'please try again' }] });
     } finally {
+      refresh();
+      await loadRequests();
       setIsBulkApproving(false);
     }
   };
@@ -104,7 +133,7 @@ export const ApprovalsPanel: React.FC<{
   };
 
   const Check_ = ({ id, on }: { id: number; on: boolean }) => (
-    <button type="button" aria-label={on ? 'Deselect request' : 'Select request'} onClick={(e) => { e.stopPropagation(); toggleSelect(id); }} className="text-slate-300 hover:text-slate-600 cursor-pointer">
+    <button type="button" aria-label={on ? 'Deselect request' : 'Select request'} onClick={(e) => { e.stopPropagation(); toggleSelect(id); }} className="-m-2 p-2 text-slate-400 hover:text-slate-600 cursor-pointer">
       {on ? <CheckSquare className="h-4 w-4 text-[color:var(--ac-main,#5B4CF8)]" /> : <Square className="h-4 w-4" />}
     </button>
   );
@@ -118,10 +147,21 @@ export const ApprovalsPanel: React.FC<{
           </span>
           <div>
             <h2 className="text-xl font-semibold tracking-tight text-slate-900">{viewing ? `Approvals · ${viewing.name}` : 'Regularization approvals'}</h2>
-            <p className="text-xs text-slate-500">{viewing ? "Requests raised by this employee." : 'Review and resolve employee attendance requests.'}</p>
+            <p className="text-xs text-slate-500">{viewing ? "Requests raised by this employee." : isAdmin ? 'Every request of the company, with who it waits for.' : 'Requests of your team that need your decision.'}</p>
           </div>
         </div>
       </div>
+
+      {notice && (
+        <div role="status" className={`rounded-xl px-4 py-3 text-[13px] ${notice.failed.length ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800'}`}>
+          <p className="font-semibold">{notice.text}</p>
+          {notice.failed.length > 0 && (
+            <ul className="mt-1.5 space-y-1">
+              {notice.failed.map((x) => <li key={x.id}><span className="font-medium">{x.label}:</span> {x.reason}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-2xl border border-[#E4E8EF] bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-100 px-4 pt-2 lg:flex-row lg:items-center lg:justify-between">
@@ -157,14 +197,16 @@ export const ApprovalsPanel: React.FC<{
         </div>
 
         {/* filters */}
-        <div className="grid grid-cols-1 gap-3 border-b border-slate-100 bg-[#F8FAFC] px-4 py-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-[#F8FAFC] px-4 py-3 lg:grid-cols-5 [&>*]:min-w-0">
+          {isAdmin && (
           <label className="block">
             <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">Department</span>
             <select value={department} onChange={(e) => setDepartment(e.target.value)} className={field}>
               <option value="All">All departments</option>
-              {departments.map((d) => <option key={d} value={d}>{d}</option>)}
+              {departments.map((d) => <option key={d.dep_id} value={d.dep_id}>{d.name}</option>)}
             </select>
           </label>
+          )}
           <label className="block">
             <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">Request type</span>
             <select value={requestType} onChange={(e) => setRequestType(e.target.value)} className={field}>
@@ -215,14 +257,14 @@ export const ApprovalsPanel: React.FC<{
               {isLoading ? (
                 <tr><td colSpan={9} className="py-14 text-center text-slate-400">Loading requests…</td></tr>
               ) : rows.length === 0 ? (
-                <tr><td colSpan={9} className="py-14 text-center text-slate-400">No {activeTab} regularization requests found.</td></tr>
+                <tr><td colSpan={9} className="py-14 text-center text-slate-500">{emptyText}</td></tr>
               ) : (
                 rows.map((r) => {
                   const day = formatDay(r.workDate);
                   const on = selectedIds.includes(r.correctionId);
                   return (
                     <tr key={r.correctionId} onClick={() => open(r)} className={`h-[58px] cursor-pointer border-t border-slate-100 transition-colors ${on ? 'bg-indigo-50/40' : 'hover:bg-slate-50/70'}`}>
-                      {activeTab === 'pending' && <td className="py-2 pl-5 pr-2"><Check_ id={r.correctionId} on={on} /></td>}
+                      {activeTab === 'pending' && <td className="py-2 pl-5 pr-2">{r.canDecide && <Check_ id={r.correctionId} on={on} />}</td>}
                       <td className={`${activeTab === 'pending' ? 'px-3' : 'pl-5 pr-3'} py-2`}>
                         <div className="flex items-center gap-2.5">
                           <Avatar name={r.employeeName || 'Employee'} size={32} />
@@ -237,14 +279,17 @@ export const ApprovalsPanel: React.FC<{
                       <td className="px-3 py-2"><TypeChip type={r.requestType} /></td>
                       <td className="px-3 py-2 text-[13px]"><RequestedTimes r={r} /></td>
                       <td className="whitespace-nowrap px-3 py-2 text-[13px] text-slate-500">{submittedOn(r)}</td>
-                      <td className="px-3 py-2"><StatusPill status={r.status} /></td>
+                      <td className="px-3 py-2">
+                        <StatusPill status={r.status} />
+                        {r.status === 'pending' && r.pendingWith && <p className="mt-1 whitespace-nowrap text-[11px] text-slate-500">with {r.pendingWith}</p>}
+                      </td>
                       <td className="whitespace-nowrap py-2 pl-3 pr-5 text-right">
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); open(r); }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-200 hover:text-[color:var(--ac-main,#5B4CF8)] cursor-pointer"
                         >
-                          <Eye className="h-3.5 w-3.5" /> {activeTab === 'pending' ? 'Review' : 'View'}
+                          <Eye className="h-3.5 w-3.5" /> {r.canDecide ? 'Review' : 'View'}
                         </button>
                       </td>
                     </tr>
@@ -260,14 +305,14 @@ export const ApprovalsPanel: React.FC<{
           {isLoading ? (
             <li className="py-12 text-center text-sm text-slate-400">Loading requests…</li>
           ) : rows.length === 0 ? (
-            <li className="py-12 text-center text-sm text-slate-400">No {activeTab} regularization requests found.</li>
+            <li className="py-12 text-center text-sm text-slate-500">{emptyText}</li>
           ) : (
             rows.map((r) => {
               const day = formatDay(r.workDate);
               const on = selectedIds.includes(r.correctionId);
               return (
                 <li key={r.correctionId} className={`flex items-start gap-3 px-4 py-3.5 ${on ? 'bg-indigo-50/40' : ''}`}>
-                  {activeTab === 'pending' && <div className="pt-1"><Check_ id={r.correctionId} on={on} /></div>}
+                  {activeTab === 'pending' && r.canDecide && <div className="pt-1"><Check_ id={r.correctionId} on={on} /></div>}
                   <button type="button" onClick={() => open(r)} className="min-w-0 flex-1 space-y-2 text-left">
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex min-w-0 items-center gap-2">
@@ -281,6 +326,7 @@ export const ApprovalsPanel: React.FC<{
                       <TypeChip type={r.requestType} />
                       <RequestedTimes r={r} />
                     </div>
+                    {r.status === 'pending' && r.pendingWith && <p className="text-xs text-slate-500">With {r.pendingWith}</p>}
                   </button>
                 </li>
               );
@@ -299,9 +345,11 @@ export const ApprovalsPanel: React.FC<{
           setIsDetailOpen(false);
           setSelectedRequest(null);
         }}
-        onSuccess={() => loadRequests()}
+        onSuccess={(text) => {
+          setNotice({ text, failed: [] });
+          void loadRequests();
+        }}
         regularization={selectedRequest}
-        isApproverView={true}
       />
     </div>
   );

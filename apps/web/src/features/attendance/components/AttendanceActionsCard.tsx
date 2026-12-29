@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  Briefcase,
   ChevronDown,
+  Clock3,
   Coffee,
+  FileText,
+  Home,
+  MapPin,
+  Timer,
   Utensils,
   User,
   MessageSquare,
@@ -9,19 +15,27 @@ import {
   LogIn,
   LogOut,
 } from 'lucide-react';
-import type { TodayAttendanceData, BreakOption } from '../types/attendance.types';
+import type { TodayAttendanceData, BreakOption, DayRecord } from '../types/attendance.types';
+import type { WorkMode } from '../api/attendance.api';
+import type { RequestKind, RequestPolicy } from '../types/work-requests.types';
+import { KIND_LABEL } from '../utils/work-requests';
+import { PanelCard } from './AttendanceMetricsOverview';
 
 export interface AttendanceActionsCardProps {
   today: TodayAttendanceData;
   isPending: boolean;
-  onPunchIn: () => Promise<any>;
+  onPunchIn: (mode?: WorkMode) => Promise<any>;
+  /** The rules for requests and where I am approved to work from today */
+  policy?: RequestPolicy;
+  /** Today in the attendance log */
+  record?: DayRecord;
+  onRequest: (kind: RequestKind) => void;
+  onChangeWorkMode: (mode: WorkMode) => Promise<any>;
+  onOpenPolicy?: () => void;
   onPunchOut: () => Promise<any>;
   onResumeWork: () => Promise<any>;
   onStartBreak: (breakType?: string, reason?: string) => Promise<any>;
   onResumeBreak: () => Promise<any>;
-  errorMessage?: string | null;
-  infoToast?: string | null;
-  onDismissToast?: () => void;
   onRegularize?: () => void;
 }
 
@@ -48,9 +62,22 @@ export const AttendanceActionsCard: React.FC<AttendanceActionsCardProps> = ({
   onStartBreak,
   onResumeBreak,
   onRegularize,
+  policy,
+  record,
+  onRequest,
+  onChangeWorkMode,
+  onOpenPolicy,
 }) => {
   const [now, setNow] = useState(new Date());
-  const [isWfh, setIsWfh] = useState(false);
+  const clockedIn = Boolean(today.punched_in_at);
+  const place = clockedIn ? record?.check_in_mode : policy?.today_place ? { wfh: 'Work From Home', remote: 'Remote', on_duty: 'On Duty' }[policy.today_place as 'wfh'] : null;
+  const waiting = record?.requests?.find((r) => r.status === 'pending' && r.kind !== 'overtime');
+  /** Allowed to work from there today without asking first */
+  const mayWork = (kind: 'wfh' | 'remote') => Boolean(policy && (!policy.rules[kind].needs_approval || policy.today_place === kind));
+  const workFrom = (kind: 'wfh' | 'remote') => {
+    if (!mayWork(kind)) return onRequest(kind);
+    return void (clockedIn ? onChangeWorkMode(kind) : onPunchIn(kind));
+  };
   const [breakDropdownOpen, setBreakDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -115,9 +142,9 @@ export const AttendanceActionsCard: React.FC<AttendanceActionsCardProps> = ({
   };
 
   const btnBase =
-    'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-[11px] font-extrabold uppercase tracking-wide transition active:scale-[0.97] disabled:opacity-50 whitespace-nowrap cursor-pointer';
-  const accentBtn = `${btnBase} bg-[color:var(--ac-main,#5B4CF8)] text-white shadow-lg shadow-[rgb(var(--ac-main-rgb,91_76_248)/0.3)] hover:bg-[color:var(--ac-dark,#4338CA)]`;
-  const redBtn = `${btnBase} bg-red-500 text-white shadow-lg shadow-red-500/30 hover:bg-red-600`;
+    'inline-flex min-h-[40px] items-center justify-center gap-2 rounded-md px-4 text-[13px] font-semibold transition disabled:opacity-50 whitespace-nowrap cursor-pointer';
+  const accentBtn = `${btnBase} bg-[color:var(--ac-main,#5B4CF8)] text-white hover:bg-[color:var(--ac-dark,#4338CA)]`;
+  const redBtn = `${btnBase} bg-rose-600 text-white hover:bg-rose-700`;
   const softBtn = `${btnBase} bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:cursor-not-allowed`;
 
   const primary = isOnBreak ? (
@@ -163,126 +190,109 @@ export const AttendanceActionsCard: React.FC<AttendanceActionsCardProps> = ({
       type="button"
       disabled={isPending}
       onClick={() => (isWorking ? setConfirmOut(true) : onPunchIn())}
-      className={isWorking ? redBtn : `cta-pulse ${accentBtn}`}
+      className={isWorking ? redBtn : accentBtn}
     >
       {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : isWorking ? <LogOut className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
-      {isWorking ? 'Clock-out' : 'Clock-in'}
+      {isWorking ? 'Web Clock-out' : 'Web Clock-in'}
     </button>
   );
 
-  const statusText = isOnBreak ? 'On break' : isWorking ? (isWfh ? 'Remote clock-in' : 'Working') : isDone ? 'Clocked out' : 'Ready to clock in';
+  const placeText = place === 'Work From Home' ? 'working from home' : place === 'Remote' ? 'working remotely' : place === 'On Duty' ? 'on duty' : 'in office';
+  const statusText = isOnBreak ? 'On break' : isWorking ? placeText[0].toUpperCase() + placeText.slice(1) : isDone ? 'Clocked out' : 'Not clocked in yet';
+  const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+  const links: Array<{ key: string; label: string; icon: React.ElementType; onClick: () => void }> = [];
+  if (onRegularize) links.push({ key: 'forgot', label: 'Forgot to clock in/out', icon: Clock3, onClick: onRegularize });
+  if (policy && !isDone) {
+    if (clockedIn && (place === 'Work From Home' || place === 'Remote')) links.push({ key: 'office', label: 'Switch to office', icon: Briefcase, onClick: () => void onChangeWorkMode('office') });
+    if (policy.rules.wfh.enabled && place !== 'Work From Home') links.push({ key: 'wfh', label: 'Work From Home', icon: Home, onClick: () => workFrom('wfh') });
+    if (policy.rules.remote.enabled && place !== 'Remote') links.push({ key: 'remote', label: clockedIn ? 'Work remotely' : 'Remote Clock-in', icon: MapPin, onClick: () => workFrom('remote') });
+  }
+  if (policy?.rules.on_duty.enabled && place !== 'On Duty') links.push({ key: 'duty', label: 'On Duty', icon: Briefcase, onClick: () => onRequest('on_duty') });
+  if (policy?.rules.partial_day.enabled) links.push({ key: 'partial', label: 'Partial Day', icon: Timer, onClick: () => onRequest('partial_day') });
+  if (onOpenPolicy) links.push({ key: 'policy', label: 'Attendance Policy', icon: FileText, onClick: onOpenPolicy });
 
   return (
-    <section
-      id="attendance-actions-card"
-      className="flex flex-col rounded-2xl border border-[#E8EBF2] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6"
-    >
-      <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">Actions</h3>
+    <PanelCard id="attendance-actions-card" label="Actions">
+      <div className="flex flex-1 flex-col gap-5 sm:flex-row sm:justify-between">
+        <div className="min-w-0">
+          <p className="whitespace-nowrap leading-none text-slate-900">
+            <span className="text-[32px] font-semibold tabular-nums tracking-tight">{h12}:{minutes}</span>
+            <span className="ml-1 text-sm tabular-nums text-slate-500">:{seconds} {ampm}</span>
+          </p>
+          <p className="mt-1.5 text-xs text-slate-500">{dateFormatted}</p>
 
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div>
-          <div className="flex items-baseline whitespace-nowrap leading-none text-slate-900">
-            <span className="text-3xl font-extrabold tracking-tight sm:text-[36px]">{h12}:{minutes}</span>
-            <span className="ml-1 text-sm font-medium text-slate-500">:{seconds} {ampm}</span>
-          </div>
-          <div className="mt-1.5 text-xs text-slate-500">{dateFormatted}</div>
-
-          <div className="mt-3 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[color:var(--ac-main,#5B4CF8)]">
-            {statusText}
-          </div>
-          <label htmlFor="wfh-toggle" className="mt-1.5 inline-flex cursor-pointer select-none items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-            <input
-              type="checkbox"
-              id="wfh-toggle"
-              checked={isWfh}
-              onChange={(e) => setIsWfh(e.target.checked)}
-              className="peer sr-only"
-            />
-            <span aria-hidden className="relative h-4 w-7 rounded-full bg-slate-200 transition peer-checked:bg-[color:var(--ac-main,#5B4CF8)] after:absolute after:left-0.5 after:top-0.5 after:h-3 after:w-3 after:rounded-full after:bg-white after:shadow after:transition peer-checked:after:translate-x-3" />
-            Work from home
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {isOnBreak ? (
-            <button type="button" disabled={isPending} onClick={() => onResumeBreak()} className={softBtn}>
-              Resume Work
-            </button>
-          ) : (
-            <div className="relative" ref={dropdownRef}>
-              <button
-                type="button"
-                disabled={!isWorking || isPending}
-                onClick={() => setBreakDropdownOpen((prev) => !prev)}
-                aria-haspopup="menu"
-                aria-expanded={breakDropdownOpen}
-                className={`${softBtn} ${breakDropdownOpen ? 'bg-slate-200' : ''} disabled:opacity-40`}
-              >
-                Break
-                <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${breakDropdownOpen ? 'rotate-180' : ''}`} />
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {primary}
+            {isOnBreak ? (
+              <button type="button" disabled={isPending} onClick={() => onResumeBreak()} className={softBtn}>
+                Resume Work
               </button>
-              {breakDropdownOpen && (
-                <div
-                  role="menu"
-                  aria-label="Select break"
-                  className="absolute right-0 top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] origin-top-right rounded-2xl bg-white p-1.5 shadow-2xl shadow-slate-900/25 ring-1 ring-slate-900/10 animate-in fade-in zoom-in-95"
+            ) : (
+              <div className="relative" ref={dropdownRef}>
+                <button
+                  type="button"
+                  disabled={!isWorking || isPending}
+                  onClick={() => setBreakDropdownOpen((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={breakDropdownOpen}
+                  className={`${softBtn} ${breakDropdownOpen ? 'bg-slate-200' : ''} disabled:opacity-40`}
                 >
-                  <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Select break</div>
-                  {BREAK_OPTIONS.map((opt) => {
-                    const Icon = opt.icon;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => handleSelectBreak(opt.id)}
-                        className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none cursor-pointer"
-                      >
-                        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${opt.tint}`}>
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block text-[13px] font-semibold leading-tight text-slate-800">{opt.label}</span>
-                          <span className="block text-[11px] leading-tight text-slate-400">{opt.hint}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-          {primary}
-        </div>
-      </div>
+                  Break
+                  <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${breakDropdownOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {breakDropdownOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Select break"
+                    className="absolute left-0 top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] origin-top-left rounded-2xl bg-white p-1.5 shadow-2xl shadow-slate-900/25 ring-1 ring-slate-900/10 animate-in fade-in zoom-in-95"
+                  >
+                    <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Select break</div>
+                    {BREAK_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleSelectBreak(opt.id)}
+                          className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none cursor-pointer"
+                        >
+                          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${opt.tint}`}>
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-[13px] font-semibold leading-tight text-slate-800">{opt.label}</span>
+                            <span className="block text-[11px] leading-tight text-slate-400">{opt.hint}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
-      {(today.punched_in_at || onRegularize) && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-500">
-          {today.punched_in_at ? (
-            <span>
-              Clocked in at{' '}
-              <b className="font-semibold text-slate-800">
-                {new Date(today.punched_in_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-              </b>
-              {today.punched_out_at && (
-                <>
-                  {' '}· out at{' '}
-                  <b className="font-semibold text-slate-800">
-                    {new Date(today.punched_out_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                  </b>
-                </>
-              )}
-            </span>
-          ) : (
-            <span />
-          )}
-          {onRegularize && (
-            <button type="button" onClick={onRegularize} className="font-semibold text-[color:var(--ac-main,#5B4CF8)] hover:underline cursor-pointer">
-              Forgot to Clock-in/out
-            </button>
-          )}
+          <p className="mt-3 text-xs text-slate-600">
+            <span className="font-medium text-slate-800">{statusText}</span>
+            {today.punched_in_at && <> · in {time(today.punched_in_at)}</>}
+            {today.punched_out_at && <> · out {time(today.punched_out_at)}</>}
+          </p>
+          {waiting && <p className="mt-1 text-xs text-amber-700">{KIND_LABEL[waiting.kind]} request {waiting.request_no} is waiting for approval.</p>}
         </div>
-      )}
-    </section>
+
+        <ul className="grid grid-cols-2 gap-x-4 sm:block sm:shrink-0">
+          {links.map(({ key, label, icon: Icon, onClick }) => (
+            <li key={key}>
+              <button type="button" disabled={isPending} onClick={onClick} className="inline-flex min-h-[36px] items-center gap-2 text-left text-[13px] text-[color:var(--ac-main,#5B4CF8)] hover:underline disabled:opacity-50 cursor-pointer">
+                <Icon className="h-4 w-4 shrink-0" />
+                {label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </PanelCard>
   );
 };

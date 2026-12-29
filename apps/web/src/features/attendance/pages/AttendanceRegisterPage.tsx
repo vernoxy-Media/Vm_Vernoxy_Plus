@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   ClipboardCheck,
   Search,
-  Eye,
+  Pencil,
   Users,
   CheckCircle2,
   XCircle,
@@ -15,11 +15,36 @@ import {
 } from 'lucide-react';
 import { Pagination } from '@/shared/ui/Pagination';
 import { useAuth } from '@/features/auth/context/AuthContext';
-import { useAttendanceRegister } from '../hooks/use-attendance';
+import { useAttendanceRegister, useMyTeam } from '../hooks/use-attendance';
+import { AttendanceSectionNav } from '../components/AttendanceSectionNav';
+import { EditDayPanel } from '../components/EditDayPanel';
+import { DoneNote } from '../components/attendance-ui';
+import { workPlace } from '../components/regularization-ui';
+import { describeMinutes } from '../utils/attendance-metrics';
+import type { AttendanceRegisterRecord } from '../api/attendance.api';
 import { AttendanceDetailModal } from '../components/AttendanceDetailModal';
 import { AttendanceReportsSection } from '../components/AttendanceReportsSection';
 
 import { localToday } from '@/shared/utils/schedule.utils';
+/** What is special about the day: worked elsewhere, changed by hand, outside the office, a penalty */
+const DayMarks: React.FC<{ row: AttendanceRegisterRecord }> = ({ row }) => {
+  const marks = [
+    row.late_minutes ? [`${describeMinutes(row.late_minutes)} late`, 'text-amber-700'] : null,
+    row.location_check === 'outside' ? ['Outside the office', 'text-rose-700'] : null,
+    row.penalty_days ? ['Penalty', 'text-rose-700'] : null,
+    row.source === 'biometric' ? ['Biometric', 'text-slate-500'] : null,
+    row.edited ? ['Edited', 'text-slate-500'] : null,
+  ].filter((x): x is [string, string] => !!x);
+  const place = row.in_time && row.in_time !== '—' ? workPlace(row.check_in_mode) : row.on_duty ? workPlace('On Duty') : null;
+  if (!marks.length && !place) return null;
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      {place}
+      {marks.map(([text, cls]) => <span key={text} className={cls}>{text}</span>)}
+    </span>
+  );
+};
+
 interface AttendanceRegisterPageProps {
   defaultView?: 'daily' | 'reports';
 }
@@ -101,6 +126,10 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
     record: any;
   } | null>(null);
 
+  const { data: team } = useMyTeam();
+  const [editing, setEditing] = useState<{ empId: number; name: string; date: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
   // Debounce search
   const searchTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleSearchChange = (val: string) => {
@@ -152,6 +181,9 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
   const pagedRecords = records.slice((safePage - 1) * pageSize, safePage * pageSize);
   const openDetail = (row: (typeof records)[number]) =>
     setDetailModal({ isOpen: true, empId: row.emp_id, empCode: row.employee_code, name: row.name, department: row.department, date: row.date, record: row });
+  // The server refuses the own day and days to come
+  const canEdit = (row: AttendanceRegisterRecord) => row.emp_id !== user?.emp_id && row.date <= todayStr;
+  const edit = (row: AttendanceRegisterRecord) => setEditing({ empId: row.emp_id, name: row.name, date: row.date });
   const departments = data?.departments || [];
   const shifts = data?.shifts || [];
   const statusOptions = data?.statuses && data.statuses.length > 0 ? data.statuses : STATUS_OPTIONS;
@@ -177,35 +209,6 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
 
   return (
     <div className="space-y-6">
-      {/* Same section tabs as the Attendance page, so this reads as part of it */}
-      <nav aria-label="Attendance Sections" className="border-b border-slate-200">
-        <div className="-mb-px flex items-center gap-1 overflow-x-auto scrollbar-thin">
-          {[
-            { label: 'Timesheet & Dashboard', to: '/attendance', icon: Clock },
-            { label: 'My Attendance & Calendar', to: '/attendance?tab=calendar', icon: CalendarOff },
-            { label: 'My Regularizations', to: '/attendance?tab=regularization', icon: FileSpreadsheet },
-            { label: 'Approvals', to: '/attendance?tab=approvals', icon: CheckCircle2 },
-          ].map(({ label, to, icon: Icon }) => (
-            <Link
-              key={to}
-              to={to}
-              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3.5 py-3 text-[13px] font-semibold text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-900"
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{label}</span>
-            </Link>
-          ))}
-          <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-slate-200" />
-          <span
-            aria-current="page"
-            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-[color:var(--ac-main,#5B4CF8)] px-3.5 py-3 text-[13px] font-semibold text-[color:var(--ac-main,#5B4CF8)]"
-          >
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            <span>Attendance Register</span>
-          </span>
-        </div>
-      </nav>
-
       {/* Page Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3.5">
@@ -213,7 +216,7 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
             <ClipboardCheck className="w-5 h-5 stroke-[1.75]" />
           </div>
           <div>
-            <h1 className="text-3xl sm:text-[34px] font-bold tracking-tight text-[#1E293B] leading-tight">
+            <h1 className="text-2xl font-semibold leading-tight tracking-tight text-slate-900 sm:text-3xl">
               Attendance Register
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B] mt-0.5 font-medium">
@@ -222,6 +225,8 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
           </div>
         </div>
       </div>
+
+      <AttendanceSectionNav active="register" isAdmin hasTeam={Boolean(team?.members.length)} canApprove waiting={team?.pending_approvals} />
 
       {/* View Switcher Tabs */}
       <div className="flex items-center border-b border-slate-200/80 pb-2">
@@ -387,6 +392,8 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
         })}
       </div>
 
+      {notice && <DoneNote onClose={() => setNotice(null)}>{notice}</DoneNote>}
+
       {/* Daily Register Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-5 border-b border-slate-100">
@@ -419,8 +426,8 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
             {/* Phones: one card per employee */}
             <ul className="divide-y divide-slate-100 md:hidden">
               {pagedRecords.map((row) => (
-                <li key={row.emp_id}>
-                  <button type="button" onClick={() => openDetail(row)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition active:bg-slate-50 cursor-pointer">
+                <li key={row.emp_id} className="flex items-center pr-2">
+                  <button type="button" onClick={() => openDetail(row)} className="flex min-w-0 flex-1 items-center gap-3 py-3.5 pl-4 pr-1 text-left transition active:bg-slate-50 cursor-pointer">
                     <Avatar name={row.name} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-900">{row.name}</p>
@@ -429,9 +436,15 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
                         {row.in_time} <span className="text-slate-300">→</span> {row.out_time}
                         <span className="ml-2 font-semibold text-slate-800">{row.working_hours}</span>
                       </p>
+                      <DayMarks row={row} />
                     </div>
                     <StatusBadge row={row} />
                   </button>
+                  {canEdit(row) && (
+                    <button type="button" aria-label={`Edit ${row.name}`} onClick={() => edit(row)} className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer">
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -468,16 +481,12 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
                       <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">{row.in_time}</td>
                       <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">{row.out_time}</td>
                       <td className="px-4 py-3 font-semibold text-slate-800 whitespace-nowrap">{row.working_hours}</td>
-                      <td className="px-4 py-3 whitespace-nowrap"><StatusBadge row={row} /></td>
+                      <td className="px-4 py-3"><StatusBadge row={row} /><DayMarks row={row} /></td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openDetail(row)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-100 cursor-pointer"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          View
-                        </button>
+                        <span className="inline-flex items-center gap-4 text-[13px] font-semibold text-[color:var(--ac-main,#5B4CF8)]">
+                          <button type="button" onClick={() => openDetail(row)} className="min-h-[36px] hover:underline cursor-pointer">View</button>
+                          {canEdit(row) && <button type="button" aria-label={`Edit ${row.name}`} onClick={() => edit(row)} className="min-h-[36px] hover:underline cursor-pointer">Edit</button>}
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -490,6 +499,8 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
         )}
       </div>
 
+      {editing && <EditDayPanel {...editing} onClose={() => setEditing(null)} onDone={setNotice} />}
+
       {/* Attendance Detail Modal */}
       {detailModal && (
         <AttendanceDetailModal
@@ -497,6 +508,7 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
           onClose={() => setDetailModal(null)}
           date={detailModal.date}
           record={detailModal.record}
+          empId={detailModal.empId}
           employeeInfo={{
             empId: detailModal.empCode,
             name: detailModal.name,

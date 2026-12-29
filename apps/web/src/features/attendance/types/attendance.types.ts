@@ -112,10 +112,57 @@ export interface DayRecord {
   location_accuracy_m?: number | null;
   /** 'half' when only the first or second half is approved leave. */
   leave_part?: 'full' | 'half' | null;
+  /** 'Web' (office), 'Work From Home' or 'Remote' */
+  check_in_mode?: string | null;
+  /** The punches of this day were corrected by an approved request */
+  is_regularized?: boolean;
+  regularization_status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | null;
   can_request_correction: boolean;
   is_today?: boolean;
   check_in_location?: string | null;
   check_out_location?: string | null;
+  /** The shift of that very day: the roster can change it from day to day */
+  shift?: DayShift | null;
+  /** Minutes an approved partial day takes off the start and the end */
+  excused_late?: number;
+  excused_early?: number;
+  /** Open and approved requests that cover the day */
+  requests?: DayRequest[];
+  penalty_days?: number | null;
+  /** 'web', 'biometric', 'admin' … */
+  source?: string | null;
+  /** Clock-in compared to the offices */
+  location_check?: 'inside' | 'outside' | 'unsure' | 'missing' | null;
+  location_name?: string | null;
+}
+
+export interface DayShift {
+  shift_id?: number | null;
+  shift_name: string;
+  start_time: string;
+  end_time: string;
+  late_arrival_grace_minutes: number;
+  early_exit_grace_minutes: number;
+  break_minutes?: number;
+  full_day_hours?: number;
+  half_day_hours?: number;
+}
+
+export interface DayRequest {
+  request_id: number;
+  request_no: string;
+  kind: 'wfh' | 'remote' | 'on_duty' | 'partial_day' | 'overtime';
+  status: 'pending' | 'approved';
+  day_part: 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF';
+  partial_kind: string | null;
+  minutes: number | null;
+}
+
+export interface WeekShift {
+  date: string;
+  is_off: boolean;
+  holiday: string | null;
+  shift: DayShift;
 }
 
 export interface AttendanceDashboardResponse {
@@ -132,7 +179,12 @@ export interface AttendanceDashboardResponse {
     early_exit_grace_minutes: number;
     full_day_hours?: number;
     half_day_hours?: number;
+    break_minutes?: number;
   };
+  /** Sunday to Saturday of this week */
+  week_shifts?: WeekShift[];
+  /** The next working day with other hours than today */
+  next_shift?: { date: string; shift: DayShift } | null;
 }
 
 export interface DayDetailBreak {
@@ -261,6 +313,10 @@ export interface AttendanceRegularization {
   employeeCode?: string;
   departmentName?: string;
   approvals?: AttendanceApprovalHistoryItem[];
+  /** The person or team the request waits for */
+  pendingWith?: string | null;
+  /** Whether I may approve or reject it now */
+  canDecide?: boolean;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -269,14 +325,72 @@ export interface CreateRegularizationPayload {
   emp_id?: number;
   work_date: string;
   request_type: string;
-  current_check_in_at?: string | null;
-  current_check_out_at?: string | null;
   requested_check_in_at?: string | null;
   requested_check_out_at?: string | null;
   reason: string;
-  remarks: string;
-  attachment_url?: string | null;
-  attachment_name?: string | null;
+  remarks?: string;
+  /** Proof: an image or a PDF */
+  file?: File | null;
+}
+
+export type ApprovalFlow = 'manager_hr' | 'manager' | 'hr';
+
+export interface RegularizationPolicy {
+  /** 0 = no limit */
+  monthly_limit: number;
+  /** 0 = no limit */
+  past_days_limit: number;
+  approval_flow: ApprovalFlow;
+  note_required: boolean;
+  attachment_required: boolean;
+}
+
+export interface RegularizationPolicyInfo {
+  policy: RegularizationPolicy;
+  used: number;
+  remaining: number | null;
+  earliest_date: string | null;
+}
+
+export interface BulkApproveResult {
+  successCount: number;
+  failedCount: number;
+  failed: Array<{ id: number; reason: string }>;
+}
+
+export type TeamMemberState = 'working' | 'on_break' | 'done' | 'not_in' | 'on_leave' | 'weekly_off' | 'holiday';
+
+export interface TeamMember {
+  emp_id: number;
+  name: string;
+  employee_code: string | null;
+  designation: string | null;
+  state: TeamMemberState;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  check_in_mode: string | null;
+  late_minutes: number;
+  worked_minutes: number;
+  leave_type: string | null;
+  leave_part: string | null;
+}
+
+export type StatsPeriod = 'week' | 'last_week' | 'month' | 'last_30';
+
+export interface TeamStats {
+  avg_minutes: number;
+  on_time_pct: number | null;
+}
+
+export interface MyTeam {
+  date: string;
+  members: TeamMember[];
+  summary: { total: number; in: number; not_in: number; on_leave: number; late: number; remote: number };
+  stats: TeamStats;
+  period_stats?: Record<StatsPeriod, TeamStats>;
+  pending_approvals: number;
+  pending_regularizations?: number;
+  pending_requests?: number;
 }
 
 export interface RegularizationFilterParams {

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Loader2, ArrowLeft, Calendar, CalendarDays, Clock, Users } from 'lucide-react';
+import { useOpenTabInView } from '../hooks/use-open-tab-in-view';
+import React from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Bell, Fingerprint, Loader2, MapPin, TimerOff, ArrowLeft, Calendar, CalendarDays, Clock, Users } from 'lucide-react';
 import { AdminLayout } from '@/shared/layouts/AdminLayout';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useAttendanceSettingsQuery } from '../hooks/use-attendance-settings';
@@ -9,7 +10,11 @@ import { AttendanceHolidaysCard } from '../components/settings/AttendanceHoliday
 import { AttendanceDefaultHoursCard } from '../components/settings/AttendanceDefaultHoursCard';
 import { AttendanceEmployeeHoursCard } from '../components/settings/AttendanceEmployeeHoursCard';
 import { AttendanceStatusesCard } from '../components/settings/AttendanceStatusesCard';
-import { Tag, ClipboardCheck, HelpCircle } from 'lucide-react';
+import { RegularizationPolicyCard } from '../components/settings/RegularizationPolicyCard';
+import { PenaltyCard, RemindersCard, RequestRulesCard } from '../components/settings/RulesCards';
+import { OfficesCard } from '../components/settings/OfficesCard';
+import { DevicesCard } from '../components/settings/DevicesCard';
+import { Tag, ClipboardCheck, HelpCircle, ShieldCheck } from 'lucide-react';
 
 const SettingsRequestTypesSection = React.lazy(() =>
   import('@/features/settings/sections/SettingsRequestTypesSection').then((m) => ({ default: m.SettingsRequestTypesSection }))
@@ -25,6 +30,12 @@ type TabSection =
   | 'shifts'
   | 'shift_types'
   | 'statuses'
+  | 'regularization_policy'
+  | 'request_rules'
+  | 'penalty'
+  | 'reminders'
+  | 'offices'
+  | 'devices'
   | 'request_types'
   | 'reasons'
   | 'working_days'
@@ -33,18 +44,27 @@ type TabSection =
 
 export const AttendanceSettingsPage: React.FC = () => {
   const { data, isLoading, error } = useAttendanceSettingsQuery();
-  const [activeSection, setActiveSection] = useState<TabSection>('shifts');
+  const [params, setParams] = useSearchParams();
 
   const subtabs = [
     { id: 'shifts', label: 'Shifts & Hours', icon: Clock },
     { id: 'shift_types', label: 'Shift Types', icon: Clock },
     { id: 'statuses', label: 'Attendance Statuses', icon: Tag },
+    { id: 'regularization_policy', label: 'Regularization Policy', icon: ShieldCheck },
+    { id: 'request_rules', label: 'Request Rules', icon: ClipboardCheck },
+    { id: 'penalty', label: 'Late Penalty', icon: TimerOff },
+    { id: 'reminders', label: 'Reminders', icon: Bell },
+    { id: 'offices', label: 'Office & Geofence', icon: MapPin },
+    { id: 'devices', label: 'Biometric', icon: Fingerprint },
     { id: 'request_types', label: 'Request Types', icon: ClipboardCheck },
     { id: 'reasons', label: 'Regularization Reasons', icon: HelpCircle },
     { id: 'working_days', label: 'Working & Off Days', icon: Calendar },
     { id: 'holidays', label: 'Official Holidays', icon: CalendarDays },
     { id: 'employee_hours', label: 'Employee Assignments', icon: Users },
   ] as const;
+  const activeSection: TabSection = subtabs.find((t) => t.id === params.get('section'))?.id ?? 'shifts';
+  const tabRow = useOpenTabInView<HTMLDivElement>([activeSection]);
+  const setActiveSection = (id: TabSection) => setParams(id === 'shifts' ? {} : { section: id }, { replace: true });
 
   return (
     <AdminLayout title="Attendance Settings" fluid>
@@ -64,7 +84,7 @@ export const AttendanceSettingsPage: React.FC = () => {
         />
 
         {/* Section Sub-Tabs */}
-        <div className="-mx-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div ref={tabRow} className="-mx-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div
             role="tablist"
             aria-label="Attendance settings sections"
@@ -125,6 +145,14 @@ export const AttendanceSettingsPage: React.FC = () => {
             {activeSection === 'statuses' && (
               <AttendanceStatusesCard statuses={data.statuses} />
             )}
+
+            {activeSection === 'regularization_policy' && <RegularizationPolicyCard />}
+
+            {activeSection === 'request_rules' && <RequestRulesCard />}
+            {activeSection === 'penalty' && <PenaltyCard />}
+            {activeSection === 'reminders' && <RemindersCard />}
+            {activeSection === 'offices' && <OfficesCard />}
+            {activeSection === 'devices' && <DevicesCard />}
 
             {activeSection === 'request_types' && (
               <div className="bg-white rounded-3xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.10)] p-4 sm:p-6">

@@ -39,6 +39,10 @@ describe('notificationPath', () => {
     assert.equal(notificationPath({ kind: 'follow_up_overdue', entity_type: 'FOLLOW_UP', entity_id: 1 }), '/sales/follow-ups');
     assert.equal(notificationPath({ kind: 'attendance_regularization_requested', entity_type: 'REGULARIZATION', entity_id: 8 }), '/attendance?tab=regularization&request=8');
     assert.equal(notificationPath({ kind: 'attendance_regularization_approved', entity_type: 'REGULARIZATION', entity_id: 8 }), '/attendance?tab=regularization');
+    assert.equal(notificationPath({ kind: 'attendance_request_approved', entity_type: 'ATTENDANCE_REQUEST', entity_id: 8 }), '/attendance?tab=regularization&wr=8');
+    assert.equal(notificationPath({ kind: 'attendance_reminder_approvals', entity_type: 'ATTENDANCE', entity_id: null }), '/attendance?tab=approvals');
+    assert.equal(notificationPath({ kind: 'attendance_reminder_missed', entity_type: 'ATTENDANCE', entity_id: null }), '/attendance?tab=regularization');
+    assert.equal(notificationPath({ kind: 'attendance_penalty', entity_type: 'ATTENDANCE', entity_id: null }), '/attendance');
   });
 
   it('opens complaints, performance, licenses, leads and knowledge base', () => {

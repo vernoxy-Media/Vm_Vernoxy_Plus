@@ -40,6 +40,10 @@ export interface AttendanceCorrectionEntity {
   employeeCode?: string;
   departmentName?: string;
   approvals?: AttendanceApprovalHistoryItem[];
+  /** The person or team the request waits for */
+  pendingWith?: string | null;
+  /** Whether the person asking may approve or reject it now */
+  canDecide?: boolean;
   createdAt: Date;
   createdBy?: number | null;
   updatedAt?: Date | null;

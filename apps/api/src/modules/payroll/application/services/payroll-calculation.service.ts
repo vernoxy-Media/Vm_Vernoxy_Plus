@@ -170,6 +170,21 @@ export class PayrollCalculationService {
       /* leave tables not migrated yet */
     }
 
+    // 2c. Shift roster and late penalties of Attendance
+    const rosterOff = new Map<string, boolean>();
+    const penaltyDays = new Map<string, number>();
+    const extra = await this.prisma.$queryRaw<Array<{ d: string; off: boolean | null; penalty: number | null }>>`
+      SELECT TO_CHAR(work_date, 'YYYY-MM-DD') AS d, shift_id IS NULL AS off, NULL::float8 AS penalty FROM attendance_shift_roster
+      WHERE emp_id = ${emp.emp_id} AND work_date BETWEEN ${startDateStr}::date AND ${endDateStr}::date
+      UNION ALL
+      SELECT TO_CHAR(work_date, 'YYYY-MM-DD'), NULL, days::float8 FROM attendance_penalties
+      WHERE emp_id = ${emp.emp_id} AND status = 'active' AND affects_pay AND work_date BETWEEN ${startDateStr}::date AND ${endDateStr}::date
+    `;
+    for (const x of extra) {
+      if (x.penalty !== null) penaltyDays.set(x.d, x.penalty);
+      else rosterOff.set(x.d, x.off === true);
+    }
+
     // 3. Holiday map
     const holidayMap = new Map<string, string>();
     for (const h of holidays) {
@@ -197,7 +212,7 @@ export class PayrollCalculationService {
       const dayOfWeek = dateObj.getDay();
 
       const isHoliday = holidayMap.has(dateStr);
-      const isWeeklyOff = weeklyOffDays.includes(dayOfWeek);
+      const isWeeklyOff = rosterOff.get(dateStr) ?? weeklyOffDays.includes(dayOfWeek);
       const isBeforeJoining = dateStr < empJoiningStr;
       const isAfterTerm = dateStr > empTermStr;
 
@@ -346,6 +361,13 @@ export class PayrollCalculationService {
         calculated_amount: 0,
         is_adjusted: false,
       });
+    }
+
+    // 5b. A late penalty takes half or all of the paid day; an adjustment made by hand below still has the last word
+    for (const day of dayItems) {
+      const off = penaltyDays.get(day.date);
+      if (!off || day.day_type !== 'WORKING_DAY' || day.paid_as === 'UNPAID') continue;
+      day.paid_as = off < 1 && day.paid_as === 'FULL' ? 'HALF' : 'UNPAID';
     }
 
     // 6. Day Adjustments Application

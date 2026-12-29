@@ -382,6 +382,7 @@ export class PayrollService {
       WHERE pe.payroll_run_id = ${run.payroll_run_id} AND pa.is_active = true;
     `;
 
+    await this.proposeOvertime(run.payroll_run_id, startDateStr, endDateStr);
     const existingOtEntries = await this.prisma.$queryRaw<any[]>`
       SELECT * FROM payroll_ot_entries WHERE payroll_run_id = ${run.payroll_run_id};
     `;
@@ -516,6 +517,17 @@ export class PayrollService {
       runTotalSalary += result.total_salary;
     }
 
+    // The hourly rate of a multiplier policy is known only now, from the daily rate of this month
+    const usualShift = shifts.find((s) => s.is_default) || shifts[0];
+    await this.prisma.$executeRaw`
+      UPDATE payroll_ot_entries o
+      SET payroll_employee_id = pe.payroll_employee_id,
+          hourly_rate = CASE WHEN p.ot_rate_type = 'MULTIPLIER' THEN ROUND(pe.daily_rate / ${Number(usualShift?.full_day_hours) || 8}::numeric, 2) ELSE o.hourly_rate END
+      FROM payroll_employees pe
+      JOIN employee_pay_policies p ON p.emp_id = pe.emp_id
+      WHERE o.payroll_run_id = ${run.payroll_run_id} AND pe.payroll_run_id = o.payroll_run_id AND pe.emp_id = o.emp_id AND o.status = 'PENDING';
+    `;
+
     // 7. Update run totals
     await this.prisma.$executeRaw`
       UPDATE payroll_runs
@@ -535,6 +547,29 @@ export class PayrollService {
     `;
 
     return this.getPayrollRegister(year, month);
+  }
+
+  /**
+   * Overtime approved in Attendance becomes a PENDING entry of the run: Payroll still confirms, reduces or rejects it.
+   * Only for people whose pay policy allows overtime; an entry that is already there is never touched.
+   */
+  private async proposeOvertime(runId: number, from: string, to: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      INSERT INTO payroll_ot_entries (payroll_run_id, emp_id, attendance_date, day_type, worked_hours, proposed_hours, hourly_rate, ot_multiplier, ot_paid_as, comment)
+      SELECT ${runId}, q.emp_id, q.from_date,
+             CASE WHEN h.holiday_date IS NOT NULL THEN 'HOLIDAY' WHEN a.worked_on_non_working_day THEN 'WEEKLY_OFF' ELSE 'WORKING_DAY' END,
+             ROUND(COALESCE(a.production_minutes, 0) / 60.0, 2), ROUND(q.minutes / 60.0, 2),
+             CASE WHEN p.ot_rate_type = 'FIXED' THEN COALESCE(p.ot_rate, 0) ELSE 0 END,
+             CASE WHEN p.ot_rate_type = 'FIXED' THEN 1 ELSE COALESCE(p.ot_multiplier, 1.5) END,
+             p.ot_paid_as, LEFT(q.request_no || ': ' || q.reason, 250)
+      FROM attendance_requests q
+      JOIN employee_pay_policies p ON p.emp_id = q.emp_id AND p.ot_eligible
+      LEFT JOIN attendance_days a ON a.emp_id = q.emp_id AND a.work_date = q.from_date AND a.deleted_at IS NULL
+      LEFT JOIN company_holidays h ON h.holiday_date = q.from_date AND h.deleted_at IS NULL
+      WHERE q.kind = 'overtime' AND q.status = 'approved' AND q.from_date BETWEEN ${from}::date AND ${to}::date
+        AND q.minutes / 60.0 >= p.minimum_ot_per_day
+      ON CONFLICT DO NOTHING;
+    `;
   }
 
   /**

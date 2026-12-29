@@ -307,6 +307,15 @@ export class LeaveCoreService {
     return shift ? [0] : null;
   }
 
+  /** Days set in the shift roster: true is a week off, false a working day. They win over the weekly offs. */
+  async getRosterOffs(empId: number, from: string, to: string, db: Db = this.prisma): Promise<Map<string, boolean>> {
+    const rows = await db.$queryRaw<Array<{ d: string; off: boolean }>>`
+      SELECT TO_CHAR(work_date, 'YYYY-MM-DD') AS d, shift_id IS NULL AS off FROM attendance_shift_roster
+      WHERE emp_id = ${empId} AND work_date BETWEEN ${from}::date AND ${to}::date;
+    `;
+    return new Map(rows.map((r) => [r.d, r.off]));
+  }
+
   async getHolidays(from: string, to: string, db: Db = this.prisma): Promise<Map<string, string>> {
     const rows = await db.$queryRaw<any[]>`
       SELECT holiday_date, name FROM company_holidays
@@ -339,13 +348,14 @@ export class LeaveCoreService {
       });
     }
     const holidays = await this.getHolidays(from, to, db);
+    const roster = await this.getRosterOffs(empId, from, to, db);
     const days: DayBreakdownItem[] = [];
     const isHalf = duration !== 'FULL_DAY';
     const unit = isHalf ? 0.5 : 1;
 
     for (const date of eachDate(from, to)) {
       const holiday = holidays.get(date);
-      const isWo = weeklyOffs.includes(dayOfWeek(date));
+      const isWo = roster.get(date) ?? weeklyOffs.includes(dayOfWeek(date));
       if (holiday && !settings.count_sandwich_leave) {
         days.push({
           date,

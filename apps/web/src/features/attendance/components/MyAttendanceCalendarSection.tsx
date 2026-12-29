@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronRight, Calendar as CalendarIcon, List as ListIcon } from 'lucide-react';
+import { Calendar as CalendarIcon, List as ListIcon } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { useAttendanceDashboard } from '../hooks/use-attendance';
 import { AttendanceMonthSummaryTiles } from './AttendanceMonthSummaryTiles';
 import { AttendanceListView } from './AttendanceListView';
 import { AttendanceDetailModal } from './AttendanceDetailModal';
 import type { DayRecord } from '../types/attendance.types';
+import { arrivalOf } from '../utils/attendance-metrics';
 
 import { localToday } from '@/shared/utils/schedule.utils';
 const MONTHS = [
@@ -71,43 +72,10 @@ export const MyAttendanceCalendarSection: React.FC = () => {
   }, [records]);
 
   // Helper to check late mark
-  const isLateRecord = (record?: DayRecord | null): boolean => {
-    if (!record) return false;
-    if ((record as any)?.is_late !== undefined) return Boolean((record as any).is_late);
-    if (!record.punch_in) return false;
-    const m = record.punch_in.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-    if (!m) return false;
-    let h = parseInt(m[1], 10);
-    const min = parseInt(m[2], 10);
-    const ampm = m[3]?.toUpperCase();
-    if (ampm === 'PM' && h < 12) h += 12;
-    if (ampm === 'AM' && h === 12) h = 0;
-    return h * 60 + min > 585; // 09:30 AM + 15m grace = 09:45 AM (585m)
-  };
+  const isLateRecord = (record?: DayRecord | null): boolean => Boolean(record && (arrivalOf(record, shift)?.lateMinutes ?? 0) > 0);
 
   return (
     <div className="space-y-6">
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-        <span className="text-slate-400">HRMS</span>
-        <ChevronRight className="w-3 h-3 text-slate-300" />
-        <span className="text-slate-400">Attendance</span>
-        <ChevronRight className="w-3 h-3 text-slate-300" />
-        <span className="text-slate-800 font-semibold">My Attendance</span>
-      </div>
-
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1E293B]">
-            My Attendance
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            View daily and monthly attendance, holidays and weekly offs
-          </p>
-        </div>
-      </div>
-
       {/* Controls: Month *, Year *, View */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4">
         <div className="flex flex-wrap items-end gap-4">
@@ -158,7 +126,7 @@ export const MyAttendanceCalendarSection: React.FC = () => {
                 onClick={() => setViewMode('calendar')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   viewMode === 'calendar'
-                    ? 'bg-teal-700 text-white shadow-xs'
+                    ? 'bg-[color:var(--ac-main,#5B4CF8)] text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -170,7 +138,7 @@ export const MyAttendanceCalendarSection: React.FC = () => {
                 onClick={() => setViewMode('list')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   viewMode === 'list'
-                    ? 'bg-teal-700 text-white shadow-xs'
+                    ? 'bg-[color:var(--ac-main,#5B4CF8)] text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >

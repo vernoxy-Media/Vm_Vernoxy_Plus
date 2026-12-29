@@ -99,6 +99,8 @@ export interface BuildAnalyticsInput {
   /** Today in Indian time, YYYY-MM-DD. Days from today onward cannot be absent. */
   today: string;
   defaultShift: AnalyticsShift;
+  /** The shift of each person on each day, with the roster and approved late arrivals; the default shift when left out */
+  planOf?: (empId: number, date: string) => { isOff: boolean; shift: AnalyticsShift; excusedLate: number; excusedEarly: number };
 }
 
 export const DEFAULT_SHIFT: AnalyticsShift = { start_min: 570, end_min: 1110, late_grace: 15, early_grace: 15, full_day_hours: 8, break_minutes: 60 };
@@ -166,7 +168,7 @@ export function buildAnalyticsRecords(input: BuildAnalyticsInput): AnalyticsReco
 
   const base = (e: AnalyticsEmployee, date: string) => {
     const isHoliday = holidaySet.has(date);
-    const isWeeklyOff = !workingDays.includes(dowOf(date));
+    const isWeeklyOff = input.planOf ? input.planOf(e.emp_id, date).isOff : !workingDays.includes(dowOf(date));
     return {
       empId: e.emp_id,
       empCode: empCodeOf(e.emp_id),
@@ -187,13 +189,14 @@ export function buildAnalyticsRecords(input: BuildAnalyticsInput): AnalyticsReco
     if (!e) continue;
     const status = statusOfRow(row, today);
     if (!status) continue;
-    const shift = row.shift ?? defaultShift;
+    const plan = input.planOf?.(row.emp_id, row.work_date);
+    const shift = row.shift ?? plan?.shift ?? defaultShift;
     const b = base(e, row.work_date);
     const inMin = row.check_in_at ? istMinutes(row.check_in_at) : null;
     const outMin = row.check_out_at ? istMinutes(row.check_out_at) : null;
-    const lateBy = inMin !== null ? inMin - shift.start_min : 0;
+    const lateBy = inMin !== null ? inMin - shift.start_min - (plan?.excusedLate ?? 0) : 0;
     const isLate = !b.isWeeklyOffOrHoliday && !row.worked_on_non_working_day && lateBy > shift.late_grace;
-    const earlyBy = outMin !== null ? shift.end_min - outMin : 0;
+    const earlyBy = outMin !== null ? shift.end_min - (plan?.excusedEarly ?? 0) - outMin : 0;
     const isEarly = !b.isWeeklyOffOrHoliday && !row.worked_on_non_working_day && outMin !== null && earlyBy > shift.early_grace && status !== 'half_day';
     records.push({
       ...b,
@@ -239,6 +242,7 @@ export function buildAnalyticsRecords(input: BuildAnalyticsInput): AnalyticsReco
         if (e.joining_date && date < e.joining_date) continue;
         const b = base(e, date);
         if (b.isWeeklyOffOrHoliday) continue;
+        const shift = input.planOf?.(e.emp_id, date).shift ?? defaultShift;
         const leave = leaveByKey.get(`${e.emp_id}|${date}`);
         records.push({
           ...b,
@@ -257,10 +261,10 @@ export function buildAnalyticsRecords(input: BuildAnalyticsInput): AnalyticsReco
           isRegularized: false,
           regularizationId: null,
           regularizationStatus: null,
-          shiftStartTime: hhmm(defaultShift.start_min),
-          shiftEndTime: hhmm(defaultShift.end_min),
-          assignedDailyHours: defaultShift.full_day_hours,
-          assignedBreakMinutes: defaultShift.break_minutes,
+          shiftStartTime: hhmm(shift.start_min),
+          shiftEndTime: hhmm(shift.end_min),
+          assignedDailyHours: shift.full_day_hours,
+          assignedBreakMinutes: shift.break_minutes,
           breaks: [],
         });
       }

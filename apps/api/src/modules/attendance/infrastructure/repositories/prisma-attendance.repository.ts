@@ -2,12 +2,18 @@ import type { AnalyticsEmployee, AnalyticsShift } from '../../domain/services/at
 import { formatTimeIst, hourInIst, todayInIst } from '../../domain/services/attendance-analytics';
 import type { AnalyticsSource } from '../../domain/ports/attendance.repository.port';
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { ApprovalLevel } from '../../domain/services/regularization-policy';
+import { PrismaDayPlanRepository } from './prisma-day-plan.repository';
+import { lateBy, viewShift, type DayPlan } from '../../domain/services/day-plan';
+import { computeRegularizedDay, type WorkingMinutes } from '../../domain/services/regularized-day';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { AttendanceRepository } from '../../domain/ports/attendance.repository.port';
 import { AttendanceDayEntity } from '../../domain/entities/attendance-day.entity';
 import { AttendanceBreakEntity } from '../../domain/entities/attendance-break.entity';
 import { AttendanceCorrectionEntity } from '../../domain/entities/attendance-correction.entity';
 import {
+  CLOCKED_OUT_BREAK_TYPE,
   calculateCompletedDayMinutes,
   calculateOpenDayMinutes,
   determineDayStatus,
@@ -15,9 +21,16 @@ import {
 } from '../../domain/services/attendance-calculations';
 import { AlreadyPunchedInError, AlreadyPunchedOutError, AttendanceNotFoundError, AttendanceDomainError } from '../../domain/errors/attendance.errors';
 
+type Tx = Prisma.TransactionClient;
+/** The database is remote: several steps in a row can take longer than Prisma's default 5 seconds */
+const TX = { timeout: 20_000, maxWait: 10_000 };
+
 @Injectable()
 export class PrismaAttendanceRepository implements AttendanceRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly plans: PrismaDayPlanRepository,
+  ) {}
 
   private mapDayRowToEntity(row: any): AttendanceDayEntity {
     return {
@@ -34,6 +47,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       source: row.source,
       workedOnNonWorkingDay: row.worked_on_non_working_day,
       note: row.note,
+      checkInMode: row.check_in_mode ?? undefined,
       createdAt: row.created_at,
       createdBy: row.created_by,
       updatedAt: row.updated_at,
@@ -87,6 +101,8 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       employeeCode: row.employee_code,
       departmentName: row.department_name,
       approvals: row.approvals,
+      pendingWith: row.status === 'pending' ? row.pending_with ?? null : null,
+      canDecide: row.can_decide ?? undefined,
       createdAt: row.created_at,
       createdBy: row.created_by,
       updatedAt: row.updated_at,
@@ -145,9 +161,18 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         worked_on_non_working_day: data.workedOnNonWorkingDay,
         note: data.note,
         created_by: data.createdBy,
+        ...(data.checkInMode ? { check_in_mode: data.checkInMode } : {}),
       },
     });
     return this.mapDayRowToEntity(created);
+  }
+
+  async setCheckInMode(empId: number, workDate: string, mode: string): Promise<boolean> {
+    const r = await this.prisma.attendance_days.updateMany({
+      where: { emp_id: empId, work_date: new Date(workDate), deleted_at: null },
+      data: { check_in_mode: mode, updated_at: new Date(), updated_by: empId },
+    });
+    return r.count > 0;
   }
 
   async closeAttendanceDayWithBreak(
@@ -380,6 +405,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
     search?: string;
     isManagerOrAdmin?: boolean;
     viewerEmpId?: number;
+    approverEmpId?: number;
   }): Promise<AttendanceCorrectionEntity[]> {
     const conditions: string[] = ['c.deleted_at IS NULL'];
     // These values are put into the SQL text below, so every string is quoted and a date must be a real YYYY-MM-DD.
@@ -390,7 +416,18 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       conditions.push(`c.emp_id = ${Number(params.empId)}`);
     }
 
-    if (params.tab) {
+    const approver = params.approverEmpId ? Number(params.approverEmpId) : null;
+    if (approver) {
+      // A manager's own queue: what waits for them now, and what they have decided
+      const mine = (action?: string) => `EXISTS (
+        SELECT 1 FROM attendance_correction_approvals m
+        WHERE m.correction_id = c.correction_id AND m.deleted_at IS NULL AND m.approver_id = ${approver}${action ? ` AND m.action = '${action}'` : ''}
+      )`;
+      if (params.tab === 'pending') conditions.push(`c.status = 'pending' AND cur.approver_id = ${approver}`);
+      else if (params.tab === 'approved') conditions.push(mine('approved'));
+      else if (params.tab === 'rejected') conditions.push(mine('rejected'));
+      else conditions.push(mine());
+    } else if (params.tab) {
       if (params.tab === 'pending') {
         conditions.push(`c.status = 'pending'`);
       } else if (params.tab === 'approved') {
@@ -430,15 +467,25 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
     }
 
     const whereClause = conditions.join(' AND ');
+    const viewer = Number(params.viewerEmpId) || 0;
     const query = `
       SELECT 
         c.*,
+        COALESCE(cur.approver_name, cur.level_name) AS pending_with,
+        (c.status = 'pending' AND c.emp_id <> ${viewer} AND (${params.isManagerOrAdmin ? 'true' : 'false'} OR COALESCE(cur.approver_id = ${viewer}, false))) AS can_decide,
         e.name as employee_name,
         e.employee_code as employee_code,
         d.name as department_name
       FROM attendance_corrections c
       JOIN employees e ON e.emp_id = c.emp_id
       LEFT JOIN departments d ON d.dep_id = e.dep_id
+      LEFT JOIN LATERAL (
+        SELECT a.approver_id, a.level_name, ae.name AS approver_name
+        FROM attendance_correction_approvals a
+        LEFT JOIN employees ae ON ae.emp_id = a.approver_id
+        WHERE a.correction_id = c.correction_id AND a.action = 'pending' AND a.deleted_at IS NULL
+        ORDER BY a.level ASC LIMIT 1
+      ) cur ON true
       WHERE ${whereClause}
       ORDER BY c.created_at DESC
     `;
@@ -457,11 +504,15 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
     requestedCheckOutAt?: Date | null;
     reason: string;
     remarks: string;
-    attachmentUrl?: string | null;
     attachmentName?: string | null;
     createdBy: number;
+    levels: ApprovalLevel[];
+    checkLimits?: (usedThisMonth: number) => { code: string; message: string } | null;
   }): Promise<AttendanceCorrectionEntity> {
     const correctionId = await this.prisma.$transaction(async (tx) => {
+      // One at a time per employee, so two quick clicks can neither duplicate a day nor pass the monthly limit
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(7301, ${data.empId}::int)`;
+
       // One open request per day: a second one would only confuse the approver
       const open = await tx.$queryRaw<Array<{ request_id: string | null }>>`
         SELECT request_id FROM attendance_corrections
@@ -474,6 +525,11 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
           `A request for this day is already waiting for approval${open[0].request_id ? ` (${open[0].request_id})` : ''}. Cancel it first if you need to change it.`,
           409,
         );
+      }
+
+      if (data.checkLimits) {
+        const problem = data.checkLimits(await this.countOwnRegularizations(data.empId, data.workDate, tx));
+        if (problem) throw new AttendanceDomainError(problem.code, problem.message, 422);
       }
 
       // 1. Insert correction
@@ -503,7 +559,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
           ${data.requestedCheckOutAt || null},
           ${data.reason},
           ${data.remarks},
-          ${data.attachmentUrl || null},
+          NULL,
           ${data.attachmentName || null},
           'pending',
           ${data.createdBy},
@@ -512,29 +568,55 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         RETURNING *
       `;
 
-      // 2. Insert initial pending approval level
-      await tx.$queryRaw`
-        INSERT INTO attendance_correction_approvals (
-          correction_id,
-          level,
-          level_name,
-          action,
-          created_by,
-          created_at
-        ) VALUES (
-          ${inserted.correction_id},
-          1,
-          'Level 1 - HR',
-          'pending',
-          ${data.createdBy},
-          clock_timestamp()
-        )
-      `;
+      // 2. One waiting row for each person who has to approve, in order
+      for (const l of data.levels) {
+        await tx.$executeRaw`
+          INSERT INTO attendance_correction_approvals (correction_id, level, level_name, approver_id, action, created_by, created_at)
+          VALUES (${inserted.correction_id}, ${l.level}, ${l.levelName}, ${l.approverId}, 'pending', ${data.createdBy}, clock_timestamp())
+        `;
+      }
 
       return inserted.correction_id;
-    });
+    }, TX);
 
     return (await this.findCorrectionById(correctionId))!;
+  }
+
+  async countOwnRegularizations(empId: number, workDate: string, db: Pick<PrismaService, '$queryRaw'> = this.prisma): Promise<number> {
+    const [row] = await db.$queryRaw<Array<{ n: number }>>`
+      SELECT count(*)::int AS n FROM attendance_corrections
+      WHERE emp_id = ${empId} AND created_by = ${empId} AND deleted_at IS NULL
+        AND status IN ('pending', 'approved')
+        AND date_trunc('month', work_date) = date_trunc('month', ${workDate}::date)
+    `;
+    return row?.n ?? 0;
+  }
+
+  async setRegularizationAttachment(correctionId: number, url: string): Promise<void> {
+    await this.prisma.$executeRaw`UPDATE attendance_corrections SET attachment_url = ${url} WHERE correction_id = ${correctionId}`;
+  }
+
+  async findClosedPayrollMonth(workDate: string): Promise<string | null> {
+    const [row] = await this.prisma.$queryRaw<Array<{ label: string }>>`
+      SELECT TO_CHAR(start_date, 'FMMonth YYYY') AS label FROM payroll_runs
+      WHERE status::text IN ('LOCKED', 'PAID') AND ${workDate}::date BETWEEN start_date AND end_date
+      LIMIT 1
+    `;
+    return row?.label ?? null;
+  }
+
+  async findActiveManagerId(empId: number): Promise<number | null> {
+    const [row] = await this.prisma.$queryRaw<Array<{ emp_id: number }>>`
+      SELECT m.emp_id FROM employees e
+      JOIN employees m ON m.emp_id = e.reporting_manager AND m.status = 'Active' AND m.deleted_at IS NULL
+      WHERE e.emp_id = ${empId} AND m.emp_id <> e.emp_id
+    `;
+    return row?.emp_id ?? null;
+  }
+
+  async isReportingManager(managerId: number, empId: number): Promise<boolean> {
+    const n = await this.prisma.employees.count({ where: { emp_id: empId, reporting_manager: managerId, deleted_at: null } });
+    return n > 0;
   }
 
   async listAdminEmpIds(): Promise<number[]> {
@@ -574,103 +656,132 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
     return (await this.findCorrectionById(correctionId))!;
   }
 
+  /**
+   * Locks the request and returns the approval that is next in line, or refuses. An administrator may decide at any
+   * level; a manager only when the request is waiting for them.
+   */
+  private async lockForDecision(tx: Tx, correctionId: number, approverId: number, isAdmin: boolean, verb: string) {
+    const [row] = await tx.$queryRaw<Array<{ status: string; emp_id: number }>>`
+      SELECT status::text AS status, emp_id FROM attendance_corrections
+      WHERE correction_id = ${correctionId} AND deleted_at IS NULL FOR UPDATE
+    `;
+    const waiting = await tx.$queryRaw<Array<{ approval_id: number; approver_id: number | null }>>`
+      SELECT approval_id, approver_id FROM attendance_correction_approvals
+      WHERE correction_id = ${correctionId} AND action = 'pending' AND deleted_at IS NULL ORDER BY level ASC
+    `;
+    const involved = isAdmin || (row && (await tx.attendance_correction_approvals.count({ where: { correction_id: correctionId, approver_id: approverId, deleted_at: null } })) > 0);
+    // Somebody with no part in it is told it does not exist
+    if (!row || (!involved && row.emp_id !== approverId)) {
+      throw new AttendanceNotFoundError(`Regularization request #${correctionId} not found`);
+    }
+    if (row.emp_id === approverId) {
+      throw new AttendanceDomainError('SELF_APPROVAL_FORBIDDEN', `You cannot ${verb} your own request.`, 400);
+    }
+    if (row.status !== 'pending') {
+      throw new AttendanceDomainError('INVALID_STATE', `This request is already ${row.status}.`, 409);
+    }
+    if (!isAdmin && waiting[0]?.approver_id !== approverId) {
+      throw new AttendanceDomainError('NOT_YOUR_TURN', 'This request is not waiting for your approval.', 409);
+    }
+    return waiting;
+  }
+
   async approveRegularization(
     correctionId: number,
     approverId: number,
-    comment?: string,
+    options: { comment?: string; isAdmin: boolean; hours: WorkingMinutes },
   ): Promise<AttendanceCorrectionEntity> {
     const existing = await this.findCorrectionById(correctionId);
     if (!existing) {
       throw new AttendanceNotFoundError(`Regularization request #${correctionId} not found`);
     }
-    if (existing.empId === approverId) {
-      throw new AttendanceDomainError('SELF_APPROVAL_FORBIDDEN', 'You cannot approve your own request.', 400);
-    }
-    if (existing.status !== 'pending') {
-      throw new AttendanceDomainError('INVALID_STATE', `Only pending requests can be approved. Current status is ${existing.status}`, 400);
-    }
-
-    // The day after approval: the corrected punch, else the one already recorded. A punch nobody gave stays empty.
-    const dayBefore = await this.prisma.attendance_days.findFirst({
-      where: { emp_id: existing.empId, work_date: new Date(existing.workDate), deleted_at: null },
-    });
-    const checkIn: Date | null = existing.requestedCheckInAt || existing.currentCheckInAt || dayBefore?.check_in_at || null;
-    const checkOut: Date | null = existing.requestedCheckOutAt || existing.currentCheckOutAt || dayBefore?.check_out_at || null;
-    if (!checkIn) {
-      throw new AttendanceDomainError(
-        'CHECK_IN_UNKNOWN',
-        'This day has no check-in, so a check-out alone cannot be approved. Reject it and ask the employee to raise "Both Clock In & Out".',
-        400,
-      );
-    }
-
-    const complete = checkOut !== null;
-    const durationMinutes = complete ? Math.max(0, Math.floor((new Date(checkOut!).getTime() - new Date(checkIn).getTime()) / 60000)) : 0;
-    const dayStatus = !complete ? 'incomplete' : durationMinutes >= 480 ? 'present' : durationMinutes >= 240 ? 'half_day' : 'short';
+    const workDate = existing.workDate;
+    const comment = options.comment?.trim() || null;
 
     await this.prisma.$transaction(async (tx) => {
-      // 1. Update approval row
-      await tx.$queryRaw`
-        UPDATE attendance_correction_approvals 
-        SET 
-          action = 'approved',
-          approver_id = ${approverId},
-          comment = ${comment || null},
-          action_date = clock_timestamp(),
-          updated_at = clock_timestamp(),
-          updated_by = ${approverId}
-        WHERE correction_id = ${correctionId} AND action = 'pending'
-      `;
+      const waiting = await this.lockForDecision(tx, correctionId, approverId, options.isAdmin, 'approve');
 
-      // 2. Update correction status
-      await tx.$queryRaw`
-        UPDATE attendance_corrections 
-        SET 
-          status = 'approved',
-          decided_at = clock_timestamp(),
-          decided_by = ${approverId},
-          updated_at = clock_timestamp(),
-          updated_by = ${approverId}
+      // A manager's yes passes the request on when somebody else still has to approve
+      if (!options.isAdmin && waiting.length > 1) {
+        await tx.$executeRaw`
+          UPDATE attendance_correction_approvals
+          SET action = 'approved', comment = ${comment}, action_date = clock_timestamp(), updated_by = ${approverId}
+          WHERE approval_id = ${waiting[0].approval_id}
+        `;
+        return;
+      }
+
+      const leave = await this.findLeaveForDate(existing.empId, workDate);
+      if (leave.approved?.day_part === 'FULL_DAY') {
+        throw new AttendanceDomainError('ON_LEAVE', `This day is approved leave (${leave.approved.leave_type_name}). Cancel the leave first.`, 409);
+      }
+      const closed = await this.findClosedPayrollMonth(workDate);
+      if (closed) {
+        throw new AttendanceDomainError('PAYROLL_LOCKED', `Payroll for ${closed} is locked, so this day can no longer change. Unlock it first.`, 409);
+      }
+
+      // The day after approval: the corrected punch, else the one on record. A punch nobody gave stays empty.
+      const day = await tx.attendance_days.findFirst({
+        where: { emp_id: existing.empId, work_date: new Date(workDate), deleted_at: null },
+        include: { attendance_breaks: { where: { deleted_at: null } } },
+      });
+      const checkIn = existing.requestedCheckInAt || day?.check_in_at || existing.currentCheckInAt || null;
+      const checkOut = existing.requestedCheckOutAt || day?.check_out_at || existing.currentCheckOutAt || null;
+      if (!checkIn) {
+        throw new AttendanceDomainError(
+          'CHECK_IN_UNKNOWN',
+          'This day has no check-in, so a check-out alone cannot be approved. Reject it and ask the employee to raise "Both Clock In & Out".',
+          400,
+        );
+      }
+      if (checkOut && checkOut <= checkIn) {
+        throw new AttendanceDomainError('OUT_BEFORE_IN', 'The punches changed after this was requested: the check-out is now before the check-in. Reject it and ask for a new request.', 409);
+      }
+
+      const result = computeRegularizedDay(
+        checkIn,
+        checkOut,
+        (day?.attendance_breaks ?? []).map((b) => ({ breakId: b.break_id, startedAt: b.started_at, endedAt: b.ended_at, breakType: b.break_type })),
+        options.hours,
+      );
+
+      await tx.$executeRaw`
+        UPDATE attendance_correction_approvals
+        SET action = 'approved', approver_id = ${approverId}, comment = ${comment}, action_date = clock_timestamp(), updated_by = ${approverId}
+        WHERE correction_id = ${correctionId} AND action = 'pending' AND deleted_at IS NULL
+      `;
+      await tx.$executeRaw`
+        UPDATE attendance_corrections
+        SET status = 'approved', decided_at = clock_timestamp(), decided_by = ${approverId}, updated_by = ${approverId}
         WHERE correction_id = ${correctionId}
       `;
 
-      // 3. Upsert attendance_days
-      const existingDay = await tx.attendance_days.findFirst({
-        where: {
-          emp_id: existing.empId,
-          work_date: new Date(existing.workDate),
-          deleted_at: null,
-        },
-      });
+      // Before the check-out is saved: the database refuses to close a day that still has a break running
+      if (result.breaksToRemove.length) {
+        await tx.attendance_breaks.updateMany({ where: { break_id: { in: result.breaksToRemove } }, data: { deleted_at: new Date(), deleted_by: approverId } });
+      }
+      if (result.breaksToClose.length) {
+        await tx.attendance_breaks.updateMany({ where: { break_id: { in: result.breaksToClose } }, data: { ended_at: checkOut } });
+      }
 
-      if (existingDay) {
-        await tx.attendance_days.update({
-          where: { attendance_id: existingDay.attendance_id },
-          data: {
-            check_in_at: checkIn,
-            check_out_at: checkOut,
-            production_minutes: durationMinutes,
-            day_status: dayStatus,
-            note: `Regularized via ${existing.requestId || `REG-${correctionId}`}`,
-            updated_at: new Date(),
-            updated_by: approverId,
-          },
-        });
+      const data = {
+        check_in_at: checkIn,
+        check_out_at: checkOut,
+        break_minutes: result.breakMinutes,
+        production_minutes: result.productionMinutes,
+        day_status: result.dayStatus,
+        is_regularized: true,
+        regularization_id: correctionId,
+        note: `Regularized via ${existing.requestId}`,
+      };
+      if (day) {
+        await tx.attendance_days.update({ where: { attendance_id: day.attendance_id }, data: { ...data, updated_at: new Date(), updated_by: approverId } });
       } else {
         await tx.attendance_days.create({
-          data: {
-            emp_id: existing.empId,
-            work_date: new Date(existing.workDate),
-            check_in_at: checkIn,
-            check_out_at: checkOut,
-            production_minutes: durationMinutes,
-            day_status: dayStatus,
-            note: `Regularized via ${existing.requestId || `REG-${correctionId}`}`,
-            created_by: approverId,
-          },
+          data: { ...data, emp_id: existing.empId, work_date: new Date(workDate), source: 'correction', created_by: approverId },
         });
       }
-    });
+    }, TX);
 
     return (await this.findCorrectionById(correctionId))!;
   }
@@ -678,65 +789,35 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
   async rejectRegularization(
     correctionId: number,
     approverId: number,
-    comment: string,
+    options: { comment: string; isAdmin: boolean },
   ): Promise<AttendanceCorrectionEntity> {
-    if (!comment || comment.trim().length === 0) {
+    const comment = options.comment?.trim();
+    if (!comment) {
       throw new AttendanceDomainError('COMMENT_REQUIRED', 'Please enter a comment to reject.', 400);
-    }
-    const existing = await this.findCorrectionById(correctionId);
-    if (!existing) {
-      throw new AttendanceNotFoundError(`Regularization request #${correctionId} not found`);
-    }
-    if (existing.status !== 'pending') {
-      throw new AttendanceDomainError('INVALID_STATE', `Only pending requests can be rejected. Current status is ${existing.status}`, 400);
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
-        UPDATE attendance_correction_approvals 
-        SET 
-          action = 'rejected',
-          approver_id = ${approverId},
-          comment = ${comment.trim()},
-          action_date = clock_timestamp(),
-          updated_at = clock_timestamp(),
-          updated_by = ${approverId}
-        WHERE correction_id = ${correctionId} AND action = 'pending'
-      `;
-
-      await tx.$queryRaw`
-        UPDATE attendance_corrections 
-        SET 
-          status = 'rejected',
-          rejection_reason = ${comment.trim()},
-          decided_at = clock_timestamp(),
-          decided_by = ${approverId},
-          updated_at = clock_timestamp(),
-          updated_by = ${approverId}
+      const waiting = await this.lockForDecision(tx, correctionId, approverId, options.isAdmin, 'reject');
+      if (waiting[0]) {
+        await tx.$executeRaw`
+          UPDATE attendance_correction_approvals
+          SET action = 'rejected', approver_id = ${approverId}, comment = ${comment}, action_date = clock_timestamp(), updated_by = ${approverId}
+          WHERE approval_id = ${waiting[0].approval_id}
+        `;
+        // Nobody further along has to look at it any more
+        await tx.$executeRaw`
+          UPDATE attendance_correction_approvals SET action = 'cancelled', action_date = clock_timestamp(), updated_by = ${approverId}
+          WHERE correction_id = ${correctionId} AND action = 'pending' AND deleted_at IS NULL
+        `;
+      }
+      await tx.$executeRaw`
+        UPDATE attendance_corrections
+        SET status = 'rejected', rejection_reason = ${comment}, decided_at = clock_timestamp(), decided_by = ${approverId}, updated_by = ${approverId}
         WHERE correction_id = ${correctionId}
       `;
-    });
+    }, TX);
 
     return (await this.findCorrectionById(correctionId))!;
-  }
-
-  async bulkApproveRegularizations(
-    correctionIds: number[],
-    approverId: number,
-  ): Promise<{ successCount: number; failedCount: number }> {
-    let successCount = 0;
-    let failedCount = 0;
-
-    for (const id of correctionIds) {
-      try {
-        await this.approveRegularization(id, approverId);
-        successCount++;
-      } catch {
-        failedCount++;
-      }
-    }
-
-    return { successCount, failedCount };
   }
 
   async findCorrectionByEmpAndDate(empId: number, workDate: string): Promise<AttendanceCorrectionEntity | null> {
@@ -951,6 +1032,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       fullDayMinutes?: number;
       halfDayMinutes?: number;
       graceMinutes?: number;
+      planOf?: (date: string) => DayPlan;
     },
   ): Promise<{
     days: Array<{
@@ -990,6 +1072,23 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         COALESCE(ad.production_minutes, 0)::int AS production_minutes,
         ad.day_status::text AS day_status,
         COALESCE(ad.worked_on_non_working_day, false) AS worked_on_non_working_day,
+        ad.check_in_mode,
+        ad.source::text AS source,
+        ad.location_check,
+        loc.name AS location_name,
+        pen.days::float8 AS penalty_days,
+        COALESCE(ad.is_regularized, false) AS is_regularized,
+        (
+          SELECT json_agg(json_build_object('request_id', q.request_id, 'request_no', q.request_no, 'kind', q.kind, 'status', q.status, 'day_part', q.day_part,
+                                            'partial_kind', q.partial_kind, 'minutes', q.minutes) ORDER BY q.request_id)
+          FROM attendance_requests q
+          WHERE q.emp_id = $1 AND q.status IN ('pending', 'approved') AND cd.day_date BETWEEN q.from_date AND q.to_date
+        ) AS requests,
+        (
+          SELECT c.status::text FROM attendance_corrections c
+          WHERE c.emp_id = $1 AND c.work_date = cd.day_date AND c.deleted_at IS NULL AND c.status IN ('pending', 'approved')
+          ORDER BY c.correction_id DESC LIMIT 1
+        ) AS regularization_status,
         COALESCE(
           (
             SELECT json_agg(
@@ -1012,6 +1111,8 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         ON ad.emp_id = $1
         AND ad.work_date = cd.day_date
         AND ad.deleted_at IS NULL
+      LEFT JOIN attendance_locations loc ON loc.location_id = ad.location_id
+      LEFT JOIN attendance_penalties pen ON pen.emp_id = $1 AND pen.work_date = cd.day_date AND pen.status = 'active'
       ORDER BY cd.day_date ASC;
       `,
       empId,
@@ -1023,16 +1124,17 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
     const [ymY, ymM] = yearMonth.split('-').map(Number);
     const monthEndStr = `${yearMonth}-${String(new Date(Date.UTC(ymY, ymM, 0)).getUTCDate()).padStart(2, '0')}`;
     const leaveByDate = await this.findApprovedLeaveDays(empId, monthStartStr, monthEndStr);
-    const fullDayMins = options?.fullDayMinutes ?? 480;
-    const halfDayMins = options?.halfDayMinutes ?? 240;
-    const graceMins = options?.graceMinutes ?? 0;
 
     const days = rawRows.map((r) => {
       const dateStr = r.date;
       const isPast = dateStr < todayDate;
       const isToday = dateStr === todayDate;
       const isFuture = dateStr > todayDate;
-      const isWeeklyOff = !workingDaysList.includes(r.dow);
+      const plan = options?.planOf?.(dateStr);
+      const fullDayMins = plan?.fullDayMinutes ?? options?.fullDayMinutes ?? 480;
+      const halfDayMins = plan?.halfDayMinutes ?? options?.halfDayMinutes ?? 240;
+      const graceMins = plan?.graceMinutes ?? options?.graceMinutes ?? 0;
+      const isWeeklyOff = plan ? plan.isOff : !workingDaysList.includes(r.dow);
       const holidayMatch = holidaysList.find((h) => h.date === dateStr);
       const isHoliday = !!holidayMatch;
 
@@ -1084,20 +1186,13 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
             prodMinutes = openCalc.workedMinutesSoFar;
             brkMinutes = openCalc.breakMinutesSoFar;
           } else if (isPast) {
-            const totalBreakMinutes = breaksList.reduce((acc, b) => {
-              const end = b.ended_at || new Date(new Date(r.check_in_at).getTime() + dayTargetMins * 60000);
-              return acc + Math.max(0, Math.floor((end.getTime() - b.started_at.getTime()) / 60000));
-            }, 0);
-            brkMinutes = totalBreakMinutes;
-            prodMinutes = Math.max(0, dayTargetMins - totalBreakMinutes);
-            state = determineDayStatus(
-              new Date(new Date(r.check_in_at).getTime() + (dayTargetMins + totalBreakMinutes) * 60000),
-              prodMinutes,
-              dayTargetMins,
-              halfLeaveWorked ? Math.floor(halfDayMins / 2) : halfDayMins,
-              graceMins,
+            // The check-out was forgotten: the hours are unknown until it is regularized. Payroll and the register
+            // already treat this as a missing punch, so the employee sees the same.
+            brkMinutes = breaksList.reduce(
+              (acc, b) => acc + (b.ended_at && b.break_type !== CLOCKED_OUT_BREAK_TYPE ? Math.max(0, Math.floor((b.ended_at.getTime() - b.started_at.getTime()) / 60000)) : 0),
+              0,
             );
-            dayStatus = state;
+            prodMinutes = 0;
           }
         }
       } else if (leaveDay) {
@@ -1148,6 +1243,19 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         holiday_name: holidayMatch ? holidayMatch.name : null,
         flags: {
           worked_on_non_working_day: r.worked_on_non_working_day || (isWeeklyOff || isHoliday),
+          check_in_mode: r.check_in_at ? r.check_in_mode ?? 'Web' : null,
+          is_regularized: r.is_regularized || r.regularization_status === 'approved',
+          regularization_status: r.regularization_status ?? null,
+          source: r.check_in_at ? r.source : null,
+          location_check: r.check_in_at ? r.location_check ?? null : null,
+          location_name: r.location_name ?? null,
+          penalty_days: r.penalty_days ?? null,
+          requests: r.requests ?? [],
+          shift: plan ? viewShift(plan) : null,
+          rostered: plan?.rostered ?? false,
+          excused_late: plan?.excusedLate ?? 0,
+          excused_early: plan?.excusedEarly ?? 0,
+          excused_total: plan?.excusedTotal ?? 0,
         },
         breaks: breaksList,
       };
@@ -1502,6 +1610,11 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       if (e && !employees.has(e.emp_id)) employees.set(e.emp_id, toEmployee(e, false));
     }
 
+    const approvedByDay = new Map<string, number>(
+      correctionRows.filter((c) => c.status === 'approved').map((c) => [`${c.emp_id}|${c.work_date}`, c.correction_id]),
+    );
+    const approvedFor = (d: { emp_id: number; work_date: Date }) => approvedByDay.get(`${d.emp_id}|${d.work_date.toISOString().slice(0, 10)}`) ?? null;
+
     return {
       employees: [...employees.values()],
       days: dayRows.map((d) => ({
@@ -1514,8 +1627,9 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         production_minutes: d.production_minutes,
         day_status: d.day_status,
         worked_on_non_working_day: d.worked_on_non_working_day,
-        is_regularized: d.is_regularized,
-        regularization_id: d.regularization_id,
+        // Days approved before this flag was saved count as well
+        is_regularized: d.is_regularized || approvedFor(d) !== null,
+        regularization_id: d.regularization_id ?? approvedFor(d),
         shift: d.attendance_shifts ? toShift(d.attendance_shifts) : null,
         breaks: d.attendance_breaks.map((b) => ({ started_at: b.started_at, ended_at: b.ended_at, break_type: b.break_type, reason: b.reason })),
       })),
@@ -1659,6 +1773,19 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       } catch {}
     }
 
+    const empIds = employees.map((e) => e.emp_id);
+    const [look, extras] = await Promise.all([
+      this.plans.load(empIds, workDateStr, workDateStr),
+      this.prisma.$queryRaw<Array<{ emp_id: number; edited: boolean; penalty: number | null; duty: boolean; location_name: string | null }>>`
+        SELECT e.emp_id,
+               EXISTS (SELECT 1 FROM attendance_day_edits x WHERE x.emp_id = e.emp_id AND x.work_date = ${workDateObj}::date) AS edited,
+               (SELECT p.days::float8 FROM attendance_penalties p WHERE p.emp_id = e.emp_id AND p.work_date = ${workDateObj}::date AND p.status = 'active') AS penalty,
+               EXISTS (SELECT 1 FROM attendance_requests q WHERE q.emp_id = e.emp_id AND q.kind = 'on_duty' AND q.status = 'approved' AND ${workDateObj}::date BETWEEN q.from_date AND q.to_date) AS duty,
+               (SELECT l.name FROM attendance_days d JOIN attendance_locations l ON l.location_id = d.location_id WHERE d.emp_id = e.emp_id AND d.work_date = ${workDateObj}::date AND d.deleted_at IS NULL) AS location_name
+        FROM employees e WHERE e.deleted_at IS NULL`,
+    ]);
+    const extraOf = new Map(extras.map((x) => [x.emp_id, x]));
+
     const formatRegisterTime = (d: Date | string | null | undefined): string | null => {
       if (!d) return null;
       const dateObj = typeof d === 'string' ? new Date(d) : d;
@@ -1677,10 +1804,14 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       const empCode = (emp.employee_code ?? `EMP-${String(emp.emp_id).padStart(4, '0')}`);
       const departmentName = emp.departments_employees_dep_idTodepartments?.name || 'General';
       const assignedShiftId = empShifts[String(emp.emp_id)];
-      const shift = (assignedShiftId ? shifts.find((s) => s.shift_id === assignedShiftId) : null) || defaultShift;
+      const plan = look.plan(emp.emp_id, workDateStr);
+      const extra = extraOf.get(emp.emp_id);
+      const shift = (plan.rostered && !plan.isOff ? shifts.find((s) => s.shift_id === plan.shift.shiftId) : null)
+        || (assignedShiftId ? shifts.find((s) => s.shift_id === assignedShiftId) : null)
+        || defaultShift;
       const shiftName = shift?.shift_name || 'General';
 
-      const isWeeklyOff = shift?.weekly_off_days ? shift.weekly_off_days.includes(dayOfWeek) : !workingDays.includes(dayOfWeek);
+      const isWeeklyOff = plan.rostered ? plan.isOff : shift?.weekly_off_days ? shift.weekly_off_days.includes(dayOfWeek) : !workingDays.includes(dayOfWeek);
       const isHoliday = Boolean(holiday);
       const leaveRecord = leaves.find((l) => l.emp_id === emp.emp_id);
       const isFullDayLeaveRecord = leaveRecord?.day_part === 'FULL_DAY';
@@ -1745,27 +1876,10 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         }
       }
 
-      let isLate = false;
-      if (dayRecord?.check_in_at) {
-        const checkInDate = new Date(dayRecord.check_in_at);
-        // IST offset UTC + 5h30m
-        const istDate = new Date(checkInDate.getTime() + 5.5 * 60 * 60 * 1000);
-        const punchMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
-        let shiftStartMins = 570; // 09:30 AM default
-        let lateGrace = 15;
-        if (shift) {
-          if (shift.start_time) {
-            const st = new Date(shift.start_time);
-            shiftStartMins = st.getUTCHours() * 60 + st.getUTCMinutes();
-          }
-          if (typeof shift.late_arrival_grace_minutes === 'number') {
-            lateGrace = shift.late_arrival_grace_minutes;
-          }
-        }
-        if (punchMins > shiftStartMins + lateGrace) {
-          isLate = true;
-        }
-      }
+      // Nobody is late on a day off, on duty or after a first half of leave
+      const canBeLate = !isWeeklyOff && !isHoliday && leaveRecord?.day_part !== 'FIRST_HALF' && dayRecord?.check_in_mode !== 'On Duty';
+      const lateMinutes = dayRecord?.check_in_at && canBeLate ? lateBy(dayRecord.check_in_at, plan) : 0;
+      const isLate = lateMinutes > 0;
 
       return {
         emp_id: emp.emp_id,
@@ -1783,6 +1897,14 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         is_late: isLate,
         date: workDateStr,
         attendance_id: dayRecord?.attendance_id || null,
+        late_minutes: lateMinutes,
+        check_in_mode: dayRecord?.check_in_at ? dayRecord.check_in_mode : null,
+        source: dayRecord?.source ?? null,
+        location_check: dayRecord?.location_check ?? null,
+        location_name: extra?.location_name ?? null,
+        on_duty: extra?.duty ?? false,
+        edited: extra?.edited ?? false,
+        penalty_days: extra?.penalty ?? null,
       };
     });
 
@@ -2039,7 +2161,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
     };
 
     // Calculate late & early exit for a record
-    const getPunctuality = (shift: any, checkInAt: Date | string | null, checkOutAt: Date | string | null) => {
+    const getPunctuality = (shift: any, checkInAt: Date | string | null, checkOutAt: Date | string | null, excusedLate = 0, excusedEarly = 0) => {
       let lateMins = 0;
       let earlyExitMins = 0;
 
@@ -2064,6 +2186,10 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
           earlyGrace = shift.early_exit_grace_minutes;
         }
       }
+
+      // An approved partial day moves the start and the end of the shift
+      shiftStartMins += excusedLate;
+      shiftEndMins -= excusedEarly;
 
       if (checkInAt) {
         const inDate = typeof checkInAt === 'string' ? new Date(checkInAt) : checkInAt;
@@ -2111,6 +2237,8 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       holidayDateMap.set(hStr, h.name || 'Holiday');
     });
 
+    const look = await this.plans.load(allEmployees.map((e) => e.emp_id), fromDateStr, toDateStr);
+
     // Evaluator for single employee single date
     const evaluateDay = (emp: any, dateStr: string) => {
       const dateObj = new Date(`${dateStr}T00:00:00Z`);
@@ -2119,9 +2247,12 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       const isToday = dateStr === todayStr;
 
       const assignedShiftId = empShifts[String(emp.emp_id)];
-      const shift = (assignedShiftId ? shifts.find((s) => s.shift_id === assignedShiftId) : null) || defaultShift;
+      const plan = look.plan(emp.emp_id, dateStr);
+      const shift = (plan.rostered && !plan.isOff ? shifts.find((s) => s.shift_id === plan.shift.shiftId) : null)
+        || (assignedShiftId ? shifts.find((s) => s.shift_id === assignedShiftId) : null)
+        || defaultShift;
 
-      const isWeeklyOff = shift?.weekly_off_days ? shift.weekly_off_days.includes(dayOfWeek) : !workingDays.includes(dayOfWeek);
+      const isWeeklyOff = plan.rostered ? plan.isOff : shift?.weekly_off_days ? shift.weekly_off_days.includes(dayOfWeek) : !workingDays.includes(dayOfWeek);
       const holidayName = holidayDateMap.get(dateStr) || null;
       const leave = isEmpOnLeave(emp.emp_id, dateStr);
       const rawDayRecord = dayMap.get(`${emp.emp_id}_${dateStr}`);
@@ -2140,7 +2271,9 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
 
       if (dayRecord) {
         prodMins = dayRecord.production_minutes ?? 0;
-        punctuality = getPunctuality(shift, dayRecord.check_in_at, dayRecord.check_out_at);
+        punctuality = dayRecord.check_in_mode === 'On Duty'
+          ? punctuality
+          : getPunctuality(shift, dayRecord.check_in_at, dayRecord.check_out_at, plan.excusedLate, plan.excusedEarly);
 
         if (dayRecord.check_in_at) {
           checkInAt = formatTime(dayRecord.check_in_at);

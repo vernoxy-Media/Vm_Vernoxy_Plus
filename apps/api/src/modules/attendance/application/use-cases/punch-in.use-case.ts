@@ -1,4 +1,5 @@
 import { AttendanceRepository } from '../../domain/ports/attendance.repository.port';
+import type { DayPlanRepository } from '../../domain/ports/day-plan.repository.port';
 import { Clock } from '../../domain/ports/clock.port';
 import {
   formatWorkDate,
@@ -13,21 +14,26 @@ import {
 import { AlreadyPunchedInError, FullDayLeaveBlockedError } from '../../domain/errors/attendance.errors';
 import { loadLeaveForToday } from './leave-for-today';
 
+export type CheckInMode = 'Web' | 'Work From Home' | 'Remote' | 'On Duty';
+
 export class PunchInUseCase {
   constructor(
     private readonly attendanceRepo: AttendanceRepository,
     private readonly clock: Clock,
+    private readonly plans?: DayPlanRepository,
   ) {}
 
-  async execute(empId: number, timezone = 'Asia/Kolkata'): Promise<TodayAttendanceBlock> {
+  async execute(empId: number, timezone = 'Asia/Kolkata', checkInMode?: CheckInMode): Promise<TodayAttendanceBlock> {
     const now = this.clock.now();
     const workDate = formatWorkDate(now, timezone);
 
     // Leave lives in leave_request_days; any attendance row for today is a real check-in
     // (the old placeholder rows were removed by migration 20261105100000).
     const existingDay = await this.attendanceRepo.findDayByEmpAndDate(empId, workDate);
-    const dayDate = new Date(workDate);
-    const isWeeklyOff = dayDate.getUTCDay() === 0 || dayDate.getUTCDay() === 6;
+    const look = await this.plans?.load([empId], workDate, workDate);
+    const plan = look?.plan(empId, workDate);
+    const isWeeklyOff = plan ? plan.isOff : [0, 6].includes(new Date(workDate).getUTCDay());
+    const hours = plan ? { fullDayMinutes: plan.fullDayMinutes, halfDayMinutes: plan.halfDayMinutes } : {};
     const { leave, pendingLeave } = await loadLeaveForToday(this.attendanceRepo, empId, workDate);
 
     // BFD Leave 8: a Full Day of approved leave blocks check-in; a First Half
@@ -58,6 +64,7 @@ export class PunchInUseCase {
         isWeeklyOff,
         leave,
         pendingLeave,
+        ...hours,
       });
       // One clock-in per day. Say which of the two it is, so a person who has clocked out is not told they are "in"
       throw new AlreadyPunchedInError(
@@ -72,7 +79,7 @@ export class PunchInUseCase {
       activeBreakStartedAt: null,
       isFullDayLeave: false,
       isHalfDayLeave: Boolean(leave),
-      isHoliday: false,
+      isHoliday: Boolean(look?.holiday(workDate)),
       isWeeklyOff,
     });
 
@@ -87,6 +94,7 @@ export class PunchInUseCase {
       source: 'web',
       workedOnNonWorkingDay,
       note: null,
+      ...(checkInMode ? { checkInMode } : {}),
       createdBy: empId,
       updatedAt: null,
       updatedBy: null,
@@ -103,6 +111,7 @@ export class PunchInUseCase {
       isWeeklyOff,
       leave,
       pendingLeave,
+      ...hours,
     });
   }
 }

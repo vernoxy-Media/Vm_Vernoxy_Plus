@@ -361,24 +361,6 @@ export const DateDetailSidebar: React.FC<DateDetailSidebarProps> = ({
         <AddRegularizationModal
           isOpen={isRegularizationOpen}
           initialDate={selectedDateYMD}
-          initialCheckIn={
-            attendanceDetail?.punched_in_at
-              ? new Date(attendanceDetail.punched_in_at).toLocaleTimeString('en-US', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: true,
-                })
-              : undefined
-          }
-          initialCheckOut={
-            attendanceDetail?.punched_out_at
-              ? new Date(attendanceDetail.punched_out_at).toLocaleTimeString('en-US', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: true,
-                })
-              : undefined
-          }
           onClose={() => setIsRegularizationOpen(false)}
           onSuccess={() => setIsRegularizationOpen(false)}
         />

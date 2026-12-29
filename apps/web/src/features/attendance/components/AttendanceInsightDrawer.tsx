@@ -1,27 +1,21 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { describeLocationAccuracy, googleMapEmbedUrl, reverseGeocode } from '../api/attendance.api';
 import { createPortal } from 'react-dom';
 import {
   X,
   Clock,
   Edit3,
-  FileText,
-  Send,
-  AlertCircle,
-  CheckCircle2,
   MapPin,
   LogIn,
   LogOut,
   Coffee,
   Play,
-  Loader2,
 } from 'lucide-react';
-import { useAuth } from '@/features/auth/context/AuthContext';
 import { useDayDetail } from '../hooks/use-attendance';
 import { resolveShift } from '../utils/attendance-metrics';
-import { createRegularizationRequest } from '../api/attendance.api';
-import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
-import type { DayRecord, CreateRegularizationPayload } from '../types/attendance.types';
+import { RegularizationForm } from './RegularizationForm';
+import { workPlace } from './regularization-ui';
+import type { DayRecord } from '../types/attendance.types';
 
 export interface AttendanceInsightDrawerProps {
   isOpen: boolean;
@@ -37,27 +31,11 @@ export interface AttendanceInsightDrawerProps {
   initialMode?: 'insight' | 'regularize';
   /** Administrators looking at another employee: the day and any request are theirs */
   empId?: number | null;
+  /** A manager may look at an employee's day but only an administrator files a request for them */
+  canRequest?: boolean;
   onClose: () => void;
   onSuccessRegularization?: (message: string) => void;
 }
-
-const PUNCH_TYPES = [
-  'Missing Clock Out',
-  'Missing Clock In',
-  'Both Clock In & Out',
-  'Incorrect Time',
-  'Full Day Missed',
-  'On Duty / Field Work',
-];
-
-const REASONS = [
-  'Forgot to Punch',
-  'Device or Network Issue',
-  'Client Visit',
-  'Work From Home',
-  'Power Failure',
-  'Other',
-];
 
 export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = ({
   isOpen,
@@ -66,80 +44,16 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
   shift,
   initialMode = 'insight',
   empId,
+  canRequest = true,
   onClose,
   onSuccessRegularization,
 }) => {
-  const { user } = useAuth();
   const [mode, setMode] = useState<'insight' | 'regularize'>(initialMode);
   const { data: dayDetail } = useDayDetail(isOpen && date ? date : null, empId);
 
-  // Form states for Regularization Form
-  const [missingPunchType, setMissingPunchType] = useState('Missing Clock Out');
-  const [correctInTime, setCorrectInTime] = useState('09:30');
-  const [correctOutTime, setCorrectOutTime] = useState('18:30');
-  const [reasonCategory, setReasonCategory] = useState('Forgot to Punch');
-  const [otherReason, setOtherReason] = useState('');
-  const [reasonDescription, setReasonDescription] = useState('');
-  const [remarks, setRemarks] = useState('');
-  const [attachment, setAttachment] = useState<File | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [formSuccess, setFormSuccess] = useState<string | null>(null);
-
-  // Master data lookups
-  const { data: requestTypeOptions } = useLookupsQuery('request_type');
-  const { data: reasonOptions } = useLookupsQuery('attendance_reason');
-
-  const punchTypeOptions = useMemo(() => {
-    if (requestTypeOptions && requestTypeOptions.length > 0) {
-      return requestTypeOptions.map((o) => o.label);
-    }
-    return PUNCH_TYPES;
-  }, [requestTypeOptions]);
-
-  const reasonList = useMemo(() => {
-    if (reasonOptions && reasonOptions.length > 0) {
-      return reasonOptions.map((o) => o.label);
-    }
-    return REASONS;
-  }, [reasonOptions]);
-
-  // Sync mode and reset state when opened
   useEffect(() => {
-    if (isOpen) {
-      setMode(initialMode);
-      setFormError(null);
-      setFormSuccess(null);
-      setReasonDescription('');
-      setRemarks('');
-      setAttachment(null);
-      setOtherReason('');
-
-      // Auto-populate times based on record
-      if (record?.punch_in) {
-        setCorrectInTime(record.punch_in.slice(0, 5));
-      } else {
-        setCorrectInTime('09:30');
-      }
-
-      if (record?.punch_out) {
-        setCorrectOutTime(record.punch_out.slice(0, 5));
-      } else {
-        setCorrectOutTime('18:30');
-      }
-
-      // Default punch type based on record state
-      if (record?.punch_in && !record.punch_out) {
-        setMissingPunchType('Missing Clock Out');
-      } else if (!record?.punch_in && record?.punch_out) {
-        setMissingPunchType('Missing Clock In');
-      } else if (!record?.punch_in && !record?.punch_out) {
-        setMissingPunchType('Full Day Missed');
-      } else {
-        setMissingPunchType('Missing Clock Out');
-      }
-    }
-  }, [isOpen, date, record, initialMode]);
+    if (isOpen) setMode(initialMode);
+  }, [isOpen, date, initialMode]);
 
   // Escape key handler
   useEffect(() => {
@@ -194,20 +108,8 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
 
   const grossSeconds = productionSeconds + breakSeconds;
 
-  // Status computation
-  const statusLabel = useMemo(() => {
-    if (record?.status_label) return record.status_label;
-    if (record?.status === 'present') {
-      return record.punch_out ? 'Clocked Out' : 'Present';
-    }
-    if (record?.status === 'holiday') return 'Holiday';
-    if (record?.status === 'weekly_off') return 'Weekly Off';
-    if (record?.status === 'absent') return 'Absent';
-    if (record?.status === 'leave') return 'On Leave';
-    if (record?.punch_in && !record?.punch_out) return 'Clocked In';
-    if (record?.punch_in && record?.punch_out) return 'Clocked Out';
-    return 'Not Clocked In';
-  }, [record]);
+  const forgotOut = record?.status === 'incomplete' && !record.is_today;
+  const statusLabel = forgotOut ? 'Missing clock-out' : record?.is_today && record.punch_in && !record.punch_out ? 'Working' : record?.status_label || 'Not clocked in';
 
   // Arrival / Departure
   const punchInTime =
@@ -252,70 +154,6 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
     shift?.start_time && shift?.end_time
       ? `${formatTimeDisplay(shift.start_time)} — ${formatTimeDisplay(shift.end_time)}`
       : '09:30 AM — 06:30 PM';
-
-  // Submission handler for Regularization Form
-  const handleSubmitRegularization = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    setFormSuccess(null);
-
-    const isCheckInRequired =
-      missingPunchType === 'Missing Clock In' ||
-      missingPunchType === 'Both Clock In & Out' ||
-      missingPunchType === 'Incorrect Time' ||
-      missingPunchType === 'Full Day Missed' ||
-      missingPunchType === 'On Duty / Field Work';
-
-    const isCheckOutRequired =
-      missingPunchType === 'Missing Clock Out' ||
-      missingPunchType === 'Both Clock In & Out' ||
-      missingPunchType === 'Incorrect Time' ||
-      missingPunchType === 'Full Day Missed' ||
-      missingPunchType === 'On Duty / Field Work';
-
-    const formatIsoTime = (dStr: string, time: string) => {
-      const cleanTime = time.length === 5 ? `${time}:00` : time;
-      return `${dStr}T${cleanTime}`;
-    };
-
-    const finalReason =
-      reasonCategory.trim().toLowerCase() === 'other' && otherReason.trim()
-        ? `Other: ${otherReason.trim()}`
-        : reasonCategory;
-
-    const fullReasonText = reasonDescription.trim()
-      ? `${finalReason} - ${reasonDescription.trim()}`
-      : finalReason;
-
-    try {
-      setIsSubmitting(true);
-      const payload: CreateRegularizationPayload = {
-        emp_id: empId ?? user?.emp_id,
-        work_date: date,
-        request_type: missingPunchType,
-        current_check_in_at: punchInTime,
-        current_check_out_at: punchOutTime,
-        requested_check_in_at: isCheckInRequired ? formatIsoTime(date, correctInTime) : null,
-        requested_check_out_at: isCheckOutRequired ? formatIsoTime(date, correctOutTime) : null,
-        reason: fullReasonText,
-        remarks: remarks.trim() || reasonDescription.trim(),
-        attachment_name: attachment ? attachment.name : null,
-      };
-
-      await createRegularizationRequest(payload);
-      setFormSuccess('Regularization request submitted successfully.');
-      onSuccessRegularization?.('Regularization request submitted successfully.');
-      setTimeout(() => {
-        onClose();
-      }, 1200);
-    } catch (err: any) {
-      setFormError(err?.message || 'Failed to submit regularization request');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const isOther = reasonCategory.toLowerCase() === 'other';
 
   const statusChip =
     record?.status === 'present' ? 'bg-emerald-100 text-emerald-700'
@@ -372,18 +210,20 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
         className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-200 z-50"
       />
 
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-6 sm:pl-10 z-50 pointer-events-none">
-        <div className="w-screen max-w-md h-full bg-white shadow-2xl flex flex-col justify-between border-l border-slate-200 animate-in slide-in-from-right duration-250 pointer-events-auto">
+      <div className="fixed inset-y-0 right-0 max-w-full flex w-full justify-end z-50 pointer-events-none">
+        <div className="w-full sm:max-w-md h-full bg-white shadow-2xl flex flex-col justify-between border-l border-slate-200 animate-in slide-in-from-right duration-250 pointer-events-auto">
           {/* Top Section / Header matching reference images 2 & 3 */}
           <div className="px-5 py-4 sm:px-6 border-b border-slate-200 flex items-start justify-between gap-3 bg-white shrink-0">
             <div className="min-w-0">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Attendance insight</div>
               <h2 className="mt-0.5 text-xl font-semibold text-slate-900 tracking-tight">{fullDateFormatted}</h2>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                <span>General Shift</span>
+                <span>{shift?.shift_name || 'General Shift'}</span>
                 <span className="text-slate-300">|</span>
                 <span className="text-slate-700">{shiftDisplay}</span>
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${statusChip}`}>{statusLabel}</span>
+                {workPlace(record?.check_in_mode)}
+                {record?.is_regularized && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">Regularized</span>}
                 {leaveChip && (
                   <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700">{leaveChip}</span>
                 )}
@@ -401,9 +241,20 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
           </div>
 
           {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">
-            {mode === 'insight' ? (
-              /* ================= MODE 1: ATTENDANCE INSIGHT (Image 2) ================= */
+          {mode === 'regularize' ? (
+            <RegularizationForm
+              key={date}
+              initialDate={date}
+              empId={empId}
+              lockDate
+              onCancel={() => (initialMode === 'regularize' ? onClose() : setMode('insight'))}
+              onSuccess={(message) => {
+                onSuccessRegularization?.(message);
+                onClose();
+              }}
+            />
+          ) : (
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6">
               <div className="space-y-6 animate-in fade-in duration-200">
                 {/* Hours summary */}
                 <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white">
@@ -423,6 +274,9 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Attendance visual</h3>
+                    {record?.regularization_status === 'pending' ? (
+                      <span className="text-[13px] font-medium text-amber-700">Request pending</span>
+                    ) : canRequest && (
                     <button
                       onClick={() => setMode('regularize')}
                       type="button"
@@ -431,6 +285,7 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
                       <Edit3 className="w-3.5 h-3.5" />
                       Regularise
                     </button>
+                    )}
                   </div>
                   <div
                     className="relative h-7 rounded-lg border border-slate-200 bg-slate-50"
@@ -547,206 +402,9 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
                   )}
                 </div>
               </div>
-            ) : (
-              /* ================= MODE 2: REGULARIZATION FORM (Image 3) ================= */
-              <form
-                onSubmit={handleSubmitRegularization}
-                className="space-y-5 animate-in fade-in duration-200"
-              >
-                {/* Form Title Banner with icon */}
-                <div className="flex items-center gap-2.5 pb-1">
-                  <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4 stroke-[2.2]" />
-                  </div>
-                  <h3 className="text-base font-bold text-slate-900 tracking-tight">
-                    Regularization Form
-                  </h3>
-                </div>
-
-                {formError && (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{formError}</span>
-                  </div>
-                )}
-
-                {formSuccess && (
-                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-semibold flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{formSuccess}</span>
-                  </div>
-                )}
-
-                {/* Field 1: MISSING PUNCH TYPE * */}
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                    MISSING PUNCH TYPE <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={missingPunchType}
-                    onChange={(e) => setMissingPunchType(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-500 transition shadow-2xs cursor-pointer"
-                  >
-                    {punchTypeOptions.map((type) => (
-                      <option key={type} value={type}>
-                        {type}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Field 2: CORRECT IN / OUT TIME * */}
-                {(missingPunchType === 'Missing Clock In' ||
-                  missingPunchType === 'Both Clock In & Out' ||
-                  missingPunchType === 'Incorrect Time' ||
-                  missingPunchType === 'Full Day Missed' ||
-                  missingPunchType === 'On Duty / Field Work') && (
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                      CORRECT IN TIME <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="time"
-                        required
-                        value={correctInTime}
-                        onChange={(e) => setCorrectInTime(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-500 transition shadow-2xs font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {(missingPunchType === 'Missing Clock Out' ||
-                  missingPunchType === 'Both Clock In & Out' ||
-                  missingPunchType === 'Incorrect Time' ||
-                  missingPunchType === 'Full Day Missed' ||
-                  missingPunchType === 'On Duty / Field Work') && (
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                      CORRECT OUT TIME <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="time"
-                        required
-                        value={correctOutTime}
-                        onChange={(e) => setCorrectOutTime(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-500 transition shadow-2xs font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Field 3: Reason Category (Extra field from development) */}
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                    REASON CATEGORY <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={reasonCategory}
-                    onChange={(e) => setReasonCategory(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-500 transition shadow-2xs cursor-pointer"
-                  >
-                    {reasonList.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* If Other Reason */}
-                {isOther && (
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                      SPECIFY REASON <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Specify your reason..."
-                      value={otherReason}
-                      onChange={(e) => setOtherReason(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-500 transition shadow-2xs"
-                    />
-                  </div>
-                )}
-
-                {/* Field 4: Reason for Adjustment (Textarea as shown in Image 3) */}
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                    Reason for Adjustment
-                  </label>
-                  <textarea
-                    rows={4}
-                    placeholder="Tell us why this record needs correction..."
-                    value={reasonDescription}
-                    onChange={(e) => setReasonDescription(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white p-3.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-500 transition shadow-2xs resize-none"
-                  />
-                </div>
-
-                {/* Field 5: Attachment / Proof (Optional) */}
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                    Attachment / Proof (Optional)
-                  </label>
-                  <div className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 flex items-center justify-between shadow-2xs">
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] || null;
-                        setAttachment(file);
-                      }}
-                      className="text-xs text-slate-600 file:mr-3 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
-                    />
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-1 font-medium">
-                    You can upload an image or PDF to support your request.
-                  </p>
-                </div>
-
-                {/* Bottom Action Buttons matching Image 3 */}
-                <div className="flex items-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setMode('insight')}
-                    className="flex-1 min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
-                  >
-                    <X className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span>Cancel</span>
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#52637a] hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition cursor-pointer disabled:opacity-50"
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Submitting...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Submit Request</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            )}
           </div>
+          )}
 
-          {/* Drawer Footer matching reference images 2 & 3 */}
-          <div className="py-4 px-6 border-t border-slate-100 text-center shrink-0 bg-white">
-            <p className="text-[11px] font-medium text-slate-400">
-              © 2026 Vernoxy Systems ● Professional Attendance Mode
-            </p>
-          </div>
         </div>
       </div>
     </div>,

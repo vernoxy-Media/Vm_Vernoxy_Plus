@@ -37,6 +37,11 @@ export function notificationPath(n: NotificationTarget): string | null {
   const type = (n.entity_type ?? '').toUpperCase();
   const id = n.entity_id ?? null;
 
+  // The page finds out whether it is my own request or one I have to decide
+  if (type === 'ATTENDANCE_REQUEST' || kind.startsWith('attendance_request_')) return id ? `/attendance?tab=regularization&wr=${id}` : '/attendance?tab=regularization';
+  if (kind === 'attendance_reminder_approvals') return '/attendance?tab=approvals';
+  if (kind === 'attendance_reminder_missed') return '/attendance?tab=regularization';
+  if (kind.startsWith('attendance_reminder_') || kind === 'attendance_penalty') return '/attendance';
   if (kind.startsWith('attendance_regularization') || type === 'REGULARIZATION') {
     return kind === 'attendance_regularization_requested' && id
       ? `/attendance?tab=regularization&request=${id}`

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 
 export class TimelineEventDto {
   @ApiProperty({ type: String, enum: ['punch_in', 'break_start', 'break_end', 'punch_out'] })
@@ -394,6 +394,61 @@ export class StartBreakDto {
   reason?: string;
 }
 
+export class PunchInDto {
+  @ApiPropertyOptional({ enum: ['office', 'wfh', 'remote'], description: 'Where the employee works from; the approved place of today when left out, else the office' })
+  @IsOptional()
+  @IsIn(['office', 'wfh', 'remote'])
+  mode?: 'office' | 'wfh' | 'remote';
+
+  @ApiPropertyOptional({ type: Number, description: 'Where the person is, when the office radius is checked' })
+  @IsOptional() @IsNumber() @Min(-90) @Max(90)
+  latitude?: number;
+
+  @IsOptional() @IsNumber() @Min(-180) @Max(180)
+  longitude?: number;
+
+  @IsOptional() @IsNumber() @Min(0)
+  accuracy?: number;
+}
+
+export class WorkModeDto {
+  @ApiProperty({ enum: ['office', 'wfh', 'remote'] })
+  @IsIn(['office', 'wfh', 'remote'])
+  mode!: 'office' | 'wfh' | 'remote';
+
+  @ApiPropertyOptional({ type: Number, description: 'Where the person is, when the office radius is checked' })
+  @IsOptional() @IsNumber() @Min(-90) @Max(90)
+  latitude?: number;
+
+  @IsOptional() @IsNumber() @Min(-180) @Max(180)
+  longitude?: number;
+
+  @IsOptional() @IsNumber() @Min(0)
+  accuracy?: number;
+}
+
+export class RegularizationPolicyDto {
+  @ApiProperty({ type: Number, example: 3, description: 'Requests per employee per month; 0 = no limit' })
+  @IsInt() @Min(0) @Max(31)
+  monthly_limit!: number;
+
+  @ApiProperty({ type: Number, example: 7, description: 'How many days back can be corrected; 0 = no limit' })
+  @IsInt() @Min(0) @Max(365)
+  past_days_limit!: number;
+
+  @ApiProperty({ enum: ['manager_hr', 'manager', 'hr'] })
+  @IsIn(['manager_hr', 'manager', 'hr'])
+  approval_flow!: 'manager_hr' | 'manager' | 'hr';
+
+  @ApiProperty({ type: Boolean })
+  @IsBoolean()
+  note_required!: boolean;
+
+  @ApiProperty({ type: Boolean })
+  @IsBoolean()
+  attachment_required!: boolean;
+}
+
 export class CreateRegularizationDto {
   @ApiPropertyOptional({ type: Number, example: 12, description: 'Optional employee ID for HR requesting on behalf' })
   @IsOptional()
@@ -451,14 +506,10 @@ export class CreateRegularizationDto {
   @IsNotEmpty()
   reason!: string;
 
-  @ApiProperty({ type: String, example: 'Left the office in a hurry and forgot to check out.' })
+  @ApiPropertyOptional({ type: String, example: 'Left the office in a hurry and forgot to check out.' })
   @IsString()
-  @IsNotEmpty()
-  remarks!: string;
-
-  @ApiPropertyOptional({ type: String })
   @IsOptional()
-  attachment_url?: string | null;
+  remarks?: string;
 
   @ApiPropertyOptional({ type: String })
   @IsOptional()
@@ -481,7 +532,9 @@ export class RejectRegularizationDto {
 
 export class BulkApproveRegularizationDto {
   @ApiProperty({ type: [Number], example: [7, 8, 9] })
-  @IsNotEmpty()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
   ids!: number[];
 }
 

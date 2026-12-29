@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useEmployeeAttendanceDashboard } from '@/features/attendance/hooks/use-attendance';
+import { useAuth } from '@/features/auth/context/AuthContext';
 import { RecentAttendanceRecordsCard } from '@/features/attendance/components/RecentAttendanceRecordsCard';
 
 interface EmployeeAttendanceTabProps {
@@ -22,6 +23,8 @@ export const EmployeeAttendanceTab: React.FC<EmployeeAttendanceTabProps> = ({
   employeeId,
   employeeName,
 }) => {
+  const { user } = useAuth();
+  const isMe = user?.emp_id === employeeId;
   // Current month in YYYY-MM format
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     return new Date().toISOString().slice(0, 7);
@@ -192,6 +195,10 @@ export const EmployeeAttendanceTab: React.FC<EmployeeAttendanceTabProps> = ({
         <RecentAttendanceRecordsCard
           records={records}
           selectedDate={selectedMonth === new Date().toISOString().slice(0, 7) ? new Date().toISOString().slice(0, 10) : `${selectedMonth}-01`}
+          shift={dashboardData?.shift}
+          viewingEmpId={isMe ? null : employeeId}
+          viewingName={isMe ? undefined : employeeName}
+          canRequest={isMe || Boolean(user?.access?.can_manage_organization)}
           hideActionButtons={true}
         />
       )}

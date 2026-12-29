@@ -146,6 +146,9 @@ export class AttachmentsController {
       throw new BadRequestException('entity_type is required');
     }
     const normalizedEntityType = entityType.trim().toLowerCase();
+    if (normalizedEntityType === 'attendance_regularization') {
+      throw new BadRequestException('A proof is sent together with the regularization request.');
+    }
     const userId = req.user?.emp_id || 1;
     const entityId = entityIdStr ? parseInt(entityIdStr, 10) || 0 : 0;
 

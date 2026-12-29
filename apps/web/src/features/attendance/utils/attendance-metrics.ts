@@ -1,4 +1,4 @@
-import type { DayRecord } from '../types/attendance.types';
+import type { DayRecord, StatsPeriod } from '../types/attendance.types';
 
 /** The employee's shift as the API reports it ("09:30" or "09:30 AM" style times) */
 export interface ShiftConfig {
@@ -52,17 +52,26 @@ export function resolveShift(shift?: ShiftConfig) {
   };
 }
 
-/** When the employee is expected to start and finish: a half-day leave removes that half of the shift */
-export function expectedWindow(r: Pick<DayRecord, 'leave_half'>, shift?: ShiftConfig): { start: number; end: number } {
-  const sh = resolveShift(shift);
+type PlannedDay = Pick<DayRecord, 'leave_half'> & Partial<Pick<DayRecord, 'shift' | 'excused_late' | 'excused_early' | 'status'>>;
+
+/** The day's own shift when the server sent it, else the usual one */
+export const shiftOf = (r: Pick<DayRecord, 'shift'> | null | undefined, usual?: ShiftConfig): ShiftConfig | undefined => r?.shift ?? usual;
+
+const isDayOff = (r: Partial<Pick<DayRecord, 'status'>>) => r.status === 'weekly_off' || r.status === 'holiday';
+
+/** When the employee is expected to start and finish: a half-day leave removes that half, a partial day some minutes */
+export function expectedWindow(r: PlannedDay, shift?: ShiftConfig): { start: number; end: number } {
+  const sh = resolveShift(shiftOf(r, shift));
   return {
-    start: r.leave_half === 'FIRST_HALF' ? sh.split : sh.start,
-    end: r.leave_half === 'SECOND_HALF' ? sh.split : sh.end,
+    start: (r.leave_half === 'FIRST_HALF' ? sh.split : sh.start) + (r.excused_late ?? 0),
+    end: (r.leave_half === 'SECOND_HALF' ? sh.split : sh.end) - (r.excused_early ?? 0),
   };
 }
 
-export function targetMinutes(r: Pick<DayRecord, 'leave_half'>, shift?: ShiftConfig): number {
-  const sh = resolveShift(shift);
+/** Work beyond this is overtime; on a day off that is all of it */
+export function targetMinutes(r: PlannedDay, shift?: ShiftConfig): number {
+  if (isDayOff(r)) return 0;
+  const sh = resolveShift(shiftOf(r, shift));
   return r.leave_half ? sh.half : sh.full;
 }
 
@@ -83,12 +92,13 @@ export function arrivalOf(r: DayRecord, shift?: ShiftConfig): Arrival | null {
   const mins = clockToMinutes(r.punch_in);
   if (mins === null) return null;
   const { start } = expectedWindow(r, shift);
-  const grace = resolveShift(shift).lateGrace;
+  const grace = resolveShift(shiftOf(r, shift)).lateGrace;
+  const off = isDayOff(r);
   return {
     text: formatClock(mins),
     // late only after the grace period, counted from the shift start
-    lateMinutes: mins > start + grace ? mins - start : 0,
-    earlyMinutes: mins < start ? start - mins : 0,
+    lateMinutes: !off && mins > start + grace ? mins - start : 0,
+    earlyMinutes: !off && mins < start ? start - mins : 0,
     expected: formatClock(start),
   };
 }
@@ -104,6 +114,16 @@ export function describeMinutes(m: number): string {
   const h = Math.floor(m / 60);
   const rest = m % 60;
   return rest ? `${h} hr ${rest} min` : `${h} hr`;
+}
+
+/** The same periods the server uses for the team: weeks start on Sunday and today is left out */
+export function periodRange(period: StatsPeriod, today: string): { from: string; to: string } {
+  const back = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+  const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
+  if (period === 'week') return { from: back(dow), to: back(1) };
+  if (period === 'last_week') return { from: back(dow + 7), to: back(dow + 1) };
+  if (period === 'month') return { from: `${today.slice(0, 7)}-01`, to: back(1) };
+  return { from: back(30), to: back(1) };
 }
 
 export interface AttendanceSummary {
@@ -150,7 +170,7 @@ export function summarize(records: DayRecord[], shift?: ShiftConfig): Attendance
     }
     closedDays++;
     closedSeconds += r.production_seconds || 0;
-    if (out < expectedWindow(r, shift).end - resolveShift(shift).earlyGrace) earlyExits++;
+    if (!isDayOff(r) && out < expectedWindow(r, shift).end - resolveShift(shiftOf(r, shift)).earlyGrace) earlyExits++;
     ot += overtimeMinutes(r, shift);
   }
 
