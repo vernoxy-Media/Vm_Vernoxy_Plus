@@ -1,13 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { attendanceMonthQuery } from '../hooks/use-attendance';
+import { useRequestPolicy } from '../hooks/use-work-requests';
+import type { WorkMode } from '../api/attendance.api';
+import type { RequestKind } from '../types/work-requests.types';
 import type {
   TodayAttendanceData,
   AttendanceStatistics,
   MonthSummary,
   DayRecord,
+  MyTeam,
+  WeekShift,
+  AttendanceDashboardResponse,
 } from '../types/attendance.types';
-import { AttendanceStatsSummaryCard, AttendanceBreakdownRow } from './AttendanceMetricsOverview';
+import { AttendanceStatsSummaryCard, AttendanceBreakdownRow, PanelCard } from './AttendanceMetricsOverview';
+import { plainBtn } from './attendance-ui';
 import { AttendanceTimingsCard } from './AttendanceTimingsCard';
 import { AttendanceActionsCard } from './AttendanceActionsCard';
+import { RegularizationPolicyModal } from './RegularizationPolicyModal';
 import { RecentAttendanceRecordsCard } from './RecentAttendanceRecordsCard';
 
 export interface AttendanceDashboardCardsProps {
@@ -16,14 +26,24 @@ export interface AttendanceDashboardCardsProps {
   monthSummary: MonthSummary;
   records: DayRecord[];
   isPending: boolean;
-  onPunchIn: () => Promise<void>;
+  weekShifts?: WeekShift[];
+  nextShift?: AttendanceDashboardResponse['next_shift'];
+  onPunchIn: (mode?: WorkMode) => Promise<void>;
+  /** Opens the form for a request that needs an approval */
+  onRequest: (kind: RequestKind) => void;
+  /** Title and choices above the part below the cards */
+  heading?: React.ReactNode;
+  /** The calendar or the requests; the log when left out */
+  children?: React.ReactNode;
+  onChangeWorkMode: (mode: WorkMode) => Promise<void>;
+  team?: MyTeam | null;
+  onOpenTeam?: () => void;
+  /** Only an administrator raises a request for the employee they are looking at */
+  canRequest?: boolean;
   onPunchOut: () => Promise<void>;
   onResumeWork: () => Promise<void>;
   onStartBreak: (breakType?: string, reason?: string) => Promise<any>;
   onResumeBreak: () => Promise<void>;
-  actionError: string | null;
-  infoToast: string | null;
-  onDismissToast: () => void;
   onSuccessCorrection: (msg: string) => void;
   selectedDate?: string;
   isSelectedToday?: boolean;
@@ -47,6 +67,7 @@ export interface AttendanceDashboardCardsProps {
     early_exit_grace_minutes?: number;
     full_day_hours?: number;
     half_day_hours?: number;
+    break_minutes?: number;
   };
 }
 
@@ -62,9 +83,6 @@ export const AttendanceDashboardCards: React.FC<AttendanceDashboardCardsProps> =
   onResumeWork,
   onStartBreak,
   onResumeBreak,
-  actionError,
-  infoToast,
-  onDismissToast,
   onSuccessCorrection,
   selectedDate,
   isSelectedToday = true,
@@ -72,7 +90,25 @@ export const AttendanceDashboardCards: React.FC<AttendanceDashboardCardsProps> =
   onSelectDate,
   onOpenMyRequests,
   viewing,
+  onChangeWorkMode,
+  team,
+  onOpenTeam,
+  canRequest = true,
+  weekShifts,
+  nextShift,
+  onRequest,
+  heading,
+  children,
 }) => {
+  const policy = useRequestPolicy(undefined, !viewing);
+  const [policyOpen, setPolicyOpen] = useState(false);
+  // Thirty days reach into the month before
+  const monthBefore = useMemo(() => {
+    const [y, m] = today.date.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+  }, [today.date]);
+  const before = useQuery(attendanceMonthQuery(monthBefore, viewing?.emp_id));
+  const last60 = useMemo(() => [...(before.data?.records ?? []), ...records], [before.data, records]);
   // Live ticking offset so worked time & break time update smoothly in real time
   const [secondsOffset, setSecondsOffset] = useState(0);
 
@@ -106,102 +142,76 @@ export const AttendanceDashboardCards: React.FC<AttendanceDashboardCardsProps> =
     break_seconds: liveBreakSeconds,
   };
 
-  const formatShiftTimeDisplay = (timeStr?: string, fallback = '09:30 AM') => {
-    if (!timeStr) return fallback;
-    const m = timeStr.match(/^(\d{1,2}):(\d{2})/);
-    if (!m) return fallback;
-    const h = parseInt(m[1], 10);
-    const ampm = h >= 12 ? 'PM' : 'AM';
-    const dispH = h % 12 || 12;
-    return `${String(dispH).padStart(2, '0')}:${m[2]} ${ampm}`;
-  };
-
-  const shiftStartDisplay = formatShiftTimeDisplay(shift?.start_time, '09:30 AM');
-  const shiftEndDisplay = formatShiftTimeDisplay(shift?.end_time, '06:30 PM');
+  const todayRecord = records.find((r) => r.date === today.date);
 
   return (
-    <div className="space-y-4 w-full">
-      {/* Keka-style summary panel: Attendance Stats | Timings | Actions */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
-        {/* Card 1 (Left): ATTENDANCE STATS */}
-        <div className="flex flex-col [&>*]:flex-1">
+    <div className="w-full space-y-6">
+      <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
         <AttendanceStatsSummaryCard
-          todayWorkedSeconds={liveWorkedSeconds}
-          todayBreakSeconds={liveBreakSeconds}
-          records={records}
-          monthSummary={monthSummary}
-          statistics={statistics}
+          records={last60}
           shift={shift}
+          name={viewing?.name}
+          team={!viewing && team?.members.length ? team.period_stats ?? { last_30: team.stats } : null}
+          onOpenTeam={onOpenTeam}
         />
-        </div>
-
-        {/* Card 2 (Middle): TIMINGS */}
-        <div className="flex flex-col [&>*]:flex-1">
         <AttendanceTimingsCard
-          todayWorkedSeconds={liveWorkedSeconds}
-          todayTargetSeconds={today.target_seconds || 28800}
-          shiftStart={shiftStartDisplay}
-          shiftEnd={shiftEndDisplay}
+          today={today.date}
+          workedSeconds={liveWorkedSeconds}
+          targetSeconds={today.target_seconds || 28800}
+          shift={shift}
+          week={weekShifts}
+          next={nextShift}
           isOnBreak={liveToday.state === 'on_break'}
-          clockInAt={today.punched_in_at}
         />
-        </div>
 
-        {/* Card 3 (Right): ACTIONS */}
-        <div className="md:col-span-2 xl:col-span-1 flex flex-col [&>*]:flex-1">
+        <div className="flex flex-col md:col-span-2 xl:col-span-1 [&>*]:flex-1">
         {viewing ? (
-          <div className="flex flex-1 flex-col justify-between gap-4 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-5 shadow-sm">
-            <div>
-              <span className="inline-flex rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700">Viewing as admin</span>
-              <p className="mt-3 text-xl font-semibold tracking-tight text-slate-900">{viewing.name}</p>
-              <p className="mt-1 text-sm text-slate-500">Their punches, leave and holidays for the month. Clock-in and clock-out are only for the employee themselves.</p>
-            </div>
-            <button
-              type="button"
-              onClick={viewing.onExit}
-              className="self-start rounded-lg border border-indigo-200 bg-white px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50 cursor-pointer"
-            >
-              Back to my attendance
-            </button>
-          </div>
+          <PanelCard label="Viewing">
+            <p className="text-xl font-semibold tracking-tight text-slate-900">{viewing.name}</p>
+            <p className="mb-4 mt-1 text-[13px] text-slate-600">Clock-in and clock-out are only for the employee themselves.</p>
+            <button type="button" onClick={viewing.onExit} className={`${plainBtn} mt-auto self-start`}>Back to my attendance</button>
+          </PanelCard>
         ) : (
         <AttendanceActionsCard
           today={liveToday}
           isPending={isPending}
           onPunchIn={onPunchIn}
+          policy={policy.data}
+          record={todayRecord}
+          onRequest={onRequest}
+          onChangeWorkMode={onChangeWorkMode}
+          onOpenPolicy={() => setPolicyOpen(true)}
           onPunchOut={onPunchOut}
           onResumeWork={onResumeWork}
           onStartBreak={onStartBreak}
           onResumeBreak={onResumeBreak}
-          errorMessage={actionError}
-          infoToast={infoToast}
-          onDismissToast={onDismissToast}
           onRegularize={onRequestCorrection ? () => onRequestCorrection(today.date) : undefined}
         />
         )}
         </div>
       </div>
 
-      {/* Row 2: Monthly Attendance + Exceptions + Hours Summary */}
-      <AttendanceBreakdownRow
-        monthSummary={monthSummary}
-        records={records}
-        statistics={statistics}
-        shift={shift}
-      />
+      {heading}
 
+      {children ?? (
+        <>
+          <RecentAttendanceRecordsCard
+            records={records}
+            shift={shift}
+            selectedDate={selectedDate}
+            onRequestCorrection={onRequestCorrection}
+            onSelectDate={onSelectDate}
+            onSuccessCorrection={onSuccessCorrection}
+            onOpenMyRequests={onOpenMyRequests}
+            viewingEmpId={viewing?.emp_id}
+            viewingName={viewing?.name}
+            canRequest={canRequest}
+          />
+          <AttendanceBreakdownRow monthSummary={monthSummary} records={records} statistics={statistics} shift={shift} />
+        </>
+      )}
 
-      {/* Section 3: Activity Logs */}
-      <RecentAttendanceRecordsCard
-        records={records}
-        shift={shift}
-        selectedDate={selectedDate}
-        onRequestCorrection={onRequestCorrection}
-        onSelectDate={onSelectDate}
-        onSuccessCorrection={onSuccessCorrection}
-        onOpenMyRequests={onOpenMyRequests}
-        viewingEmpId={viewing?.emp_id}
-      />
+      {policyOpen && <RegularizationPolicyModal shift={shift} onClose={() => setPolicyOpen(false)} />}
     </div>
   );
 };

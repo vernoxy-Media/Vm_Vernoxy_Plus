@@ -14,6 +14,8 @@ export interface AttendanceDetailModalProps {
   onClose: () => void;
   date: string | null; // "YYYY-MM-DD"
   record?: DayRecord | null;
+  /** Whose day it is, when it is not my own */
+  empId?: number | null;
   employeeInfo?: {
     empId?: string | number;
     name?: string;
@@ -31,11 +33,12 @@ export const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
   onClose,
   date,
   record,
+  empId,
   employeeInfo,
   onRegularize,
 }) => {
   const { user } = useAuth();
-  const { data: dayDetail } = useDayDetail(isOpen && date ? date : null);
+  const { data: dayDetail } = useDayDetail(isOpen && date ? date : null, empId);
 
   useEffect(() => {
     if (isOpen) {

@@ -179,6 +179,9 @@ export function getWorkDateInTimezone(date: Date, timezone = 'Asia/Kolkata'): st
 export const formatWorkDate = getWorkDateInTimezone;
 
 export interface MonthSummaryDayInput {
+  /** The hours of that day when they differ from the usual ones (another shift, or an approved partial day) */
+  fullDayMinutes?: number;
+  halfDayMinutes?: number;
   date: string;
   isWeeklyOff: boolean;
   isHoliday: boolean;
@@ -259,8 +262,8 @@ export function calculateMonthSummary(
       isWeeklyOff: d.isWeeklyOff,
       isHoliday: d.isHoliday,
       leaveType: d.leaveType,
-      fullDayMinutes,
-      halfDayMinutes,
+      fullDayMinutes: d.fullDayMinutes ?? fullDayMinutes,
+      halfDayMinutes: d.halfDayMinutes ?? halfDayMinutes,
     });
     expected_minutes += target;
 

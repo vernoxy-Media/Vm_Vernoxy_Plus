@@ -1,10 +1,25 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Settings, ClipboardCheck, RefreshCw, Download, Clock, FileText, CheckCircle2, X, Calendar, BarChart3 } from 'lucide-react';
+import { Settings, ClipboardCheck, RefreshCw, Download, CheckCircle2, X } from 'lucide-react';
 import { getAccessToken } from '@vernoxy-pulse/api-client';
+import { AlertCircle } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
-import { useAttendanceDashboard, usePunchActions } from '../hooks/use-attendance';
-import { fetchRegularizationDetail } from '../api/attendance.api';
+import { useAttendanceDashboard, useMyTeam, usePunchActions } from '../hooks/use-attendance';
+import { fetchRegularizationDetail, type WorkMode } from '../api/attendance.api';
+import { MyTeamPanel } from '../components/MyTeamPanel';
+import { AttendanceSectionNav, type AttendanceSection } from '../components/AttendanceSectionNav';
+import { RosterPanel } from '../components/RosterPanel';
+import { PenaltiesPanel } from '../components/PenaltiesPanel';
+import { WorkRequestsPanel } from '../components/WorkRequestsPanel';
+import { WorkRequestForm } from '../components/WorkRequestForm';
+import { WorkRequestDetail } from '../components/WorkRequestDetail';
+import { Choices } from '../components/attendance-ui';
+import { workRequestsApi } from '../api/work-requests.api';
+import type { RequestKind } from '../types/work-requests.types';
+import { viewOfKind, type RequestView } from '../utils/work-requests';
+import { parseApiError } from '@/shared/utils/api-error';
+import { RegularizationDetailModal } from '../components/RegularizationDetailModal';
+import type { AttendanceRegularization } from '../types/attendance.types';
 import { EmployeeSwitcher, type SwitcherEmployee } from '../components/EmployeeSwitcher';
 import { AttendanceSkeleton } from '../components/AttendanceSkeleton';
 import { AttendanceDashboardCards } from '../components/AttendanceDashboardCards';
@@ -40,29 +55,48 @@ export const AttendancePage: React.FC = () => {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTab = searchParams.get('tab');
-  type AttendanceTabKey = 'timesheet' | 'analytics' | 'calendar' | 'regularization' | 'approvals';
+  type AttendanceTabKey = 'timesheet' | 'analytics' | 'calendar' | 'regularization' | 'approvals' | 'team' | 'roster' | 'penalties';
   const validTabs: AttendanceTabKey[] = [
     'timesheet',
     'analytics',
     'calendar',
     'regularization',
     'approvals',
+    'team',
+    'roster',
+    'penalties',
   ];
+  const VIEWS: RequestView[] = ['regularization', 'place', 'partial', 'overtime'];
   // "dashboard" is the old name of the analytics tab and still opens it
-  const wantedTab: AttendanceTabKey = urlTab === 'dashboard' ? 'analytics' : validTabs.includes(urlTab as AttendanceTabKey) ? (urlTab as AttendanceTabKey) : 'timesheet';
-  // Only administrators may open the analytics: the server refuses everyone else
-  const initialTab: AttendanceTabKey = wantedTab === 'analytics' && !canManageAttendance ? 'timesheet' : wantedTab;
+  const wantedNow: AttendanceTabKey = urlTab === 'dashboard' ? 'analytics' : validTabs.includes(urlTab as AttendanceTabKey) ? (urlTab as AttendanceTabKey) : 'timesheet';
+  /** Which requests are listed: regularizations, or one of the kinds that are asked for beforehand */
+  const urlView = searchParams.get('view') as RequestView | null;
 
   const [selectedDate, setSelectedDate] = useState<string>(todayDateStr);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [announcement, setAnnouncement] = useState<string>('');
   const [infoToast, setInfoToast] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [attendanceTab, setAttendanceTab] = useState<AttendanceTabKey>(initialTab);
-  const handleTabChange = (newTab: AttendanceTabKey) => {
-    setAttendanceTab(newTab);
-    setSearchParams(newTab === 'timesheet' ? {} : { tab: newTab });
+  const { data: team, isLoading: teamLoading } = useMyTeam();
+  const hasTeam = Boolean(team?.members.length);
+  // A manager approves too, and so does the person a request was left with after the team changed
+  const canApprove = canManageAttendance || hasTeam || Boolean(team?.pending_approvals);
+  // The server refuses all of these too; here they only keep a page from opening empty
+  const adminOnly = wantedNow === 'analytics' || wantedNow === 'penalties';
+  const allowed = adminOnly
+    ? canManageAttendance
+    : canManageAttendance && wantedNow !== 'team'
+      ? true
+      : teamLoading || (wantedNow === 'team' || wantedNow === 'roster' ? hasTeam : wantedNow === 'approvals' ? canApprove : true);
+  const attendanceTab: AttendanceTabKey = allowed ? wantedNow : 'timesheet';
+  const handleTabChange = (newTab: AttendanceTabKey, view?: RequestView) => {
+    setInfoToast(null);
+    setSearchParams(newTab === 'timesheet' ? {} : { tab: newTab, ...(view && view !== 'regularization' ? { view } : {}) });
   };
+  const requestView: RequestView = urlView && VIEWS.includes(urlView) ? urlView : 'regularization';
+  const section: AttendanceSection = attendanceTab === 'timesheet' || attendanceTab === 'calendar' || attendanceTab === 'regularization' ? 'me' : attendanceTab;
+  const [requestForm, setRequestForm] = useState<RequestKind | null>(null);
+  const [linkedWork, setLinkedWork] = useState<number | null>(null);
   const [correctionModalDate, setCorrectionModalDate] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -74,33 +108,77 @@ export const AttendancePage: React.FC = () => {
     return [curYear + 1, curYear, curYear - 1, curYear - 2].map(String);
   }, []);
 
-  // administrators can look at any employee; everybody else only ever sees themselves
+  // Administrators can look at any employee and a manager at their own team; the server checks it again
   const [viewEmp, setViewEmp] = useState<SwitcherEmployee | null>(null);
-  const viewing = canManageAttendance ? viewEmp : null;
+  const viewing = canManageAttendance || hasTeam ? viewEmp : null;
+  const [linked, setLinked] = useState<AttendanceRegularization | null>(null);
+  const [listVersion, setListVersion] = useState(0);
 
-  // A notification link (?request=12): open the employee who raised it, on the Regularizations tab
+  // A notification link (?request=12) opens that request: on Approvals when it is somebody else's
   const requestParam = searchParams.get('request');
   useEffect(() => {
-    if (!requestParam || !canManageAttendance) return;
+    if (!requestParam) return;
     let off = false;
+    const go = (tab: AttendanceTabKey) => setSearchParams({ tab }, { replace: true });
     fetchRegularizationDetail(Number(requestParam))
       .then((r) => {
         if (off) return;
-        if (r.empId !== user?.emp_id) setViewEmp({ emp_id: r.empId, name: r.employeeName ?? `Employee #${r.empId}` });
-        setAttendanceTab('regularization');
-        setSearchParams({ tab: 'regularization' });
+        go(r.empId === user?.emp_id ? 'regularization' : 'approvals');
+        setLinked(r);
       })
-      .catch(() => setSearchParams({ tab: 'regularization' }));
+      .catch(() => {
+        if (off) return;
+        go('regularization');
+        setInfoToast('That request is no longer available to you.');
+      });
     return () => {
       off = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestParam, canManageAttendance]);
+  }, [requestParam]);
+
+  // The same for ?wr=12, a work-from-home, on-duty, partial-day or overtime request
+  const workParam = searchParams.get('wr');
+  useEffect(() => {
+    if (!workParam) return;
+    let off = false;
+    workRequestsApi
+      .one(Number(workParam))
+      .then((r) => {
+        if (off) return;
+        const mine = r.emp_id === user?.emp_id;
+        setSearchParams({ tab: mine ? 'regularization' : 'approvals', view: viewOfKind(r.kind) }, { replace: true });
+        setLinkedWork(r.request_id);
+      })
+      .catch(() => {
+        if (off) return;
+        setSearchParams({ tab: 'regularization' }, { replace: true });
+        setInfoToast('That request is no longer available to you.');
+      });
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workParam]);
 
   const { data, isLoading, error, refetch } = useAttendanceDashboard(selectedMonth, viewing?.emp_id);
 
+  // On a phone the tabs scroll sideways: keep the chosen one in sight
+  useEffect(() => {
+    document.querySelector('[aria-label="Attendance sections"] [aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [section, teamLoading, Boolean(data)]);
+
+  // The calendar and the requests sit below the cards: a link to them must not end at the clock
+  const logsRef = useRef<HTMLDivElement>(null);
+  const below = attendanceTab === 'calendar' || attendanceTab === 'regularization';
+  useEffect(() => {
+    if (below && data) logsRef.current?.scrollIntoView({ block: 'start' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [below, Boolean(data)]);
+
   const {
     punchInMutation,
+    workModeMutation,
     punchOutMutation,
     resumeWorkMutation,
     startBreakMutation,
@@ -117,6 +195,12 @@ export const AttendancePage: React.FC = () => {
     },
   });
 
+  useEffect(() => {
+    if (!infoToast) return;
+    const t = window.setTimeout(() => setInfoToast(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [infoToast]);
+
   const handleSelectDate = (newDate: string) => {
     setSelectedDate(newDate);
     const newMonth = newDate.slice(0, 7);
@@ -131,11 +215,13 @@ export const AttendancePage: React.FC = () => {
     try {
       await action();
     } catch (err: any) {
-      if (err?.status !== 409) setActionError(err?.detail || err?.message || fallbackError);
+      // The day was changed somewhere else: the screen has caught up already. Every other refusal has a reason to show.
+      if (err?.status !== 409 || !err?.today) setActionError(parseApiError(err, fallbackError).message);
     }
   };
 
-  const handlePunchIn = () => runAction(() => punchInMutation.mutateAsync(), 'Failed to punch in');
+  const handlePunchIn = (mode?: WorkMode) => runAction(() => punchInMutation.mutateAsync(mode), 'Failed to punch in');
+  const handleWorkMode = (mode: WorkMode) => runAction(() => workModeMutation.mutateAsync(mode), 'Failed to change the place of work');
   const handlePunchOut = () => runAction(() => punchOutMutation.mutateAsync(), 'Failed to punch out');
   const handleResumeWork = () => runAction(() => resumeWorkMutation.mutateAsync(), 'Failed to resume work');
   const handleStartBreak = (breakType?: string, reason?: string) =>
@@ -206,9 +292,6 @@ export const AttendancePage: React.FC = () => {
 
 
 
-  const correctionRow = correctionModalDate
-    ? records.find((r) => r.date === correctionModalDate)
-    : null;
 
   return (
     <div id="attendance-page" className="space-y-6">
@@ -217,22 +300,17 @@ export const AttendancePage: React.FC = () => {
       </div>
 
       {/* Top Header matching reference image */}
-      <div className="flex items-center justify-between pb-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
         <div className="flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-indigo-50/80 border border-indigo-100 text-[color:var(--ac-main,#5B4CF8)] flex items-center justify-center shrink-0 shadow-2xs">
             <ClipboardCheck className="w-5 h-5 stroke-[1.75]" />
           </div>
           <div>
-            <h1 className="text-3xl sm:text-[34px] font-bold tracking-tight text-[#1E293B] leading-tight">
-              Attendance
-            </h1>
-            <p className="text-xs sm:text-sm text-[#64748B] mt-0.5 font-medium">
-              Manage your presence logs
-            </p>
+            <h1 className="text-2xl font-semibold leading-tight tracking-tight text-slate-900 sm:text-3xl">Attendance</h1>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
           {canManageAttendance && user && (
             <EmployeeSwitcher
               value={viewing}
@@ -275,131 +353,27 @@ export const AttendancePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Top Module Tabs: Timesheet & Dashboard, My Regularizations, Approvals */}
-      <div className="border-b border-slate-200">
-        <div
-          className="-mb-px flex items-center gap-1 overflow-x-auto scrollbar-thin"
-          role="tablist"
-          aria-label="Attendance Sections"
-        >
-          <button
-            type="button"
-            id="attendance-tab-timesheet"
-            role="tab"
-            aria-selected={attendanceTab === 'timesheet'}
-            onClick={() => {
-              setAttendanceTab('timesheet');
-              setSearchParams({});
-            }}
-            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-3 text-[13px] font-semibold transition-colors cursor-pointer ${
-              attendanceTab === 'timesheet'
-                ? 'border-[color:var(--ac-main,#5B4CF8)] text-[color:var(--ac-main,#5B4CF8)]'
-                : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Timesheet &amp; Clock-in</span>
+      <AttendanceSectionNav active={section} isAdmin={canManageAttendance} hasTeam={hasTeam} canApprove={canApprove} waiting={team?.pending_approvals} />
+
+      {(actionError || infoToast) && (
+        <div role={actionError ? 'alert' : 'status'} className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[13px] font-medium ${actionError ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>
+          {actionError ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
+          <span className="min-w-0 flex-1">{actionError || infoToast}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => { setActionError(null); setInfoToast(null); }} className="rounded p-1.5 hover:bg-black/5 cursor-pointer">
+            <X className="h-4 w-4" />
           </button>
-
-          {canManageAttendance && (
-          <button
-            type="button"
-            id="attendance-tab-analytics"
-            role="tab"
-            aria-selected={attendanceTab === 'analytics'}
-            onClick={() => handleTabChange('analytics')}
-            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-3 text-[13px] font-semibold transition-colors cursor-pointer ${
-              attendanceTab === 'analytics'
-                ? 'border-[color:var(--ac-main,#5B4CF8)] text-[color:var(--ac-main,#5B4CF8)]'
-                : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Analytics Dashboard</span>
-          </button>
-          )}
-
-          <button
-            type="button"
-            id="attendance-tab-calendar"
-            role="tab"
-            aria-selected={attendanceTab === 'calendar'}
-            onClick={() => {
-              setAttendanceTab('calendar');
-              setSearchParams({ tab: 'calendar' });
-            }}
-            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-3 text-[13px] font-semibold transition-colors cursor-pointer ${
-              attendanceTab === 'calendar'
-                ? 'border-[color:var(--ac-main,#5B4CF8)] text-[color:var(--ac-main,#5B4CF8)]'
-                : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>My Attendance &amp; Calendar</span>
-          </button>
-
-          <button
-            type="button"
-            id="attendance-tab-regularizations"
-            role="tab"
-            aria-selected={attendanceTab === 'regularization'}
-            onClick={() => {
-              setAttendanceTab('regularization');
-              setSearchParams({ tab: 'regularization' });
-            }}
-            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-3 text-[13px] font-semibold transition-colors cursor-pointer ${
-              attendanceTab === 'regularization'
-                ? 'border-[color:var(--ac-main,#5B4CF8)] text-[color:var(--ac-main,#5B4CF8)]'
-                : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>My Regularizations</span>
-          </button>
-
-          {canManageAttendance && (
-            <button
-              type="button"
-              id="attendance-tab-approvals"
-              role="tab"
-              aria-selected={attendanceTab === 'approvals'}
-              onClick={() => {
-                setAttendanceTab('approvals');
-                setSearchParams({ tab: 'approvals' });
-              }}
-              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-3 text-[13px] font-semibold transition-colors cursor-pointer ${
-                attendanceTab === 'approvals'
-                  ? 'border-[color:var(--ac-main,#5B4CF8)] text-[color:var(--ac-main,#5B4CF8)]'
-                  : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Approvals</span>
-            </button>
-          )}
-
-          {canManageAttendance && (
-            <>
-              <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-slate-200" />
-              <Link
-                to="/attendance/register"
-                title="Everyone's daily attendance and reports"
-                className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3.5 py-3 text-[13px] font-semibold text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-900"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5" />
-                <span>Attendance Register</span>
-              </Link>
-            </>
-          )}
         </div>
-      </div>
+      )}
 
       {attendanceTab === 'analytics' && canManageAttendance && (
         <AttendanceAnalyticsDashboardTab />
       )}
 
-      {attendanceTab === 'timesheet' && (
+      {section === 'me' && (
         <AttendanceDashboardCards
+          weekShifts={data?.week_shifts}
+          nextShift={data?.next_shift}
+          onRequest={setRequestForm}
           today={today}
           statistics={statistics}
           monthSummary={month_summary}
@@ -407,13 +381,14 @@ export const AttendancePage: React.FC = () => {
           shift={data?.shift}
           isPending={isPending}
           onPunchIn={handlePunchIn}
+          onChangeWorkMode={handleWorkMode}
+          team={team}
+          onOpenTeam={() => handleTabChange('team')}
+          canRequest={!viewing || canManageAttendance}
           onPunchOut={handlePunchOut}
           onResumeWork={handleResumeWork}
           onStartBreak={handleStartBreak}
           onResumeBreak={handleResumeBreak}
-          actionError={actionError}
-          infoToast={infoToast}
-          onDismissToast={() => setInfoToast(null)}
           onSuccessCorrection={(msg) => setInfoToast(msg)}
           selectedDate={selectedDate}
           isSelectedToday={true}
@@ -426,22 +401,80 @@ export const AttendancePage: React.FC = () => {
           weekLabel="This Week"
           monthLabel="This Month"
           statusLabel="Live Shift"
-          onOpenMyRequests={() => setAttendanceTab('regularization')}
+          onOpenMyRequests={() => handleTabChange('regularization')}
           viewing={viewing ? { emp_id: viewing.emp_id, name: viewing.name, onExit: () => setViewEmp(null) } : null}
+          heading={
+            <div ref={logsRef} className="scroll-mt-20 space-y-3">
+              <h3 className="text-[15px] font-semibold text-slate-800">Logs &amp; Requests</h3>
+              <Choices
+                label="Logs and requests"
+                value={attendanceTab as 'timesheet' | 'calendar' | 'regularization'}
+                onChange={(t) => handleTabChange(t)}
+                options={[
+                  { id: 'timesheet', label: 'Attendance Log' },
+                  ...(viewing ? [] : [{ id: 'calendar' as const, label: 'Calendar' }]),
+                  { id: 'regularization', label: 'Attendance Requests' },
+                ]}
+              />
+            </div>
+          }
+        >
+          {attendanceTab === 'calendar' && !viewing ? (
+            <MyAttendanceCalendarSection />
+          ) : attendanceTab === 'regularization' ? (
+            <div className="space-y-4">
+              <Choices
+                label="Kind of request"
+                value={requestView}
+                onChange={(v) => handleTabChange('regularization', v)}
+                options={[
+                  { id: 'regularization', label: 'Regularization' },
+                  { id: 'place', label: 'WFH & On Duty' },
+                  { id: 'partial', label: 'Partial Day' },
+                  { id: 'overtime', label: 'Overtime' },
+                ]}
+              />
+              {requestView === 'regularization' ? (
+                <MyRegularizationsPanel key={listVersion} viewing={viewing} />
+              ) : (
+                <WorkRequestsPanel key={requestView} mode="mine" view={requestView} employee={viewing} canAdd={!viewing || canManageAttendance} />
+              )}
+            </div>
+          ) : null}
+        </AttendanceDashboardCards>
+      )}
+
+      {attendanceTab === 'team' && hasTeam && (
+        <MyTeamPanel
+          onOpen={(m) => {
+            setViewEmp({ emp_id: m.emp_id, name: m.name });
+            handleTabChange('timesheet');
+          }}
+          onOpenApprovals={() => handleTabChange('approvals', team?.pending_regularizations === 0 ? 'place' : undefined)}
         />
       )}
 
-      {attendanceTab === 'calendar' && (
-        <MyAttendanceCalendarSection />
+      {attendanceTab === 'approvals' && canApprove && (
+        <div className="space-y-4">
+          <Choices
+            label="Kind of approval"
+            value={requestView === 'regularization' ? 'regularization' : 'place'}
+            onChange={(v) => handleTabChange('approvals', v)}
+            options={[
+              { id: 'regularization', label: 'Regularization', count: team?.pending_regularizations },
+              { id: 'place', label: 'WFH, On Duty & others', count: team?.pending_requests },
+            ]}
+          />
+          {requestView === 'regularization' ? (
+            <ApprovalsPanel key={listVersion} viewing={canManageAttendance ? viewing : null} isAdmin={canManageAttendance} />
+          ) : (
+            <WorkRequestsPanel mode="approve" employee={canManageAttendance ? viewing : null} />
+          )}
+        </div>
       )}
 
-      {attendanceTab === 'regularization' && (
-        <MyRegularizationsPanel viewing={viewing} />
-      )}
-
-      {attendanceTab === 'approvals' && canManageAttendance && (
-        <ApprovalsPanel viewing={viewing} />
-      )}
+      {attendanceTab === 'roster' && <RosterPanel isAdmin={canManageAttendance} />}
+      {attendanceTab === 'penalties' && canManageAttendance && <PenaltiesPanel />}
 
       {/* Export Monthly Attendance Modal */}
       {isExportModalOpen && (
@@ -537,15 +570,27 @@ export const AttendancePage: React.FC = () => {
           isOpen={true}
           initialDate={correctionModalDate}
           empId={viewing?.emp_id}
-          initialCheckIn={correctionRow?.punch_in}
-          initialCheckOut={correctionRow?.punch_out}
+          employeeName={viewing?.name}
           onClose={() => setCorrectionModalDate(null)}
-          onSuccess={() => {
-            setInfoToast('Regularization request submitted successfully.');
+          onSuccess={(message) => {
+            setInfoToast(message);
             setCorrectionModalDate(null);
           }}
         />
       )}
+
+      {requestForm && <WorkRequestForm kind={requestForm} onClose={() => setRequestForm(null)} onDone={setInfoToast} />}
+      {linkedWork !== null && <WorkRequestDetail id={linkedWork} onClose={() => setLinkedWork(null)} onDone={setInfoToast} />}
+
+      <RegularizationDetailModal
+        isOpen={Boolean(linked)}
+        regularization={linked}
+        onClose={() => setLinked(null)}
+        onSuccess={(message) => {
+          setInfoToast(message);
+          setListVersion((v) => v + 1);
+        }}
+      />
     </div>
   );
 };

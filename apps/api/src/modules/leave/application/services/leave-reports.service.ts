@@ -429,9 +429,10 @@ export class LeaveReportsService {
     if (part === 'FIRST_HALF') return lastDay;
     const offs = (await this.core.getWeeklyOffDays(empId)) || [0];
     const holidays = await this.core.getHolidays(addDays(lastDay, 1), addDays(lastDay, 30));
+    const roster = await this.core.getRosterOffs(empId, addDays(lastDay, 1), addDays(lastDay, 30));
     let d = addDays(lastDay, 1);
     for (let i = 0; i < 30; i++) {
-      if (!offs.includes(dayOfWeek(d)) && !holidays.has(d)) return d;
+      if (!(roster.get(d) ?? offs.includes(dayOfWeek(d))) && !holidays.has(d)) return d;
       d = addDays(d, 1);
     }
     return null;

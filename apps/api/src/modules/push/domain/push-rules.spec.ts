@@ -60,6 +60,11 @@ describe('notificationLink', () => {
     expect(notificationLink('attendance_regularization_requested', 12)).toBe('/attendance?tab=regularization&request=12');
     expect(notificationLink('attendance_regularization_approved', 12)).toBe('/attendance?tab=regularization');
     expect(notificationLink('attendance_regularization_rejected', 12)).toBe('/attendance?tab=regularization');
+    expect(notificationLink('attendance_request_submitted', 12)).toBe('/attendance?tab=regularization&wr=12');
+    expect(notificationLink('attendance_reminder_approvals', null)).toBe('/attendance?tab=approvals');
+    expect(notificationLink('attendance_reminder_missed', null)).toBe('/attendance?tab=regularization');
+    expect(notificationLink('attendance_reminder_in', null)).toBe('/attendance');
+    expect(notificationLink('attendance_penalty', null)).toBe('/attendance');
   });
 
   it('opens the task or bug itself', () => {

@@ -15,6 +15,8 @@ import {
   Req,
   Res,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
   ParseIntPipe,
   Header,
   HttpCode,
@@ -31,15 +33,33 @@ import {
   ApiParam,
   ApiBody,
 } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
+import { AttachmentsService } from '../../attachments/public-api';
+import { GetMyTeamUseCase } from '../application/use-cases/get-my-team.use-case';
+import {
+  REGULARIZATION_POLICY_KEY,
+  checkPolicy,
+  earliestAllowedDate,
+  normalizePolicy,
+  parsePolicy,
+  planApprovalLevels,
+  type RegularizationPolicy,
+} from '../domain/services/regularization-policy';
+import { MAX_PROOF_BYTES, detectProofType } from '../domain/services/regularization-proof';
 import type { Request, Response } from 'express';
 import { AttendanceDomainError } from '../domain/errors/attendance.errors';
-import { parsePunch, validateRegularization } from '../domain/services/regularization-rules';
+import { istDate, parsePunch, validateRegularization } from '../domain/services/regularization-rules';
 import { regularizationMessages, type RegularizationFacts } from '../domain/services/regularization-messages';
 import { CreateNotificationUseCase } from '../../notifications/public-api';
 import { JwtAuthGuard } from '../../auth/public-api';
 import { AttendanceAdminGuard } from './guards/attendance-admin.guard';
+import { CheckPlaceUseCase, type PlaceDecision, type PunchPlace } from '../application/use-cases/check-place.use-case';
+import type { DayPlanRepository } from '../domain/ports/day-plan.repository.port';
+import type { WorkRequestRepository } from '../domain/ports/work-request.repository.port';
+import { checkFence } from '../domain/services/attendance-rules';
 import { PunchInUseCase } from '../application/use-cases/punch-in.use-case';
+import { SetWorkModeUseCase } from '../application/use-cases/set-work-mode.use-case';
 import { ResumeWorkUseCase } from '../application/use-cases/resume-work.use-case';
 import { PunchOutUseCase } from '../application/use-cases/punch-out.use-case';
 import { StartBreakUseCase } from '../application/use-cases/start-break.use-case';
@@ -55,6 +75,7 @@ import { GetTeamAttendanceUseCase } from '../application/use-cases/get-team-atte
 import { GetAttendanceReportUseCase } from '../application/use-cases/get-attendance-report.use-case';
 import { AppSettingsRepository } from '../domain/ports/app-settings.repository.port';
 import { AttendanceRepository } from '../domain/ports/attendance.repository.port';
+import type { AttendanceCorrectionEntity } from '../domain/entities/attendance-correction.entity';
 import type { PunchLocationRepository } from '../domain/ports/punch-location.repository.port';
 import type { BirthdayRepository } from '../domain/ports/birthday.repository.port';
 import { AttendanceNotFoundError } from '../domain/errors/attendance.errors';
@@ -73,6 +94,9 @@ import {
   TeamAttendanceQueryDto,
   StartBreakDto,
   CreateRegularizationDto,
+  PunchInDto,
+  WorkModeDto,
+  RegularizationPolicyDto,
   ApproveRegularizationDto,
   RejectRegularizationDto,
   BulkApproveRegularizationDto,
@@ -81,6 +105,9 @@ import {
   AttendanceReportsQueryDto,
 } from './dto/attendance.dto';
 
+const placeOf = (d?: { latitude?: number; longitude?: number; accuracy?: number }): PunchPlace | null =>
+  d?.latitude != null && d.longitude != null ? { latitude: d.latitude, longitude: d.longitude, accuracyM: d.accuracy != null ? Math.round(d.accuracy) : null } : null;
+
 @ApiTags('Attendance')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
@@ -88,6 +115,7 @@ import {
 export class AttendanceController {
   constructor(
     private readonly punchInUseCase: PunchInUseCase,
+    private readonly setWorkModeUseCase: SetWorkModeUseCase,
     private readonly resumeWorkUseCase: ResumeWorkUseCase,
     private readonly punchOutUseCase: PunchOutUseCase,
     private readonly startBreakUseCase: StartBreakUseCase,
@@ -112,6 +140,13 @@ export class AttendanceController {
     @Inject(ATTENDANCE_TOKENS.BIRTHDAY_REPOSITORY)
     private readonly birthdays: BirthdayRepository,
     private readonly geocoder: ReverseGeocoder,
+    private readonly getMyTeamUseCase: GetMyTeamUseCase,
+    private readonly attachments: AttachmentsService,
+    private readonly checkPlace: CheckPlaceUseCase,
+    @Inject(ATTENDANCE_TOKENS.WORK_REQUESTS)
+    private readonly workRequests: WorkRequestRepository,
+    @Inject(ATTENDANCE_TOKENS.DAY_PLANS)
+    private readonly dayPlans: DayPlanRepository,
     @Optional() @Inject(TASK_TOKENS.TaskRepository)
     private readonly taskRepo?: TaskRepositoryPort,
     @Optional()
@@ -124,8 +159,8 @@ export class AttendanceController {
 
   /** Sends the regularization notifications; they are best effort and never undo the request itself. */
   private async tellAbout(
-    kind: 'requested' | 'approved' | 'rejected',
-    item: { correctionId: number; empId: number; requestId: string; workDate: string; requestType: string; employeeName?: string },
+    kind: 'requested' | 'approved' | 'rejected' | 'moved_to_hr',
+    item: AttendanceCorrectionEntity,
     actor: { empId: number; name: string },
     reason?: string,
   ): Promise<void> {
@@ -148,11 +183,15 @@ export class AttendanceController {
           created_by: actor.empId,
         });
 
-      if (kind === 'requested') {
-        const admins = (await this.attendanceRepo.listAdminEmpIds()).filter((id) => id !== actor.empId);
-        await Promise.allSettled(admins.map((id) => send(id, 'attendance_regularization_requested', regularizationMessages.requested(facts))));
+      if (kind === 'requested' || kind === 'moved_to_hr') {
+        // The manager whose turn it is; HR (the administrators) when no single person is named
+        const next = item.approvals?.find((a) => a.action === 'pending')?.approverId;
+        const approvers = (next ? [next] : await this.attendanceRepo.listAdminEmpIds()).filter((id) => id !== actor.empId && id !== item.empId);
+        await Promise.allSettled(approvers.map((id) => send(id, 'attendance_regularization_requested', regularizationMessages.requested(facts))));
         // An administrator raised it for somebody else: that person is told too
-        if (item.empId !== actor.empId) {
+        if (kind === 'moved_to_hr') {
+          await send(item.empId, 'attendance_regularization_approved', regularizationMessages.movedToHr(actor.name, facts));
+        } else if (item.empId !== actor.empId) {
           await send(item.empId, 'attendance_regularization_raised', regularizationMessages.raisedForYou(actor.name, facts));
         }
       } else if (item.empId !== actor.empId) {
@@ -184,10 +223,54 @@ export class AttendanceController {
     const target = Number(empIdParam);
     if (!Number.isInteger(target) || target <= 0) throw new BadRequestException('Invalid emp_id');
     if (target === me) return me;
-    if (!(await this.isAdmin(me))) {
-      throw new ForbiddenException('Only administrators can view another employee\'s attendance');
-    }
+    await this.assertCanView(me, target);
     return target;
+  }
+
+  /** Attendance is private: the employee, their reporting manager and administrators. */
+  private async assertCanView(me: number, target: number): Promise<void> {
+    if (me === target || (await this.isAdmin(me)) || (await this.attendanceRepo.isReportingManager(me, target))) return;
+    throw new ForbiddenException('Only the reporting manager or an administrator can view another employee\'s attendance');
+  }
+
+  private async getPolicy(): Promise<RegularizationPolicy> {
+    return parsePolicy(await this.appSettingsRepo.getSetting(REGULARIZATION_POLICY_KEY));
+  }
+
+  /** Marks whether the person asking may decide the request now. */
+  private withDecision(item: AttendanceCorrectionEntity, me: number, isAdmin: boolean): AttendanceCorrectionEntity {
+    const next = item.approvals?.find((a) => a.action === 'pending');
+    return {
+      ...item,
+      pendingWith: item.status === 'pending' ? next?.approverName ?? next?.levelName ?? 'HR' : null,
+      canDecide: item.status === 'pending' && item.empId !== me && (isAdmin || (!!next?.approverId && next.approverId === me)),
+    };
+  }
+
+  /** Approves and tells whoever has to know. */
+  private async approveOne(req: Request, id: number, isAdmin: boolean, comment?: string): Promise<AttendanceCorrectionEntity> {
+    const me = req.user!.emp_id;
+    const item = await this.attendanceRepo.findCorrectionById(id);
+    if (!item) throw new AttendanceNotFoundError(`Regularization #${id} not found`);
+    const plan = (await this.dayPlans.load([item.empId], item.workDate, item.workDate)).plan(item.empId, item.workDate);
+    const hours = { fullDayMinutes: plan.fullDayMinutes, halfDayMinutes: plan.halfDayMinutes, graceMinutes: plan.graceMinutes };
+    const done = await this.attendanceRepo.approveRegularization(id, me, { comment, isAdmin, hours });
+    void this.tellAbout(done.status === 'approved' ? 'approved' : 'moved_to_hr', done, this.actor(req));
+    return this.withDecision(done, me, isAdmin);
+  }
+
+  /** The clock-in itself is already saved: a problem here is only logged. */
+  private async rememberPlace(empId: number, kind: 'in' | 'out', d: PlaceDecision, at: PunchPlace | null): Promise<void> {
+    try {
+      await this.workRequests.saveFence(empId, istDate(new Date()), d.fence?.check ?? null, d.fence?.locationId ?? null);
+      if (at) await this.punchLocations.save(empId, kind, at);
+    } catch (err) {
+      this.logger.warn(`Could not save where #${empId} clocked in: ${(err as Error)?.message}`);
+    }
+  }
+
+  private actor(req: Request): { empId: number; name: string } {
+    return { empId: req.user!.emp_id, name: (req.user as { name?: string }).name || 'Your approver' };
   }
 
   /** Only organization administrators may see or change other people's attendance. */
@@ -198,11 +281,29 @@ export class AttendanceController {
   @Post(['check-in', 'me/punch-in'])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Punch in for today' })
+  @ApiBody({ type: PunchInDto, required: false })
   @ApiResponse({ status: 200, type: TodayAttendanceBlockDto })
-  async punchIn(@Req() req: Request): Promise<TodayAttendanceBlockDto> {
+  async punchIn(@Req() req: Request, @Body() dto?: PunchInDto): Promise<TodayAttendanceBlockDto> {
     try {
       const empId = req.user!.emp_id;
-      return await this.punchInUseCase.execute(empId);
+      const place = await this.checkPlace.execute(empId, istDate(new Date()), dto?.mode, placeOf(dto));
+      const today = await this.punchInUseCase.execute(empId, undefined, place.mode);
+      await this.rememberPlace(empId, 'in', place, placeOf(dto));
+      return today;
+    } catch (err) {
+      throw mapAttendanceErrorToHttp(err);
+    }
+  }
+
+  @Put('me/work-mode')
+  @ApiOperation({ summary: "Say where today's work is done from: office, home or another place" })
+  async setWorkMode(@Req() req: Request, @Body() dto: WorkModeDto) {
+    try {
+      const empId = req.user!.emp_id;
+      const place = await this.checkPlace.execute(empId, istDate(new Date()), dto.mode, placeOf(dto));
+      const saved = await this.setWorkModeUseCase.execute(empId, place.mode);
+      await this.rememberPlace(empId, 'in', place, null);
+      return saved;
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);
     }
@@ -264,11 +365,16 @@ export class AttendanceController {
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @ApiOperation({ summary: 'Remember where today\'s clock-in / clock-out happened' })
   async savePunchLocation(@Req() req: Request, @Body() body: PunchLocationDto): Promise<void> {
-    await this.punchLocations.save(req.user!.emp_id, body.kind, {
-      latitude: body.latitude,
-      longitude: body.longitude,
-      accuracyM: body.accuracy != null ? Math.round(body.accuracy) : null,
-    });
+    const empId = req.user!.emp_id;
+    const at = placeOf(body)!;
+    await this.punchLocations.save(empId, body.kind, at);
+    if (body.kind !== 'in') return;
+    // Signing in clocks a person in before the browser knows the place: it is compared to the offices here
+    const today = istDate(new Date());
+    const [rules, offices, day] = await Promise.all([this.workRequests.getRules(), this.workRequests.offices(), this.attendanceRepo.findDayByEmpAndDate(empId, today)]);
+    if (rules.geofence === 'off' || !offices.length || !day || (day.checkInMode ?? 'Web') !== 'Web') return;
+    const fence = checkFence(at, offices);
+    await this.workRequests.saveFence(empId, today, fence.check, fence.locationId);
   }
 
   @Post(['break/start', 'me/break'])
@@ -351,10 +457,12 @@ export class AttendanceController {
   @ApiQuery({ name: 'month', required: false, example: '2026-10' })
   @ApiResponse({ status: 200, type: DashboardResponseDto })
   async getEmployeeDashboard(
+    @Req() req: Request,
     @Param('id', ParseIntPipe) id: number,
     @Query('month') month?: string,
   ): Promise<DashboardResponseDto> {
     try {
+      await this.assertCanView(req.user!.emp_id, id);
       return await this.getDashboardUseCase.execute(id, month);
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);
@@ -401,10 +509,12 @@ export class AttendanceController {
   @ApiParam({ name: 'date', type: String, description: 'Date in YYYY-MM-DD format', required: true })
   @ApiResponse({ status: 200, type: DayDetailDto })
   async getEmployeeDayDetail(
+    @Req() req: Request,
     @Param('id', ParseIntPipe) id: number,
     @Param('date') date: string,
   ): Promise<DayDetailDto> {
     try {
+      await this.assertCanView(req.user!.emp_id, id);
       return await this.getDayDetailUseCase.execute(id, date);
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);
@@ -481,17 +591,16 @@ export class AttendanceController {
       const viewerEmpId = req.user!.emp_id;
       const isManagerOrAdmin = await this.isAdmin(viewerEmpId);
 
-      // If scope is 'me' or user is general employee, filter to their own
       const wanted = Number(query.emp_id);
-      const empId =
-        isManagerOrAdmin && Number.isInteger(wanted) && wanted > 0
-          ? wanted
-          : query.scope === 'me' || !isManagerOrAdmin
-            ? viewerEmpId
-            : undefined;
+      const wantsOne = Number.isInteger(wanted) && wanted > 0 && wanted !== viewerEmpId;
+      if (wantsOne) await this.assertCanView(viewerEmpId, wanted);
+      const others = !wantsOne && query.scope !== 'me';
+      // Without being an administrator, "team" means the requests this person approves
+      const asApprover = others && !isManagerOrAdmin && query.scope === 'team';
 
       return await this.attendanceRepo.listRegularizations({
-        empId,
+        empId: wantsOne ? wanted : others && (isManagerOrAdmin || asApprover) ? undefined : viewerEmpId,
+        approverEmpId: asApprover ? viewerEmpId : undefined,
         status: query.status,
         tab: query.tab,
         departmentId: query.department_id ? Number(query.department_id) : undefined,
@@ -507,19 +616,79 @@ export class AttendanceController {
     }
   }
 
+  @Get('my-team')
+  @ApiOperation({ summary: "The caller's direct reports today, their 30-day averages and the requests waiting for the caller" })
+  async getMyTeam(@Req() req: Request) {
+    const me = req.user!.emp_id;
+    return this.getMyTeamUseCase.execute(me, await this.isAdmin(me));
+  }
+
+  @Get('regularizations/policy')
+  @ApiOperation({ summary: 'The regularization policy and what is left of the monthly limit' })
+  @ApiQuery({ name: 'date', required: false, example: '2026-11-14', description: 'The month to count; today when left out' })
+  async getRegularizationPolicy(@Req() req: Request, @Query('date') date?: string) {
+    const policy = await this.getPolicy();
+    const now = new Date();
+    const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) ? date : istDate(now);
+    const used = await this.attendanceRepo.countOwnRegularizations(req.user!.emp_id, day);
+    return {
+      policy,
+      used,
+      remaining: policy.monthly_limit ? Math.max(0, policy.monthly_limit - used) : null,
+      earliest_date: earliestAllowedDate(policy, now),
+    };
+  }
+
+  @Put('settings/regularization-policy')
+  @UseGuards(AttendanceAdminGuard)
+  @ApiOperation({ summary: 'Change the regularization policy' })
+  async saveRegularizationPolicy(@Req() req: Request, @Body() dto: RegularizationPolicyDto) {
+    const policy = normalizePolicy(dto);
+    await this.appSettingsRepo.setSetting(REGULARIZATION_POLICY_KEY, JSON.stringify(policy), req.user!.emp_id);
+    return policy;
+  }
+
   @Post('regularizations')
-  @ApiOperation({ summary: 'Create attendance regularization request' })
-  async createRegularization(@Req() req: Request, @Body() dto: CreateRegularizationDto) {
+  @ApiOperation({ summary: 'Create attendance regularization request (JSON, or multipart/form-data with a "file" as proof)' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_PROOF_BYTES, files: 1 } }))
+  async createRegularization(
+    @Req() req: Request,
+    @Body() dto: CreateRegularizationDto,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
     try {
       const viewerEmpId = req.user!.emp_id;
-      const targetEmpId = dto.emp_id && (await this.isAdmin(viewerEmpId)) ? dto.emp_id : viewerEmpId;
+      const wanted = Number(dto.emp_id) || viewerEmpId;
+      if (wanted !== viewerEmpId && !(await this.isAdmin(viewerEmpId))) {
+        throw new ForbiddenException('Only an administrator can raise a regularization for somebody else.');
+      }
+      const targetEmpId = wanted;
+      const forSelf = targetEmpId === viewerEmpId;
+      const proof = file ? detectProofType(file.buffer) : null;
+      if (file && !proof) throw new AttendanceDomainError('INVALID_FILE', 'The proof must be a JPG, PNG, WebP or PDF file.', 422);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dto.work_date) || Number.isNaN(Date.parse(dto.work_date))) {
+        throw new AttendanceDomainError('INVALID_DATE', 'Please choose a valid attendance date.', 400);
+      }
 
       // A bare "09:30" is Indian time; a full date-time is taken as it is (see regularization-rules)
-      const parseDate = (val?: string | null): Date | null => parsePunch(val, dto.work_date);
-      const requestedCheckInAt = parseDate(dto.requested_check_in_at);
-      const requestedCheckOutAt = parseDate(dto.requested_check_out_at);
-      const currentCheckInAt = parseDate(dto.current_check_in_at);
-      const currentCheckOutAt = parseDate(dto.current_check_out_at);
+      const requestedCheckInAt = parsePunch(dto.requested_check_in_at, dto.work_date);
+      const requestedCheckOutAt = parsePunch(dto.requested_check_out_at, dto.work_date);
+      // What is on record comes from the database, never from the browser
+      const [day, leave, closed, policy, managerId] = await Promise.all([
+        this.attendanceRepo.findDayByEmpAndDate(targetEmpId, dto.work_date),
+        this.attendanceRepo.findLeaveForDate?.(targetEmpId, dto.work_date),
+        this.attendanceRepo.findClosedPayrollMonth(dto.work_date),
+        this.getPolicy(),
+        this.attendanceRepo.findActiveManagerId(targetEmpId),
+      ]);
+      const currentCheckInAt = day?.checkInAt ?? null;
+      const currentCheckOutAt = day?.checkOutAt ?? null;
+      if (leave?.approved?.day_part === 'FULL_DAY') {
+        throw new AttendanceDomainError('ON_LEAVE', `This day is approved leave (${leave.approved.leave_type_name}). Cancel the leave first.`, 409);
+      }
+      if (closed) {
+        throw new AttendanceDomainError('PAYROLL_LOCKED', `Payroll for ${closed} is locked, so this day can no longer be regularized.`, 409);
+      }
 
       const problem = validateRegularization({
         workDate: dto.work_date,
@@ -540,13 +709,32 @@ export class AttendanceController {
         requestedCheckInAt,
         requestedCheckOutAt,
         reason: dto.reason,
-        remarks: dto.remarks,
-        attachmentUrl: dto.attachment_url,
-        attachmentName: dto.attachment_name,
+        remarks: dto.remarks?.trim() || '',
+        attachmentName: file ? file.originalname.slice(0, 255) : null,
         createdBy: viewerEmpId,
+        levels: planApprovalLevels(policy.approval_flow, managerId),
+        // The limits are for employees; HR can always help with an older day
+        checkLimits: forSelf
+          ? (usedThisMonth) => checkPolicy(policy, { workDate: dto.work_date, usedThisMonth, hasNote: Boolean(dto.remarks?.trim()), hasAttachment: Boolean(file) })
+          : undefined,
       });
-      void this.tellAbout('requested', created, { empId: viewerEmpId, name: (req.user as { name?: string }).name || 'An administrator' });
-      return created;
+
+      let saved = created;
+      if (file && proof) {
+        try {
+          const uploaded = await this.attachments.uploadAttachment('attendance_regularization', created.correctionId, { ...file, mimetype: proof }, viewerEmpId);
+          await this.attendanceRepo.setRegularizationAttachment(created.correctionId, `/api/v1/attachments/${uploaded.attachment_id}/download`);
+          saved = (await this.attendanceRepo.findCorrectionById(created.correctionId)) ?? created;
+        } catch (err: any) {
+          // A request without its proof would mislead the approver, so it is taken back and can be sent again
+          this.logger.error(`Could not save the proof of ${created.requestId}: ${err?.message}`);
+          await this.attendanceRepo.cancelRegularization(created.correctionId, targetEmpId);
+          throw new AttendanceDomainError('UPLOAD_FAILED', 'The file could not be saved, so the request was not sent. Please try again.', 502);
+        }
+      }
+      void this.tellAbout('requested', saved, this.actor(req));
+      // Filing for somebody else is only open to administrators
+      return this.withDecision(saved, viewerEmpId, !forSelf);
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);
     }
@@ -556,12 +744,14 @@ export class AttendanceController {
   @ApiOperation({ summary: 'Get regularization request detail' })
   async getRegularizationDetail(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     try {
-      const item = await this.attendanceRepo.findCorrectionById(id);
+      const me = req.user!.emp_id;
+      const [item, isAdmin] = await Promise.all([this.attendanceRepo.findCorrectionById(id), this.isAdmin(me)]);
       // someone else's request is reported as missing rather than forbidden
-      if (!item || (item.empId !== req.user!.emp_id && !(await this.isAdmin(req.user!.emp_id)))) {
+      const mayRead = item && (item.empId === me || isAdmin || item.approvals?.some((a) => a.approverId === me) || (await this.attendanceRepo.isReportingManager(me, item.empId)));
+      if (!item || !mayRead) {
         throw new AttendanceNotFoundError(`Regularization #${id} not found`);
       }
-      return item;
+      return this.withDecision(item, me, isAdmin);
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);
     }
@@ -579,58 +769,58 @@ export class AttendanceController {
     }
   }
 
+  // Managers decide too, so there is no administrator guard here: the repository checks whose turn it is.
   @Post('regularizations/:id/approve')
-  @UseGuards(AttendanceAdminGuard)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Approve regularization request' })
+  @ApiOperation({ summary: 'Approve a regularization request (the approver whose turn it is, or an administrator)' })
   async approveRegularization(
     @Req() req: Request,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ApproveRegularizationDto,
   ) {
     try {
-      const approverId = req.user!.emp_id;
-      const done = await this.attendanceRepo.approveRegularization(id, approverId, dto.comment);
-      void this.tellAbout('approved', done, { empId: approverId, name: (req.user as { name?: string }).name || 'An administrator' });
-      return done;
+      return await this.approveOne(req, id, await this.isAdmin(req.user!.emp_id), dto.comment);
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);
     }
   }
 
   @Post('regularizations/:id/reject')
-  @UseGuards(AttendanceAdminGuard)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Reject regularization request' })
+  @ApiOperation({ summary: 'Reject a regularization request (the approver whose turn it is, or an administrator)' })
   async rejectRegularization(
     @Req() req: Request,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RejectRegularizationDto,
   ) {
     try {
-      const approverId = req.user!.emp_id;
-      const done = await this.attendanceRepo.rejectRegularization(id, approverId, dto.comment);
-      void this.tellAbout('rejected', done, { empId: approverId, name: (req.user as { name?: string }).name || 'An administrator' }, dto.comment);
-      return done;
+      const me = req.user!.emp_id;
+      const isAdmin = await this.isAdmin(me);
+      const done = await this.attendanceRepo.rejectRegularization(id, me, { comment: dto.comment, isAdmin });
+      void this.tellAbout('rejected', done, this.actor(req), dto.comment);
+      return this.withDecision(done, me, isAdmin);
     } catch (err) {
       throw mapAttendanceErrorToHttp(err);
     }
   }
 
   @Post('regularizations/bulk-approve')
-  @UseGuards(AttendanceAdminGuard)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Bulk approve regularization requests' })
-  async bulkApproveRegularizations(
-    @Req() req: Request,
-    @Body() dto: BulkApproveRegularizationDto,
-  ) {
-    try {
-      const approverId = req.user!.emp_id;
-      return await this.attendanceRepo.bulkApproveRegularizations(dto.ids, approverId);
-    } catch (err) {
-      throw mapAttendanceErrorToHttp(err);
+  @ApiOperation({ summary: 'Approve several requests; each one that could not be approved comes back with the reason' })
+  async bulkApproveRegularizations(@Req() req: Request, @Body() dto: BulkApproveRegularizationDto) {
+    const isAdmin = await this.isAdmin(req.user!.emp_id);
+    const failed: Array<{ id: number; reason: string }> = [];
+    let successCount = 0;
+    for (const id of [...new Set(dto.ids)]) {
+      try {
+        await this.approveOne(req, id, isAdmin);
+        successCount++;
+      } catch (err) {
+        if (!(err instanceof AttendanceDomainError)) this.logger.error(`Bulk approval of #${id} failed: ${(err as Error)?.message}`);
+        failed.push({ id, reason: err instanceof AttendanceDomainError ? err.message : 'Something went wrong. Please try this one again.' });
+      }
     }
+    return { successCount, failedCount: failed.length, failed };
   }
 
   @Put('employees/:id/:date')
@@ -648,6 +838,10 @@ export class AttendanceController {
   ) {
     try {
       const adminId = req.user!.emp_id;
+      if (id === adminId) throw new ForbiddenException('You cannot change your own attendance.');
+      const [closed, leave] = await Promise.all([this.attendanceRepo.findClosedPayrollMonth(date), this.attendanceRepo.findLeaveForDate?.(id, date)]);
+      if (closed) throw new AttendanceDomainError('PAYROLL_LOCKED', `Payroll for ${closed} is locked, so this day can no longer change.`, 409);
+      if (leave?.approved?.day_part === 'FULL_DAY') throw new AttendanceDomainError('ON_LEAVE', 'This day is approved leave. Cancel the leave first.', 409);
       return await this.adminUpsertDayUseCase.execute({
         empId: id,
         workDate: date,
@@ -704,7 +898,25 @@ export class AttendanceController {
         this.attendanceRepo.getAnalyticsSource(from, to),
         this.appSettingsRepo.getAttendanceSettings(),
       ]);
+      const look = await this.dayPlans.load(source.employees.map((e) => e.emp_id), from, to);
+      const fullHours = new Map(settings.shifts.map((s) => [s.shift_id, Number(s.full_day_hours)]));
       const records = buildAnalyticsRecords({
+        planOf: (empId, date) => {
+          const p = look.plan(empId, date);
+          return {
+            isOff: p.isOff,
+            excusedLate: p.excusedLate,
+            excusedEarly: p.excusedEarly,
+            shift: {
+              start_min: p.shift.start,
+              end_min: p.shift.end,
+              late_grace: p.shift.lateGrace,
+              early_grace: p.shift.earlyGrace,
+              full_day_hours: fullHours.get(p.shift.shiftId ?? -1) ?? p.shiftFullMinutes / 60,
+              break_minutes: p.shift.breakMinutes,
+            },
+          };
+        },
         employees: source.employees,
         days: source.days,
         leaves: source.leaves,

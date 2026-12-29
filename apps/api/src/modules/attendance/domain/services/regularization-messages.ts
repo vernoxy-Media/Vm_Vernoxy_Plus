@@ -30,6 +30,11 @@ export const regularizationMessages = {
     title: 'Regularization approved',
     body: `${by} approved your request ${f.requestId} for ${longDate(f.workDate)}. Your attendance has been updated.`,
   }),
+  /** To the employee: the manager said yes, HR still has to. */
+  movedToHr: (by: string, f: RegularizationFacts) => ({
+    title: 'Approved by your manager',
+    body: `${by} approved your request ${f.requestId} for ${longDate(f.workDate)}. It is now waiting for HR.`,
+  }),
   rejected: (by: string, f: RegularizationFacts, reason: string) => ({
     title: 'Regularization rejected',
     body: `${by} rejected your request ${f.requestId} for ${longDate(f.workDate)}. Reason: ${reason}`,

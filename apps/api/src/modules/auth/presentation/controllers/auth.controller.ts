@@ -110,6 +110,13 @@ export class AuthController {
       });
 
       if (!existing) {
+        // The approved place of the day; without one the office, which may ask for the location first
+        const [place] = await this.prisma.$queryRaw<Array<{ mode: string }>>`
+          SELECT CASE kind WHEN 'wfh' THEN 'Work From Home' WHEN 'remote' THEN 'Remote' ELSE 'On Duty' END AS mode
+          FROM attendance_requests
+          WHERE emp_id = ${empId} AND status = 'approved' AND kind IN ('wfh', 'remote', 'on_duty') AND ${dateStr}::date BETWEEN from_date AND to_date
+          ORDER BY (day_part = 'FULL_DAY') DESC, (day_part = 'FIRST_HALF') DESC LIMIT 1`;
+        if (!place && (await this.officeNeedsLocation())) return;
         const dayOfWeek = workDate.getUTCDay();
         const isWeeklyOff = dayOfWeek === 0 || dayOfWeek === 6;
 
@@ -125,6 +132,7 @@ export class AuthController {
             source: 'web',
             worked_on_non_working_day: isWeeklyOff,
             note: 'Auto punched in on login',
+            ...(place ? { check_in_mode: place.mode } : {}),
             created_by: empId,
           },
         });
@@ -143,6 +151,14 @@ export class AuthController {
       // Auto punch-in should never prevent successful login
       console.warn('Auto punch-in on login skipped or failed:', e);
     }
+  }
+
+  /** With the office radius enforced nobody is clocked in before the browser has said where they are. */
+  private async officeNeedsLocation(): Promise<boolean> {
+    const [row] = await this.prisma.$queryRaw<Array<{ on: boolean }>>`
+      SELECT EXISTS (SELECT 1 FROM app_settings WHERE setting_key = 'attendance_rules' AND deleted_at IS NULL AND setting_value LIKE '%"geofence":"block"%')
+         AND EXISTS (SELECT 1 FROM attendance_locations WHERE is_active AND deleted_at IS NULL) AS on`;
+    return row?.on === true;
   }
 
   private setRefreshCookie(res: Response, token: string) {

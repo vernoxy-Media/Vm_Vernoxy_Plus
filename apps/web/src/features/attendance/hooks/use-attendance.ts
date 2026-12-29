@@ -2,8 +2,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   customFetch,
   attendanceControllerGetDashboard,
-  // /check-in is operation 0 (the API also lists /me/punch-in as operation 1)
-  attendanceControllerPunchIn0 as attendanceControllerPunchIn,
   attendanceControllerPunchOut0 as attendanceControllerPunchOut,
   attendanceControllerStartBreak,
   attendanceControllerEndBreak,
@@ -16,7 +14,9 @@ import type {
   TodayAttendanceData,
   CorrectionRequestPayload,
 } from '../types/attendance.types';
-import { startBreak, savePunchLocation, resumeWork } from '../api/attendance.api';
+import { workRequestsApi } from '../api/work-requests.api';
+import { fetchMyTeam, getBrowserLocation, fetchRegularizationPolicy, punchInAs, setWorkMode, startBreak, savePunchLocation, resumeWork, type WorkMode } from '../api/attendance.api';
+import { mapApiDashboardToUiModel, mapApiDayDetail, mapApiTodayBlock } from '../utils/attendance-mappers';
 import { fetchAttendanceRegister, fetchAttendanceReports } from '../api/attendance.api';
 import type {
   AttendanceRegisterQuery,
@@ -25,187 +25,21 @@ import type {
   AttendanceReportsResponse,
 } from '../api/attendance.api';
 
-import { localToday } from '@/shared/utils/schedule.utils';
 export const ATTENDANCE_QUERY_KEY = 'attendance_dashboard';
 export const ATTENDANCE_DAY_QUERY_KEY = 'attendance_day_detail';
 export const ATTENDANCE_REGISTER_QUERY_KEY = 'attendance_register';
 export const ATTENDANCE_REPORTS_QUERY_KEY = 'attendance_reports';
-
-function mapApiTodayBlock(t: any): TodayAttendanceData {
-  if (!t) {
-    const todayStr = localToday();
-    return {
-      date: todayStr,
-      company_timezone: 'Asia/Kolkata',
-      state: 'not_started',
-      special_status: null,
-      punched_in_at: null,
-      punched_out_at: null,
-      worked_seconds: 0,
-      break_seconds: 0,
-      target_seconds: 28800,
-      active_break_start: null,
-      server_now: new Date().toISOString(),
-      timeline: [],
-    };
-  }
-
-  const specialStatus =
-    t.state === 'on_leave'
-      ? 'on_leave'
-      : t.state === 'holiday'
-      ? 'holiday'
-      : t.state === 'weekly_off'
-      ? 'weekly_off'
-      : null;
-
-  const timeline = (t.events || []).map((e: any, idx: number) => {
-    const d = new Date(e.at);
-    const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    let label = `Punch In at ${timeStr}`;
-    if (e.type === 'punch_out') label = `Punch Out at ${timeStr}`;
-    else if (e.type === 'break_start') {
-      const typeStr = e.break_type || 'Break';
-      const reasonStr = e.reason ? ` (${e.reason})` : '';
-      label = `${typeStr} started at ${timeStr}${reasonStr}`;
-    }
-    else if (e.type === 'break_end') {
-      const typeStr = e.break_type ? ` from ${e.break_type}` : '';
-      label = `Resumed working${typeStr} at ${timeStr}`;
-    }
-    return {
-      id: `${e.type}-${idx}`,
-      type: e.type,
-      timestamp: e.at,
-      display_time: timeStr,
-      label,
-      break_type: e.break_type || null,
-      reason: e.reason || null,
-    };
-  });
-
-  return {
-    date: t.work_date,
-    company_timezone: t.timezone || 'Asia/Kolkata',
-    state: t.state || 'not_started',
-    special_status: specialStatus,
-    punched_in_at: t.check_in_at || null,
-    punched_out_at: t.check_out_at || null,
-    worked_seconds: (t.worked_minutes_so_far ?? 0) * 60,
-    break_seconds: (t.break_minutes_so_far ?? 0) * 60,
-    target_seconds: (t.target_minutes ?? 480) * 60,
-    active_break_start: t.current_break_started_at || null,
-    active_break_type: t.current_break_type || null,
-    active_break_reason: t.current_break_reason || null,
-    server_now: t.server_now || new Date().toISOString(),
-    timeline,
-    leave_info: t.leave || null,
-    pending_leave_note: t.pending_leave_note || null,
-  };
-}
-
-function mapApiDashboardToUiModel(apiData: any): AttendanceDashboardResponse {
-  const data = (apiData as any)?.data ?? apiData;
-  const today = mapApiTodayBlock(data.today);
-
-  const stats = data.stats || {};
-  const monthBlock = data.month || {};
-  const summary = monthBlock.summary || {};
-  const rawDays = monthBlock.days || [];
-
-  const statistics = {
-    today: {
-      worked_hours: Math.round(((stats.today?.worked ?? 0) / 60) * 10) / 10,
-      target_hours: Math.round(((stats.today?.target ?? 480) / 60) * 10) / 10,
-    },
-    this_week: {
-      worked_hours: Math.round(((stats.week?.worked ?? 0) / 60) * 10) / 10,
-      target_hours: Math.round(((stats.week?.target ?? 2400) / 60) * 10) / 10,
-    },
-    this_month: {
-      worked_hours: Math.round(((stats.month?.worked ?? 0) / 60) * 10) / 10,
-      target_hours: Math.round(((stats.month?.target ?? 0) / 60) * 10) / 10,
-    },
-    remaining: {
-      worked_hours: Math.round(((stats.remaining_minutes ?? 0) / 60) * 10) / 10,
-      target_hours: Math.round(((stats.month?.target ?? 0) / 60) * 10) / 10,
-    },
-    overtime_hours: 0,
-  };
-
-  const monthSummary = {
-    scheduled_days: summary.scheduled_working_days ?? 0,
-    days_so_far: summary.working_days_so_far ?? summary.scheduled_working_days ?? 0,
-    present_days: summary.days_present ?? 0,
-    total_working_seconds: (summary.total_production_minutes ?? 0) * 60,
-    total_break_seconds: (summary.total_break_minutes ?? 0) * 60,
-    leave_days: summary.leave_days ?? 0,
-    weekly_offs: summary.weekly_offs ?? 0,
-    holidays: summary.holidays ?? 0,
-    absent_days: summary.days_absent ?? 0,
-    remaining_days: Math.max(0, (summary.scheduled_working_days ?? 0) - (summary.days_present ?? 0)),
-  };
-
-  const records = rawDays.map((d: any) => {
-    const dateObj = new Date(d.date);
-    const dayOfWeek = dateObj.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-    const punchIn = d.check_in_at
-      ? new Date(d.check_in_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-      : null;
-    const punchOut = d.check_out_at
-      ? new Date(d.check_out_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-      : null;
-
-    return {
-      date: d.date,
-      day_of_week: dayOfWeek,
-      punch_in: punchIn,
-      punch_out: punchOut,
-      production_seconds: (d.production_minutes ?? 0) * 60,
-      break_seconds: (d.break_minutes ?? 0) * 60,
-      status: d.state,
-      status_label: (d.state || 'not_started').replace('_', ' ').toUpperCase(),
-      holiday_name: d.holiday_name || null,
-      leave_type: d.leave?.type_name || null,
-      // Leave Management reports FULL_DAY / FIRST_HALF / SECOND_HALF; only a half is drawn as a half
-      leave_half: d.leave?.half === 'FIRST_HALF' || d.leave?.half === 'SECOND_HALF' ? d.leave.half : null,
-      breaks: d.breaks || [],
-      latitude: (d.punch_location?.in ?? d.punch_location?.out)?.latitude ?? null,
-      longitude: (d.punch_location?.in ?? d.punch_location?.out)?.longitude ?? null,
-      location_accuracy_m: (d.punch_location?.in ?? d.punch_location?.out)?.accuracyM ?? null,
-      leave_part: (d.leave?.part as 'full' | 'half' | undefined) || null,
-      can_request_correction: d.date <= today.date,
-      is_today: d.date === today.date,
-    };
-  });
-
-  const shift = data.shift || {
-    shift_name: 'General Shift',
-    start_time: '09:30',
-    end_time: '18:30',
-    late_arrival_grace_minutes: 15,
-    early_exit_grace_minutes: 15,
-  };
-
-  return {
-    today,
-    statistics,
-    month_summary: monthSummary,
-    records,
-    shift,
-  };
-}
 
 function currentMonthKey(): string {
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export function useAttendanceDashboard(month: string, empId?: number | null) {
-  return useQuery<AttendanceDashboardResponse>({
+/** One month of attendance: mine, or another employee's (their manager and administrators only) */
+export function attendanceMonthQuery(month: string, empId?: number | null) {
+  return {
     queryKey: empId ? [ATTENDANCE_QUERY_KEY, month, empId] : [ATTENDANCE_QUERY_KEY, month],
-    queryFn: async () => {
-      // viewing another employee (administrators only) goes through the same endpoint with emp_id
+    queryFn: async (): Promise<AttendanceDashboardResponse> => {
       const res = empId
         ? await customFetch<any>(`/api/v1/attendance/me/dashboard?month=${month}&emp_id=${empId}`)
         : await attendanceControllerGetDashboard({ month });
@@ -215,8 +49,15 @@ export function useAttendanceDashboard(month: string, empId?: number | null) {
     enabled: month <= currentMonthKey(),
     staleTime: 60 * 1000,
     gcTime: 5 * 60 * 1000,
-    refetchInterval: 60 * 1000,
-    refetchOnWindowFocus: true,
+  };
+}
+
+export function useAttendanceDashboard(month: string, empId?: number | null, options: { live?: boolean } = {}) {
+  const live = options.live ?? true;
+  return useQuery<AttendanceDashboardResponse>({
+    ...attendanceMonthQuery(month, empId),
+    refetchInterval: live ? 60 * 1000 : false,
+    refetchOnWindowFocus: live,
     refetchOnReconnect: true,
   });
 }
@@ -246,49 +87,18 @@ export function useDayDetail(date: string | null, empId?: number | null) {
       const res = empId
         ? await customFetch<any>(`/api/v1/attendance/me/days/${date}?emp_id=${empId}`)
         : await attendanceControllerGetDayDetail(date!);
-      const detail = (res as any)?.data ?? res;
-      return {
-        date: detail.work_date,
-        status: detail.day_status as any,
-        status_label: (detail.day_status || 'present').replace('_', ' ').toUpperCase(),
-        punched_in_at: detail.check_in_at || null,
-        punched_out_at: detail.check_out_at || null,
-        production_seconds: (detail.production_minutes ?? 0) * 60,
-        break_seconds: (detail.break_minutes ?? 0) * 60,
-        timeline: (detail.events || detail.timeline || []).map((e: any, idx: number) => {
-          const d = new Date(e.at);
-          const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-          let label = `${e.type.replace('_', ' ')} at ${timeStr}`;
-          if (e.type === 'break_start') {
-            const typeStr = e.break_type || 'Break';
-            const reasonStr = e.reason ? ` (${e.reason})` : '';
-            label = `${typeStr} started at ${timeStr}${reasonStr}`;
-          } else if (e.type === 'break_end') {
-            const typeStr = e.break_type ? ` from ${e.break_type}` : '';
-            label = `Resumed working${typeStr} at ${timeStr}`;
-          }
-          return {
-            id: `${e.type}-${idx}`,
-            type: e.type,
-            timestamp: e.at,
-            display_time: timeStr,
-            label,
-            break_type: e.break_type || null,
-            reason: e.reason || null,
-          };
-        }),
-        breaks: (detail.breaks || []).map((b: any) => ({
-          start: b.started_at,
-          end: b.ended_at || null,
-          duration_seconds: (b.break_minutes ?? 0) * 60,
-        })),
-        can_request_correction: true,
-      };
+      return mapApiDayDetail(res);
     },
     enabled: Boolean(date),
     retry: false,
     staleTime: 60 * 1000,
   });
+}
+
+/** Where I am, but only when the company checks it: most clock-ins should not wait for a location */
+async function placeWhenNeeded() {
+  const policy = await workRequestsApi.policy().catch(() => null);
+  return policy?.needs_location ? getBrowserLocation(12_000, 100) : null;
 }
 
 interface PunchMutationOptions {
@@ -327,8 +137,9 @@ export function usePunchActions({ month, onConflict, onAnnounce }: PunchMutation
   };
 
   const punchInMutation = useMutation({
-    mutationFn: async () => {
-      const res = await attendanceControllerPunchIn();
+    mutationFn: async (mode?: WorkMode) => {
+      const at = await placeWhenNeeded();
+      const res = await punchInAs(mode, at);
       // fire and forget: the map pin is a bonus, the punch is already done
       void savePunchLocation('in').then(() => queryClient.invalidateQueries({ queryKey: [ATTENDANCE_QUERY_KEY] }));
       return (res as any)?.data ?? res;
@@ -345,6 +156,14 @@ export function usePunchActions({ month, onConflict, onAnnounce }: PunchMutation
     },
     onError: (err: any) => {
       handleConflict(err);
+    },
+  });
+
+  const workModeMutation = useMutation({
+    mutationFn: async (mode: WorkMode) => setWorkMode(mode, mode === 'office' ? await placeWhenNeeded() : null),
+    onSuccess: (_r, mode) => {
+      queryClient.invalidateQueries({ queryKey: [ATTENDANCE_QUERY_KEY] });
+      onAnnounce?.(mode === 'office' ? 'Today is marked as office' : mode === 'wfh' ? 'Today is marked as work from home' : 'Today is marked as remote work');
     },
   });
 
@@ -413,6 +232,7 @@ export function usePunchActions({ month, onConflict, onAnnounce }: PunchMutation
   });
 
   const isPending =
+    workModeMutation.isPending ||
     punchInMutation.isPending ||
     punchOutMutation.isPending ||
     resumeWorkMutation.isPending ||
@@ -421,6 +241,7 @@ export function usePunchActions({ month, onConflict, onAnnounce }: PunchMutation
 
   return {
     punchInMutation,
+    workModeMutation,
     punchOutMutation,
     resumeWorkMutation,
     startBreakMutation,
@@ -479,4 +300,29 @@ export function useAttendanceReports(params: AttendanceReportsQuery) {
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,
   });
+}
+
+/** The people who report to me, today. Everybody may ask: the answer is empty for a person without a team. */
+export function useMyTeam() {
+  return useQuery({ queryKey: ['attendance_my_team'], queryFn: fetchMyTeam, staleTime: 60 * 1000, refetchInterval: 2 * 60 * 1000 });
+}
+
+/** The company's rules, and what I have left in the month of that date */
+export function useRegularizationPolicy(date?: string, enabled = true) {
+  return useQuery({
+    queryKey: ['attendance_regularization_policy', date?.slice(0, 7) ?? 'now'],
+    queryFn: () => fetchRegularizationPolicy(date),
+    enabled,
+    staleTime: 30 * 1000,
+  });
+}
+
+/** Everything a regularization changes on the screen */
+export function useRefreshAttendance() {
+  const queryClient = useQueryClient();
+  return () => {
+    for (const key of [ATTENDANCE_QUERY_KEY, ATTENDANCE_DAY_QUERY_KEY, ATTENDANCE_REGISTER_QUERY_KEY, 'employee_attendance_dashboard', 'attendance_my_team', 'attendance_regularization_policy']) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
 }

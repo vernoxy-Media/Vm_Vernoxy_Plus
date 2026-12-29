@@ -2,13 +2,15 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Eye, Search, FileText, AlertTriangle, MoreVertical, Check, X, Loader2, Clock, CheckCircle2, XCircle } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
+import { parseApiError } from '@/shared/utils/api-error';
 import { approveRegularizationRequest, fetchAttendanceDashboard, fetchEmployeeAttendanceDashboard, fetchRegularizations, rejectRegularizationRequest } from '../api/attendance.api';
+import { useRefreshAttendance, useRegularizationPolicy } from '../hooks/use-attendance';
 import { localToday } from '@/shared/utils/schedule.utils';
 import type { AttendanceRegularization, DayRecord } from '../types/attendance.types';
 import { AddRegularizationModal } from './AddRegularizationModal';
 import { RegularizationDetailModal } from './RegularizationDetailModal';
 import { Pagination } from '@/shared/ui/Pagination';
-import { RequestedTimes, StatusPill, TypeChip, formatDay, submittedOn } from './regularization-ui';
+import { RequestedTimes, StatusPill, TypeChip, decisionMessage, formatDay, submittedOn } from './regularization-ui';
 
 /** The "⋮" menu of a row: opens beside the button and above every other layer, so the table never clips it. */
 const RowMenu: React.FC<{
@@ -101,7 +103,11 @@ export const MyRegularizationsPanel: React.FC<{
   const [pageSize, setPageSize] = useState(10);
 
   const { user } = useAuth();
-  const canApprove = Boolean(user?.access?.can_manage_organization);
+  const isAdmin = Boolean(user?.access?.can_manage_organization);
+  /** For myself, or an administrator for somebody else */
+  const canAdd = !viewing || isAdmin;
+  const { data: rules } = useRegularizationPolicy(undefined, !viewing);
+  const refresh = useRefreshAttendance();
   /** Approve or reject straight from the row; a rejection needs a reason. */
   const [decision, setDecision] = useState<{ r: AttendanceRegularization; kind: 'approve' | 'reject' } | null>(null);
   const [comment, setComment] = useState('');
@@ -183,13 +189,18 @@ export const MyRegularizationsPanel: React.FC<{
     const items: Array<{ key: string; label: string; icon: React.ReactNode; tone?: 'default' | 'good' | 'bad'; onClick: () => void }> = [
       { key: 'view', label: 'View details', icon: <Eye className="h-4 w-4" />, onClick: () => open(r) },
     ];
-    if (canApprove && r.status === 'pending' && r.empId !== user?.emp_id) {
+    if (r.canDecide) {
       items.push(
         { key: 'approve', label: 'Approve', icon: <Check className="h-4 w-4" />, tone: 'good', onClick: () => startDecision(r, 'approve') },
         { key: 'reject', label: 'Reject', icon: <X className="h-4 w-4" />, tone: 'bad', onClick: () => startDecision(r, 'reject') },
       );
     }
     return items;
+  };
+
+  const say = (text: string) => {
+    setNotice(text);
+    window.setTimeout(() => setNotice(null), 6000);
   };
 
   const startDecision = (r: AttendanceRegularization, kind: 'approve' | 'reject') => {
@@ -207,15 +218,13 @@ export const MyRegularizationsPanel: React.FC<{
     setDeciding(true);
     setDecisionError(null);
     try {
-      if (decision.kind === 'approve') await approveRegularizationRequest(decision.r.correctionId, comment.trim() || undefined);
-      else await rejectRegularizationRequest(decision.r.correctionId, comment.trim());
-      setNotice(`${decision.r.requestId} ${decision.kind === 'approve' ? 'approved' : 'rejected'}. ${decision.r.employeeName ?? 'The employee'} has been notified.`);
-      window.setTimeout(() => setNotice(null), 4500);
+      const done = decision.kind === 'approve' ? await approveRegularizationRequest(decision.r.correctionId, comment.trim() || undefined) : await rejectRegularizationRequest(decision.r.correctionId, comment.trim());
+      say(decisionMessage(done));
+      refresh();
       setDecision(null);
       await loadRequests();
     } catch (err) {
-      const e = err as { detail?: string; message?: string } | null;
-      setDecisionError(e?.detail || e?.message || 'That did not work. Please try again.');
+      setDecisionError(parseApiError(err, 'That did not work. Please try again.').message);
     } finally {
       setDeciding(false);
     }
@@ -235,19 +244,26 @@ export const MyRegularizationsPanel: React.FC<{
             <p className="text-xs text-slate-500">
               {viewing ? 'Requests this employee has raised for missing or wrong punches.' : 'Request a correction when a punch is missing or wrong.'}
             </p>
+            {rules && (rules.remaining !== null || rules.earliest_date) && (
+              <p className="mt-0.5 text-xs font-medium text-slate-700">
+                {[rules.remaining !== null && `${rules.remaining} of ${rules.policy.monthly_limit} requests left this month`, rules.earliest_date && `days from ${formatDay(rules.earliest_date).date} can be corrected`].filter(Boolean).join(', ')}
+              </p>
+            )}
           </div>
         </div>
+        {canAdd && (
         <button
           type="button"
           onClick={() => {
             setAddDate(null);
             setIsAddOpen(true);
           }}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[color:var(--ac-main,#1471DD)] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0F5FBF] cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[color:var(--ac-main,#5B4CF8)] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:brightness-95 cursor-pointer"
         >
           <Plus className="h-4 w-4" />
-          {viewing ? 'Add for employee' : 'Add new'}
+          {viewing ? 'Add for employee' : 'Request regularization'}
         </button>
+        )}
       </div>
 
       {notice && (
@@ -299,11 +315,11 @@ export const MyRegularizationsPanel: React.FC<{
               const day = formatDay(d.date);
               const none = d.status === 'absent';
               return (
-                <li key={d.date} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5">
+                <li key={d.date} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2.5">
                   <span className="w-36 shrink-0 text-[13px] font-semibold text-slate-900">
                     {day.date} <span className="font-normal text-slate-500">· {day.weekday}</span>
                   </span>
-                  <span className="min-w-0 flex-1 text-[13px] text-slate-700">
+                  <span className="order-last w-full text-[13px] text-slate-700 sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
                     {none ? (
                       <>No check-in or check-out recorded</>
                     ) : (
@@ -312,6 +328,9 @@ export const MyRegularizationsPanel: React.FC<{
                       </>
                     )}
                   </span>
+                  {rules?.earliest_date && d.date < rules.earliest_date ? (
+                    <span className="text-xs text-slate-600">Too old, ask HR</span>
+                  ) : canAdd && (
                   <button
                     type="button"
                     onClick={() => {
@@ -322,6 +341,7 @@ export const MyRegularizationsPanel: React.FC<{
                   >
                     Regularize
                   </button>
+                  )}
                 </li>
               );
             })}
@@ -393,7 +413,10 @@ export const MyRegularizationsPanel: React.FC<{
                       <td className="px-4 py-2 text-[13px]"><RequestedTimes r={r} /></td>
                       <td className="max-w-[220px] truncate px-4 py-2 text-[13px] text-slate-600" title={r.reason}>{r.reason}</td>
                       <td className="whitespace-nowrap px-4 py-2 text-[13px] text-slate-500">{submittedOn(r)}</td>
-                      <td className="px-4 py-2"><StatusPill status={r.status} /></td>
+                      <td className="px-4 py-2">
+                        <StatusPill status={r.status} />
+                        {r.status === 'pending' && r.pendingWith && <p className="mt-1 whitespace-nowrap text-[11px] text-slate-500">with {r.pendingWith}</p>}
+                      </td>
                       <td className="whitespace-nowrap py-2 pl-4 pr-5 text-right">
                         <RowMenu label={r.requestId} items={menuFor(r)} />
                       </td>
@@ -427,8 +450,9 @@ export const MyRegularizationsPanel: React.FC<{
                       <RequestedTimes r={r} />
                     </div>
                     {r.reason && <p className="line-clamp-2 text-xs text-slate-500">{r.reason}</p>}
+                    {r.status === 'pending' && r.pendingWith && <p className="text-xs text-slate-500">With {r.pendingWith}</p>}
                   </button>
-                  {canApprove && r.status === 'pending' && r.empId !== user?.emp_id && (
+                  {r.canDecide && (
                     <div className="flex gap-2 px-4 pb-3.5">
                       <button type="button" onClick={() => startDecision(r, 'approve')} className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">Approve</button>
                       <button type="button" onClick={() => startDecision(r, 'reject')} className="flex-1 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600">Reject</button>
@@ -448,9 +472,13 @@ export const MyRegularizationsPanel: React.FC<{
       <AddRegularizationModal
         isOpen={isAddOpen}
         empId={viewing?.emp_id}
+        employeeName={viewing?.name}
         initialDate={addDate ?? localToday()}
         onClose={() => setIsAddOpen(false)}
-        onSuccess={() => loadRequests()}
+        onSuccess={(text) => {
+          say(text);
+          void loadRequests();
+        }}
       />
 
       {decision &&
@@ -512,9 +540,11 @@ export const MyRegularizationsPanel: React.FC<{
           setIsDetailOpen(false);
           setSelectedRequest(null);
         }}
-        onSuccess={() => loadRequests()}
+        onSuccess={(text) => {
+          say(text);
+          void loadRequests();
+        }}
         regularization={selectedRequest}
-        isApproverView={false}
       />
     </div>
   );

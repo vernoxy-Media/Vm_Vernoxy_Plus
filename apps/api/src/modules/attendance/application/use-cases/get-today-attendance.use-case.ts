@@ -1,4 +1,5 @@
 import { AttendanceRepository } from '../../domain/ports/attendance.repository.port';
+import type { DayPlanRepository } from '../../domain/ports/day-plan.repository.port';
 import { Clock } from '../../domain/ports/clock.port';
 import { formatWorkDate } from '../../domain/services/attendance-calculations';
 import {
@@ -11,6 +12,7 @@ export class GetTodayAttendanceUseCase {
   constructor(
     private readonly attendanceRepo: AttendanceRepository,
     private readonly clock: Clock,
+    private readonly plans?: DayPlanRepository,
   ) {}
 
   async execute(empId: number, timezone = 'Asia/Kolkata'): Promise<TodayAttendanceBlock> {
@@ -19,8 +21,8 @@ export class GetTodayAttendanceUseCase {
 
     const existingDay = await this.attendanceRepo.findDayByEmpAndDate(empId, workDate);
     const { leave, pendingLeave } = await loadLeaveForToday(this.attendanceRepo, empId, workDate);
-    const dayDate = new Date(workDate);
-    const isWeeklyOff = dayDate.getUTCDay() === 0 || dayDate.getUTCDay() === 6;
+    const plan = (await this.plans?.load([empId], workDate, workDate))?.plan(empId, workDate);
+    const isWeeklyOff = plan ? plan.isOff : [0, 6].includes(new Date(workDate).getUTCDay());
 
     let breaks: any[] = [];
     let openBreak: any = null;
@@ -39,6 +41,7 @@ export class GetTodayAttendanceUseCase {
       isWeeklyOff,
       leave,
       pendingLeave,
+      ...(plan ? { fullDayMinutes: plan.fullDayMinutes, halfDayMinutes: plan.halfDayMinutes } : {}),
     });
   }
 }

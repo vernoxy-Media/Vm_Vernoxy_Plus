@@ -42,6 +42,7 @@ describe('AttendanceUseCases with TestClock', () => {
         return inMemoryDay;
       }),
       findDaysByEmpAndMonth: jest.fn().mockResolvedValue([]),
+      setCheckInMode: jest.fn().mockResolvedValue(true),
       createAttendanceDay: jest.fn().mockImplementation(async (data) => {
         inMemoryDay = {
           attendanceId: 1,
@@ -116,7 +117,11 @@ describe('AttendanceUseCases with TestClock', () => {
       listAdminEmpIds: jest.fn().mockResolvedValue([]),
       approveRegularization: jest.fn(),
       rejectRegularization: jest.fn(),
-      bulkApproveRegularizations: jest.fn().mockResolvedValue({ successCount: 0, failedCount: 0 }),
+      countOwnRegularizations: jest.fn().mockResolvedValue(0),
+      setRegularizationAttachment: jest.fn(),
+      findClosedPayrollMonth: jest.fn().mockResolvedValue(null),
+      findActiveManagerId: jest.fn().mockResolvedValue(null),
+      isReportingManager: jest.fn().mockResolvedValue(false),
       approveCorrection: jest.fn(),
       rejectCorrection: jest.fn(),
       adminUpsertDay: jest.fn(),

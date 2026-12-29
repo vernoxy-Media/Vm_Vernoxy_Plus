@@ -10,8 +10,12 @@ import { PrismaAttendanceRepository } from './infrastructure/repositories/prisma
 import { PrismaAppSettingsRepository } from './infrastructure/repositories/prisma-app-settings.repository';
 import { ReverseGeocoder } from './infrastructure/geocoding/reverse-geocoder';
 import { PrismaPunchLocationRepository } from './infrastructure/repositories/prisma-punch-location.repository';
+import { PrismaTeamAttendanceRepository } from './infrastructure/repositories/prisma-team-attendance.repository';
+import { GetMyTeamUseCase } from './application/use-cases/get-my-team.use-case';
+import { AttachmentsModule } from '../attachments/public-api';
 import { SystemClock } from './infrastructure/adapters/system-clock.adapter';
 import { PunchInUseCase } from './application/use-cases/punch-in.use-case';
+import { SetWorkModeUseCase } from './application/use-cases/set-work-mode.use-case';
 import { ResumeWorkUseCase } from './application/use-cases/resume-work.use-case';
 import { PunchOutUseCase } from './application/use-cases/punch-out.use-case';
 import { StartBreakUseCase } from './application/use-cases/start-break.use-case';
@@ -25,12 +29,20 @@ import { RejectCorrectionUseCase } from './application/use-cases/reject-correcti
 import { AdminUpsertDayUseCase } from './application/use-cases/admin-upsert-day.use-case';
 import { GetTeamAttendanceUseCase } from './application/use-cases/get-team-attendance.use-case';
 import { GetAttendanceReportUseCase } from './application/use-cases/get-attendance-report.use-case';
+import { CheckPlaceUseCase } from './application/use-cases/check-place.use-case';
+import { PrismaDayPlanRepository } from './infrastructure/repositories/prisma-day-plan.repository';
+import { PrismaWorkRequestRepository } from './infrastructure/repositories/prisma-work-request.repository';
+import { PrismaAttendanceAdminRepository } from './infrastructure/repositories/prisma-attendance-admin.repository';
+import { AttendanceJob } from './infrastructure/jobs/attendance.job';
+import { AttendanceRequestsController } from './presentation/attendance-requests.controller';
+import { AttendanceAdminController } from './presentation/attendance-admin.controller';
+import { AttendanceDeviceController } from './presentation/attendance-device.controller';
 import { AttendanceController } from './presentation/attendance.controller';
 import { AttendanceAdminGuard } from './presentation/guards/attendance-admin.guard';
 
 @Module({
-  imports: [PrismaModule, AuthModule, StorageModule, TasksModule, NotificationsModule],
-  controllers: [AttendanceController],
+  imports: [PrismaModule, AuthModule, StorageModule, TasksModule, NotificationsModule, AttachmentsModule],
+  controllers: [AttendanceRequestsController, AttendanceAdminController, AttendanceDeviceController, AttendanceController],
   providers: [
     PrismaAttendanceRepository,
     PrismaAppSettingsRepository,
@@ -42,7 +54,27 @@ import { AttendanceAdminGuard } from './presentation/guards/attendance-admin.gua
       useExisting: PrismaBirthdayRepository,
     },
     SystemClock,
+    PrismaTeamAttendanceRepository,
+    { provide: ATTENDANCE_TOKENS.TEAM_REPOSITORY, useExisting: PrismaTeamAttendanceRepository },
+    {
+      provide: GetMyTeamUseCase,
+      useFactory: (team: PrismaTeamAttendanceRepository, plans: PrismaDayPlanRepository, requests: PrismaWorkRequestRepository, clock: SystemClock) =>
+        new GetMyTeamUseCase(team, plans, requests, clock),
+      inject: [PrismaTeamAttendanceRepository, PrismaDayPlanRepository, PrismaWorkRequestRepository, SystemClock],
+    },
     AttendanceAdminGuard,
+    PrismaDayPlanRepository,
+    { provide: ATTENDANCE_TOKENS.DAY_PLANS, useExisting: PrismaDayPlanRepository },
+    PrismaWorkRequestRepository,
+    { provide: ATTENDANCE_TOKENS.WORK_REQUESTS, useExisting: PrismaWorkRequestRepository },
+    PrismaAttendanceAdminRepository,
+    { provide: ATTENDANCE_TOKENS.ADMIN, useExisting: PrismaAttendanceAdminRepository },
+    AttendanceJob,
+    {
+      provide: CheckPlaceUseCase,
+      useFactory: (requests: PrismaWorkRequestRepository) => new CheckPlaceUseCase(requests),
+      inject: [PrismaWorkRequestRepository],
+    },
     {
       provide: ATTENDANCE_TOKENS.PUNCH_LOCATION_REPOSITORY,
       useExisting: PrismaPunchLocationRepository,
@@ -60,15 +92,20 @@ import { AttendanceAdminGuard } from './presentation/guards/attendance-admin.gua
       useExisting: SystemClock,
     },
     {
+      provide: SetWorkModeUseCase,
+      useFactory: (repo: PrismaAttendanceRepository, clock: SystemClock) => new SetWorkModeUseCase(repo, clock),
+      inject: [PrismaAttendanceRepository, SystemClock],
+    },
+    {
       provide: ResumeWorkUseCase,
       useFactory: (repo: PrismaAttendanceRepository, clock: SystemClock) => new ResumeWorkUseCase(repo, clock),
       inject: [PrismaAttendanceRepository, SystemClock],
     },
     {
       provide: PunchInUseCase,
-      useFactory: (repo: PrismaAttendanceRepository, clock: SystemClock) =>
-        new PunchInUseCase(repo, clock),
-      inject: [PrismaAttendanceRepository, SystemClock],
+      useFactory: (repo: PrismaAttendanceRepository, clock: SystemClock, plans: PrismaDayPlanRepository) =>
+        new PunchInUseCase(repo, clock, plans),
+      inject: [PrismaAttendanceRepository, SystemClock, PrismaDayPlanRepository],
     },
     {
       provide: PunchOutUseCase,
@@ -76,8 +113,9 @@ import { AttendanceAdminGuard } from './presentation/guards/attendance-admin.gua
         repo: PrismaAttendanceRepository,
         clock: SystemClock,
         appSettingsRepo: PrismaAppSettingsRepository,
-      ) => new PunchOutUseCase(repo, clock, appSettingsRepo),
-      inject: [PrismaAttendanceRepository, SystemClock, PrismaAppSettingsRepository],
+        plans: PrismaDayPlanRepository,
+      ) => new PunchOutUseCase(repo, clock, appSettingsRepo, plans),
+      inject: [PrismaAttendanceRepository, SystemClock, PrismaAppSettingsRepository, PrismaDayPlanRepository],
     },
     {
       provide: StartBreakUseCase,
@@ -93,9 +131,9 @@ import { AttendanceAdminGuard } from './presentation/guards/attendance-admin.gua
     },
     {
       provide: GetTodayAttendanceUseCase,
-      useFactory: (repo: PrismaAttendanceRepository, clock: SystemClock) =>
-        new GetTodayAttendanceUseCase(repo, clock),
-      inject: [PrismaAttendanceRepository, SystemClock],
+      useFactory: (repo: PrismaAttendanceRepository, clock: SystemClock, plans: PrismaDayPlanRepository) =>
+        new GetTodayAttendanceUseCase(repo, clock, plans),
+      inject: [PrismaAttendanceRepository, SystemClock, PrismaDayPlanRepository],
     },
     {
       provide: GetDashboardUseCase,
@@ -103,8 +141,9 @@ import { AttendanceAdminGuard } from './presentation/guards/attendance-admin.gua
         repo: PrismaAttendanceRepository,
         settings: PrismaAppSettingsRepository,
         clock: SystemClock,
-      ) => new GetDashboardUseCase(repo, settings, clock),
-      inject: [PrismaAttendanceRepository, PrismaAppSettingsRepository, SystemClock],
+        plans: PrismaDayPlanRepository,
+      ) => new GetDashboardUseCase(repo, settings, clock, plans),
+      inject: [PrismaAttendanceRepository, PrismaAppSettingsRepository, SystemClock, PrismaDayPlanRepository],
     },
     {
       provide: GetDayDetailUseCase,

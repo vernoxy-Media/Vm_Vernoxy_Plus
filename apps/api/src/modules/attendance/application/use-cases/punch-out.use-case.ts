@@ -1,4 +1,5 @@
 import { AttendanceRepository } from '../../domain/ports/attendance.repository.port';
+import type { DayPlanRepository } from '../../domain/ports/day-plan.repository.port';
 import { Clock } from '../../domain/ports/clock.port';
 import {
   calculateCompletedDayMinutes,
@@ -22,6 +23,7 @@ export class PunchOutUseCase {
     private readonly attendanceRepo: AttendanceRepository,
     private readonly clock: Clock,
     private readonly appSettingsRepo?: AppSettingsRepository,
+    private readonly plans?: DayPlanRepository,
   ) {}
 
   async execute(empId: number, timezone = 'Asia/Kolkata'): Promise<TodayAttendanceBlock> {
@@ -32,11 +34,15 @@ export class PunchOutUseCase {
     const dayDate = new Date(workDate);
     const settings = this.appSettingsRepo ? await this.appSettingsRepo.getAttendanceSettings() : null;
     const workingDays = settings?.working_days ?? [1, 2, 3, 4, 5, 6];
-    const isWeeklyOff = !workingDays.includes(dayDate.getUTCDay());
+    // The day's own plan: the rostered shift, and the hours left after an approved partial day
+    const plan = (await this.plans?.load([empId], workDate, workDate))?.plan(empId, workDate);
+    const isWeeklyOff = plan ? plan.isOff : !workingDays.includes(dayDate.getUTCDay());
     const holiday = settings?.holidays.find((h) => h.date === workDate);
     const isHoliday = !!holiday;
 
-    const empHours = this.appSettingsRepo
+    const empHours = plan
+      ? { fullDayMinutes: plan.fullDayMinutes, halfDayMinutes: plan.halfDayMinutes, graceMinutes: plan.graceMinutes }
+      : this.appSettingsRepo
       ? await this.appSettingsRepo.getEmployeeWorkingMinutes(empId)
       : { fullDayMinutes: 480, halfDayMinutes: 240, fullDayHours: 8, halfDayHours: 4, graceMinutes: 0 };
 

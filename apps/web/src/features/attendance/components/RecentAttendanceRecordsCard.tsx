@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useQueries } from '@tanstack/react-query';
 import {
 
   Pencil,
@@ -8,18 +9,18 @@ import {
   MapPin,
   Snail,
   Smile,
-  TrendingUp,
   Plus,
   History,
-  Calendar,
-  X,
-  ArrowRight,
 } from 'lucide-react';
 import type { DayRecord } from '../types/attendance.types';
 import { AttendanceInsightDrawer } from './AttendanceInsightDrawer';
+import { AddRegularizationModal } from './AddRegularizationModal';
 import { MyRegularizationsDrawer } from './MyRegularizationsDrawer';
+import { workPlace } from './regularization-ui';
+import { attendanceMonthQuery } from '../hooks/use-attendance';
 import { describeLocationAccuracy, fetchRegularizations, googleMapEmbedUrl, googleMapsLink, reverseGeocode } from '../api/attendance.api';
-import { arrivalOf, describeMinutes, formatClock, overtimeMinutes, resolveShift } from '../utils/attendance-metrics';
+import { arrivalOf, describeMinutes, formatClock, overtimeMinutes, resolveShift, shiftOf } from '../utils/attendance-metrics';
+import { KIND_LABEL, sayMinutes } from '../utils/work-requests';
 import { Pagination } from '@/shared/ui/Pagination';
 
 import { localToday } from '@/shared/utils/schedule.utils';
@@ -40,17 +41,22 @@ export interface RecentAttendanceRecordsCardProps {
   onOpenMyRequests?: () => void;
   /** Set when an administrator is looking at another employee */
   viewingEmpId?: number | null;
+  viewingName?: string;
+  /** Requests can be raised from here: for myself, or by an administrator for the employee */
+  canRequest?: boolean;
   hideActionButtons?: boolean;
 }
 
 export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardProps> = ({
-  records,
+  records: givenRecords,
   shift,
   selectedDate,
   onSelectDate: _onSelectDate,
   onSuccessCorrection,
   onOpenMyRequests,
   viewingEmpId,
+  viewingName,
+  canRequest = true,
   hideActionButtons = false,
 }) => {
   // Drawer states: date, record, and mode
@@ -62,10 +68,8 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
   const [isMyRequestsDrawerOpen, setIsMyRequestsDrawerOpen] = useState<boolean>(false);
   const [pendingRequestsCount, setPendingRequestsCount] = useState<number>(0);
 
-  // Missing Day Selection Modal state
-  const [isSelectDateModalOpen, setIsSelectDateModalOpen] = useState<boolean>(false);
+  const [missingDayOpen, setMissingDayOpen] = useState(false);
   const todayStr = useMemo(() => localToday(), []);
-  const [missingDayDateInput, setMissingDayDateInput] = useState<string>(todayStr);
 
   const loadPendingCount = () => {
     fetchRegularizations({ scope: 'me', status: 'pending' })
@@ -102,6 +106,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
   const [toDate, setToDate] = useState<string>(currentMonthRange.end);
 
   useEffect(() => {
+    setPreset(currentMonthRange.start.slice(0, 7));
     setFromDate(currentMonthRange.start);
     setToDate(currentMonthRange.end);
   }, [currentMonthRange.start, currentMonthRange.end]);
@@ -146,19 +151,52 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
     };
   }, [mapLat, mapLng]);
 
-  const [preset, setPreset] = useState<'7' | '30' | 'month'>('month');
-  const applyPreset = (p: '7' | '30' | 'month') => {
+  /** '30', or a month such as "2026-11"; null when the dates were typed */
+  const [preset, setPreset] = useState<string | null>(baseDateStr.slice(0, 7));
+  const monthButtons = useMemo(() => {
+    const [y, m] = todayStr.split('-').map(Number);
+    return [0, 1, 2].map((back) => {
+      const d = new Date(Date.UTC(y, m - 1 - back, 1));
+      return { key: d.toISOString().slice(0, 7), label: d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }) };
+    });
+  }, [todayStr]);
+  const applyPreset = (p: string) => {
     setPreset(p);
-    if (p === 'month') {
-      setFromDate(currentMonthRange.start);
-      setToDate(currentMonthRange.end);
+    if (p === '30') {
+      const from = new Date(`${todayStr}T00:00:00Z`);
+      from.setUTCDate(from.getUTCDate() - 29);
+      setFromDate(from.toISOString().slice(0, 10));
+      setToDate(todayStr);
       return;
     }
-    const from = new Date(`${todayStr}T00:00:00Z`);
-    from.setUTCDate(from.getUTCDate() - (Number(p) - 1));
-    setFromDate(from.toISOString().slice(0, 10));
-    setToDate(todayStr);
+    const [y, m] = p.split('-').map(Number);
+    const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    setFromDate(`${p}-01`);
+    setToDate(end > todayStr ? todayStr : end);
   };
+
+  // The dates can reach into months the page has not loaded (30 days, an earlier month): fetch those, newest six at most
+  const otherMonths = useMemo(() => {
+    if (!fromDate || !toDate || fromDate > toDate) return [];
+    const have = new Set(givenRecords.map((r) => r.date.slice(0, 7)));
+    const list: string[] = [];
+    const d = new Date(`${toDate.slice(0, 7)}-01T00:00:00Z`);
+    while (list.length < 6 && d.toISOString().slice(0, 7) >= fromDate.slice(0, 7)) {
+      list.push(d.toISOString().slice(0, 7));
+      d.setUTCMonth(d.getUTCMonth() - 1);
+    }
+    return list.filter((m) => !have.has(m));
+  }, [fromDate, toDate, givenRecords]);
+  const others = useQueries({ queries: otherMonths.map((m) => attendanceMonthQuery(m, viewingEmpId)) });
+  const loadingMore = others.some((q) => q.isLoading);
+  const loadFailed = others.some((q) => q.isError);
+  const othersKey = others.map((q) => q.dataUpdatedAt).join();
+  const records = useMemo(
+    () => [...givenRecords, ...others.flatMap((q) => q.data?.records ?? [])],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [givenRecords, othersKey, otherMonths],
+  );
+  const emptyText = loadingMore ? 'Loading…' : loadFailed ? 'These days could not be loaded. Please try again.' : 'No activity records found in this range.';
 
   // Minutes since midnight from "09:30 AM" / "13:05" style strings
   const toMinutes = (t?: string | null) => {
@@ -172,10 +210,11 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
   };
 
   const todayRecord = records.find((r) => r.date === todayStr);
-  const currentStatus = todayRecord?.punch_in && !todayRecord.punch_out ? 'In Office' : todayRecord?.punch_out ? 'Clocked out' : 'Not clocked in';
+  const working = Boolean(todayRecord?.punch_in && !todayRecord.punch_out);
+  const currentStatus = working ? ({ 'Work From Home': 'Working from home', Remote: 'Working remotely', 'On Duty': 'On duty' }[todayRecord?.check_in_mode ?? ''] ?? 'In office') : todayRecord?.punch_out ? 'Clocked out' : 'Not clocked in';
 
   const handleResetFilters = () => {
-    setPreset('month');
+    setPreset(baseDateStr.slice(0, 7));
     setFromDate(currentMonthRange.start);
     setToDate(currentMonthRange.end);
   };
@@ -196,7 +235,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
   // Pagination: the logs of a month can be long
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  useEffect(() => setPage(1), [fromDate, toDate, pageSize, records]);
+  useEffect(() => setPage(1), [fromDate, toDate, pageSize]);
   const pagedRecords = useMemo(
     () => filteredRecords.slice((page - 1) * pageSize, page * pageSize),
     [filteredRecords, page, pageSize],
@@ -209,21 +248,6 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
     setInsightDrawerMode('insight');
   };
 
-  // Open Date Selection modal first on clicking Request for Missing Day
-  const handleOpenMissingDayRequest = () => {
-    setMissingDayDateInput(selectedDate || todayStr);
-    setIsSelectDateModalOpen(true);
-  };
-
-  // After date is confirmed in modal, proceed to Regularization Drawer
-  const handleConfirmMissingDayDate = () => {
-    setIsSelectDateModalOpen(false);
-    const rec = records.find((r) => r.date === missingDayDateInput) || null;
-    setSelectedRecordForDrawer(rec);
-    setInsightDrawerDate(missingDayDateInput);
-    setInsightDrawerMode('regularize');
-  };
-
   // Format Date for table row: e.g. "Sat, Oct 24"
   const formatDateColumn = (dateStr: string) => {
     const [y, m, d] = dateStr.split('-').map(Number);
@@ -234,24 +258,43 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
     return `${weekday}, ${month} ${day}`;
   };
 
-  // Format hours and minutes: e.g. "8h 22m" or "0m"
-  const formatHoursShort = (sec?: number) => {
-    if (!sec || sec <= 0) return '0m';
-    const h = Math.floor(sec / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    if (h === 0) return `${m}m`;
-    return `${h}h ${m}m`;
-  };
-
   const formatHrs = (sec?: number) => {
     const t = Math.max(0, Math.round((sec || 0) / 60));
     return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} hrs`;
   };
 
-  // Calculate percentage of 8h standard target
-  const getEffectivePercentage = (sec?: number) => {
-    if (!sec || sec <= 0) return 0;
-    return Math.min(100, Math.round((sec / 28800) * 100));
+  // How full the day is, against the target of its own shift (a half-day leave only has to fill the other half)
+  const getEffectivePercentage = (record: DayRecord) => {
+    const sh = resolveShift(shiftOf(record, shift));
+    const target = (record.leave_half ? sh.half : sh.full) * 60;
+    return target ? Math.min(100, Math.round(((record.production_seconds || 0) / target) * 100)) : 0;
+  };
+
+  /** What to say about a day that is not in order, next to the red mark */
+  const problemOf = (r: DayRecord): string | null => {
+    if (r.regularization_status === 'pending') return 'Request pending';
+    if (logOk(r)) return null;
+    if (r.punch_in && !r.punch_out) return 'Missing clock-out';
+    return r.status === 'half_day' ? 'Half day' : 'Absent';
+  };
+
+  /** Tags beside the date, in the way a timesheet marks a day */
+  const tagsOf = (r: DayRecord) => {
+    const half = r.leave_half === 'FIRST_HALF' ? '1ST HALF LEAVE' : r.leave_half === 'SECOND_HALF' ? '2ND HALF LEAVE' : null;
+    const main = r.status === 'weekly_off' ? 'W-OFF' : r.status === 'holiday' ? 'HLDY' : half ?? (r.status === 'leave' ? 'LEAVE' : null);
+    const partial = r.requests?.find((q) => q.kind === 'partial_day' && q.status === 'approved');
+    const tag = (text: string, cls: string, title?: string) => (
+      <span key={text} title={title} className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-bold ${cls}`}>{text}</span>
+    );
+    return (
+      <>
+        {main && tag(main, half || r.status === 'leave' ? 'bg-violet-200 text-violet-900' : 'bg-[#E4DBC8] text-[#5F5236]')}
+        {workPlace(r.check_in_mode)}
+        {partial && tag('PARTIAL', 'bg-amber-100 text-amber-900', `Partial day of ${sayMinutes(partial.minutes ?? 0)} approved`)}
+        {r.is_regularized && tag('REGULARIZED', 'bg-slate-200 text-slate-700')}
+        {Boolean(r.penalty_days) && tag('PENALTY', 'bg-rose-100 text-rose-800', `Late arrival penalty: ${r.penalty_days} day`)}
+      </>
+    );
   };
 
   const getArrivalInfo = (record: DayRecord) => {
@@ -283,71 +326,29 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
   const logOk = (r: DayRecord) =>
     r.status === 'present' || r.status === 'holiday' || r.status === 'weekly_off' || r.status === 'leave' || (r.date === todayStr && !!r.punch_in);
 
-  // Compute Status matching Reference Image & Attendance Status Rules (BFD Section 2)
-  const getStatusBadge = (record: DayRecord) => {
-    const isToday = record.date === todayStr;
-    if (record.status === 'holiday') {
-      return { label: 'HOLIDAY', className: 'bg-sky-50 text-sky-700 px-3 py-0.5 rounded-full font-bold' };
-    }
-    if (record.status === 'weekly_off') {
-      return { label: 'WEEKLY OFF', className: 'bg-[#F8FAFC] text-slate-500 border border-[#EDF2F7] px-3 py-0.5 rounded-full font-bold' };
-    }
-    if ((record as any)?.is_regularized || (record as any)?.regularization_status === 'pending') {
-      return { label: 'PENDING REGULARIZATION', className: 'bg-[#FEF3C7] text-[#92400E] px-3 py-0.5 rounded-full font-bold' };
-    }
-    if (record.status === 'leave') {
-      return { label: 'ON LEAVE', className: 'bg-[#FEF3C7] text-[#92400E] px-3 py-0.5 rounded-full font-bold' };
-    }
-    if (record.leave_part === 'half') {
-      const base = getBaseStatusBadge(record, isToday);
-      return { ...base, label: `${base.label} · HALF DAY LEAVE` };
-    }
-    return getBaseStatusBadge(record, isToday);
-  };
-
-  const getBaseStatusBadge = (record: DayRecord, isToday: boolean) => {
-    if (!isToday && (record.status === 'incomplete' || (record.punch_in && !record.punch_out))) {
-      return { label: 'MISSING CLOCK OUT', className: 'bg-[#FEE2E2] text-[#991B1B] px-3 py-0.5 rounded-full font-bold' };
-    }
-    if (record.status === 'half_day') {
-      return { label: 'HALF DAY', className: 'bg-[#FEF3C7] text-[#92400E] px-3 py-0.5 rounded-full font-bold' };
-    }
-    if (record.status === 'absent' || record.status === 'short_hours') {
-      return { label: 'ABSENT', className: 'bg-[#FEE2E2] text-[#991B1B] px-3 py-0.5 rounded-full font-bold' };
-    }
-    if (record.status === 'present') {
-      return { label: 'PRESENT', className: 'bg-[#DCFCE7] text-[#166534] px-3 py-0.5 rounded-full font-bold' };
-    }
-    if (isToday && record.punch_in && !record.punch_out) {
-      return { label: 'WORKING', className: 'bg-[#DCFCE7] text-[#166534] px-3 py-0.5 rounded-full font-bold' };
-    }
-    return { label: 'ABSENT', className: 'bg-[#FEE2E2] text-[#991B1B] px-3 py-0.5 rounded-full font-bold' };
-  };
-
   return (
     <div
       id="activity-logs-card"
-      className="overflow-hidden rounded-2xl border border-[#E8EBF2] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+      className="overflow-hidden rounded-xl border border-[#E4E8EF] bg-white"
     >
       {/* Header: Keka "Logs" with current status and period pills */}
       <div className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <h3 className="text-[15px] font-bold tracking-tight text-slate-900">Activity Logs</h3>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span className={`h-2 w-2 rounded-full ${currentStatus === 'In Office' ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+          <div className="flex items-center gap-2 text-[13px] text-slate-600">
+            <span className={`h-2 w-2 rounded-full ${working ? 'bg-emerald-500' : 'bg-slate-300'}`} />
             <span>Current Status: <strong className="font-semibold text-slate-800">{currentStatus}</strong></span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded border border-[color:var(--ac-main,#5B4CF8)]">
-            {([['7', '7 Days'], ['30', '30 Days'], ['month', 'This Month']] as const).map(([v, label]) => (
+          <div role="group" aria-label="Period" className="inline-flex max-w-full overflow-hidden rounded border border-[color:var(--ac-main,#5B4CF8)]">
+            {[{ key: '30', label: '30 Days' }, ...monthButtons].map(({ key: v, label }) => (
               <button
                 key={v}
                 type="button"
                 aria-pressed={preset === v}
                 onClick={() => applyPreset(v)}
-                className={`px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${preset === v ? 'bg-[color:var(--ac-main,#5B4CF8)] text-white' : 'bg-white text-[color:var(--ac-main,#5B4CF8)] hover:bg-slate-50'}`}
+                className={`min-h-[34px] px-3.5 text-xs font-medium transition cursor-pointer ${preset === v ? 'bg-[color:var(--ac-main,#5B4CF8)] text-white' : 'bg-white text-[color:var(--ac-main,#5B4CF8)] hover:bg-slate-50'}`}
               >
                 {label}
               </button>
@@ -358,7 +359,10 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
             aria-label="From date"
             value={fromDate}
             max={todayStr}
-            onChange={(e) => setFromDate(e.target.value)}
+            onChange={(e) => {
+              setFromDate(e.target.value);
+              setPreset(null);
+            }}
             className="rounded border border-[#D4DCE6] bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-[color:var(--ac-main,#5B4CF8)] focus:outline-none"
           />
           <span className="text-xs text-slate-400">to</span>
@@ -367,7 +371,10 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
             aria-label="To date"
             value={toDate}
             max={todayStr}
-            onChange={(e) => setToDate(e.target.value)}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setPreset(null);
+            }}
             className="rounded border border-[#D4DCE6] bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-[color:var(--ac-main,#5B4CF8)] focus:outline-none"
           />
           <button
@@ -381,69 +388,64 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
           <button
             type="button"
             onClick={() => {
-              setIsMyRequestsDrawerOpen(true);
-              onOpenMyRequests?.();
+              if (onOpenMyRequests) onOpenMyRequests();
+              else setIsMyRequestsDrawerOpen(true);
             }}
             className="inline-flex items-center gap-1.5 rounded border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <History className="h-3.5 w-3.5 text-slate-500" />
             My Requests
-            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
-              {pendingRequestsCount}
-            </span>
+            {pendingRequestsCount > 0 && (
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+                {pendingRequestsCount}
+              </span>
+            )}
           </button>
           )}
-          {!hideActionButtons && (
+          {!hideActionButtons && canRequest && (
           <button
             type="button"
-            onClick={handleOpenMissingDayRequest}
+            onClick={() => setMissingDayOpen(true)}
             className="inline-flex items-center gap-1.5 rounded border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            Request for Missing Day
+            Request regularization
           </button>
           )}
         </div>
       </div>
 
       {/* Table: DATE | ATTENDANCE VISUAL | EFFECTIVE | GROSS | ARRIVAL | LOG */}
-      <div className="hidden md:block overflow-x-auto scrollbar-thin">
-        <table className="w-full min-w-[1000px] text-left text-xs">
-          <thead className="sticky top-0 z-10 border-y border-[#E8EBF2] bg-slate-50">
-            <tr className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              <th className="py-3 pl-5 pr-4 w-[210px]">Date</th>
-              <th className="py-3 px-4">Effective hours</th>
-              <th className="py-3 px-4">Gross hours</th>
-              <th className="py-3 px-4 w-[300px]">Timeline</th>
-              <th className="py-3 px-4">Arrival</th>
-              <th className="py-3 px-4">Live state</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 pl-4 pr-5 text-center w-16">Log</th>
+      <div className="hidden overflow-x-auto scrollbar-thin lg:block">
+        <table className="w-full min-w-[940px] text-left">
+          <thead className="border-y border-[#E8EBF2] bg-slate-50">
+            <tr className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <th className="w-[230px] py-3 pl-5 pr-4">Date</th>
+              <th className="px-4 py-3">Attendance visual</th>
+              <th className="w-[150px] px-4 py-3">Effective hours</th>
+              <th className="w-[110px] px-4 py-3">Gross hours</th>
+              <th className="w-[150px] px-4 py-3">Arrival</th>
+              <th className="w-[160px] py-3 pl-4 pr-5 text-right">Log</th>
             </tr>
           </thead>
           <tbody className="bg-white">
             {filteredRecords.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-12 text-center text-slate-400">
-                  No activity records found in this range.
+                <td colSpan={6} className="py-12 text-center text-[13px] text-slate-500">
+                  {emptyText}
                 </td>
               </tr>
             ) : (
               pagedRecords.map((record) => {
-                // a half-day leave only has to fill the other half (4 h)
-                const effectivePct = record.leave_half
-                  ? Math.min(100, Math.round(((record.production_seconds || 0) / 14400) * 100))
-                  : getEffectivePercentage(record.production_seconds);
+                const effectivePct = getEffectivePercentage(record);
                 const grossSec = (record.production_seconds || 0) + (record.break_seconds || 0);
                 const arrival = getArrivalInfo(record);
-                const status = getStatusBadge(record);
                 const hasPunch = !!record.punch_in;
-                const halfLabel = record.leave_half === 'FIRST_HALF' ? '1ST HALF LEAVE' : record.leave_half === 'SECOND_HALF' ? '2ND HALF LEAVE' : null;
-                // A half-day leave with punches still shows hours like a working day
                 const off = record.status === 'weekly_off' || record.status === 'holiday' || (record.status === 'leave' && !hasPunch);
-                const tagLabel = record.status === 'weekly_off' ? 'W-OFF' : record.status === 'holiday' ? 'HLDY' : halfLabel ?? (record.status === 'leave' ? 'LEAVE' : null);
-                const tagCls = halfLabel || record.status === 'leave' ? 'bg-violet-400' : 'bg-[#B5A58A]';
                 const isSelected = selectedDate === record.date;
+                const problem = problemOf(record);
+                const onLeave = record.status === 'leave' || Boolean(record.leave_half);
+                const tint = isSelected ? 'bg-sky-50' : onLeave ? 'bg-violet-50 hover:bg-violet-100/70' : off ? 'bg-[#FAF7F0] hover:bg-[#F5F0E4]' : 'hover:bg-slate-50';
 
                 // Timeline on a 6 AM – 10 PM track
                 const inM = toMinutes(record.punch_in);
@@ -462,68 +464,59 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
                   .map((b) => ({ s: localMin(b.started_at), e: b.ended_at ? localMin(b.ended_at) : outM }))
                   .filter((g): g is { s: number; e: number } => g.e !== null && g.e > g.s);
                 // The half of the shift that is on leave (shift 09:00 – 17:30, split at 13:15)
-                const sh = resolveShift(shift);
+                const sh = resolveShift(shiftOf(record, shift));
                 const leaveWindow = record.leave_half === 'FIRST_HALF' ? [sh.start, sh.split] : record.leave_half === 'SECOND_HALF' ? [sh.split, sh.end] : null;
 
-                if (off && !record.punch_in) {
-                  const note = record.status === 'holiday' ? record.holiday_name : record.status === 'leave' ? record.leave_type : null;
+                const logCell = (
+                  <td className="py-2 pl-4 pr-5">
+                    <div className="flex items-center justify-end gap-2">
+                      {problem && <span className={`whitespace-nowrap text-xs ${problem === 'Request pending' ? 'text-amber-700' : 'text-rose-700'}`}>{problem}</span>}
+                      <button
+                        type="button"
+                        data-att-log
+                        onMouseEnter={(e) => openHover(record, e.currentTarget)}
+                        onMouseLeave={closeHover}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openHover(record, e.currentTarget);
+                        }}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full cursor-pointer"
+                        aria-label={`Day details: ${problem ?? 'complete'}`}
+                      >
+                        {logOk(record) ? <CheckCircle2 className="h-5 w-5 fill-emerald-500 stroke-white" /> : <AlertCircle className="h-5 w-5 fill-rose-500 stroke-white" />}
+                      </button>
+                    </div>
+                  </td>
+                );
+                const dateCell = (
+                  <td className="py-2 pl-5 pr-4 text-[13px] text-slate-800">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-0.5 whitespace-nowrap font-medium">{formatDateColumn(record.date)}</span>
+                      {tagsOf(record)}
+                    </span>
+                  </td>
+                );
+
+                // Nothing was punched: say what the day is instead of drawing an empty bar
+                if (!hasPunch) {
+                  const note = record.status === 'holiday' ? record.holiday_name : record.status === 'leave' ? record.leave_type : record.status === 'weekly_off' ? 'Full day weekly off' : null;
                   return (
-                    <tr key={record.date} onClick={() => handleOpenInsight(record)} className="h-11 cursor-pointer border-b border-[#EEF1F6] bg-[#F7F6F3] hover:bg-[#F1EFEA]">
-                      <td colSpan={8} className="px-4 py-2 text-[13px] text-slate-600">
-                        <span className="mr-2">{formatDateColumn(record.date)}</span>
-                        {tagLabel && <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold text-white ${tagCls}`}>{tagLabel}</span>}
-                        {note && <span className="ml-2 text-xs text-slate-500">{note}</span>}
-                      </td>
+                    <tr key={record.date} onClick={() => handleOpenInsight(record)} className={`h-[52px] cursor-pointer border-b border-[#EEF1F6] last:border-b-0 ${tint}`}>
+                      {dateCell}
+                      <td colSpan={4} className="px-4 py-2 text-[13px] text-slate-600">{note ?? 'No time entries logged'}</td>
+                      {logCell}
                     </tr>
                   );
                 }
 
                 return (
-                  <tr
-                    key={record.date}
-                    onClick={() => handleOpenInsight(record)}
-                    className={`h-[52px] cursor-pointer border-b border-[#EEF1F6] last:border-b-0 transition-colors ${
-                      isSelected ? 'bg-sky-50' : off ? 'bg-[#F7F6F3] hover:bg-[#F1EFEA]' : 'hover:bg-[#F8FAFC]'
-                    }`}
-                  >
-                    <td className="py-2 pl-5 pr-4 whitespace-nowrap text-[13px] text-slate-800">
-                      <span className="mr-2 font-medium">{formatDateColumn(record.date)}</span>
-                      {tagLabel && (
-                        <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold text-white ${tagCls}`}>{tagLabel}</span>
-                      )}
-                    </td>
-
-                    <td className="py-2 px-4 whitespace-nowrap">
-                      {off && !record.production_seconds ? null : (
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            aria-hidden
-                            className="h-5 w-5 shrink-0 rounded-full ring-1 ring-sky-200"
-                            style={{ background: `conic-gradient(var(--ac-400,#38BDF8) ${effectivePct * 3.6}deg, #F1F5F9 0deg)` }}
-                          />
-                          <span className="text-[13px] text-slate-800">{formatHrs(record.production_seconds)}</span>
-                          {overtimeMinutes(record, shift) > 0 && (
-                            <span
-                              title="Overtime: time worked beyond the day's target"
-                              className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-600 ring-1 ring-orange-100"
-                            >
-                              <TrendingUp className="h-3 w-3" />
-                              {hm(overtimeMinutes(record, shift))} OT
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="py-2 px-4 whitespace-nowrap text-[13px] text-slate-700">
-                      {off && !grossSec ? null : formatHrs(grossSec)}
-                    </td>
-
+                  <tr key={record.date} onClick={() => handleOpenInsight(record)} className={`h-[52px] cursor-pointer border-b border-[#EEF1F6] transition-colors last:border-b-0 ${tint}`}>
+                    {dateCell}
                     <td className="py-2 px-4">
-                      {off && !record.punch_in ? null : (
+                      {(
                         <div className="flex items-center gap-3">
                           <div
-                            className="relative h-6 w-full max-w-[280px] flex-1"
+                            className="relative h-6 w-full max-w-[340px] flex-1"
                             style={{
                               backgroundImage: 'repeating-linear-gradient(to right, #E2E8F0 0, #E2E8F0 1px, transparent 1px, transparent 10px)',
                               backgroundSize: '100% 36%',
@@ -569,7 +562,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
                             (record.latitude != null && record.longitude != null ? (
                               <button
                                 type="button"
-                                aria-label="Show punch location"
+                                aria-label={record.location_check === 'outside' ? 'Show punch location, outside the office' : record.location_name ? `Show punch location, ${record.location_name}` : 'Show punch location'}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (record.latitude != null && record.longitude != null) window.open(googleMapsLink(record.latitude, record.longitude), '_blank', 'noopener,noreferrer');
@@ -579,7 +572,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
                                   setMapFor({ record, x: Math.max(8, Math.min(window.innerWidth - 328, r.left - 150)), y: r.top - 196 < 8 ? r.bottom + 6 : r.top - 196 });
                                 }}
                                 onMouseLeave={() => setMapFor(null)}
-                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-50 text-[color:var(--ac-main,#5B4CF8)] ring-1 ring-sky-100 transition hover:bg-sky-100 cursor-pointer"
+                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition cursor-pointer ${record.location_check === 'outside' ? 'bg-rose-50 text-rose-600 hover:bg-rose-100' : record.location_check === 'inside' ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-sky-50 text-sky-700 hover:bg-sky-100'}`}
                               >
                                 <MapPin className="h-3.5 w-3.5" />
                               </button>
@@ -595,71 +588,40 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
                       )}
                     </td>
 
-                    <td className="py-2 px-4 whitespace-nowrap text-[13px]">
-                      {arrival.text === '—' ? (
-                        off ? null : <span className="text-slate-300">—</span>
-                      ) : arrival.lateMinutes > 0 ? (
+                    <td className="py-2 px-4 whitespace-nowrap">
+                      <div className="flex items-center gap-2.5">
                         <span
-                          title={`Expected ${arrival.expected} · arrived ${arrival.text}`}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-600 ring-1 ring-rose-100"
-                        >
-                          <Snail className="h-3.5 w-3.5" aria-hidden />
+                          aria-hidden
+                          className="h-[18px] w-[18px] shrink-0 rounded-full ring-1 ring-sky-300"
+                          style={{ background: `conic-gradient(#38BDF8 ${effectivePct * 3.6}deg, #FFFFFF 0deg)` }}
+                        />
+                        <span className="text-[13px] tabular-nums text-slate-800">{formatHrs(record.production_seconds)}</span>
+                        {Boolean(record.punch_out) && overtimeMinutes(record, shift) > 0 && (
+                          <span title="Worked beyond the hours of the day" className="text-xs font-medium text-orange-700">+{hm(overtimeMinutes(record, shift))}</span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="py-2 px-4 whitespace-nowrap text-[13px] tabular-nums text-slate-700">{formatHrs(grossSec)}</td>
+
+                    <td className="py-2 px-4 whitespace-nowrap text-[13px]">
+                      {arrival.lateMinutes > 0 ? (
+                        <span title={`Expected ${arrival.expected}, arrived ${arrival.text}`} className="inline-flex items-center gap-1.5 text-amber-700">
+                          <Snail className="h-4 w-4" aria-hidden />
                           {describeMinutes(arrival.lateMinutes)} late
                         </span>
-                      ) : arrival.earlyMinutes > 0 ? (
-                        <span
-                          title={`Expected ${arrival.expected} · arrived ${arrival.text}`}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100"
-                        >
-                          <Smile className="h-3.5 w-3.5" aria-hidden />
-                          {describeMinutes(arrival.earlyMinutes)} early
-                        </span>
                       ) : (
-                        <span title={`Arrived ${arrival.text}`} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">On time</span>
+                        <span
+                          title={`Arrived ${arrival.text}${arrival.earlyMinutes ? `, ${describeMinutes(arrival.earlyMinutes)} early` : ''}`}
+                          className="inline-flex items-center gap-1.5 text-slate-700"
+                        >
+                          <Smile className="h-4 w-4 text-emerald-600" aria-hidden />
+                          {off ? arrival.text : 'On time'}
+                        </span>
                       )}
                     </td>
 
-                    <td className="py-2 px-4 whitespace-nowrap">
-                      {hasPunch ? (
-                        <span
-                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${
-                            !record.punch_out && record.date === todayStr
-                              ? 'bg-emerald-50 text-emerald-600'
-                              : 'bg-slate-100 text-slate-500'
-                          }`}
-                        >
-                          {!record.punch_out && record.date === todayStr ? 'Working' : record.punch_out ? 'Clocked out' : 'No clock-out'}
-                        </span>
-                      ) : (
-                        <span className="text-slate-300">—</span>
-                      )}
-                    </td>
-
-                    <td className="py-2 px-4 whitespace-nowrap">
-                      <span className={`text-[10px] uppercase tracking-wide ${status.className}`}>{status.label}</span>
-                    </td>
-
-                    <td className="py-2 px-4 text-center">
-                      <button
-                        type="button"
-                        data-att-log
-                        onMouseEnter={(e) => openHover(record, e.currentTarget)}
-                        onMouseLeave={closeHover}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openHover(record, e.currentTarget);
-                        }}
-                        className="mx-auto flex h-6 w-6 items-center justify-center rounded-full cursor-pointer"
-                        title={status.label}
-                        aria-label={`Day details (${status.label})`}
-                      >
-                        {logOk(record) ? (
-                          <CheckCircle2 className="h-5 w-5 fill-emerald-500 stroke-white" />
-                        ) : (
-                          <AlertCircle className="h-5 w-5 fill-rose-500 stroke-white" />
-                        )}
-                      </button>
-                    </td>
+                    {logCell}
                   </tr>
                 );
               })
@@ -677,8 +639,16 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
             onMouseLeave={closeHover}
             className="fixed z-50 rounded-lg border border-[#E4E8EF] bg-white p-3.5 text-xs shadow-xl animate-in fade-in"
           >
-            <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">General shift</p>
-            <p className="mt-0.5 text-[13px] text-slate-800">{formatClock(resolveShift(shift).start)} – {formatClock(resolveShift(shift).end)}</p>
+            <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">{hover.record.shift?.shift_name || shift?.shift_name || 'General shift'}</p>
+            <p className="mt-0.5 text-[13px] text-slate-800">{formatClock(resolveShift(shiftOf(hover.record, shift)).start)} – {formatClock(resolveShift(shiftOf(hover.record, shift)).end)}</p>
+            {hover.record.requests?.map((q) => (
+              <p key={q.request_id} className="mt-1 text-xs text-slate-600">{KIND_LABEL[q.kind]}{q.minutes ? `, ${sayMinutes(q.minutes)}` : ''}: {q.status}</p>
+            ))}
+            {hover.record.location_check === 'outside' && <p className="mt-1 text-xs text-rose-700">Clocked in outside the office</p>}
+            {hover.record.source === 'biometric' && <p className="mt-1 text-xs text-slate-600">From the biometric device</p>}
+            {hover.record.regularization_status === 'pending' ? (
+              <p className="mt-2.5 text-[13px] font-medium text-amber-700">Regularization pending</p>
+            ) : canRequest && (
             <button
               type="button"
               onClick={() => {
@@ -691,9 +661,10 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
             >
               <Pencil className="h-3 w-3" /> Regularise
             </button>
+            )}
             {sessionsOf(hover.record).map((ss, i, all) => (
               <div key={i} className="mt-3">
-                <p className="text-[13px] text-slate-700">{all.length > 1 ? `Session ${i + 1}` : hover.record.check_in_location || 'Web clock-in'}</p>
+                <p className="text-[13px] text-slate-700">{all.length > 1 ? `Session ${i + 1}` : hover.record.location_name || hover.record.check_in_location || (hover.record.check_in_mode && hover.record.check_in_mode !== 'Web' ? hover.record.check_in_mode : 'Web clock-in')}</p>
                 <div className="mt-1 flex items-center justify-between gap-3 text-[13px] text-slate-800">
                   <span className="flex items-center gap-1.5"><span className="text-emerald-500">↙</span>{ss.in}</span>
                   <span className="flex items-center gap-1.5"><span className="text-rose-500">↗</span>{ss.out ?? '—'}</span>
@@ -737,58 +708,53 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
         )}
 
       {/* Phones: one card per day instead of a wide table */}
-      <ul className="md:hidden space-y-2.5 px-4 pb-4">
+      <ul className="grid gap-2.5 px-4 pb-4 sm:grid-cols-2 lg:hidden">
         {filteredRecords.length === 0 ? (
           <li className="rounded-2xl border border-dashed border-[#D4DCE6] py-10 text-center text-sm text-slate-400">
-            No activity records found in this range.
+            {emptyText}
           </li>
         ) : (
           pagedRecords.map((record) => {
             const arrival = getArrivalInfo(record);
-            const status = getStatusBadge(record);
-            const pct = getEffectivePercentage(record.production_seconds);
+            const pct = getEffectivePercentage(record);
             const grossSec = (record.production_seconds || 0) + (record.break_seconds || 0);
+            const problem = problemOf(record);
+            const off = record.status === 'weekly_off' || record.status === 'holiday';
+            const tone = selectedDate === record.date
+              ? 'border-sky-200 bg-sky-50'
+              : record.status === 'leave' || record.leave_half
+                ? 'border-violet-200 bg-violet-50'
+                : off
+                  ? 'border-[#EBE3D2] bg-[#FAF7F0]'
+                  : 'border-[#E4E8EF] bg-white';
             return (
               <li key={record.date}>
-                <button
-                  type="button"
-                  onClick={() => handleOpenInsight(record)}
-                  className={`w-full rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
-                    selectedDate === record.date ? 'border-[rgb(var(--ac-main-rgb,91_76_248)/0.4)] bg-indigo-50/50' : 'border-[#E2E8F0] bg-white hover:bg-[#F8FAFC]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-[#1E293B]">{formatDateColumn(record.date)}</span>
-                    <span className={`text-[10px] uppercase tracking-wider ${status.className}`}>{status.label}</span>
-                  </div>
-                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-gradient-to-r from-[color:var(--ac-main,#5B4CF8)] to-[color:var(--ac-hover,#6C63FF)]" style={{ width: `${pct}%` }} />
-                  </div>
-                  <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                    <div>
-                      <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Effective</dt>
-                      <dd className="mt-0.5 font-mono font-semibold text-[#1E293B]">{formatHoursShort(record.production_seconds)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Gross</dt>
-                      <dd className="mt-0.5 font-mono font-medium text-[#64748B]">{formatHoursShort(grossSec)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Arrival</dt>
-                      <dd className="mt-0.5 font-mono font-semibold text-[#1E293B]">
-                        {arrival.text}
-                        {arrival.lateMinutes > 0 && (
-                          <span className="block text-[10px] font-bold uppercase text-rose-500">{describeMinutes(arrival.lateMinutes)} late</span>
-                        )}
-                        {arrival.lateMinutes === 0 && arrival.earlyMinutes > 0 && (
-                          <span className="block text-[10px] font-bold uppercase text-emerald-600">{describeMinutes(arrival.earlyMinutes)} early</span>
-                        )}
-                        {overtimeMinutes(record, shift) > 0 && (
-                          <span className="block text-[10px] font-bold uppercase text-orange-600">{hm(overtimeMinutes(record, shift))} OT</span>
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
+                <button type="button" onClick={() => handleOpenInsight(record)} className={`h-full w-full rounded-xl border p-3.5 text-left cursor-pointer ${tone}`}>
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-0.5 text-sm font-semibold text-slate-900">{formatDateColumn(record.date)}</span>
+                      {tagsOf(record)}
+                    </span>
+                    {logOk(record) ? <CheckCircle2 aria-label="Complete" className="h-5 w-5 shrink-0 fill-emerald-500 stroke-white" /> : <AlertCircle aria-hidden className="h-5 w-5 shrink-0 fill-rose-500 stroke-white" />}
+                  </span>
+                  {record.punch_in ? (
+                    <>
+                      <span aria-hidden className="mt-3 block h-1.5 overflow-hidden rounded-full bg-slate-200/70">
+                        <span className="block h-full rounded-full bg-sky-500" style={{ width: `${pct}%` }} />
+                      </span>
+                      <span className="mt-3 grid grid-cols-3 gap-2 text-[13px] tabular-nums text-slate-900">
+                        <span><span className="block text-[11px] text-slate-500">Effective</span>{formatHrs(record.production_seconds)}</span>
+                        <span><span className="block text-[11px] text-slate-500">Gross</span>{formatHrs(grossSec)}</span>
+                        <span>
+                          <span className="block text-[11px] text-slate-500">Arrival</span>
+                          {arrival.lateMinutes > 0 ? <span className="text-amber-700">{describeMinutes(arrival.lateMinutes)} late</span> : off ? arrival.text : 'On time'}
+                        </span>
+                      </span>
+                    </>
+                  ) : (
+                    <span className="mt-2 block text-[13px] text-slate-600">{record.holiday_name ?? record.leave_type ?? (off ? 'Full day weekly off' : 'No time entries logged')}</span>
+                  )}
+                  {problem && <span className={`mt-2 block text-xs ${problem === 'Request pending' ? 'text-amber-700' : 'text-rose-700'}`}>{problem}</span>}
                 </button>
               </li>
             );
@@ -818,6 +784,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
           shift={shift}
           initialMode={insightDrawerMode}
           empId={viewingEmpId}
+          canRequest={canRequest}
           onClose={() => {
             setInsightDrawerDate(null);
             setSelectedRecordForDrawer(null);
@@ -829,88 +796,17 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
         />
       )}
 
-      {/* Date Selection Modal before Request for Missing Day */}
-      {isSelectDateModalOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-5 animate-in fade-in zoom-in-95 duration-200">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shadow-2xs">
-                    <Calendar className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900 tracking-tight">Request for Missing Day</h3>
-                    <p className="text-xs text-slate-500">Select the date you want to regularize</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsSelectDateModalOpen(false)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Date selection field */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-                  Select Date *
-                </label>
-                <input
-                  type="date"
-                  value={missingDayDateInput}
-                  max={todayStr}
-                  onChange={(e) => setMissingDayDateInput(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-2xs cursor-pointer"
-                />
-              </div>
-
-              {/* Preview of the selected date record if available */}
-              {(() => {
-                const rec = records.find((r) => r.date === missingDayDateInput);
-                if (!rec) return null;
-                const badge = getStatusBadge(rec);
-                return (
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/90 text-xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 font-medium">Logged Status</span>
-                      <span className={badge.className}>{badge.label}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 font-medium">Effective Hours</span>
-                      <span className="font-bold font-mono text-slate-800">
-                        {formatHoursShort(rec.production_seconds)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Footer Buttons */}
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsSelectDateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!missingDayDateInput}
-                  onClick={handleConfirmMissingDayDate}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <span>Proceed to Request</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
+      <AddRegularizationModal
+        isOpen={missingDayOpen}
+        empId={viewingEmpId}
+        employeeName={viewingName}
+        initialDate={todayStr}
+        onClose={() => setMissingDayOpen(false)}
+        onSuccess={(msg) => {
+          loadPendingCount();
+          onSuccessCorrection?.(msg);
+        }}
+      />
 
       {/* My Regularizations Slide-Over Side Panel (Image 2) */}
       <MyRegularizationsDrawer

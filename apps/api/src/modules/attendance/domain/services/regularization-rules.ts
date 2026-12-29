@@ -70,6 +70,14 @@ export function validateRegularization(i: RegularizationCheck, now: Date = new D
   if (inAt && outAt && outAt.getTime() <= inAt.getTime()) {
     return { code: 'OUT_BEFORE_IN', message: 'The check-out must be later than the check-in.' };
   }
+  // The same longest session a normal clock-out allows; it also catches a wrong day on a night shift
+  if (outAt && outAt.getTime() - inAt.getTime() > 16 * 60 * 60 * 1000) {
+    return { code: 'SESSION_TOO_LONG', message: 'The check-in and check-out are more than 16 hours apart. Please check the times.' };
+  }
+  // The check-in decides which day the record belongs to
+  if (i.requestedCheckIn && istDate(i.requestedCheckIn) !== i.workDate) {
+    return { code: 'WRONG_DAY', message: 'The check-in must be on the attendance date.' };
+  }
   const limit = now.getTime() + 2 * 60 * 1000;
   if ((i.requestedCheckIn && i.requestedCheckIn.getTime() > limit) || (i.requestedCheckOut && i.requestedCheckOut.getTime() > limit)) {
     return { code: 'FUTURE_TIME', message: 'A punch cannot be in the future.' };

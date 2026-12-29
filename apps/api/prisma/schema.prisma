@@ -1043,6 +1043,9 @@ model attendance_days {
   regularization_id                                                                Int?
   leave_request_id                                                                 Int?
   leave_half                                                                       String?                  @db.VarChar(20)
+  /// What the clock-in location said about the offices: inside, outside, unsure (coarse reading) or missing
+  location_check                                                                   String?                  @db.VarChar(20)
+  location_id                                                                      Int?
   attendance_breaks                                                                attendance_breaks[]
   attendance_corrections                                                           attendance_corrections[]
   leave_requests                                                                   leave_requests?          @relation(fields: [leave_request_id], references: [request_id], onDelete: NoAction, onUpdate: NoAction)
@@ -3504,6 +3507,7 @@ enum attendance_source {
   web
   correction
   admin
+  biometric
 }
 
 enum correction_status {

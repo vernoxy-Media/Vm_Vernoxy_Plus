@@ -1,4 +1,7 @@
 import type { AnalyticsDayRow, AnalyticsEmployee, AnalyticsLeaveDay, AnalyticsShift } from '../services/attendance-analytics';
+import type { ApprovalLevel } from '../services/regularization-policy';
+import type { DayPlan } from '../services/day-plan';
+import type { WorkingMinutes } from '../services/regularized-day';
 import { AttendanceDayEntity } from '../entities/attendance-day.entity';
 import { AttendanceBreakEntity } from '../entities/attendance-break.entity';
 import { AttendanceCorrectionEntity } from '../entities/attendance-correction.entity';
@@ -25,6 +28,8 @@ export interface AttendanceRepository {
   findDayByEmpAndDate(empId: number, workDate: string): Promise<AttendanceDayEntity | null>;
   findDaysByEmpAndMonth(empId: number, yearMonth: string): Promise<AttendanceDayEntity[]>;
   createAttendanceDay(data: Omit<AttendanceDayEntity, 'attendanceId' | 'createdAt'>): Promise<AttendanceDayEntity>;
+  /** Where the day's work is done from. False when the person has not clocked in on that day. */
+  setCheckInMode(empId: number, workDate: string, mode: string): Promise<boolean>;
   closeAttendanceDayWithBreak(
     attendanceId: number,
     checkOutAt: Date,
@@ -61,6 +66,8 @@ export interface AttendanceRepository {
     search?: string;
     isManagerOrAdmin?: boolean;
     viewerEmpId?: number;
+    /** Only the requests this person approves (a manager's queue) */
+    approverEmpId?: number;
   }): Promise<AttendanceCorrectionEntity[]>;
   createRegularization(data: {
     empId: number;
@@ -72,27 +79,35 @@ export interface AttendanceRepository {
     requestedCheckOutAt?: Date | null;
     reason: string;
     remarks: string;
-    attachmentUrl?: string | null;
     attachmentName?: string | null;
     createdBy: number;
+    /** Who has to approve, in order */
+    levels: ApprovalLevel[];
+    /** Given how many the employee already raised for that month; a problem stops the request */
+    checkLimits?: (usedThisMonth: number) => { code: string; message: string } | null;
   }): Promise<AttendanceCorrectionEntity>;
+  /** Requests the employee raised themselves for the month of `workDate`, not counting rejected or cancelled ones. */
+  countOwnRegularizations(empId: number, workDate: string): Promise<number>;
+  setRegularizationAttachment(correctionId: number, url: string): Promise<void>;
+  /** "November 2026" when payroll for that day is locked or paid, else null. */
+  findClosedPayrollMonth(workDate: string): Promise<string | null>;
+  /** The active reporting manager, or null. */
+  findActiveManagerId(empId: number): Promise<number | null>;
+  isReportingManager(managerId: number, empId: number): Promise<boolean>;
   cancelRegularization(correctionId: number, empId: number): Promise<AttendanceCorrectionEntity>;
   /** Active administrators: the people who approve regularizations. */
   listAdminEmpIds(): Promise<number[]>;
+  /** A manager's approval may only pass the request on: the result is then still 'pending'. */
   approveRegularization(
     correctionId: number,
     approverId: number,
-    comment?: string,
+    options: { comment?: string; isAdmin: boolean; hours: WorkingMinutes },
   ): Promise<AttendanceCorrectionEntity>;
   rejectRegularization(
     correctionId: number,
     approverId: number,
-    comment: string,
+    options: { comment: string; isAdmin: boolean },
   ): Promise<AttendanceCorrectionEntity>;
-  bulkApproveRegularizations(
-    correctionIds: number[],
-    approverId: number,
-  ): Promise<{ successCount: number; failedCount: number }>;
   approveCorrection(
     correctionId: number,
     decidedBy: number,
@@ -135,6 +150,8 @@ export interface AttendanceRepository {
       fullDayMinutes?: number;
       halfDayMinutes?: number;
       graceMinutes?: number;
+      /** The shift, hours and day off of each date, with the roster */
+      planOf?: (date: string) => DayPlan;
     },
   ): Promise<{
     days: Array<{

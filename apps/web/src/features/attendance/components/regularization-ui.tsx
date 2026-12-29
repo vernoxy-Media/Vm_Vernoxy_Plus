@@ -1,5 +1,6 @@
 import React from 'react';
-import type { AttendanceRegularization } from '../types/attendance.types';
+import { Briefcase, Home, MapPin } from 'lucide-react';
+import type { ApprovalFlow, AttendanceRegularization } from '../types/attendance.types';
 
 const STATUS_STYLES: Record<string, { pill: string; dot: string }> = {
   approved: { pill: 'bg-emerald-50 text-emerald-700 ring-emerald-100', dot: 'bg-emerald-500' },
@@ -62,3 +63,35 @@ export const submittedOn = (r: AttendanceRegularization) =>
 export const TypeChip: React.FC<{ type: string }> = ({ type }) => (
   <span className="inline-flex rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">{type}</span>
 );
+
+const PLACES: Record<string, { icon: React.ElementType; label: string; cls: string }> = {
+  'Work From Home': { icon: Home, label: 'WFH', cls: 'bg-sky-100 text-sky-800' },
+  Remote: { icon: MapPin, label: 'REMOTE', cls: 'bg-teal-100 text-teal-800' },
+  'On Duty': { icon: Briefcase, label: 'ON DUTY', cls: 'bg-indigo-100 text-indigo-800' },
+};
+
+/** The WFH / Remote / On duty tag of a day; nothing for the office */
+export const workPlace = (mode?: string | null): React.ReactNode => {
+  const p = mode ? PLACES[mode] : undefined;
+  if (!p) return null;
+  const Icon = p.icon;
+  return (
+    <span title={mode!} className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-bold ${p.cls}`}>
+      <Icon className="h-3 w-3" />
+      {p.label}
+    </span>
+  );
+};
+
+export const APPROVAL_FLOW_LABEL: Record<ApprovalFlow, string> = {
+  manager_hr: 'Reporting manager, then HR',
+  manager: 'Reporting manager',
+  hr: 'HR',
+};
+
+/** What to tell the approver once the server has answered */
+export const decisionMessage = (r: AttendanceRegularization): string => {
+  if (r.status === 'approved') return `${r.requestId} is approved and the attendance is corrected.`;
+  if (r.status === 'rejected') return `${r.requestId} is rejected. ${r.employeeName ?? 'The employee'} has been told why.`;
+  return `${r.requestId} is approved by you${r.pendingWith ? ` and now waits for ${r.pendingWith}` : ''}.`;
+};

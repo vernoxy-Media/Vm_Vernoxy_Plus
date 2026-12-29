@@ -1,5 +1,7 @@
 import { AttendanceRepository } from '../../domain/ports/attendance.repository.port';
 import { AppSettingsRepository } from '../../domain/ports/app-settings.repository.port';
+import type { DayPlanRepository } from '../../domain/ports/day-plan.repository.port';
+import { addDays, eachDate, viewShift, type ShiftView } from '../../domain/services/day-plan';
 import { Clock } from '../../domain/ports/clock.port';
 import {
   calculateDailyTargetMinutes,
@@ -26,6 +28,10 @@ export interface DashboardResponseDto {
     full_day_hours?: number;
     half_day_hours?: number;
   };
+  /** Sunday to Saturday of the current week */
+  week_shifts?: Array<{ date: string; is_off: boolean; holiday: string | null; shift: ShiftView }>;
+  /** The next day whose shift is another one than today's */
+  next_shift?: { date: string; shift: ShiftView } | null;
   stats: {
     today: { worked: number; target: number };
     week: { start: string; end: string; worked: number; target: number };
@@ -80,6 +86,7 @@ export class GetDashboardUseCase {
     private readonly attendanceRepo: AttendanceRepository,
     private readonly appSettingsRepo: AppSettingsRepository,
     private readonly clock: Clock,
+    private readonly plans?: DayPlanRepository,
   ) {}
 
   async execute(
@@ -111,6 +118,20 @@ export class GetDashboardUseCase {
     const settings = await this.appSettingsRepo.getAttendanceSettings();
     const empHours = await this.appSettingsRepo.getEmployeeWorkingMinutes(empId);
 
+    const sunday = addDays(todayDateStr, -new Date(todayDateStr).getUTCDay());
+    const monthEnd = addDays(`${addDays(`${targetMonth}-01`, 31).slice(0, 7)}-01`, -1);
+    const horizon = addDays(todayDateStr, 14);
+    const look = await this.plans?.load(
+      [empId],
+      sunday < `${targetMonth}-01` ? sunday : `${targetMonth}-01`,
+      monthEnd > horizon ? monthEnd : horizon,
+    );
+    const planOf = look ? (date: string) => look.plan(empId, date) : undefined;
+    const hoursOf = (date: string) => {
+      const p = planOf?.(date);
+      return { fullDayMinutes: p?.fullDayMinutes ?? empHours.fullDayMinutes, halfDayMinutes: p?.halfDayMinutes ?? empHours.halfDayMinutes };
+    };
+
     // ONE SQL Query for the month data with settings options!
     const { days: rawMonthDays } = await this.attendanceRepo.getDashboardMonthData(
       empId,
@@ -124,6 +145,7 @@ export class GetDashboardUseCase {
         fullDayMinutes: empHours.fullDayMinutes,
         halfDayMinutes: empHours.halfDayMinutes,
         graceMinutes: empHours.graceMinutes,
+        planOf,
       },
     );
 
@@ -144,6 +166,7 @@ export class GetDashboardUseCase {
       const isToday = d.date === todayDateStr;
       return {
         date: d.date,
+        ...hoursOf(d.date),
         isWeeklyOff: d.state === 'weekly_off',
         isHoliday: d.state === 'holiday',
         leaveType: (d.leave?.part as 'full' | 'half') || null,
@@ -167,7 +190,8 @@ export class GetDashboardUseCase {
     const todayRawDay = rawMonthDays.find((d) => d.date === todayDateStr);
     const todayDateObj = new Date(todayDateStr);
     const todayDow = todayDateObj.getUTCDay();
-    const isTodayWeeklyOff = !settings.working_days.includes(todayDow);
+    const isTodayWeeklyOff = planOf ? planOf(todayDateStr).isOff : !settings.working_days.includes(todayDow);
+    const todayHours = hoursOf(todayDateStr);
     const todayHoliday = settings.holidays.find((h) => h.date === todayDateStr);
     const isTodayHoliday = !!todayHoliday;
     let todayBlock: TodayAttendanceBlock;
@@ -218,8 +242,7 @@ export class GetDashboardUseCase {
         holidayName: todayRawDay.holiday_name,
         leave: todayLeave,
         pendingLeave: todayPendingLeave,
-        fullDayMinutes: empHours.fullDayMinutes,
-        halfDayMinutes: empHours.halfDayMinutes,
+        ...todayHours,
       });
     } else {
       todayBlock = buildTodayBlock({
@@ -233,8 +256,7 @@ export class GetDashboardUseCase {
         holidayName: todayHoliday?.name || null,
         leave: todayLeave,
         pendingLeave: todayPendingLeave,
-        fullDayMinutes: empHours.fullDayMinutes,
-        halfDayMinutes: empHours.halfDayMinutes,
+        ...todayHours,
       });
     }
 
@@ -253,8 +275,7 @@ export class GetDashboardUseCase {
           isWeeklyOff: d.state === 'weekly_off',
           isHoliday: d.state === 'holiday',
           leaveType: (d.leave?.part as any) || null,
-          fullDayMinutes: empHours.fullDayMinutes,
-          halfDayMinutes: empHours.halfDayMinutes,
+          ...hoursOf(d.date),
         });
       }
     }
@@ -277,47 +298,41 @@ export class GetDashboardUseCase {
     const joiningMonthStr = joiningDate.slice(0, 7);
     const canGoPrev = prevMonthStr >= joiningMonthStr;
 
-    const assignedShiftId = settings.employee_shifts?.[String(empId)];
-    const employeeShift = (assignedShiftId ? settings.shifts.find((s) => s.shift_id === assignedShiftId) : null)
-      || settings.default_shift
-      || settings.shifts[0];
+    const usual = settings.shifts.find((s) => s.shift_id === settings.employee_shifts?.[String(empId)]) ?? settings.default_shift ?? settings.shifts[0];
+    const todayPlan = planOf?.(todayDateStr);
+    const shiftDto = todayPlan
+      ? viewShift(todayPlan)
+      : {
+          shift_id: usual?.shift_id,
+          shift_name: usual?.shift_name ?? 'General Shift',
+          start_time: usual?.start_time ?? '09:30',
+          end_time: usual?.end_time ?? '18:30',
+          late_arrival_grace_minutes: Number(usual?.late_arrival_grace_minutes ?? 15),
+          early_exit_grace_minutes: Number(usual?.early_exit_grace_minutes ?? 15),
+          full_day_hours: Number(usual?.full_day_hours ?? 8),
+          half_day_hours: Number(usual?.half_day_hours ?? 4),
+        };
 
-    const formatTimeToHHMM = (val: any, fallback: string): string => {
-      if (!val) return fallback;
-      if (typeof val === 'string') {
-        const m = val.match(/(\d{1,2}):(\d{2})/);
-        if (m) return `${m[1].padStart(2, '0')}:${m[2]}`;
-      }
-      if (val instanceof Date) {
-        const h = String(val.getUTCHours()).padStart(2, '0');
-        const m = String(val.getUTCMinutes()).padStart(2, '0');
-        return `${h}:${m}`;
-      }
-      return fallback;
-    };
-
-    const shiftDto = employeeShift ? {
-      shift_id: employeeShift.shift_id,
-      shift_name: employeeShift.shift_name,
-      start_time: formatTimeToHHMM(employeeShift.start_time, '09:30'),
-      end_time: formatTimeToHHMM(employeeShift.end_time, '18:30'),
-      late_arrival_grace_minutes: Number(employeeShift.late_arrival_grace_minutes ?? 15),
-      early_exit_grace_minutes: Number(employeeShift.early_exit_grace_minutes ?? 15),
-      full_day_hours: Number(employeeShift.full_day_hours ?? 8),
-      half_day_hours: Number(employeeShift.half_day_hours ?? 4),
-    } : {
-      shift_name: 'General Shift',
-      start_time: '09:30',
-      end_time: '18:30',
-      late_arrival_grace_minutes: 15,
-      early_exit_grace_minutes: 15,
-      full_day_hours: 8,
-      half_day_hours: 4,
-    };
+    let nextShift: { date: string; shift: ShiftView } | null = null;
+    if (look && todayPlan) {
+      const key = (p: typeof todayPlan) => `${p.shift.start}-${p.shift.end}`;
+      const changed = eachDate(addDays(todayDateStr, 1), horizon).find((d) => {
+        const p = look.plan(empId, d);
+        return !p.isOff && !look.holiday(d) && key(p) !== key(todayPlan);
+      });
+      if (changed) nextShift = { date: changed, shift: viewShift(look.plan(empId, changed)) };
+    }
 
     return {
       today: todayBlock,
-      shift: shiftDto,
+      shift: { ...shiftDto, shift_id: shiftDto.shift_id ?? undefined },
+      week_shifts: look
+        ? eachDate(sunday, addDays(sunday, 6)).map((date) => {
+            const p = look.plan(empId, date);
+            return { date, is_off: p.isOff, holiday: look.holiday(date), shift: viewShift(p) };
+          })
+        : undefined,
+      next_shift: nextShift,
       stats: {
         today: {
           worked: todayBlock.worked_minutes_so_far,

@@ -274,6 +274,17 @@ export class AttachmentsService {
     actorEmpId: number,
   ): Promise<void> {
     const norm = entityType.trim().toUpperCase();
+    if (norm === 'ATTENDANCE_REGULARIZATION') {
+      // A proof can be a medical note: only the employee, whoever approves the request and administrators
+      const request = await this.prisma.attendance_corrections.findFirst({
+        where: { correction_id: entityId, deleted_at: null },
+        select: { emp_id: true, attendance_correction_approvals: { where: { approver_id: actorEmpId, deleted_at: null }, select: { approval_id: true } } },
+      });
+      if (!request) throw new NotFoundException(`Request #${entityId} not found`);
+      if (request.emp_id === actorEmpId || request.attendance_correction_approvals.length > 0 || (await this.isAdmin(actorEmpId))) return;
+      throw new ForbiddenException('You do not have permission to open this proof.');
+    }
+
     if (norm === 'TASK') {
       if (!entityId || entityId <= 0) return;
       const task = await this.prisma.tasks.findFirst({

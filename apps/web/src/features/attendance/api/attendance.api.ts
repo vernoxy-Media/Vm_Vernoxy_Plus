@@ -1,4 +1,4 @@
-import { customFetch } from '@vernoxy-pulse/api-client';
+import { customFetch, getAccessToken, restoreSession } from '@vernoxy-pulse/api-client';
 import type {
   AttendanceDashboardResponse,
   DayDetailResponse,
@@ -12,27 +12,53 @@ import type {
   AttendanceRegularization,
   CreateRegularizationPayload,
   RegularizationFilterParams,
+  RegularizationPolicy,
+  RegularizationPolicyInfo,
+  BulkApproveResult,
+  MyTeam,
 } from '../types/attendance.types';
-import { generateMockDashboard, getMockDayDetail, updateMockPunchAction } from './attendance.mock';
+import { mapApiDashboardToUiModel, mapApiDayDetail } from '../utils/attendance-mappers';
+import { updateMockPunchAction } from './attendance.mock';
 
 const BASE_URL = '/api/v1/attendance';
 
 export async function fetchAttendanceDashboard(month: string): Promise<AttendanceDashboardResponse> {
-  try {
-    const data = await customFetch<AttendanceDashboardResponse>(`${BASE_URL}/me/dashboard?month=${month}`);
-    return data;
-  } catch (err: any) {
-    // If backend doesn't implement /attendance yet (404/501 or network error), use realistic simulation
-    if (err?.status === 404 || err?.status === 501 || err?.message?.includes('404')) {
-      return generateMockDashboard(month);
-    }
-    throw err;
-  }
+  return mapApiDashboardToUiModel(await customFetch<unknown>(`${BASE_URL}/me/dashboard?month=${month}`));
 }
 
-/** A month of another employee's attendance (administrators only). */
+/** A month of another employee's attendance (their manager or an administrator). */
 export async function fetchEmployeeAttendanceDashboard(empId: number, month: string): Promise<AttendanceDashboardResponse> {
-  return customFetch<AttendanceDashboardResponse>(`${BASE_URL}/employees/${empId}/dashboard?month=${month}`);
+  return mapApiDashboardToUiModel(await customFetch<unknown>(`${BASE_URL}/employees/${empId}/dashboard?month=${month}`));
+}
+
+export type WorkMode = 'office' | 'wfh' | 'remote';
+
+export interface Place {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+}
+
+/** Without a mode the server takes the approved place of the day (work from home, on duty …) or the office. */
+export async function punchInAs(mode?: WorkMode, at?: Place | null): Promise<unknown> {
+  return customFetch(`${BASE_URL}/check-in`, { method: 'POST', body: JSON.stringify({ mode, ...at }) });
+}
+
+/** Changes where today's work is done from, after the clock-in (signing in clocks a person in on its own). */
+export async function setWorkMode(mode: WorkMode, at?: Place | null): Promise<{ check_in_mode: string }> {
+  return customFetch(`${BASE_URL}/me/work-mode`, { method: 'PUT', body: JSON.stringify({ mode, ...at }) });
+}
+
+export async function fetchMyTeam(): Promise<MyTeam> {
+  return customFetch<MyTeam>(`${BASE_URL}/my-team`);
+}
+
+export async function fetchRegularizationPolicy(date?: string): Promise<RegularizationPolicyInfo> {
+  return customFetch<RegularizationPolicyInfo>(`${BASE_URL}/regularizations/policy${date ? `?date=${date}` : ''}`);
+}
+
+export async function saveRegularizationPolicy(policy: RegularizationPolicy): Promise<RegularizationPolicy> {
+  return customFetch<RegularizationPolicy>(`${BASE_URL}/settings/regularization-policy`, { method: 'PUT', body: JSON.stringify(policy) });
 }
 
 export async function punchIn(): Promise<{ success: boolean; today: TodayAttendanceData; message?: string }> {
@@ -116,15 +142,7 @@ export async function resumeFromBreak(): Promise<{ success: boolean; today: Toda
 }
 
 export async function fetchDayDetail(date: string): Promise<DayDetailResponse> {
-  try {
-    const data = await customFetch<DayDetailResponse>(`${BASE_URL}/me/days/${date}`);
-    return data;
-  } catch (err: any) {
-    if (err?.status === 404 || err?.status === 501 || err?.message?.includes('404')) {
-      return getMockDayDetail(date);
-    }
-    throw err;
-  }
+  return mapApiDayDetail(await customFetch<unknown>(`${BASE_URL}/me/days/${date}`));
 }
 
 export async function submitCorrectionRequest(payload: CorrectionRequestPayload): Promise<{ success: boolean; message: string }> {
@@ -299,13 +317,27 @@ export async function fetchRegularizationDetail(
   return await customFetch<AttendanceRegularization>(`${BASE_URL}/regularizations/${id}`);
 }
 
+/** The proof as a file the browser can show. The download needs the sign-in token, which a plain link cannot carry. */
+export async function fetchRegularizationProof(url: string): Promise<Blob> {
+  const load = (token: string | null) =>
+    fetch(url, { credentials: 'include', headers: { 'X-Requested-With': 'pulse-web', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  let res = await load(getAccessToken());
+  if (res.status === 401) res = await load(await restoreSession());
+  if (!res.ok) throw new Error(res.status === 403 ? 'You may not open this file.' : 'The file could not be opened. Please try again.');
+  return res.blob();
+}
+
 export async function createRegularizationRequest(
   payload: CreateRegularizationPayload,
 ): Promise<AttendanceRegularization> {
-  return await customFetch<AttendanceRegularization>(`${BASE_URL}/regularizations`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  const { file, ...fields } = payload;
+  if (!file) {
+    return await customFetch<AttendanceRegularization>(`${BASE_URL}/regularizations`, { method: 'POST', body: JSON.stringify(fields) });
+  }
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v != null && v !== '') form.append(k, String(v));
+  form.append('file', file);
+  return await customFetch<AttendanceRegularization>(`${BASE_URL}/regularizations`, { method: 'POST', body: form });
 }
 
 export async function cancelRegularizationRequest(
@@ -338,8 +370,8 @@ export async function rejectRegularizationRequest(
 
 export async function bulkApproveRegularizationRequests(
   ids: number[],
-): Promise<{ successCount: number; failedCount: number }> {
-  return await customFetch<{ successCount: number; failedCount: number }>(
+): Promise<BulkApproveResult> {
+  return await customFetch<BulkApproveResult>(
     `${BASE_URL}/regularizations/bulk-approve`,
     {
       method: 'POST',
@@ -372,8 +404,17 @@ export interface AttendanceRegisterRecord {
   production_minutes: number;
   status: string;
   is_late?: boolean;
+  late_minutes?: number;
   date: string;
   attendance_id: number | null;
+  check_in_mode?: string | null;
+  source?: string | null;
+  location_check?: string | null;
+  location_name?: string | null;
+  on_duty?: boolean;
+  /** An administrator changed the punches */
+  edited?: boolean;
+  penalty_days?: number | null;
 }
 
 export interface AttendanceRegisterResponse {
@@ -461,9 +502,8 @@ export async function fetchAttendanceReports(
 
 
 /** Current position from the browser, or null when it is denied, unavailable or slow. */
-export function getBrowserLocation(timeoutMs = 25000): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
+export function getBrowserLocation(timeoutMs = 25000, GOOD_ENOUGH_METRES = 50): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
   if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve(null);
-  const GOOD_ENOUGH_METRES = 50;
   return new Promise((resolve) => {
     let best: { latitude: number; longitude: number; accuracy: number } | null = null;
     let done = false;
