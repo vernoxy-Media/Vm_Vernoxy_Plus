@@ -149,13 +149,13 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
   // ---------------------------------------------------------------- template ----
 
   describe('Template', () => {
-    it('is an Excel file with the 36 columns, a Lists sheet and instructions; CSV has the header row', async () => {
+    it('is an Excel file with a key and the 36 columns, the linked sheets, a Lists sheet and instructions; CSV has the header row', async () => {
       const buf = await download(api().get(`${U}/imports/template`).set(as(kishan)));
       const wb = await parse(buf);
-      expect(wb.worksheets.map((w) => w.name)).toEqual(['Companies', 'Lists', 'Instructions']);
+      expect(wb.worksheets.map((w) => w.name)).toEqual(['Companies', 'Contacts', 'Addresses', 'Communications', 'Follow-ups', 'Lists', 'Instructions']);
       const head = (wb.getWorksheet('Companies')!.getRow(1).values as unknown[]).slice(1);
-      expect(head).toHaveLength(36);
-      expect(head.slice(0, 3)).toEqual(['Company Name', 'No. of Branches', 'No. of Plants']);
+      expect(head).toHaveLength(37);
+      expect(head.slice(0, 3)).toEqual(['Company Key', 'Company Name *', 'No. of Branches']);
       expect(head.slice(-5)).toEqual(['Lead Source', 'Lead By', 'Date Added', 'Service Fit', 'Status']);
       const lists = wb.getWorksheet('Lists')!;
       expect((lists.getRow(1).values as unknown[]).slice(1)).toContain('Industry');
@@ -205,20 +205,20 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
       expect(res.body.columns.find((c: { header: string }) => c.header === 'Company Name')).toMatchObject({ field: 'name', how: 'name' });
       expect(res.body.columns.find((c: { header: string }) => c.header === 'Brochure')).toMatchObject({ field: null, how: 'not_importable' });
       expect(res.body.fields).toHaveLength(36);
-      expect(res.body.summary).toEqual({ total: 13, ready: 5, already_in_database: 1, with_errors: 7 });
-      expect(res.body.will_create).toEqual({ companies: 5, leads: 1 });
+      expect(res.body.summary).toEqual({ total: 13, ready: 5, already_in_database: 1, existing_with_new_data: 0, exact_duplicates: 1, with_errors: 6 });
+      expect(res.body.will_create).toMatchObject({ companies: 5, leads: 1 });
       expect(res.body.can_import).toBe(true);
 
       const errs: Array<{ row: number; field: string; problem: string }> = res.body.errors;
       const at = (row: number) => errs.filter((e) => e.row === row).map((e) => `${e.field}: ${e.problem}`);
       expect(at(5)).toEqual(['Company Name: Please fill this field.']);
       expect(at(6)).toEqual(['Email: Please enter a valid email.']);
-      expect(at(7)).toEqual(['Company Name: Duplicate of row 2 in this file.']);
+      expect(at(7)).toEqual([]); // repeats row 2 with nothing new: counted as an exact duplicate, not an error
       expect(at(9)[0]).toMatch(/^Industry: "Space Mining" is not in the list/);
       expect(at(10).map((e) => e.split(':')[0])).toEqual(['GIDC Name', 'GIDC Area/Phase']);
       expect(at(12)).toEqual(['Mobile: Duplicate of row 11 in this file.']);
       expect(at(13)[0]).toMatch(/^Lead By: "Nobody Here" is not an active Sales user or Admin/);
-      expect(res.body.existing[0]).toMatchObject({ row: 8, matched_company_id: existingId, matched_by: 'name_city' });
+      expect(res.body.existing).toEqual([]); // row 8 is in the database already and brings nothing new
       expect(res.body.warnings.some((w: { row: number; message: string }) => w.row === 4 && /Lead Source, Lead By and Service Fit together/.test(w.message))).toBe(true);
     });
 
@@ -249,7 +249,7 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
     it('imports the rows that passed, skips the one already in the database, never imports error rows', async () => {
       const before = await prisma.companies.count({ where: { name: { contains: run } } });
       const res = await api().post(`${U}/imports/${job}/confirm`).set(as(kishan)).expect(200);
-      expect(res.body).toMatchObject({ status: 'completed_with_errors', companies_created: 5, leads_created: 1, skipped_existing: 1, rows_with_errors: 7, rows_failed: 0 });
+      expect(res.body).toMatchObject({ status: 'completed_with_errors', companies_created: 5, leads_created: 1, skipped_existing: 1, rows_with_errors: 6, rows_failed: 0 });
       expect(await prisma.companies.count({ where: { name: { contains: run } } })).toBe(before + 5);
 
       const alpha = await prisma.companies.findFirstOrThrow({ where: { name: co('Alpha') }, include: { leads: true, company_persons: { include: { persons: true } } } });
@@ -291,7 +291,7 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
 
       const buf = await download(api().get(`${U}/imports/${job}/error-rows`).set(as(kishan)));
       const rows = sheetRows((await parse(buf)).worksheets[0]);
-      expect(rows).toHaveLength(7);
+      expect(rows).toHaveLength(6);
       expect(Object.keys(rows[0]).at(-1)).toBe('Problem');
       expect(rows.find((r) => r['Company Name'] === co('BadMail'))!.Problem).toBe('Email: Please enter a valid email.');
       const csv = await download(api().get(`${U}/imports/${job}/error-rows?format=csv`).set(as(kishan)));
@@ -302,7 +302,7 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
       const buf = await workbook([{ 'Company Name': co('Already'), City: 'Surat', 'Full Address': 'Plot 5, GIDC', State: 'Gujarat' }].map((r) => r), ['Company Name', 'City', 'Full Address', 'State']);
       const up = await upload(buf).expect(200);
       expect(up.body.summary).toMatchObject({ ready: 0, already_in_database: 1 });
-      expect(up.body.can_import).toBe(false);
+      expect(up.body.can_import).toBe(true); // there is something new to fill in
       const chk = await api().post(`${U}/imports/${up.body.job_id}/check`).set(as(kishan)).send({ existing_rows: 'update_empty' }).expect(200);
       expect(chk.body).toMatchObject({ will_fill: 1, can_import: true });
 
@@ -402,16 +402,16 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
       const wb = await parse(buf);
       const ws = wb.getWorksheet('Companies')!;
       const head = (ws.getRow(1).values as unknown[]).slice(1);
-      expect(head).toHaveLength(42);
+      expect(head).toHaveLength(44);
       expect(head.slice(0, 3)).toEqual(['Company Name', 'No. of Branches', 'No. of Plants']);
       expect(head.slice(30, 36)).toEqual(['Google Business Profile', 'Lead Source', 'Lead By', 'Date Added', 'Service Fit', 'Status']);
-      expect(head.slice(36)).toEqual(['Company ID', 'Lead ID', 'Client ID', 'Brochure', 'Created On', 'Created By']);
+      expect(head.slice(36)).toEqual(['Other Contacts', 'Other Addresses', 'Company ID', 'Lead ID', 'Client ID', 'Brochure', 'Created On', 'Created By']);
       const rows = sheetRows(ws);
       expect(rows.map((r) => r['Company Name']).sort()).toEqual([co('ExpOne'), co('ExpTwo')]);
       const one = rows.find((r) => r['Company Name'] === co('ExpOne'))!;
       expect(one).toMatchObject({ City: 'Rajkot', 'Contact Person': 'Exp Owner', Designation: 'MD', 'Lead Source': 'Cold Call', 'Lead By': `kishan-${run}`, 'Service Fit': 'Website Development', Status: 'New' });
       expect(String(one['Company ID'])).toMatch(/^COM-/);
-      expect(String(one['Date Added'])).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+      expect(String(one['Date Added'])).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
     });
 
     it('an export can be imported again: its columns are matched automatically', async () => {

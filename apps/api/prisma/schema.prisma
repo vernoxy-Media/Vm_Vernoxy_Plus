@@ -596,8 +596,6 @@ model employees {
   task_components_task_components_created_byToemployees                                      task_components[]                 @relation("task_components_created_byToemployees")
   task_components_task_components_deleted_byToemployees                                      task_components[]                 @relation("task_components_deleted_byToemployees")
   task_key_history_task_key_history_moved_byToemployees                                      task_key_history[]                @relation("task_key_history_moved_byToemployees")
-  attendance_month_locks_attendance_month_locks_locked_byToemployees                         attendance_month_locks[]          @relation("attendance_month_locks_locked_byToemployees")
-  attendance_month_locks_attendance_month_locks_unlocked_byToemployees                       attendance_month_locks[]          @relation("attendance_month_locks_unlocked_byToemployees")
   client_users_client_users_created_byToemployees                                            client_users[]                    @relation("client_users_created_byToemployees")
   client_users_client_users_deleted_byToemployees                                            client_users[]                    @relation("client_users_deleted_byToemployees")
   client_users_client_users_updated_byToemployees                                            client_users[]                    @relation("client_users_updated_byToemployees")
@@ -619,13 +617,8 @@ model employees {
   crm_campaigns_crm_campaigns_created_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_created_byToemployees")
   crm_campaigns_crm_campaigns_deleted_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_deleted_byToemployees")
   crm_campaigns_crm_campaigns_updated_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_updated_byToemployees")
-  document_template_assets                                                                   document_template_assets[]
-  document_templates_document_templates_approved_byToemployees                               document_templates[]              @relation("document_templates_approved_byToemployees")
   document_templates_document_templates_deleted_byToemployees                                document_templates[]              @relation("document_templates_deleted_byToemployees")
-  employee_document_checklist_employee_document_checklist_created_byToemployees              employee_document_checklist[]     @relation("employee_document_checklist_created_byToemployees")
-  employee_document_checklist_employee_document_checklist_updated_byToemployees              employee_document_checklist[]     @relation("employee_document_checklist_updated_byToemployees")
   employee_emergency_contacts                                                                employee_emergency_contacts[]
-  payroll_adjustments_payroll_adjustments_removed_byToemployees                              payroll_adjustments[]             @relation("payroll_adjustments_removed_byToemployees")
   push_subscriptions                                                                         push_subscriptions[]
   quotation_template_items_quotation_template_items_created_byToemployees                    quotation_template_items[]        @relation("quotation_template_items_created_byToemployees")
   quotation_template_items_quotation_template_items_deleted_byToemployees                    quotation_template_items[]        @relation("quotation_template_items_deleted_byToemployees")
@@ -1685,9 +1678,6 @@ model payroll_settings {
   updated_at                                       DateTime?              @db.Timestamptz(6)
   created_at                                       DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   employees_payroll_settings_updated_byToemployees employees?             @relation("payroll_settings_updated_byToemployees", fields: [updated_by], references: [emp_id], onUpdate: NoAction, map: "fk_payroll_settings_updated_by")
-  accounts_emp_ids                                 Int[]                  @default([])
-  company_name                                     String?                @db.VarChar(150)
-  company_address                                  String?                @db.VarChar(300)
 }
 
 model payroll_runs {
@@ -1811,9 +1801,6 @@ model payroll_employees {
   payroll_ot_entries    payroll_ot_entries[]
   payroll_run_history   payroll_run_history[]
   payroll_salary_slips  payroll_salary_slips[]
-  issues                Json                    @default("[]")
-  paid_on               DateTime?               @db.Date
-  payment_reference     String?                 @db.VarChar(100)
 
   @@unique([payroll_run_id, emp_id], map: "ux_payroll_employees_run_emp")
   @@index([payroll_run_id, emp_id], map: "ix_payroll_employees_run_emp")
@@ -1865,10 +1852,6 @@ model payroll_adjustments {
   employees               employees?              @relation(fields: [created_by], references: [emp_id], onUpdate: NoAction, map: "fk_payroll_adjustments_created_by")
   payroll_employee_days   payroll_employee_days?  @relation(fields: [payroll_employee_day_id], references: [payroll_employee_day_id], onUpdate: NoAction, map: "fk_payroll_adjustments_day")
   payroll_employees       payroll_employees       @relation(fields: [payroll_employee_id], references: [payroll_employee_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_payroll_adjustments_employee")
-  employees_payroll_adjustments_removed_byToemployees employees?              @relation("payroll_adjustments_removed_byToemployees", fields: [removed_by], references: [emp_id], onUpdate: NoAction)
-  removed_reason                                      String?                 @db.VarChar(250)
-  removed_by                                          Int?
-  removed_at                                          DateTime?               @db.Timestamptz(6)
 
   @@index([payroll_employee_id, type], map: "ix_payroll_adjustments_employee_type")
 }
@@ -1920,7 +1903,6 @@ model payroll_salary_slips {
   updated_at          DateTime?           @db.Timestamptz(6)
   payroll_employees   payroll_employees   @relation(fields: [payroll_employee_id], references: [payroll_employee_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_payroll_salary_slips_employee")
   document_templates  document_templates? @relation(fields: [template_id], references: [template_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_payroll_salary_slips_template")
-  content_html        String?
   rendered_html       String?
   template_name       String?             @db.VarChar(200)
   snapshot_data       Json?
@@ -1945,13 +1927,7 @@ model document_templates {
   employees_document_templates_updated_byToemployees employees?             @relation("document_templates_updated_byToemployees", fields: [updated_by], references: [emp_id], onUpdate: NoAction)
   documents                                          employee_documents[]
   payroll_salary_slips                               payroll_salary_slips[]
-  employees_document_templates_approved_byToemployees employees?             @relation("document_templates_approved_byToemployees", fields: [approved_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
   employees_document_templates_deleted_byToemployees  employees?             @relation("document_templates_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
-  layout_json                                         Json?
-  status                                              String                 @default("APPROVED") @db.VarChar(20)
-  version                                             Int                    @default(1)
-  approved_by                                         Int?
-  approved_at                                         DateTime?              @db.Timestamptz(6)
   purpose                                             String                 @default("")
   deleted_at                                          DateTime?              @db.Timestamptz(6)
   deleted_by                                          Int?
@@ -2768,7 +2744,6 @@ model software_license_terms {
   created_at        DateTime          @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   employees         employees         @relation(fields: [recorded_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
   software_licenses software_licenses @relation(fields: [software_id], references: [software_id], onUpdate: NoAction)
-  software_license_billing_cycles software_license_billing_cycles? @relation(fields: [billing_cycle], references: [name], onDelete: Restrict, map: "fk_software_license_terms_billing_cycle")
 
   @@unique([software_id, term_number], map: "ux_software_license_terms_seq")
   @@index([software_id, start_date, expiry_date], map: "ix_software_license_terms_dates")
@@ -4316,23 +4291,6 @@ model quotation_items {
   @@index([quotation_id, sort_order, item_id], map: "idx_quotation_items_quotation_sort")
 }
 
-model attendance_month_locks {
-  lock_year                                               Int
-  lock_month                                              Int
-  is_locked                                               Boolean    @default(true)
-  lock_mode                                               String     @default("MANUAL") @db.VarChar(10)
-  locked_at                                               DateTime?  @db.Timestamptz(6)
-  locked_by                                               Int?
-  unlocked_at                                             DateTime?  @db.Timestamptz(6)
-  unlocked_by                                             Int?
-  unlock_reason                                           String?    @db.VarChar(250)
-  updated_at                                              DateTime?  @db.Timestamptz(6)
-  employees_attendance_month_locks_locked_byToemployees   employees? @relation("attendance_month_locks_locked_byToemployees", fields: [locked_by], references: [emp_id], onUpdate: NoAction)
-  employees_attendance_month_locks_unlocked_byToemployees employees? @relation("attendance_month_locks_unlocked_byToemployees", fields: [unlocked_by], references: [emp_id], onUpdate: NoAction)
-
-  @@id([lock_year, lock_month], map: "pk_attendance_month_locks")
-}
-
 model crm_campaign_calls {
   call_id                                            Int                    @id @default(autoincrement())
   campaign_company_id                                Int
@@ -4429,36 +4387,6 @@ model crm_campaigns {
   employees_crm_campaigns_updated_byToemployees employees?               @relation("crm_campaigns_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
 }
 
-model document_template_assets {
-  asset_id     Int        @id @default(autoincrement())
-  purpose      String     @db.VarChar(40)
-  file_name    String?    @db.VarChar(200)
-  content_type String     @db.VarChar(50)
-  byte_size    Int
-  data         Bytes
-  created_at   DateTime   @default(now()) @db.Timestamptz(6)
-  created_by   Int?
-  employees    employees? @relation(fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model employee_document_checklist {
-  checklist_id                                                Int        @id @default(autoincrement())
-  document_type                                               String     @unique(map: "ux_employee_document_checklist_type") @db.VarChar(50)
-  title                                                       String     @db.VarChar(150)
-  category                                                    String     @db.VarChar(50)
-  is_required_for_activation                                  Boolean    @default(false)
-  lock_when_active                                            Boolean    @default(false)
-  is_system                                                   Boolean    @default(false)
-  display_order                                               Int        @default(1)
-  is_active                                                   Boolean    @default(true)
-  created_at                                                  DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
-  created_by                                                  Int?
-  updated_at                                                  DateTime?  @db.Timestamptz(6)
-  updated_by                                                  Int?
-  employees_employee_document_checklist_created_byToemployees employees? @relation("employee_document_checklist_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
-  employees_employee_document_checklist_updated_byToemployees employees? @relation("employee_document_checklist_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
-}
-
 model employee_emergency_contacts {
   contact_id Int       @id(map: "pk_employee_emergency_contacts") @default(autoincrement())
   emp_id     Int
@@ -4484,18 +4412,6 @@ model push_subscriptions {
   employees       employees @relation(fields: [emp_id], references: [emp_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_push_subscriptions_emp")
 
   @@index([emp_id], map: "ix_push_subscriptions_emp")
-}
-
-model software_license_billing_cycles {
-  cycle_id               Int                      @id @default(autoincrement())
-  name                   String                   @unique(map: "ux_software_license_billing_cycles_name") @db.VarChar(30)
-  kind                   String                   @db.VarChar(10)
-  months                 Int?                     @db.SmallInt
-  display_order          Int                      @default(1)
-  is_active              Boolean                  @default(true)
-  created_at             DateTime                 @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
-  updated_at             DateTime?                @db.Timestamptz(6)
-  software_license_terms software_license_terms[]
 }
 
 enum bug_priority {

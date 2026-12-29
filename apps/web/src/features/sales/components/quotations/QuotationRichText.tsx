@@ -374,7 +374,8 @@ export const QuotationRichTextField: React.FC<QuotationRichTextFieldProps> = ({
 
   useEffect(() => {
     if (!editor) return;
-    editor.setEditable(!disabled);
+    // Without `false` this fires onUpdate, and a still empty editor wipes the text the template just filled in
+    editor.setEditable(!disabled, false);
     if (disabled) {
       clearIfMatch(editor);
     }
