@@ -671,6 +671,9 @@ export class LookupValueDto {
 }
 
 export class EmployeeResponseDto {
+  @ApiPropertyOptional({ type: Boolean, description: 'Only after creating: whether the set-password email was accepted by the mail server' })
+  welcome_email_sent?: boolean;
+
   @ApiProperty({ type: Number, example: 1 })
   emp_id!: number;
 

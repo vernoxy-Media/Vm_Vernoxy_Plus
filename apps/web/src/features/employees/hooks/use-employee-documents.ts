@@ -263,6 +263,8 @@ export interface ActivateEmployeeResult {
   office_email: string;
   temporary_password: string;
   must_change_password: boolean;
+  /** False: the mail server did not take the email, so the Admin has to share the link. */
+  email_sent?: boolean;
 }
 
 export function useEmployeeActivationStatusQuery(empId?: number) {

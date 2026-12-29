@@ -148,6 +148,15 @@ export const EmployeesPage: React.FC = () => {
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [currentPage, setCurrentPage] = useState(1);
   const [isAddEmployeeModalOpen, setIsAddEmployeeModalOpen] = useState(false);
+  // /admin/employees/new lands here with ?add=1
+  const addFormOpen = isAddEmployeeModalOpen || searchParams.has('add');
+  const closeAddForm = () => {
+    setIsAddEmployeeModalOpen(false);
+    if (!searchParams.has('add')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('add');
+    setSearchParams(next, { replace: true });
+  };
   const pageSize = 10;
   const [imageErrors, setImageErrors] = useState<Record<number, boolean>>({});
   const tableContainerRef = React.useRef<HTMLDivElement>(null);
@@ -1159,8 +1168,8 @@ export const EmployeesPage: React.FC = () => {
 
       {/* Add Employee Modal */}
       <AddEmployeeModal
-        isOpen={isAddEmployeeModalOpen}
-        onClose={() => setIsAddEmployeeModalOpen(false)}
+        isOpen={addFormOpen}
+        onClose={closeAddForm}
         onSuccess={() => refetch()}
       />
     </AdminLayout>

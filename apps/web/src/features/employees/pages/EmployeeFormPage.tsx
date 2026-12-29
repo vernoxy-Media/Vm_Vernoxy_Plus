@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -15,8 +15,6 @@ import {
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { AdminLayout } from '@/shared/layouts/AdminLayout';
-import { EmployeesPage } from './EmployeesPage';
-import { AddEmployeeModal } from '../components/AddEmployeeModal';
 import { useLeavePoliciesQuery } from '@/features/leave/hooks/use-leave';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { CountryPhoneInput, ReportingManagerSelect } from '@/shared/ui';
@@ -119,20 +117,9 @@ const FIELD_TO_ID_MAP: Record<string, string> = {
 
 export const EmployeeFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
 
-  if (!id) {
-    return (
-      <>
-        <EmployeesPage />
-        <AddEmployeeModal
-          isOpen={true}
-          onClose={() => navigate('/admin/employees')}
-          onSuccess={() => navigate('/admin/employees')}
-        />
-      </>
-    );
-  }
+  // The employees page keeps the form, so its message (email sent or not) is still there after the form closes
+  if (!id) return <Navigate to="/admin/employees?add=1" replace />;
 
   return <EmployeeEditInner id={id} />;
 };

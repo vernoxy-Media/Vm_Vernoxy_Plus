@@ -291,6 +291,9 @@ export class ActivateEmployeeResponseDto {
 
   @ApiProperty()
   must_change_password!: boolean;
+
+  @ApiProperty({ description: 'Whether the set-password email was accepted by the mail server' })
+  email_sent!: boolean;
 }
 
 export class CreateCustomDocumentDto {

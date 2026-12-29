@@ -240,6 +240,7 @@ export class EmployeeController {
         account_number: dto.account_number,
         ifsc_code: dto.ifsc_code,
         leave_policy_id: dto.leave_policy_id,
+        report_welcome_email: true,
         acting_admin_id: actingAdminId,
       });
       return toEmployeeResponseDto(emp);

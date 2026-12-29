@@ -47,9 +47,14 @@ export interface DocumentRequestMailParams {
   pendingDocuments: DocumentRequestMailItem[];
   customMessage?: string;
 }
+/** Whether the mail server took the welcome email. It never throws: the account exists either way. */
+export interface WelcomeMailResult {
+  sent: boolean;
+}
+
 export interface MailPort {
   sendOtp(to: string, code: string, purpose: 'login_2fa' | 'password_reset'): Promise<void>;
-  sendWelcomeCredentials(params: WelcomeCredentialsParams): Promise<void>;
+  sendWelcomeCredentials(params: WelcomeCredentialsParams): Promise<WelcomeMailResult>;
   sendDocumentRequest(params: DocumentRequestMailParams): Promise<void>;
 }
 

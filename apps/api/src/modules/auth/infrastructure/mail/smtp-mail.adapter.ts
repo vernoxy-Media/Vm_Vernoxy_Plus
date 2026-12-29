@@ -1,15 +1,23 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
-import { MailPort, WelcomeCredentialsParams, DocumentRequestMailParams } from '../../application/ports/auth.ports';
+import { MailPort, WelcomeCredentialsParams, WelcomeMailResult, DocumentRequestMailParams } from '../../application/ports/auth.ports';
+
+/** Brevo also listens here. Some hosts (Render's free plan) block 25, 465 and 587, but not this port. */
+const BREVO_HOST = 'smtp-relay.brevo.com';
+const BREVO_OPEN_PORT = 2525;
+/** The connection was never made, so nothing was sent and trying another port cannot send the email twice. */
+const isConnectError = (err: any): boolean =>
+  err?.command === 'CONN' && ['ETIMEDOUT', 'ECONNREFUSED', 'ESOCKET', 'ECONNECTION', 'ENETUNREACH', 'EHOSTUNREACH'].includes(err?.code);
 
 @Injectable()
 export class SmtpMailAdapter implements MailPort, OnModuleInit {
   private readonly logger = new Logger(SmtpMailAdapter.name);
-  private readonly transporter: nodemailer.Transporter;
+  private transporter: nodemailer.Transporter;
   private readonly from: string;
   private readonly host: string;
-  private readonly port: number;
+  private port: number;
   private readonly user: string;
+  private readonly pass: string;
   private readonly fromIsDefault: boolean;
 
   constructor() {
@@ -23,14 +31,45 @@ export class SmtpMailAdapter implements MailPort, OnModuleInit {
     this.host = host;
     this.port = port;
     this.user = user;
+    this.pass = pass;
     this.fromIsDefault = !process.env.MAIL_FROM;
 
-    this.transporter = nodemailer.createTransport({
-      host,
+    this.transporter = this.connect(port);
+  }
+
+  private connect(port: number): nodemailer.Transporter {
+    return nodemailer.createTransport({
+      host: this.host,
       port,
       secure: port === 465,
-      auth: user ? { user, pass } : undefined,
+      auth: this.user ? { user: this.user, pass: this.pass } : undefined,
+      // The default is two minutes: a blocked port would keep the person who is waiting on the screen that long
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
     });
+  }
+
+  /** Runs a mail action; when Brevo's port is blocked by the host, moves to the open port and tries once more. */
+  private async withPortFallback<T>(action: (transporter: nodemailer.Transporter) => Promise<T>): Promise<T> {
+    const used = this.transporter;
+    try {
+      return await action(used);
+    } catch (err: any) {
+      if (this.host !== BREVO_HOST || !isConnectError(err)) throw err;
+      // Another email may have moved to the open port while this one was waiting
+      if (this.transporter === used) {
+        if (this.port === BREVO_OPEN_PORT) throw err;
+        this.logger.warn(`Mail: port ${this.port} cannot be reached (${err.code}). Using port ${BREVO_OPEN_PORT} instead; set SMTP_PORT=${BREVO_OPEN_PORT} to skip this wait.`);
+        this.port = BREVO_OPEN_PORT;
+        this.transporter = this.connect(BREVO_OPEN_PORT);
+      }
+      return action(this.transporter);
+    }
+  }
+
+  private send(message: nodemailer.SendMailOptions): Promise<unknown> {
+    return this.withPortFallback((t) => t.sendMail(message));
   }
 
   /**
@@ -49,7 +88,7 @@ export class SmtpMailAdapter implements MailPort, OnModuleInit {
       this.logger.warn('Mail: SMTP_HOST is not set, so mail is sent to localhost and will never arrive.');
     }
     try {
-      await this.transporter.verify();
+      await this.withPortFallback((t) => t.verify());
       this.logger.log('Mail: the SMTP server accepted the login. Email can be sent.');
     } catch (err: any) {
       this.logger.error(`Mail: the SMTP server did NOT accept the settings (${err.code ?? 'error'}: ${err.message}). OTP and welcome emails will not be delivered until SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS are fixed.`);
@@ -75,7 +114,7 @@ export class SmtpMailAdapter implements MailPort, OnModuleInit {
     `;
 
     try {
-      await this.transporter.sendMail({
+      await this.send({
         from: this.from,
         to,
         subject,
@@ -96,8 +135,9 @@ export class SmtpMailAdapter implements MailPort, OnModuleInit {
     }
   }
 
-  async sendWelcomeCredentials(params: WelcomeCredentialsParams): Promise<void> {
-    const loginUrl = params.loginUrl || process.env.WEB_ORIGIN || 'http://localhost:5173';
+  async sendWelcomeCredentials(params: WelcomeCredentialsParams): Promise<WelcomeMailResult> {
+    const loginUrl = (params.loginUrl || process.env.WEB_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '');
+    let sent = false;
     const emailParam = encodeURIComponent(params.officeEmail.trim().toLowerCase());
     const setPasswordUrl = `${loginUrl}/forgot-password?email=${emailParam}`;
     const subject = 'Welcome to Vernoxy Pulse - Set Up Your Account Password';
@@ -166,23 +206,24 @@ The Vernoxy Pulse Team`;
     `;
 
     try {
-      await this.transporter.sendMail({
+      await this.send({
         from: this.from,
         to: params.officeEmail,
         subject,
         text: textBody,
         html: htmlBody,
       });
+      sent = true;
       this.logger.log(`Sent welcome credentials / password setup email to office email: ${params.officeEmail}`);
     } catch (err: any) {
-      this.logger.warn(`Failed to send welcome credentials to ${params.officeEmail}: ${err.message}. [PASSWORD SETUP URL: ${setPasswordUrl}]`);
+      this.logger.error(`Failed to send welcome credentials to ${params.officeEmail}: ${err.message}. [PASSWORD SETUP URL: ${setPasswordUrl}]`);
     }
 
     // BFD Page 23 Marker 6: A short "your login is ready" note goes to the personal email
-    if (params.personalEmail && params.personalEmail.trim().toLowerCase() !== params.officeEmail.trim().toLowerCase()) {
+    if (sent && params.personalEmail && params.personalEmail.trim().toLowerCase() !== params.officeEmail.trim().toLowerCase()) {
       const personalTo = params.personalEmail.trim().toLowerCase();
       try {
-        await this.transporter.sendMail({
+        await this.send({
           from: this.from,
           to: personalTo,
           subject: 'Your Vernoxy Pulse account is ready',
@@ -213,6 +254,7 @@ The Vernoxy Pulse Team`;
         this.logger.warn(`Failed to send personal email alert to ${personalTo}: ${err.message}`);
       }
     }
+    return { sent };
   }
 
   async sendDocumentRequest(params: DocumentRequestMailParams): Promise<void> {
@@ -314,7 +356,7 @@ The Vernoxy Pulse Team`;
     const textBody = `Dear ${params.candidateName},\n\nAs part of completing your onboarding with Vernoxy, please provide the following pending documents:\n\n${documentRowsText}\n\n${params.customMessage ? `Message from HR:\n${params.customMessage}\n\n` : ''}Guidelines:\n- Allowed file formats: PDF, JPG, or PNG (up to 5MB each)\n- Ensure scans/copies are clear and legible.\n\nThank you,\nVernoxy HR Team`;
 
     try {
-      await this.transporter.sendMail({
+      await this.send({
         from: this.from,
         to: params.to,
         subject,

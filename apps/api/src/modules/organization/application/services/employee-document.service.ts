@@ -1171,15 +1171,16 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
       `.catch(() => { });
     }
 
+    let emailSent = false;
     if (this.mailPort) {
       try {
-        await this.mailPort.sendWelcomeCredentials({
+        ({ sent: emailSent } = await this.mailPort.sendWelcomeCredentials({
           officeEmail,
           personalEmail: emp.personal_email?.trim().toLowerCase() || undefined,
           employeeName: emp.name,
           temporaryPassword: tempPassword,
           loginUrl: process.env.WEB_ORIGIN || 'http://localhost:5173',
-        });
+        }));
       } catch (mailErr: any) {
         this.logger.warn(`Failed to dispatch activation email to ${officeEmail}: ${mailErr.message}`);
       }
@@ -1192,6 +1193,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
       office_email: officeEmail,
       temporary_password: tempPassword,
       must_change_password: true,
+      email_sent: emailSent,
     };
   }
 
@@ -1243,15 +1245,16 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
       VALUES (${empId}, ${adminId}, 'credentials_resent', '{"source":"resend_login","must_change_password":true}'::jsonb)
     `;
 
+    let emailSent = false;
     if (this.mailPort) {
       try {
-        await this.mailPort.sendWelcomeCredentials({
+        ({ sent: emailSent } = await this.mailPort.sendWelcomeCredentials({
           officeEmail,
           personalEmail: emp.personal_email?.trim().toLowerCase() || undefined,
           employeeName: emp.name,
           temporaryPassword: tempPassword,
           loginUrl: process.env.WEB_ORIGIN || 'http://localhost:5173',
-        });
+        }));
       } catch (mailErr: any) {
         this.logger.warn(`Failed to dispatch resend credentials email to ${officeEmail}: ${mailErr.message}`);
       }
@@ -1264,6 +1267,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
       office_email: officeEmail,
       temporary_password: tempPassword,
       must_change_password: true,
+      email_sent: emailSent,
     };
   }
 

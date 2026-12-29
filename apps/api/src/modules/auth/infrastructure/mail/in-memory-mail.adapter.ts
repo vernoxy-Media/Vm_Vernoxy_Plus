@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { MailPort, WelcomeCredentialsParams, DocumentRequestMailParams } from '../../application/ports/auth.ports';
+import { MailPort, WelcomeCredentialsParams, WelcomeMailResult, DocumentRequestMailParams } from '../../application/ports/auth.ports';
 
 export interface SentEmailRecord {
   to: string;
@@ -22,13 +22,14 @@ export class InMemoryMailAdapter implements MailPort {
     });
   }
 
-  async sendWelcomeCredentials(params: WelcomeCredentialsParams): Promise<void> {
+  async sendWelcomeCredentials(params: WelcomeCredentialsParams): Promise<WelcomeMailResult> {
     this.sentEmails.push({
       to: params.officeEmail,
       purpose: 'welcome_credentials',
       sentAt: new Date(),
       details: params,
     });
+    return { sent: true };
   }
 
   async sendDocumentRequest(params: DocumentRequestMailParams): Promise<void> {

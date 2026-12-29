@@ -90,11 +90,12 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
     }
   }, [activeTab]);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [successToast, setSuccessToast] = useState<{ name: string; code?: string } | null>(null);
+  const [successToast, setSuccessToast] = useState<{ name: string; code?: string; email: string; emailSent?: boolean } | null>(null);
   const [showConfirmLeave, setShowConfirmLeave] = useState(false);
 
   useEffect(() => {
-    if (successToast) {
+    // When the email failed the message holds the link to share, so it stays until it is closed
+    if (successToast && successToast.emailSent !== false) {
       const timer = setTimeout(() => setSuccessToast(null), 5000);
       return () => clearTimeout(timer);
     }
@@ -344,6 +345,8 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       setSuccessToast({
         name: createdEmp?.name || values.name,
         code: empCode,
+        email: values.office_email?.trim() || values.email.trim(),
+        emailSent: (createdEmp as { welcome_email_sent?: boolean })?.welcome_email_sent,
       });
       handleForceClose();
       onSuccess?.();
@@ -1192,8 +1195,8 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       {/* Success Toast Pop-up */}
       {successToast &&
         createPortal(
-          <div className="fixed top-6 right-6 z-[100] animate-in slide-in-from-top-4 duration-300">
-            <div className="bg-white rounded-2xl shadow-xl border border-slate-100 border-l-[5px] border-l-emerald-600 p-4 flex items-center gap-3.5 min-w-[320px] max-w-md">
+          <div className="fixed inset-x-4 top-4 sm:left-auto sm:right-6 sm:top-6 z-[100] animate-in slide-in-from-top-4 duration-300">
+            <div className="bg-white rounded-2xl shadow-xl border border-slate-100 border-l-[5px] border-l-emerald-600 p-4 flex items-start gap-3.5 sm:w-[420px]">
               <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                 <Check className="w-5 h-5 stroke-[2.5]" />
               </div>
@@ -1204,9 +1207,23 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
                   {successToast.name} was created with Emp ID <span className="font-mono font-semibold text-slate-700">{successToast.code}</span>.
                 </p>
+                {successToast.emailSent === true && (
+                  <p className="mt-1.5 text-xs text-emerald-700 break-words">
+                    Set-password email sent to <strong>{successToast.email}</strong>.
+                  </p>
+                )}
+                {successToast.emailSent === false && (
+                  <div role="alert" className="mt-2.5 space-y-2">
+                    <p className="text-xs leading-relaxed text-amber-800">
+                      <strong>The set-password email could not be sent.</strong> Copy this link and share it with the employee, or use “Resend login” on their profile.
+                    </p>
+                    <SetPasswordLinkField officeEmail={successToast.email} />
+                  </div>
+                )}
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={() => setSuccessToast(null)}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-lg transition"
               >

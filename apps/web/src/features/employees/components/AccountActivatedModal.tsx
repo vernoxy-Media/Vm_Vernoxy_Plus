@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Copy, Check, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Check, ShieldCheck, X } from 'lucide-react';
+import { SetPasswordLinkField } from './SetPasswordLinkField';
 import { ActivateEmployeeResult } from '../hooks/use-employee-documents';
 
 interface AccountActivatedModalProps {
@@ -91,6 +92,15 @@ export const AccountActivatedModal: React.FC<AccountActivatedModalProps> = ({
           </div>
 
           {/* Password Setup Link Card */}
+          {result.email_sent === false ? (
+            <div role="alert" className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2.5">
+              <p className="flex items-start gap-2 text-xs leading-relaxed text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-px" />
+                <span><strong>The email could not be sent.</strong> Copy this link and share it with the employee so they can set their password.</span>
+              </p>
+              <SetPasswordLinkField officeEmail={result.office_email} />
+            </div>
+          ) : (
           <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
             <div className="flex items-center justify-between text-2xs font-bold text-slate-400 uppercase tracking-wider">
               <span>Password Setup Link</span>
@@ -104,6 +114,7 @@ export const AccountActivatedModal: React.FC<AccountActivatedModalProps> = ({
               <span className="text-[11px] text-slate-500 font-medium">Never visible to Admin</span>
             </div>
           </div>
+          )}
 
           {/* Confidential Password Notice */}
           <div className="p-3 rounded-2xl bg-blue-50/80 border border-blue-200/70 text-blue-950 text-xs flex items-start gap-2.5">

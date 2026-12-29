@@ -64,8 +64,15 @@ export interface CreateEmployeeCommand {
   leave_policy_id?: number | null;
   /** Bulk import creates the account without mailing the temporary password; HR sends it later. Default: the mail goes out. */
   skip_welcome_email?: boolean;
+  /** Wait for the welcome email and report whether it went out (the Add Employee form). Default: sent in the background. */
+  report_welcome_email?: boolean;
   acting_admin_id: number;
 }
+
+export type CreatedEmployee = Employee & {
+  /** Only with report_welcome_email: false means the Admin has to share the set-password link. */
+  welcome_email_sent?: boolean;
+};
 
 export class CreateEmployeeUseCase {
   private readonly logger = new Logger(CreateEmployeeUseCase.name);
@@ -79,7 +86,7 @@ export class CreateEmployeeUseCase {
     private readonly mailPort?: MailPort,
   ) {}
 
-  async execute(command: CreateEmployeeCommand): Promise<Employee> {
+  async execute(command: CreateEmployeeCommand): Promise<CreatedEmployee> {
     const trimmedName = assertPersonName(command.name, 'name', 'Employee name');
 
     // The fields the BRD marks as required: nothing is filled in on the employee's behalf
@@ -305,8 +312,7 @@ export class CreateEmployeeUseCase {
 
     if (this.mailPort && !command.skip_welcome_email) {
       const targetOfficeEmail = (command.office_email || command.email).trim().toLowerCase();
-      // Send welcome credentials email asynchronously in the background so employee creation is instant
-      this.mailPort
+      const mail = this.mailPort
         .sendWelcomeCredentials({
           officeEmail: targetOfficeEmail,
           personalEmail: command.personal_email?.trim().toLowerCase() || undefined,
@@ -315,8 +321,11 @@ export class CreateEmployeeUseCase {
           loginUrl: process.env.WEB_ORIGIN || 'http://localhost:5173',
         })
         .catch((mailErr: any) => {
-          this.logger.warn(`Failed to dispatch welcome email: ${mailErr.message}`);
+          this.logger.error(`Failed to dispatch welcome email: ${mailErr.message}`);
+          return { sent: false };
         });
+      // The employee is saved at this point: a failed email is reported, it never undoes the account
+      if (command.report_welcome_email) return { ...createdEmployee, welcome_email_sent: (await mail).sent };
     }
 
     return createdEmployee;
