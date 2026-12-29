@@ -28,9 +28,19 @@ export interface TaskLabelRepositoryPort {
 
   listTaskLabels(taskId: number): Promise<TaskLabelEntity[]>;
 
-  attachLabelToTask(taskId: number, labelId: number, actorEmpId: number): Promise<TaskLabelEntity[]>;
+  attachLabelToTask(
+    taskId: number,
+    labelId: number,
+    actorEmpId: number,
+    automationContext?: import('./automation-event.port').TaskAutomationContext,
+  ): Promise<TaskLabelEntity[]>;
 
-  detachLabelFromTask(taskId: number, labelId: number, actorEmpId: number): Promise<TaskLabelEntity[]>;
+  detachLabelFromTask(
+    taskId: number,
+    labelId: number,
+    actorEmpId: number,
+    automationContext?: import('./automation-event.port').TaskAutomationContext,
+  ): Promise<TaskLabelEntity[]>;
 
   listVisibleLabelNamesForEmployee(empId: number, isAdmin: boolean): Promise<string[]>;
 }

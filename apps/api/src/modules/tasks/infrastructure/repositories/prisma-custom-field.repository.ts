@@ -1,5 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
+import type {
+  AutomationDispatchPort,
+  AutomationEventQueuePort,
+} from '../../domain/ports/automation-event.port';
+import { TASK_TOKENS } from '../../domain/ports/tokens';
 import type {
   CustomFieldOptionEntity,
   CustomFieldType,
@@ -19,7 +24,15 @@ import { formatCustomFieldDisplayValue } from '../../domain/services/custom-fiel
 
 @Injectable()
 export class PrismaCustomFieldRepository implements CustomFieldRepositoryPort {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(TASK_TOKENS.AutomationEventQueuePort)
+    private readonly automationQueue?: AutomationEventQueuePort,
+    @Optional()
+    @Inject(TASK_TOKENS.AutomationDispatchPort)
+    private readonly automationDispatch?: AutomationDispatchPort,
+  ) {}
 
   private mapField(row: any, usedCount = 0): ProjectCustomFieldEntity {
     return {
@@ -393,7 +406,7 @@ export class PrismaCustomFieldRepository implements CustomFieldRepositoryPort {
     }>;
   }): Promise<TaskCustomFieldValueEntity[]> {
     const now = new Date();
-    await this.prisma.$transaction(async (tx) => {
+    const eventIds = await this.prisma.$transaction(async (tx) => {
       for (const w of input.writes) {
         await tx.task_custom_field_values.updateMany({
           where: { task_id: input.taskId, field_id: w.fieldId, deleted_at: null },
@@ -448,7 +461,25 @@ export class PrismaCustomFieldRepository implements CustomFieldRepositoryPort {
           },
         });
       }
+
+      if (this.automationQueue && input.historyEntries.length > 0) {
+        const eventIds: number[] = [];
+        for (const w of input.writes) {
+          const eid = await this.automationQueue.enqueueTx(tx, {
+            projectId: input.projectId,
+            taskId: input.taskId,
+            triggerType: 'field_changed',
+            initiatorEmpId: input.actorEmpId,
+            payload: { fieldKey: `cf:${w.fieldId}` },
+          });
+          eventIds.push(eid);
+        }
+        return eventIds;
+      }
+      return [] as number[];
     });
+
+    this.automationDispatch?.dispatch(eventIds);
 
     return this.getTaskValues(input.taskId, input.projectId);
   }

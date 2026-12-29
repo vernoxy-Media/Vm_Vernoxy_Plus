@@ -1,4 +1,5 @@
 import { TaskEntity, TaskStage } from '../../domain/entities/task.entity';
+import type { TaskAutomationContext } from '../../domain/ports/automation-event.port';
 import {
   InvalidStageTransitionError,
   TaskNotFoundError,
@@ -22,6 +23,7 @@ export interface MoveTaskStageCommand {
   isAdmin: boolean;
   note?: string | null;
   hold_reason?: string | null;
+  automationContext?: TaskAutomationContext;
 }
 
 export class MoveTaskStageUseCase {
@@ -70,6 +72,19 @@ export class MoveTaskStageUseCase {
       (existing.project_id === null ? existing.source === 'quick' : !(isAssignee || isLead));
     const isApprover = command.isAdmin || isPm || isReporterApprover;
 
+    const isAutomation = Boolean(command.automationContext);
+    if (isAutomation) {
+      // Automation must never start work (assigned -> in_progress or hold -> in_progress)
+      if ((existing.stage === 'assigned' || existing.stage === 'hold') && targetStage === 'in_progress') {
+        throw new InvalidStageTransitionError('Automation rules cannot start work or start a timer.');
+      }
+    }
+
+    const isAutomationSubmit =
+      isAutomation &&
+      existing.stage === 'in_progress' &&
+      (targetStage === 'requested' || targetStage === 'in_qa');
+
     if (isQaAction) {
       // Only the tester (or an approver) decides whether the work passes QA.
       if (!isQaTester && !isApprover) {
@@ -82,7 +97,10 @@ export class MoveTaskStageUseCase {
       if (!isApprover) {
         throw new TaskPermissionDeniedError('Only the Admin, or the Project Manager for Project Tasks, can approve or send back this task.');
       }
-    } else {
+      if (isAutomation && (isAssignee || isLead)) {
+        throw new TaskPermissionDeniedError('Assignee cannot approve their own task via automation.');
+      }
+    } else if (!isAutomationSubmit) {
       // Execution actions (moving to In Progress, Hold, or submitting): only assigned employees can perform
       if (!isAssignee && !isLead) {
         throw new TaskPermissionDeniedError('Only assigned employees can move, pause, or submit this task');
@@ -121,6 +139,7 @@ export class MoveTaskStageUseCase {
       note: command.note?.trim() || null,
       hold_reason: targetStage === 'hold' ? (command.hold_reason?.trim() || command.note?.trim() || null) : null,
       self_approved: isApprover && (isAssignee || isLead),
+      automation_context: command.automationContext,
     });
 
     // Handle notifications asynchronously without failing the stage transition

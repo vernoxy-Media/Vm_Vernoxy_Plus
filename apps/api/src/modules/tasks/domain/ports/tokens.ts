@@ -20,4 +20,6 @@ export const TASK_TOKENS = {
   CustomFieldRepository: Symbol('CustomFieldRepositoryPort'),
   TaskRecurrenceRepository: Symbol('TaskRecurrenceRepositoryPort'),
   TaskMailPort: Symbol('TaskMailPort'),
+  AutomationEventQueuePort: Symbol('AutomationEventQueuePort'),
+  AutomationDispatchPort: Symbol('AutomationDispatchPort'),
 } as const;

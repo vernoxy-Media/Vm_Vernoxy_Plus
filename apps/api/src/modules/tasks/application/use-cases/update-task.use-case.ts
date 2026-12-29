@@ -42,6 +42,7 @@ export interface UpdateTaskCommand {
   /** undefined = unchanged, null = remove the QA step. */
   qa_assignee_id?: number | null;
   actor_emp_id: number;
+  automationContext?: import('../../domain/ports/automation-event.port').TaskAutomationContext;
 }
 
 export class UpdateTaskUseCase {
@@ -291,6 +292,7 @@ export class UpdateTaskUseCase {
       ...(otherText !== undefined ? { other_task_type: otherText } : {}),
       ...(qaId !== undefined ? { qa_assignee_id: qaId } : {}),
       updated_by: command.actor_emp_id,
+      automation_context: command.automationContext,
     });
 
     const notifiedIds = new Set<number>([command.actor_emp_id]);

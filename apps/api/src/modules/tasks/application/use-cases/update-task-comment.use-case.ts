@@ -46,6 +46,10 @@ export class UpdateTaskCommentUseCase {
       throw new TaskCommentNotFoundError(command.commentId);
     }
 
+    if (existing.author_type === 'automation') {
+      throw new TaskPermissionDeniedError('Automation comments cannot be edited');
+    }
+
     if (!canEditComment(existing.author_emp_id, command.actor_emp_id)) {
       throw new TaskPermissionDeniedError('Only the comment author can edit this comment');
     }

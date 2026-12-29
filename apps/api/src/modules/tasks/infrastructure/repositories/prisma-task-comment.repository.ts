@@ -118,13 +118,17 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
     return rows.map((row) => {
       const mentionedIds: number[] = (row.mentioned_emp_ids || []).map(Number);
       const author = row.employees_task_comments_author_emp_idToemployees;
+      const isAutomation = row.author_type === 'automation';
       return {
         comment_id: row.comment_id,
         task_id: row.task_id,
         parent_comment_id: row.parent_comment_id ?? null,
         author_emp_id: row.author_emp_id,
-        author_name: author?.name ?? 'Unknown',
-        author_avatar: this.signAvatarUrl(author?.profile_picture),
+        author_name: isAutomation ? 'Automation' : (author?.name ?? 'Unknown'),
+        author_avatar: isAutomation ? null : this.signAvatarUrl(author?.profile_picture),
+        author_type: isAutomation ? 'automation' : 'employee',
+        automation_rule_id: row.automation_rule_id ?? null,
+        automation_rule_name: row.automation_rules?.name ?? null,
         body: row.body,
         mentioned_emp_ids: mentionedIds,
         mentioned_employees: mentionedIds
@@ -147,6 +151,9 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
       include: {
         employees_task_comments_author_emp_idToemployees: {
           select: { emp_id: true, name: true, profile_picture: true },
+        },
+        automation_rules: {
+          select: { name: true },
         },
         task_comment_reactions: {
           where: { deleted_at: null },
@@ -221,6 +228,9 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
         employees_task_comments_author_emp_idToemployees: {
           select: { emp_id: true, name: true, profile_picture: true },
         },
+        automation_rules: {
+          select: { name: true },
+        },
         task_comment_reactions: {
           where: { deleted_at: null },
           orderBy: { reaction_id: 'asc' },
@@ -260,6 +270,8 @@ export class PrismaTaskCommentRepository implements TaskCommentRepositoryPort {
           author_emp_id: input.author_emp_id,
           body: input.body,
           mentioned_emp_ids: input.mentioned_emp_ids,
+          author_type: input.author_type ?? 'employee',
+          automation_rule_id: input.automation_rule_id ?? null,
           created_by: input.author_emp_id,
         },
       });

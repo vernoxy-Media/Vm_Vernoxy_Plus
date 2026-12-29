@@ -2,6 +2,22 @@ export { TasksModule } from './tasks.module';
 export { TASK_TOKENS } from './domain/ports/tokens';
 export { CreateTaskUseCase } from './application/use-cases/create-task.use-case';
 export { AddSubTaskUseCase } from './application/use-cases/add-sub-task.use-case';
+export { MoveTaskStageUseCase } from './application/use-cases/move-task-stage.use-case';
+export { UpdateTaskUseCase } from './application/use-cases/update-task.use-case';
+export { CreateTaskCommentUseCase } from './application/use-cases/create-task-comment.use-case';
+export {
+  AttachTaskLabelUseCase,
+  DetachTaskLabelUseCase,
+} from './application/use-cases/manage-task-labels.use-case';
+export { SetTaskCustomFieldsUseCase } from './application/use-cases/custom-fields.use-cases';
+export { GetTaskDetailUseCase } from './application/use-cases/get-task-detail.use-case';
+export { TaskEmailOutboxService } from './application/services/task-email-outbox.service';
+export { AutomationDispatchBridge } from './infrastructure/repositories/prisma-automation-event.repository';
+export type {
+  TaskAutomationContext,
+  AutomationEventQueuePort,
+  AutomationDispatchPort,
+} from './domain/ports/automation-event.port';
 export { TaskTimerUseCase } from './application/use-cases/task-timer.use-case';
 export {
   CreateProjectLabelDto,

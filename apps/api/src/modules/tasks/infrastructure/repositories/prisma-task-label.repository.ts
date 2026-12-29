@@ -1,5 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
+import type {
+  AutomationDispatchPort,
+  AutomationEventQueuePort,
+  TaskAutomationContext,
+} from '../../domain/ports/automation-event.port';
+import { TASK_TOKENS } from '../../domain/ports/tokens';
 import { TaskLabelEntity } from '../../domain/entities/task-label.entity';
 import {
   TaskLabelConflictError,
@@ -24,6 +30,12 @@ export class PrismaTaskLabelRepository implements TaskLabelRepositoryPort {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(TASK_TOKENS.AutomationEventQueuePort)
+    private readonly automationQueue?: AutomationEventQueuePort,
+    @Optional()
+    @Inject(TASK_TOKENS.AutomationDispatchPort)
+    private readonly automationDispatch?: AutomationDispatchPort,
   ) {}
 
   private mapLabel(row: any): TaskLabelEntity {
@@ -140,10 +152,11 @@ export class PrismaTaskLabelRepository implements TaskLabelRepositoryPort {
     taskId: number,
     labelId: number,
     actorEmpId: number,
+    automationContext?: TaskAutomationContext,
   ): Promise<TaskLabelEntity[]> {
     const label = await this.prisma.project_labels.findFirst({
       where: { label_id: labelId, deleted_at: null },
-      select: { label_id: true, name: true },
+      select: { label_id: true, name: true, project_id: true },
     });
     if (!label) {
       throw new TaskLabelNotFoundError(labelId);
@@ -176,10 +189,32 @@ export class PrismaTaskLabelRepository implements TaskLabelRepositoryPort {
             entity_id: taskId,
             event: 'label_added',
             summary: `Label added: ${label.name}`,
-            details: { label_id: labelId, label_name: label.name },
+            details: {
+              label_id: labelId,
+              label_name: label.name,
+              ...(automationContext
+                ? {
+                    actor_type: 'automation',
+                    automation_rule_id: automationContext.ruleId,
+                    automation_rule_name: automationContext.ruleName,
+                  }
+                : {}),
+            },
             performed_by: actorEmpId,
           },
         });
+        if (this.automationQueue && label.project_id) {
+          const eid = await this.automationQueue.enqueueTx(this.prisma, {
+            projectId: label.project_id,
+            taskId,
+            triggerType: 'field_changed',
+            initiatorEmpId: actorEmpId,
+            payload: { fieldKey: 'labels', labelId },
+            sourceRuleId: automationContext?.ruleId ?? null,
+            chainDepth: automationContext ? automationContext.chainDepth + 1 : 0,
+          });
+          this.automationDispatch?.dispatch([eid]);
+        }
       }
     }
 
@@ -190,10 +225,11 @@ export class PrismaTaskLabelRepository implements TaskLabelRepositoryPort {
     taskId: number,
     labelId: number,
     actorEmpId: number,
+    automationContext?: TaskAutomationContext,
   ): Promise<TaskLabelEntity[]> {
     const existing = await this.prisma.task_label_assignments.findFirst({
       where: { task_id: taskId, label_id: labelId, deleted_at: null },
-      include: { project_labels: { select: { name: true } } },
+      include: { project_labels: { select: { name: true, project_id: true } } },
     });
 
     if (existing) {
@@ -212,10 +248,32 @@ export class PrismaTaskLabelRepository implements TaskLabelRepositoryPort {
           entity_id: taskId,
           event: 'label_removed',
           summary: `Label removed: ${existing.project_labels?.name ?? labelId}`,
-          details: { label_id: labelId, label_name: existing.project_labels?.name ?? null },
+          details: {
+            label_id: labelId,
+            label_name: existing.project_labels?.name ?? null,
+            ...(automationContext
+              ? {
+                  actor_type: 'automation',
+                  automation_rule_id: automationContext.ruleId,
+                  automation_rule_name: automationContext.ruleName,
+                }
+              : {}),
+          },
           performed_by: actorEmpId,
         },
       });
+      if (this.automationQueue && existing.project_labels?.project_id) {
+        const eid = await this.automationQueue.enqueueTx(this.prisma, {
+          projectId: existing.project_labels.project_id,
+          taskId,
+          triggerType: 'field_changed',
+          initiatorEmpId: actorEmpId,
+          payload: { fieldKey: 'labels', labelId },
+          sourceRuleId: automationContext?.ruleId ?? null,
+          chainDepth: automationContext ? automationContext.chainDepth + 1 : 0,
+        });
+        this.automationDispatch?.dispatch([eid]);
+      }
     }
 
     return this.listTaskLabels(taskId);

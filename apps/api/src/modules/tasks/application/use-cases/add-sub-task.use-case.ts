@@ -19,6 +19,7 @@ export interface AddSubTaskCommand {
   start_date?: string | null;
   due_date?: string | null;
   actor_emp_id: number;
+  automationContext?: import('../../domain/ports/automation-event.port').TaskAutomationContext;
 }
 
 const PRIORITIES: TaskPriority[] = ['high', 'medium', 'low'];
@@ -97,6 +98,7 @@ export class AddSubTaskUseCase {
       start_date: startDate,
       due_date: dueDate,
       actor_emp_id: command.actor_emp_id,
+      automation_context: command.automationContext,
     });
 
     const inputs = assignees

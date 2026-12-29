@@ -10,6 +10,8 @@ export interface CreateTaskCommentInput {
   body: string;
   mentioned_emp_ids: number[];
   attachment_ids: number[];
+  author_type?: 'employee' | 'automation';
+  automation_rule_id?: number | null;
 }
 
 export interface UpdateTaskCommentInput {

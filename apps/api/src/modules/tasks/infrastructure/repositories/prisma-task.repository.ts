@@ -38,6 +38,14 @@ import {
   UpdateTaskRepoInput,
 } from '../../domain/ports/task.repository.port';
 
+import { TASK_TOKENS } from '../../domain/ports/tokens';
+import type {
+  AutomationDispatchPort,
+  AutomationEventQueuePort,
+  EnqueueAutomationEventInput,
+  TaskAutomationContext,
+} from '../../domain/ports/automation-event.port';
+
 /** When false, starting a task or sub-task never pauses the timer of another one; only its owner stops it. */
 const AUTO_PAUSE_OTHER_TASKS = false;
 
@@ -48,7 +56,37 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     @Optional()
     @Inject(STORAGE_TOKENS.FileStoragePort)
     private readonly fileStorage?: FileStoragePort,
+    @Optional()
+    @Inject(TASK_TOKENS.AutomationEventQueuePort)
+    private readonly automationQueue?: AutomationEventQueuePort,
+    @Optional()
+    @Inject(TASK_TOKENS.AutomationDispatchPort)
+    private readonly automationDispatch?: AutomationDispatchPort,
   ) {}
+
+  private async enqueueAutomationTx(
+    tx: any,
+    eventIds: number[],
+    input: EnqueueAutomationEventInput,
+    ctx?: TaskAutomationContext,
+  ): Promise<void> {
+    if (!this.automationQueue || !input.projectId) return;
+    const id = await this.automationQueue.enqueueTx(tx, {
+      ...input,
+      sourceRuleId: ctx?.ruleId ?? input.sourceRuleId ?? null,
+      chainDepth: ctx ? ctx.chainDepth + 1 : (input.chainDepth ?? 0),
+    });
+    eventIds.push(id);
+  }
+
+  private automationDetails(ctx?: TaskAutomationContext): Record<string, any> {
+    if (!ctx) return {};
+    return {
+      actor_type: 'automation',
+      automation_rule_id: ctx.ruleId,
+      automation_rule_name: ctx.ruleName,
+    };
+  }
 
   async getNextTaskCode(year: number, projectId?: number | null): Promise<string> {
     if (projectId) return nextProjectIssueKeyTx(this.prisma, projectId);
@@ -65,7 +103,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
   }
 
   async createTask(input: CreateTaskRepoInput): Promise<TaskEntity> {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const createdEntity = await this.prisma.$transaction(async (tx) => {
       const tailRows: Array<{ rank: string | null }> = await tx.$queryRaw`
         SELECT rank FROM tasks
         WHERE deleted_at IS NULL
@@ -251,12 +290,29 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         }
       }
 
+      if (input.project_id) {
+        await this.enqueueAutomationTx(
+          tx,
+          eventIds,
+          {
+            projectId: input.project_id,
+            taskId: created.task_id,
+            triggerType: 'issue_created',
+            initiatorEmpId: input.created_by,
+          },
+          input.automation_context,
+        );
+      }
+
       return this.fetchTaskEntity(created.task_id, tx);
     }, ISSUE_CREATE_TX);
+    this.automationDispatch?.dispatch(eventIds);
+    return createdEntity;
   }
 
   async addSubTask(parentTaskId: number, input: AddSubTaskRepoInput): Promise<{ parent: TaskEntity; sub_task: TaskEntity }> {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       const parent = await tx.tasks.findUnique({ where: { task_id: parentTaskId } });
       if (!parent || parent.deleted_at) throw new TaskNotFoundError(parentTaskId);
 
@@ -374,8 +430,24 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         tx, parentTaskId, parent.task_code, parent.title, parent.description, parent.due_date, total, parentTeam, lead, input.actor_emp_id, false,
       );
 
+      if (parent.project_id) {
+        await this.enqueueAutomationTx(
+          tx,
+          eventIds,
+          {
+            projectId: parent.project_id,
+            taskId: sub.task_id,
+            triggerType: 'issue_created',
+            initiatorEmpId: input.actor_emp_id,
+          },
+          input.automation_context,
+        );
+      }
+
       return { parent: await this.fetchTaskEntity(parentTaskId, tx), sub_task: await this.fetchTaskEntity(sub.task_id, tx) };
     }, ISSUE_CREATE_TX);
+    this.automationDispatch?.dispatch(eventIds);
+    return result;
   }
 
   async getTaskProjectManagerId(taskId: number): Promise<number | null> {
@@ -498,10 +570,14 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
   }
 
   async updateTask(taskId: number, input: UpdateTaskRepoInput): Promise<TaskEntity> {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       const prev = await tx.tasks.findUnique({
         where: { task_id: taskId },
         select: {
+          project_id: true,
+          priority: true,
+          issue_type_id: true,
           parent_task_id: true,
           sprint_id: true,
           story_points: true,
@@ -683,7 +759,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             entity_id: taskId,
             event: 'edited',
             summary: componentHistoryNote || 'Task details updated',
-            details: { note: componentHistoryNote || 'Task details updated' },
+            details: { note: componentHistoryNote || 'Task details updated', ...this.automationDetails(input.automation_context) },
             performed_by: input.updated_by,
           },
         });
@@ -763,6 +839,29 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         });
         const currentAssigneeIds = currentAssignees.map((a: any) => a.employee_id);
 
+        if (prev?.project_id) {
+          const changedFields: string[] = [];
+          if (input.assignee_ids !== undefined) changedFields.push('assignee');
+          if (input.priority !== undefined && input.priority !== prev.priority) changedFields.push('priority');
+          if (input.due_date !== undefined) changedFields.push('due_date');
+          if (input.story_points !== undefined) changedFields.push('story_points');
+          if (input.issue_type_id !== undefined && input.issue_type_id !== prev.issue_type_id) changedFields.push('issue_type');
+          for (const fk of changedFields) {
+            await this.enqueueAutomationTx(
+              tx,
+              eventIds,
+              {
+                projectId: prev.project_id,
+                taskId,
+                triggerType: 'field_changed',
+                initiatorEmpId: input.updated_by,
+                payload: { fieldKey: fk },
+              },
+              input.automation_context,
+            );
+          }
+        }
+
         await this.syncTaskCalendarEvent(
           tx,
           taskId,
@@ -793,6 +892,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
       return this.fetchTaskEntity(taskId, tx);
     });
+    this.automationDispatch?.dispatch(eventIds);
+    return result;
   }
 
   private async syncParentAllocatedEstimateTx(
@@ -992,11 +1093,13 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
   }
 
   async moveStage(taskId: number, input: MoveStageRepoInput): Promise<TaskEntity> {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.tasks.findUnique({
         where: { task_id: taskId },
         select: {
           stage: true,
+          project_id: true,
           parent_task_id: true,
           sprint_id: true,
           task_code: true,
@@ -1177,6 +1280,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             from_stage: fromStage,
             to_stage: toStage,
             note: input.hold_reason || input.note || null,
+            ...this.automationDetails(input.automation_context),
           },
           performed_by: input.actor_emp_id,
         },
@@ -1375,8 +1479,50 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         }
       }
 
+      if (existing.project_id) {
+        await this.enqueueAutomationTx(
+          tx,
+          eventIds,
+          {
+            projectId: existing.project_id,
+            taskId,
+            triggerType: 'status_changed',
+            initiatorEmpId: input.actor_emp_id,
+            payload: { fromStage, toStage },
+          },
+          input.automation_context,
+        );
+
+        if (toStage === 'completed' && existing.parent_task_id) {
+          const openSiblings = await tx.tasks.count({
+            where: {
+              parent_task_id: existing.parent_task_id,
+              deleted_at: null,
+              stage: { not: 'completed' },
+              task_id: { not: taskId },
+            },
+          });
+          if (openSiblings === 0) {
+            await this.enqueueAutomationTx(
+              tx,
+              eventIds,
+              {
+                projectId: existing.project_id,
+                taskId: existing.parent_task_id,
+                triggerType: 'all_subtasks_done',
+                initiatorEmpId: input.actor_emp_id,
+                payload: { completedChildTaskId: taskId },
+              },
+              input.automation_context,
+            );
+          }
+        }
+      }
+
       return this.fetchTaskEntity(taskId, tx);
     });
+    this.automationDispatch?.dispatch(eventIds);
+    return result;
   }
 
   async trackWorkSession(taskId: number, input: TrackWorkSessionRepoInput): Promise<TaskEntity> {
@@ -1680,12 +1826,15 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
 
     return rows.map((r: any) => {
       const details = (r.details as any) || {};
+      const isAutomation = details.actor_type === 'automation';
       return {
         history_id: r.log_id.toString(),
         task_id: r.entity_id,
         event_type: r.event as any,
         actor_id: r.performed_by,
-        actor_name: r.employees?.name ?? null,
+        actor_name: isAutomation
+          ? `Automation (${details.automation_rule_name || 'Rule'})`
+          : (r.employees?.name ?? null),
         from_stage: details.from_stage ?? null,
         to_stage: details.to_stage ?? null,
         note: details.note ?? r.summary ?? null,
@@ -1750,7 +1899,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
   }
 
   async moveTaskSprint(taskId: number, sprintId: number | null, actorEmpId: number): Promise<TaskEntity> {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const moved = await this.prisma.$transaction(async (tx) => {
       const task = await tx.tasks.findUnique({ where: { task_id: taskId } });
       if (!task || task.deleted_at) {
         throw new TaskNotFoundError(taskId);
@@ -1852,8 +2002,18 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         },
       });
 
+      await this.enqueueAutomationTx(tx, eventIds, {
+        projectId: task.project_id,
+        taskId,
+        triggerType: 'field_changed',
+        initiatorEmpId: actorEmpId,
+        payload: { fieldKey: 'sprint', fromSprintId: task.sprint_id, toSprintId: sprintId },
+      });
+
       return this.fetchTaskEntity(taskId, tx);
     });
+    this.automationDispatch?.dispatch(eventIds);
+    return moved;
   }
 
   async softDeleteTask(taskId: number, actorEmpId: number): Promise<void> {
@@ -3191,7 +3351,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       actor_emp_id: number;
     },
   ): Promise<TaskEntity> {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const converted = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.tasks.findFirst({
         where: { task_id: taskId, deleted_at: null },
         select: {
@@ -3269,8 +3430,19 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         actorEmpId: input.actor_emp_id,
       });
 
+      // A personal quick task enters the project now, so that project's "issue created" rules run once.
+      await this.enqueueAutomationTx(tx, eventIds, {
+        projectId: input.project_id,
+        taskId,
+        triggerType: 'issue_created',
+        initiatorEmpId: input.actor_emp_id,
+        payload: { source: 'quick_convert' },
+      });
+
       return this.fetchTaskEntity(taskId, tx);
     });
+    this.automationDispatch?.dispatch(eventIds);
+    return converted;
   }
 
   async cloneTask(
@@ -3283,7 +3455,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       actor_emp_id: number;
     },
   ): Promise<TaskEntity> {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       const src = await tx.tasks.findFirst({
         where: { task_id: taskId, deleted_at: null },
         include: {
@@ -3536,10 +3709,18 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
             performed_by: input.actor_emp_id,
           },
         });
+        await this.enqueueAutomationTx(tx, eventIds, {
+          projectId: src.project_id,
+          taskId: cloned.task_id,
+          triggerType: 'issue_created',
+          initiatorEmpId: input.actor_emp_id,
+        });
       }
 
       return this.fetchTaskEntity(cloned.task_id, tx);
     }, ISSUE_CREATE_TX);
+    this.automationDispatch?.dispatch(eventIds);
+    return result;
   }
 
   async getMoveProjectPreview(taskId: number, targetProjectId: number) {
@@ -3690,7 +3871,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
     taskId: number,
     input: { target_project_id: number; actor_emp_id: number },
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const eventIds: number[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRawUnsafe(`SET LOCAL vernoxy.allow_task_move = 'on'`);
 
       const src = await tx.tasks.findFirst({
@@ -3962,6 +4144,15 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         },
       });
 
+      // Rules of the TARGET project see the moved issue as newly created there.
+      await this.enqueueAutomationTx(tx, eventIds, {
+        projectId: targetProjectId,
+        taskId: src.task_id,
+        triggerType: 'issue_created',
+        initiatorEmpId: input.actor_emp_id,
+        payload: { source: 'moved_in', fromProjectId: sourceProjectId },
+      });
+
       const updatedTask = await this.fetchTaskEntity(src.task_id, tx);
       return {
         task: updatedTask,
@@ -3972,6 +4163,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         moved_subtask_count: src.other_tasks.length,
       };
     }, ISSUE_CREATE_TX);
+    this.automationDispatch?.dispatch(eventIds);
+    return result;
   }
 
   async convertTaskHierarchyType(
