@@ -76,6 +76,26 @@ describe('TemplateMasterUseCases', () => {
     ).rejects.toThrow(TemplateValidationError);
   });
 
+  it.each(['', '<p></p>', '<p>&nbsp;</p><p><br></p>', '<table><tbody><tr><td><p></p></td></tr></tbody></table>', '<script>evil()</script>'])(
+    'refuses a format with nothing to print: %s',
+    async (content_html) => {
+      const repo = makeRepo({ findById: jest.fn().mockResolvedValue(sampleTemplate) });
+      const uc = new TemplateMasterUseCases(repo);
+      await expect(
+        uc.create({ name: 'Slip', category: 'salary_slip', purpose: 'Monthly', content_html, is_active: true }, 1),
+      ).rejects.toThrow('Template format is required');
+      await expect(uc.update(10, { content_html }, 1)).rejects.toThrow('Template format is required');
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not activate an old template that was saved empty', async () => {
+    const repo = makeRepo({ findById: jest.fn().mockResolvedValue({ ...sampleTemplate, content_html: '<p></p>', is_active: false }) });
+    await expect(new TemplateMasterUseCases(repo).activate(10, 1)).rejects.toThrow('no format yet');
+    expect(repo.setActive).not.toHaveBeenCalled();
+  });
+
   it('sanitizes HTML on create and strips scripts/event handlers', async () => {
     const repo = makeRepo({
       create: jest.fn().mockImplementation(async (input) => ({

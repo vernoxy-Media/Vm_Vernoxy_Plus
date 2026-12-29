@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Save, Loader2, AlertCircle, ExternalLink } from 'lucide-react';
 import {
@@ -9,7 +9,44 @@ import {
 } from '../hooks/use-template-master';
 import { TemplateRichTextEditor } from '../components/TemplateRichTextEditor';
 import { parseApiError } from '@/shared/utils/api-error';
+import {
+  NAME_MAX,
+  PURPOSE_MAX,
+  TEMPLATE_FIELD_ORDER,
+  validateTemplateForm,
+  type TemplateField,
+} from '../utils/template-form';
 import { useUnsavedChanges } from '@/shared/hooks/useUnsavedChanges';
+
+const inputClass = (invalid: boolean) =>
+  `w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition focus:outline-hidden focus:ring-2 ${
+    invalid ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-100' : 'border-slate-300 focus:border-blue-500 focus:ring-blue-100'
+  }`;
+
+/** A label, its control and the message under it, tied together for screen readers. */
+const Field: React.FC<{
+  id: string;
+  label: string;
+  error?: string;
+  counter?: string;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ id, label, error, counter, className, children }) => (
+  <div className={className}>
+    <div className="mb-1.5 flex items-baseline justify-between gap-2">
+      <label htmlFor={id} className="text-sm font-medium text-slate-800">
+        {label} <span className="text-rose-600" aria-hidden="true">*</span>
+      </label>
+      {counter && <span className="text-xs text-slate-400 tabular-nums">{counter}</span>}
+    </div>
+    {children}
+    {error && (
+      <p id={`${id}-error`} role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-600">
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {error}
+      </p>
+    )}
+  </div>
+);
 
 export const TemplateMasterFormPage: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
@@ -38,6 +75,9 @@ export const TemplateMasterFormPage: React.FC = () => {
   const [isActive, setIsActive] = useState(true);
   const [editorMode, setEditorMode] = useState<'rich' | 'sample'>('rich');
   const [error, setError] = useState<string | null>(null);
+  // Messages appear after the first try to save, and each one goes away as its field is filled in
+  const [showErrors, setShowErrors] = useState(false);
+  const statusLabelId = useId();
 
   const formSnapshot = useMemo(
     () => ({
@@ -103,6 +143,12 @@ export const TemplateMasterFormPage: React.FC = () => {
   const activeCategoryMeta = categories.find((c) => c.key === category);
   const isQuotation = category === 'quotation';
   const saving = create.isPending || update.isPending;
+  const fieldErrors = useMemo(
+    () => (showErrors ? validateTemplateForm({ name, category, purpose, contentHtml }) : {}),
+    [showErrors, name, category, purpose, contentHtml],
+  );
+  const describe = (field: TemplateField) =>
+    fieldErrors[field] ? { 'aria-invalid': true, 'aria-describedby': `template-${field}-error` } : {};
   const saveDisabled = saving || (!isNew && (!hasBaseline || !isDirty));
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -115,16 +161,18 @@ export const TemplateMasterFormPage: React.FC = () => {
       return;
     }
 
-    if (!name.trim()) {
-      setError('Template Name is required.');
-      return;
-    }
-    if (!purpose.trim()) {
-      setError('Purpose is required.');
-      return;
-    }
-    if (!contentHtml.trim()) {
-      setError('Template Format HTML is required.');
+    setError(null);
+    const problems = validateTemplateForm({ name, category, purpose, contentHtml });
+    const first = TEMPLATE_FIELD_ORDER.find((field) => problems[field]);
+    if (first) {
+      setShowErrors(true);
+      if (first === 'content') setEditorMode('rich');
+      // The editor is only on the page in Edit mode, so the focus waits for it to be drawn
+      window.setTimeout(() => {
+        const el = document.getElementById(`template-${first}`);
+        el?.focus({ preventScroll: true });
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 0);
       return;
     }
 
@@ -166,116 +214,110 @@ export const TemplateMasterFormPage: React.FC = () => {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 pb-12 max-w-6xl mx-auto">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Link
-            to="/admin/templates"
-            onClick={(e) => {
-              if (!confirmLeave()) e.preventDefault();
-            }}
-            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">
-              {isNew ? 'Create Template' : 'Edit Template'}
-            </h1>
-            <p className="text-xs text-slate-500">
-              Configure template metadata, placeholders, and HTML layout.
-            </p>
-          </div>
+    <form onSubmit={handleSubmit} noValidate className="mx-auto max-w-6xl space-y-5 pb-28 sm:space-y-6 sm:pb-12">
+      <div className="flex items-center gap-3">
+        <Link
+          to="/admin/templates"
+          aria-label="Back to templates"
+          onClick={(e) => {
+            if (!confirmLeave()) e.preventDefault();
+          }}
+          className="shrink-0 rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 transition hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Link>
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-slate-900 sm:text-xl">{isNew ? 'Create Template' : 'Edit Template'}</h1>
+          <p className="text-xs text-slate-500 sm:text-sm">
+            Fields marked <span className="text-rose-600">*</span> are required.
+          </p>
         </div>
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="min-w-0 break-words">{error}</span>
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-2xs">
-        <div className={`grid grid-cols-1 gap-4 ${isQuotation ? 'md:grid-cols-1 max-w-md' : 'md:grid-cols-3'}`}>
-          {!isQuotation && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Template Name *
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Standard Monthly Salary Slip"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-hidden"
-              />
-            </div>
-          )}
+      <div className="grid grid-cols-1 gap-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:grid-cols-2 sm:p-6 lg:grid-cols-4">
+        {!isQuotation && (
+          <Field id="template-name" label="Template Name" error={fieldErrors.name} className="sm:col-span-2">
+            <input
+              id="template-name"
+              type="text"
+              required
+              maxLength={NAME_MAX}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Standard Monthly Salary Slip"
+              className={inputClass(Boolean(fieldErrors.name))}
+              {...describe('name')}
+            />
+          </Field>
+        )}
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Category *
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as TemplateCategoryKey)}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:border-blue-500 focus:outline-hidden"
-            >
-              {categories.map((cat) => (
-                <option key={cat.key} value={cat.key}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {!isQuotation && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Status *
-              </label>
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setIsActive(true)}
-                  className={`flex-1 py-2 rounded-xl text-xs font-semibold border transition ${
-                    isActive
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                      : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  Active
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsActive(false)}
-                  className={`flex-1 py-2 rounded-xl text-xs font-semibold border transition ${
-                    !isActive
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  Inactive
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <Field id="template-category" label="Category" error={fieldErrors.category} className={isQuotation ? 'sm:col-span-2' : undefined}>
+          <select
+            id="template-category"
+            required
+            value={category}
+            onChange={(e) => setCategory(e.target.value as TemplateCategoryKey)}
+            className={inputClass(Boolean(fieldErrors.category))}
+            {...describe('category')}
+          >
+            {categories.map((cat) => (
+              <option key={cat.key} value={cat.key}>
+                {cat.label}
+              </option>
+            ))}
+          </select>
+        </Field>
 
         {!isQuotation && (
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Purpose *
-            </label>
-            <textarea
-              rows={2}
-              value={purpose}
-              onChange={(e) => setPurpose(e.target.value)}
-              placeholder="Describe the intended use of this template..."
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-hidden"
-            />
-          </div>
+          <>
+            <div>
+              <p id={statusLabelId} className="mb-1.5 text-sm font-medium text-slate-800">Status</p>
+              <div role="group" aria-labelledby={statusLabelId} className="flex gap-1 rounded-xl bg-slate-100 p-1">
+                {([true, false] as const).map((active) => (
+                  <button
+                    key={String(active)}
+                    type="button"
+                    aria-pressed={isActive === active}
+                    onClick={() => setIsActive(active)}
+                    className={`flex-1 rounded-lg py-2 text-sm font-medium transition ${
+                      isActive === active
+                        ? `bg-white shadow-2xs ${active ? 'text-emerald-700' : 'text-slate-900'}`
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {active ? 'Active' : 'Inactive'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <Field
+              id="template-purpose"
+              label="Purpose"
+              error={fieldErrors.purpose}
+              counter={`${purpose.length}/${PURPOSE_MAX}`}
+              className="sm:col-span-2 lg:col-span-4"
+            >
+              <textarea
+                id="template-purpose"
+                rows={2}
+                required
+                maxLength={PURPOSE_MAX}
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value)}
+                placeholder="When is this template used?"
+                className={inputClass(Boolean(fieldErrors.purpose))}
+                {...describe('purpose')}
+              />
+            </Field>
+          </>
         )}
       </div>
 
@@ -296,8 +338,9 @@ export const TemplateMasterFormPage: React.FC = () => {
       ) : (
         <>
           {/* Rich Text & HTML Source Editor */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
             <TemplateRichTextEditor
+              error={fieldErrors.content}
               value={contentHtml}
               onChange={setContentHtml}
               onContentNormalized={handleContentNormalized}
@@ -308,20 +351,20 @@ export const TemplateMasterFormPage: React.FC = () => {
           </div>
 
           {/* Bottom Save Bar */}
-          <div className="flex items-center justify-end gap-3">
+          <div className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:justify-end sm:border-0 sm:bg-transparent sm:p-0">
             <Link
               to="/admin/templates"
               onClick={(e) => {
                 if (!confirmLeave()) e.preventDefault();
               }}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
+              className="flex-1 sm:flex-none text-center px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
             >
               Cancel
             </Link>
             <button
               type="submit"
               disabled={saveDisabled}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
             >
               {saving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

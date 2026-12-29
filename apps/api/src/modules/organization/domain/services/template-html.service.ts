@@ -98,6 +98,20 @@ function extractSafeAttributes(tagName: string, attrString: string): string {
 }
 
 /**
+ * True when the format has something to print. An empty editor still sends markup ("<p></p>", an empty table,
+ * &nbsp;), so the text is checked and not the length of the HTML.
+ */
+export function hasTemplateContent(html: string | null | undefined): boolean {
+  if (!html) return false;
+  return (
+    html
+      .replace(/<[^>]*>/g, '')
+      .replace(/&(?:nbsp|ensp|emsp|thinsp|zwnj|zwj|shy|#0*160|#x0*a0);/gi, '')
+      .replace(/[\s\u00A0\u200B-\u200D\u2060\uFEFF]/g, '').length > 0
+  );
+}
+
+/**
  * Sanitizes template HTML on save:
  * - Removes dangerous tags and their bodies (script, style, iframe, object, embed, svg, math, form, etc.)
  * - Strips event handlers (on*) and URL attributes (href, src)

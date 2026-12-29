@@ -8,7 +8,7 @@ import {
   isCreatableCategory,
   isValidCategory,
 } from '../../domain/entities/template-master';
-import { sanitizeTemplateHtml } from '../../domain/services/template-html.service';
+import { hasTemplateContent, sanitizeTemplateHtml } from '../../domain/services/template-html.service';
 import { TemplatePlaceholderService } from '../../domain/services/template-placeholder.service';
 import {
   TemplateMasterListFilter,
@@ -93,8 +93,8 @@ export class TemplateMasterUseCases {
     }
 
     const sanitizedHtml = sanitizeTemplateHtml(cmd.content_html ?? '');
-    if (!sanitizedHtml) {
-      throw new TemplateValidationError('Template format content is required');
+    if (!hasTemplateContent(sanitizedHtml)) {
+      throw new TemplateValidationError('Template format is required. Add the content of the template before saving.');
     }
 
     const unknown = this.placeholders.findUnknownPlaceholders(cmd.category, sanitizedHtml);
@@ -147,8 +147,8 @@ export class TemplateMasterUseCases {
     let sanitizedHtml: string | undefined;
     if (cmd.content_html !== undefined) {
       sanitizedHtml = sanitizeTemplateHtml(cmd.content_html);
-      if (!sanitizedHtml) {
-        throw new TemplateValidationError('Template format content cannot be empty');
+      if (!hasTemplateContent(sanitizedHtml)) {
+        throw new TemplateValidationError('Template format is required. Add the content of the template before saving.');
       }
     }
 
@@ -176,6 +176,10 @@ export class TemplateMasterUseCases {
   async activate(templateId: number, adminId: number): Promise<TemplateMasterItem> {
     const existing = await this.repo.findById(templateId);
     if (!existing) throw new TemplateNotFoundError(`Template ${templateId} not found`);
+    // Templates saved empty before the format was checked must be filled in before they can be used
+    if (existing.category !== 'quotation' && !hasTemplateContent(existing.content_html)) {
+      throw new TemplateValidationError('This template has no format yet. Edit it and add the content before activating it.');
+    }
     return this.repo.setActive(templateId, true, adminId);
   }
 
