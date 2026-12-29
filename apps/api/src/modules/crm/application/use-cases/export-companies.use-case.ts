@@ -3,6 +3,8 @@ import {
   DataTransferJob,
   ExportSource,
   TransferJobRepository,
+  IST_OFFSET_MS,
+  formatFilenameDate,
 } from '../../../data-transfer/public-api';
 import { CompanyExportFilters } from '../../domain/entities/company-export-filters';
 
@@ -43,14 +45,12 @@ export class ExportCompaniesUseCase {
 
     await this.jobRepository.create(job);
 
-    // Safe timestamp filename: companies-YYYYMMDD-HHmm.<ext>
+    // Safe timestamp filename: companies-DD-MM-YYYY-HHmm.<ext> (IST)
+    const istNow = new Date(now.getTime() + IST_OFFSET_MS);
     const pad = (n: number) => String(n).padStart(2, '0');
-    const yyyy = now.getFullYear();
-    const MM = pad(now.getMonth() + 1);
-    const dd = pad(now.getDate());
-    const HH = pad(now.getHours());
-    const mm = pad(now.getMinutes());
-    const filename = `companies-${yyyy}${MM}${dd}-${HH}${mm}.${format}`;
+    const HH = pad(istNow.getUTCHours());
+    const mm = pad(istNow.getUTCMinutes());
+    const filename = `companies-${formatFilenameDate(now)}-${HH}${mm}.${format}`;
 
     let isCompleted = false;
 

@@ -6,9 +6,14 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { QuickLogBodyDtoType } from './quickLogBodyDtoType';
+import type { QuickLogBodyDtoCallStatus } from './quickLogBodyDtoCallStatus';
 
 export interface QuickLogBodyDto {
   type: QuickLogBodyDtoType;
-  /** One line: what happened */
-  text: string;
+  /** One line: what happened. Optional for a call that was not received. */
+  text?: string;
+  call_status?: QuickLogBodyDtoCallStatus;
+  not_received_reason?: string;
+  /** A received call: how long it lasted, in seconds */
+  call_duration_seconds?: number;
 }

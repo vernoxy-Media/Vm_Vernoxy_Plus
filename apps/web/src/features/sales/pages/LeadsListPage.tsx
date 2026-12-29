@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import {
   
@@ -31,9 +31,11 @@ import { LeadToolbar } from '../components/leads/LeadToolbar';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { MarkLostModal } from '../components/leads/MarkLostModal';
 import { ExportModal } from '../components/export/ExportModal';
+import { QuotationSetupModal } from '../components/quotations/QuotationSetupModal';
 import { Pagination } from '../components/common/Pagination';
 import { TableSkeleton } from '../components/common/SkeletonLoader';
 import { EmptyState } from '../components/common/EmptyState';
+import { BackToReportsButton } from '../components/common/BackToReportsButton';
 
 import { useDebounce } from '../hooks/useDebounce';
 import { useSalesRights } from '../hooks/useSalesRights';
@@ -83,6 +85,7 @@ export const LeadsListPage: React.FC = () => {
   const isMobile = useMediaQuery('(max-width: 767px)');
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
+  const [quotationLead, setQuotationLead] = useState<LeadListItem | null>(null);
   const refreshAll = () => queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/api/v1/sales/leads') });
   // Cards fetched per board column; grows as the user scrolls a column to its end (API limit: 100).
   const [perColumn, setPerColumn] = useState(30);
@@ -99,8 +102,14 @@ export const LeadsListPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebounce(searchInput, 300);
 
-  // Status Tab Filter
-  const [activeTab, setActiveTab] = useState<LeadStatusFilter>('All');
+  // Status Tab Filter (supports ?status=Open&inactive_days=7 from Reports)
+  const [searchParams] = useSearchParams();
+  const urlStatus = searchParams.get('status') as LeadStatusFilter | null;
+  const urlInactiveDays = searchParams.get('inactive_days');
+  const VALID_TABS: LeadStatusFilter[] = ['All', 'Open', 'New', 'Contacted', 'Qualified', 'On Hold', 'Converted', 'Lost'];
+  const [activeTab, setActiveTab] = useState<LeadStatusFilter>(
+    urlStatus && VALID_TABS.includes(urlStatus) ? urlStatus : 'All',
+  );
   // On a phone the board shows one status at a time, so "All Leads" is a plain list of every lead.
   const showBoard = viewMode === 'kanban' && !(isMobile && activeTab === 'All');
 
@@ -113,6 +122,17 @@ export const LeadsListPage: React.FC = () => {
   // Filter Drawer State
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [filters, setFilters] = usePersistentState<LeadFilterState>('leads:filters:v2', EMPTY_LEAD_FILTERS);
+
+  useEffect(() => {
+    if (urlStatus && VALID_TABS.includes(urlStatus)) {
+      setActiveTab(urlStatus);
+      setPage(1);
+    }
+    if (urlInactiveDays) {
+      setFilters((prev) => ({ ...prev, inactive_days: urlInactiveDays }));
+      setPage(1);
+    }
+  }, [urlStatus, urlInactiveDays]);
 
   // Row selection for Export
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -317,7 +337,8 @@ export const LeadsListPage: React.FC = () => {
     <div className={showBoard ? 'flex h-[calc(100dvh-6rem)] min-h-[520px] flex-col gap-2.5' : 'space-y-4 pb-12'}>
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+        <div className="flex items-center gap-3">
+          <BackToReportsButton />
           <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">Sales Pipeline</h1>
         </div>
 
@@ -549,6 +570,7 @@ export const LeadsListPage: React.FC = () => {
                     lead={lead}
                     isSelected={selectedIds.includes(lead.lead_id)}
                     onToggleSelect={handleToggleSelect}
+                    onAddQuotation={setQuotationLead}
                   />
                 ))}
               </tbody>
@@ -563,6 +585,7 @@ export const LeadsListPage: React.FC = () => {
                 lead={lead}
                 isSelected={selectedIds.includes(lead.lead_id)}
                 onToggleSelect={handleToggleSelect}
+                onAddQuotation={setQuotationLead}
               />
             ))}
           </div>
@@ -631,6 +654,13 @@ export const LeadsListPage: React.FC = () => {
           {toast}
         </div>
       )}
+
+      <QuotationSetupModal
+        isOpen={Boolean(quotationLead)}
+        onClose={() => setQuotationLead(null)}
+        owner={quotationLead ? { type: 'lead', id: quotationLead.lead_id } : null}
+        ownerLabel={quotationLead?.company?.name}
+      />
     </div>
   );
 };

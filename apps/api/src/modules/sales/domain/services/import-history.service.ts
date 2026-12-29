@@ -12,6 +12,8 @@ import {
 } from './activity-validator.service';
 import { PURPOSE_MAX, REASON_MAX } from './follow-up-validator.service';
 import { statusAfterConversation } from './lead-workflow.service';
+import { isValidLink, MSG } from './company-validator.service';
+import { parseImportDateParts } from '../../../data-transfer/public-api';
 
 /**
  * The extra sheets of the bulk import (Contacts, Leads, Interactions, Follow-ups, Won, Notes).
@@ -20,13 +22,14 @@ import { statusAfterConversation } from './lead-workflow.service';
  * follow-up-validator, lead-workflow); the only relaxation is that imported history may be in the past.
  */
 
-export const HISTORY_SHEETS = ['contacts', 'leads', 'interactions', 'follow-ups', 'won', 'notes'] as const;
+export const HISTORY_SHEETS = ['contacts', 'addresses', 'leads', 'interactions', 'follow-ups', 'won', 'notes'] as const;
 export type HistorySheet = (typeof HISTORY_SHEETS)[number];
 export const SHEET_TITLE: Record<HistorySheet | 'companies', string> = {
   companies: 'Companies',
   contacts: 'Contacts',
+  addresses: 'Addresses',
   leads: 'Leads',
-  interactions: 'Interactions',
+  interactions: 'Communications',
   'follow-ups': 'Follow-ups',
   won: 'Won',
   notes: 'Notes',
@@ -116,9 +119,21 @@ export interface PlannedWon {
   owner_id: number | null;
 }
 
+export interface PlannedAddress {
+  row: number;
+  label: string;
+  full_address: string | null;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+  pin: string | null;
+  google_maps_url: string | null;
+}
+
 export interface CompanyPlan {
   key: string;
   contacts: PlannedContact[];
+  addresses: PlannedAddress[];
   lead: PlannedLead | null;
   interactions: PlannedInteraction[];
   follow_ups: PlannedFollowUp[];
@@ -158,21 +173,9 @@ export function parseYesNo(v: string | null): boolean | null | undefined {
   return null;
 }
 
-/** YYYY-MM-DD, or day-first DD-MM-YYYY / DD/MM/YYYY (the way dates are read in India). Returns y/m/d or null. */
+/** DD/MM/YYYY (day-first), YYYY-MM-DD, DD-MM-YYYY, or named months. Returns y/m/d or null. */
 export function parseDateParts(v: string | null): { y: number; m: number; d: number } | null {
-  if (!v) return null;
-  let y: number;
-  let m: number;
-  let d: number;
-  let hit = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/.exec(v.trim());
-  if (hit) {
-    [y, m, d] = [Number(hit[1]), Number(hit[2]), Number(hit[3])];
-  } else if ((hit = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[T\s].*)?$/.exec(v.trim()))) {
-    [d, m, y] = [Number(hit[1]), Number(hit[2]), Number(hit[3])];
-  } else return null;
-  const probe = new Date(Date.UTC(y, m - 1, d));
-  if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== m - 1 || probe.getUTCDate() !== d) return null;
-  return { y, m, d };
+  return parseImportDateParts(v, { allowNamedMonths: true, allowTimeSuffix: true });
 }
 
 /** HH:mm, H:mm, HH:mm:ss, or 3:15 PM. Returns minutes since midnight or null. */
@@ -225,7 +228,7 @@ export function readDateTime(rep: Reporter, dateField: string, timeField: string
   }
   const parts = parseDateParts(d);
   if (!parts) {
-    rep(dateField, d ? 'Use the date format YYYY-MM-DD.' : 'Please fill this field.');
+    rep(dateField, d ? 'Use the date format DD/MM/YYYY.' : 'Please fill this field.');
     return null;
   }
   const minutes = t === null ? (required ? null : 0) : parseTimeMinutes(t);
@@ -249,7 +252,7 @@ export function readLeadFields(get: CellGetter, rep: Reporter, now: Date, row: n
   let dateAdded: Date | null = null;
   if (added) {
     const parts = parseDateParts(added);
-    if (!parts) rep('Date Added', 'Use the date format YYYY-MM-DD.');
+    if (!parts) rep('Date Added', 'Use the date format DD/MM/YYYY.');
     else {
       dateAdded = toInstant(parts, 9 * 60);
       if (dateAdded.getTime() > now.getTime() + FUTURE_SLACK_MS) rep('Date Added', 'The date cannot be in the future.');
@@ -275,7 +278,7 @@ export function readLeadFields(get: CellGetter, rep: Reporter, now: Date, row: n
   const holdDate = get('On Hold Date');
   if (holdDate) {
     const parts = parseDateParts(holdDate);
-    if (!parts) rep('On Hold Date', 'Use the date format YYYY-MM-DD.');
+    if (!parts) rep('On Hold Date', 'Use the date format DD/MM/YYYY.');
     else lead.on_hold_date = toInstant(parts, 9 * 60);
   }
   return lead;
@@ -338,7 +341,7 @@ export function readWonFields(get: CellGetter, rep: Reporter, findUser: UserFind
   const parts = parseDateParts(wonRaw);
   let wonOn: Date | null = null;
   if (!wonRaw) rep('Won On', 'Please fill this field.');
-  else if (!parts) rep('Won On', 'Use the date format YYYY-MM-DD.');
+  else if (!parts) rep('Won On', 'Use the date format DD/MM/YYYY.');
   else {
     wonOn = toInstant(parts, 9 * 60);
     if (wonOn.getTime() > now.getTime() + FUTURE_SLACK_MS) rep('Won On', 'The date cannot be in the future.');
@@ -368,9 +371,23 @@ export const userFinder = (users: UserRef[]): UserFinder => {
   return (v) => (v === null ? undefined : (byName.get(v.toLowerCase()) ?? null));
 };
 
+export interface CompanyKeyContactSeed {
+  row?: number;
+  name: string;
+  designation?: string | null;
+  mobile?: string | null;
+  email?: string | null;
+  is_primary?: boolean;
+}
+
+export interface CompanyKeySeed {
+  row: number;
+  contacts?: CompanyKeyContactSeed[];
+}
+
 export function buildHistory(
   sheets: RawSheets,
-  companyKeys: Map<string, { row: number }>,
+  companyKeys: Map<string, CompanyKeySeed>,
   users: UserRef[],
   now: Date = new Date(),
 ): HistoryBuild {
@@ -379,7 +396,7 @@ export function buildHistory(
   const blocked = new Set<string>();
   const planOf = (key: string): CompanyPlan => {
     let p = plans.get(key);
-    if (!p) plans.set(key, (p = { key, contacts: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null }));
+    if (!p) plans.set(key, (p = { key, contacts: [], addresses: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null }));
     return p;
   };
 
@@ -398,7 +415,7 @@ export function buildHistory(
 
   /** The company key of a row, or null (with the error recorded) when it is empty or not in the Companies sheet. */
   const keyOf = (sheet: HistorySheet, r: RawSheetRow, get: ReturnType<typeof cellReader>): string | null => {
-    const key = get('Company Key');
+    const key = get('Company Key', 'Company ID');
     if (!key) {
       report(sheet, r.rowNumber, null, 'Company Key', 'Please fill this field.');
       return null;
@@ -411,11 +428,12 @@ export function buildHistory(
   };
 
   // ---- Contacts ----------------------------------------------------------
+  const contactsSheetNames = new Map<string, Set<string>>();
   for (const r of sheets.contacts ?? []) {
     const get = cellReader(r.cells);
     const key = keyOf('contacts', r, get);
     if (!key) continue;
-    const name = cleanText(get('Contact Name'));
+    const name = cleanText(get('Contact Name', 'Contact Person'));
     const c = {
       name,
       designation: cleanText(get('Designation')),
@@ -423,18 +441,74 @@ export function buildHistory(
       email: normalizeEmail(get('Email')),
     };
     for (const e of validateContact(c)) report('contacts', r.rowNumber, key, e.field === 'name' ? 'Contact Name' : e.field === 'mobile' ? 'Mobile' : 'Email', e.message);
-    const primary = parseYesNo(get('Is Primary'));
+    const primary = parseYesNo(get('Is Primary', 'Primary'));
     if (primary === null) report('contacts', r.rowNumber, key, 'Is Primary', 'Please enter Yes or No.');
     const plan = planOf(key);
-    if (name && plan.contacts.some((x) => nameKey(x.name) === nameKey(name))) {
+    let seenNames = contactsSheetNames.get(key);
+    if (!seenNames) contactsSheetNames.set(key, (seenNames = new Set()));
+    if (name && seenNames.has(nameKey(name))) {
       report('contacts', r.rowNumber, key, 'Contact Name', `"${name}" is already listed for this company; contact names must be unique inside a company.`);
     }
-    if (name) plan.contacts.push({ row: r.rowNumber, name, designation: c.designation, mobile: c.mobile, email: c.email, is_primary: primary === true });
+    if (name) {
+      seenNames.add(nameKey(name));
+      plan.contacts.push({ row: r.rowNumber, name, designation: c.designation, mobile: c.mobile, email: c.email, is_primary: primary === true });
+    }
   }
   for (const plan of plans.values()) {
     const primaries = plan.contacts.filter((c) => c.is_primary);
     if (primaries.length > 1) report('contacts', primaries[1].row, plan.key, 'Is Primary', 'Only one contact per company can be primary.');
-    if (primaries.length === 0 && plan.contacts.length > 0) plan.contacts[0].is_primary = true;
+  }
+
+  // If the same contact appears in both the Companies sheet and the Contacts sheet,
+  // enrich the Contacts-sheet entry with any missing fields from Companies without duplicating.
+  for (const [key, seed] of companyKeys.entries()) {
+    if (!seed.contacts || seed.contacts.length === 0) continue;
+    const plan = plans.get(key);
+    if (!plan) continue;
+    for (const sc of seed.contacts) {
+      const cleanName = cleanText(sc.name);
+      if (!cleanName) continue;
+      const existing = plan.contacts.find((c) => nameKey(c.name) === nameKey(cleanName));
+      if (existing) {
+        if (!existing.designation && sc.designation) existing.designation = cleanText(sc.designation);
+        if (!existing.mobile && sc.mobile) existing.mobile = normalizeMobile(sc.mobile);
+        if (!existing.email && sc.email) existing.email = normalizeEmail(sc.email);
+      }
+    }
+  }
+
+  // ---- Addresses ---------------------------------------------------------
+  for (const r of sheets.addresses ?? []) {
+    const get = cellReader(r.cells);
+    const key = keyOf('addresses', r, get);
+    if (!key) continue;
+    const label = cleanText(get('Address Type', 'Label')) ?? '';
+    const fullAddress = cleanText(get('Full Address', 'Address'));
+    const city = cleanText(get('City'));
+    const state = cleanText(get('State'));
+    const country = cleanText(get('Country')) ?? 'India';
+    const rawPin = cleanText(get('PIN', 'Pin Code', 'Pincode'));
+    const pin = rawPin ? rawPin.replace(/[\s-]/g, '') || null : null;
+    const googleMapsUrl = cleanText(get('Google Maps', 'Google Maps URL'));
+
+    if (!label) report('addresses', r.rowNumber, key, 'Address Type', 'Please choose what this address is (e.g. Branch Office).');
+    else if (label.length > 60) report('addresses', r.rowNumber, key, 'Address Type', 'Keep the address type under 60 characters.');
+    if (!fullAddress && !city) report('addresses', r.rowNumber, key, 'Full Address', 'Enter the street address or at least the city.');
+    if (pin !== null && country.toLowerCase() === 'india' && !/^\d{6}$/.test(pin)) report('addresses', r.rowNumber, key, 'PIN', MSG.pin);
+    if (!isValidLink(googleMapsUrl)) report('addresses', r.rowNumber, key, 'Google Maps', MSG.link);
+
+    if (label && (fullAddress || city)) {
+      planOf(key).addresses.push({
+        row: r.rowNumber,
+        label,
+        full_address: fullAddress,
+        city,
+        state,
+        country,
+        pin,
+        google_maps_url: googleMapsUrl,
+      });
+    }
   }
 
   // ---- Leads -------------------------------------------------------------
@@ -452,14 +526,16 @@ export function buildHistory(
   }
 
   // ---- Contact lookup for interactions and follow-ups ---------------------
-  const contactNamed = (key: string, name: string): PlannedContact | undefined => planOf(key).contacts.find((c) => nameKey(c.name) === nameKey(name));
+  const contactNamed = (key: string, name: string): boolean =>
+    planOf(key).contacts.some((c) => nameKey(c.name) === nameKey(name)) ||
+    (companyKeys.get(key)?.contacts ?? []).some((c) => nameKey(c.name) === nameKey(name));
   const needContact = (sheet: HistorySheet, r: RawSheetRow, key: string, name: string | null): string | null => {
     if (!name) {
       report(sheet, r.rowNumber, key, 'Contact Name', 'Please fill this field.');
       return null;
     }
     if (!contactNamed(key, name)) {
-      report(sheet, r.rowNumber, key, 'Contact Name', `"${name}" is not in the Contacts sheet for ${key}.`);
+      report(sheet, r.rowNumber, key, 'Contact Name', `"${name}" was not found in the Companies or Contacts sheet for ${key}.`);
       return null;
     }
     return name;
@@ -553,7 +629,7 @@ export function buildHistory(
     let createdOn: Date | null = null;
     if (created) {
       const parts = parseDateParts(created);
-      if (!parts) report('notes', r.rowNumber, key, 'Created On', 'Use the date format YYYY-MM-DD.');
+      if (!parts) report('notes', r.rowNumber, key, 'Created On', 'Use the date format DD/MM/YYYY.');
       else {
         createdOn = toInstant(parts, 9 * 60);
         if (createdOn.getTime() > now.getTime() + FUTURE_SLACK_MS) report('notes', r.rowNumber, key, 'Created On', 'The date cannot be in the future.');

@@ -8,6 +8,7 @@
 
 export interface CreateDiscussionDto {
   message: string;
+  /** Files shared with the message: [{ attachment_id, name, mime, size, url }], at most 10 */
   attachments?: string[];
   /** Employee IDs tagged with @ in the message */
   tagged_employee_ids?: number[];

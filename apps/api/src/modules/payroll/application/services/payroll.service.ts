@@ -7,6 +7,27 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { Prisma } from '@prisma/client';
+import * as fs from 'fs';
+import * as path from 'path';
+import { chromium } from 'playwright-core';
+import {
+  Document,
+  Packer,
+  Paragraph,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+  convertMillimetersToTwip,
+} from 'docx';
+import {
+  convertNodesToBlocks,
+  getVernoxyNumberingConfig,
+  parseHtmlToAst,
+  stripUnresolvedTokens,
+} from '../../../../core/docx/html-to-docx';
+import { TemplatePlaceholderService } from '../../../organization/public-api';
 import {
   PayrollCalculationService,
   EmployeeCalculationInput,
@@ -30,7 +51,7 @@ export class PayrollService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly calcService: PayrollCalculationService,
-  ) {}
+  ) { }
 
   /**
    * Helper: formats YYYY-MM-DD
@@ -649,6 +670,14 @@ export class PayrollService {
         message: `${pendingOtCount} OT entries are pending approval`,
       });
     }
+    if (!run.attendance_locked) {
+      warnings.push({
+        emp_id: null,
+        employee_code: '-',
+        employee_name: 'Attendance',
+        message: 'No attendance records found for this month',
+      });
+    }
 
     return {
       run: {
@@ -679,7 +708,9 @@ export class PayrollService {
       checks: {
         errors,
         warnings,
-        can_lock: errors.length === 0 && pendingOtCount === 0 && Boolean(run.attendance_locked),
+        attendance_locked: Boolean(run.attendance_locked),
+        pending_ot_count: pendingOtCount,
+        can_lock: errors.length === 0 && pendingOtCount === 0,
       },
     };
   }
@@ -848,8 +879,8 @@ export class PayrollService {
     const approvedHours = dto.status === 'REJECTED'
       ? 0
       : dto.approved_hours !== undefined
-      ? dto.approved_hours
-      : Number(ot.proposed_hours);
+        ? dto.approved_hours
+        : Number(ot.proposed_hours);
 
     const otAmount = (ot.ot_paid_as === 'SALARY')
       ? approvedHours * Number(ot.hourly_rate || 0) * Number(ot.ot_multiplier || 1.5)
@@ -878,7 +909,7 @@ export class PayrollService {
   async lockPayroll(year: number, month: number, adminId: number): Promise<any> {
     const register = await this.getPayrollRegister(year, month);
     if (!register.checks.can_lock) {
-      throw new BadRequestException('Cannot lock payroll. Ensure attendance is locked, all OT entries are approved/rejected, and no calculation errors exist.');
+      throw new BadRequestException('Cannot lock payroll. Ensure all OT entries are approved/rejected and no calculation errors exist.');
     }
 
     await this.prisma.$executeRaw`
@@ -966,9 +997,163 @@ export class PayrollService {
   }
 
   /**
+   * List active Salary Slip templates (excluding exit final settlement template)
+   */
+  async listSalarySlipTemplates(): Promise<
+    Array<{
+      template_id: number;
+      code: string;
+      name: string;
+      purpose: string;
+      description: string | null;
+      sample_preview_html: string;
+    }>
+  > {
+    const templates = await this.prisma.document_templates.findMany({
+      where: {
+        document_type: 'salary_slip',
+        is_active: true,
+        deleted_at: null,
+      },
+      select: {
+        template_id: true,
+        code: true,
+        name: true,
+        purpose: true,
+        description: true,
+        content_html: true,
+      },
+      orderBy: { template_id: 'asc' },
+    });
+
+    const placeholderService = new TemplatePlaceholderService();
+    return templates.map((t) => ({
+      template_id: t.template_id,
+      code: t.code,
+      name: t.name,
+      purpose: t.purpose,
+      description: t.description,
+      sample_preview_html: placeholderService.renderWithSampleData('salary_slip', t.content_html || ''),
+    }));
+  }
+
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private formatInr(amount: number): string {
+    return `₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  private formatPayDateDMY(rawDate?: Date | string | null): string {
+    if (!rawDate) return '—';
+    const d = rawDate instanceof Date ? rawDate : new Date(rawDate);
+    if (Number.isNaN(d.getTime())) return '—';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return `${dd}/${mm}/${d.getFullYear()}`;
+  }
+
+  private renderSalarySlipTemplateHtml(
+    templateHtml: string,
+    payload: {
+      companyName: string;
+      companyAddress: string;
+      payrollMonth: string;
+      payrollYear: number;
+      payPeriod: string;
+      payDate: string;
+      slipNumber: string;
+      employeeName: string;
+      employeeCode: string;
+      designation: string;
+      department: string;
+      paidDays: number;
+      totalDays: number;
+      presentDays: number;
+      lopDays: number;
+      bankAccount: string;
+      basicSalary: number;
+      otAmount: number;
+      totalAdditions: number;
+      earnings: Array<{ label: string; amount: number }>;
+      grossPay: number;
+      employeePf: number;
+      deductions: Array<{ label: string; amount: number }>;
+      totalDeductions: number;
+      netPay: number;
+      netPayWords: string;
+    },
+  ): string {
+    const placeholderService = new TemplatePlaceholderService();
+    const earningsRows = payload.earnings
+      .map((e, idx) => {
+        const bg = idx % 2 === 1 ? 'rgba(243,247,251,0.72)' : 'rgba(255,255,255,0.45)';
+        return `<tr style="background: ${bg};"><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; font-size: 12pt; color: #2A3038;">${this.escapeHtml(e.label)}</td><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; text-align: right; font-size: 12pt; color: #2A3038; white-space: nowrap;">${this.formatInr(e.amount)}</td></tr>`;
+      })
+      .join('');
+    const deductionsRows =
+      payload.deductions.length > 0
+        ? payload.deductions
+          .map((d, idx) => {
+            const bg = idx % 2 === 1 ? 'rgba(243,247,251,0.72)' : 'rgba(255,255,255,0.45)';
+            return `<tr style="background: ${bg};"><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; font-size: 12pt; color: #2A3038;">${this.escapeHtml(d.label)}</td><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; text-align: right; font-size: 12pt; color: #2A3038; white-space: nowrap;">${this.formatInr(d.amount)}</td></tr>`;
+          })
+          .join('')
+        : '<tr style="background: rgba(255,255,255,0.45);"><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; font-size: 12pt; color: #666B73;">None</td><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; text-align: right; font-size: 12pt; color: #2A3038; white-space: nowrap;">₹0.00</td></tr>';
+
+    const issueDateStr = new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    });
+
+    return placeholderService.render('salary_slip', templateHtml, {
+      company_name: payload.companyName,
+      company_address: payload.companyAddress,
+      payroll_month: payload.payrollMonth,
+      payroll_year: payload.payrollYear,
+      pay_period: payload.payPeriod,
+      pay_date: payload.payDate,
+      issue_date: issueDateStr,
+      slip_number: payload.slipNumber,
+      full_name: payload.employeeName,
+      employee_name: payload.employeeName,
+      employee_code: payload.employeeCode,
+      designation: payload.designation,
+      department: payload.department,
+      paid_days: payload.paidDays,
+      total_days: payload.totalDays,
+      present_days: payload.presentDays,
+      lop_days: payload.lopDays,
+      bank_account: payload.bankAccount,
+      basic_salary: this.formatInr(payload.basicSalary),
+      ot_amount: this.formatInr(payload.otAmount),
+      total_additions: this.formatInr(payload.totalAdditions),
+      earnings_rows: earningsRows,
+      gross_pay: this.formatInr(payload.grossPay),
+      employee_pf: this.formatInr(payload.employeePf),
+      deductions_rows: deductionsRows,
+      total_deductions: this.formatInr(payload.totalDeductions),
+      net_pay: this.formatInr(payload.netPay),
+      net_pay_words: payload.netPayWords,
+    });
+  }
+
+  /**
    * 13. Generate Salary Slips for Locked or Paid Payroll Run
    */
-  async generateSalarySlips(year: number, month: number, adminId: number): Promise<any> {
+  async generateSalarySlips(
+    year: number,
+    month: number,
+    adminId: number,
+    options?: { template_id?: number; emp_ids?: number[] },
+  ): Promise<any> {
     const [run] = await this.prisma.$queryRaw<any[]>`
       SELECT * FROM payroll_runs WHERE payroll_year = ${year} AND payroll_month = ${month};
     `;
@@ -977,63 +1162,329 @@ export class PayrollService {
       throw new BadRequestException('Cannot generate salary slips for a DRAFT run. Please Lock the payroll first.');
     }
 
-    const employees = await this.prisma.$queryRaw<any[]>`
-      SELECT * FROM payroll_employees WHERE payroll_run_id = ${run.payroll_run_id};
-    `;
+    const templateId = Number(options?.template_id);
+    if (!options?.template_id || !Number.isInteger(templateId) || templateId < 1) {
+      throw new BadRequestException('template_id is required.');
+    }
+
+    const selectedTemplate = await this.prisma.document_templates.findFirst({
+      where: {
+        template_id: templateId,
+        document_type: 'salary_slip',
+        is_active: true,
+        deleted_at: null,
+      },
+      select: { template_id: true, name: true, content_html: true },
+    });
+    if (!selectedTemplate) {
+      throw new BadRequestException(
+        'Selected Salary Slip template is invalid, inactive, or not of type salary_slip.',
+      );
+    }
+
+    const empIdsFilter = options?.emp_ids?.length ? options.emp_ids : null;
+    const employees = empIdsFilter
+      ? await this.prisma.$queryRaw<any[]>`
+          SELECT * FROM payroll_employees
+          WHERE payroll_run_id = ${run.payroll_run_id}
+            AND emp_id = ANY(${empIdsFilter}::int[]);
+        `
+      : await this.prisma.$queryRaw<any[]>`
+          SELECT * FROM payroll_employees WHERE payroll_run_id = ${run.payroll_run_id};
+        `;
+
+    if (empIdsFilter && employees.length === 0) {
+      throw new BadRequestException('No matching employees found in this payroll run.');
+    }
+
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    const payPeriod = `${monthNames[month - 1]} ${year}`;
+    const companyName = 'Vernoxy Pulse Solutions Pvt. Ltd.';
+    const companyAddress = '401-404, Cyber City, Ring Road, Surat, Gujarat - 395007';
+
+    const failures: Array<{ emp_id: number; employee_code: string; employee_name: string; reason: string }> = [];
+    if (empIdsFilter) {
+      const foundIds = new Set(employees.map((e) => Number(e.emp_id)));
+      for (const reqId of empIdsFilter) {
+        if (!foundIds.has(reqId)) {
+          failures.push({
+            emp_id: reqId,
+            employee_code: '',
+            employee_name: `Employee #${reqId}`,
+            reason: 'Employee not found in this payroll run.',
+          });
+        }
+      }
+    }
 
     let generatedCount = 0;
     for (const emp of employees) {
-      const existingSlips = await this.prisma.$queryRaw<any[]>`
-        SELECT * FROM payroll_salary_slips 
-        WHERE payroll_employee_id = ${emp.payroll_employee_id} 
-        ORDER BY revision_number DESC LIMIT 1;
-      `;
-      const latestSlip = existingSlips[0];
+      try {
+        const existingSlips = await this.prisma.$queryRaw<any[]>`
+          SELECT * FROM payroll_salary_slips 
+          WHERE payroll_employee_id = ${emp.payroll_employee_id} 
+          ORDER BY revision_number DESC LIMIT 1;
+        `;
+        const latestSlip = existingSlips[0];
 
-      let revision = 1;
-      if (latestSlip) {
-        revision = latestSlip.revision_number + 1;
-        if (latestSlip.status === 'RELEASED') {
-          await this.prisma.$executeRaw`
-            UPDATE payroll_salary_slips 
-            SET status = 'REPLACED'::payroll_slip_status 
-            WHERE payroll_slip_id = ${latestSlip.payroll_slip_id};
-          `;
-        } else {
-          await this.prisma.$executeRaw`
-            DELETE FROM payroll_salary_slips WHERE payroll_slip_id = ${latestSlip.payroll_slip_id};
-          `;
-          revision = latestSlip.revision_number;
+        let revision = 1;
+        if (latestSlip) {
+          revision = latestSlip.revision_number + 1;
+          if (latestSlip.status !== 'REPLACED') {
+            await this.prisma.$executeRaw`
+              UPDATE payroll_salary_slips 
+              SET status = 'REPLACED'::payroll_slip_status 
+              WHERE payroll_slip_id = ${latestSlip.payroll_slip_id};
+            `;
+          }
         }
+
+        const slipNum = `SLIP-${year}${String(month).padStart(2, '0')}-${String(emp.emp_id).padStart(4, '0')}${revision > 1 ? `-R${revision}` : ''}`;
+
+        const adjustments = await this.prisma.$queryRaw<any[]>`
+          SELECT pa.*, ml.label as category_label
+          FROM payroll_adjustments pa
+          LEFT JOIN master_lookup ml ON ml.lookup_id = pa.category_id
+          WHERE pa.payroll_employee_id = ${emp.payroll_employee_id} AND pa.is_active = true
+          ORDER BY pa.created_at ASC;
+        `;
+        const earnings: Array<{ label: string; amount: number }> = [
+          { label: 'Basic Salary', amount: Number(emp.basic_salary) || 0 },
+        ];
+        if (Number(emp.ot_amount) > 0) {
+          earnings.push({ label: `Overtime Pay (${emp.ot_hours} hrs)`, amount: Number(emp.ot_amount) || 0 });
+        }
+        for (const a of adjustments.filter((x) => x.type === 'ADDITION')) {
+          earnings.push({ label: a.category_label || a.reason, amount: Number(a.amount) || 0 });
+        }
+
+        const deductions: Array<{ label: string; amount: number }> = [];
+        if (Number(emp.employee_pf) > 0) {
+          deductions.push({ label: 'Provident Fund (Employee)', amount: Number(emp.employee_pf) || 0 });
+        }
+        for (const d of adjustments.filter((x) => x.type === 'DEDUCTION')) {
+          deductions.push({ label: d.category_label || d.reason, amount: Number(d.amount) || 0 });
+        }
+
+        const netSalaryNum = Number(emp.total_salary) || 0;
+        const totalDedNum = (Number(emp.employee_pf) || 0) + (Number(emp.total_deductions) || 0);
+        const maskedAcc = emp.account_number
+          ? `XXXX-XXXX-${String(emp.account_number).slice(-4)}`
+          : 'N/A';
+        const netPayWords = this.formatCurrencyInWords(netSalaryNum);
+
+        let renderedHtml: string | null = null;
+        if (selectedTemplate) {
+          renderedHtml = this.renderSalarySlipTemplateHtml(selectedTemplate.content_html, {
+            companyName,
+            companyAddress,
+            payrollMonth: monthNames[month - 1],
+            payrollYear: year,
+            payPeriod,
+            payDate: this.formatPayDateDMY(run.payment_date || run.locked_at || new Date()),
+            slipNumber: slipNum,
+            employeeName: emp.employee_name || '',
+            employeeCode: emp.employee_code || '',
+            designation: emp.role_name || 'Employee',
+            department: emp.department_names || 'General',
+            paidDays: Number(emp.paid_days) || 0,
+            totalDays: Number(emp.total_working_days) || 0,
+            presentDays: Number(emp.present_days) || 0,
+            lopDays: Number(emp.lop_days) || 0,
+            bankAccount: `${emp.bank_name || 'N/A'} (${maskedAcc})`,
+            basicSalary: Number(emp.basic_salary) || 0,
+            otAmount: Number(emp.ot_amount) || 0,
+            totalAdditions: Number(emp.total_additions) || 0,
+            earnings,
+            grossPay: Number(emp.gross_earnings) || 0,
+            employeePf: Number(emp.employee_pf) || 0,
+            deductions,
+            totalDeductions: totalDedNum,
+            netPay: netSalaryNum,
+            netPayWords,
+          });
+        }
+
+        const generatedAtIso = new Date().toISOString();
+        const snapshotData = {
+          company: {
+            name: companyName,
+            tagline: 'Enterprise Cloud HRMS & Workforce Engineering',
+            address: companyAddress,
+            cin: 'U72900GJ2024PTC148892',
+            pan: 'AAACV1234M',
+          },
+          slip: {
+            slip_number: slipNum,
+            revision_number: revision,
+            status: 'GENERATED',
+            pay_period: payPeriod,
+            payroll_year: year,
+            payroll_month: month,
+            disbursement_date: run.payment_date || null,
+            payment_reference: run.payment_reference || null,
+            generated_at: generatedAtIso,
+            released_at: null,
+            template_id: selectedTemplate?.template_id ?? null,
+            template_name: selectedTemplate?.name ?? null,
+          },
+          employee: {
+            emp_id: emp.emp_id,
+            employee_code: emp.employee_code,
+            name: emp.employee_name,
+            department_names: emp.department_names,
+            role_name: emp.role_name,
+            shift_name: emp.shift_name,
+            joining_date: emp.joining_date,
+            uan: emp.uan || 'N/A',
+            payment_mode: emp.payment_mode,
+            bank_name: emp.bank_name || 'N/A',
+            account_number: maskedAcc,
+            ifsc_code: emp.ifsc_code || 'N/A',
+          },
+          attendance: {
+            total_working_days: Number(emp.total_working_days) || 0,
+            present_days: Number(emp.present_days) || 0,
+            paid_leave_days: Number(emp.paid_leave_days) || 0,
+            unpaid_leave_days: Number(emp.unpaid_leave_days) || 0,
+            absent_days: Number(emp.absent_days) || 0,
+            half_days: Number(emp.half_days) || 0,
+            paid_days: Number(emp.paid_days) || 0,
+            lop_days: Number(emp.lop_days) || 0,
+          },
+          earnings,
+          deductions,
+          totals: {
+            monthly_gross_rate: Number(emp.monthly_salary) || 0,
+            gross_earnings: Number(emp.gross_earnings) || 0,
+            total_deductions: totalDedNum,
+            net_salary: netSalaryNum,
+            net_salary_in_words: netPayWords,
+          },
+          employer_contribution: {
+            employer_pf: Number(emp.employer_pf) || 0,
+          },
+        };
+
+        await this.prisma.$executeRaw`
+          INSERT INTO payroll_salary_slips (
+            payroll_employee_id, template_id, template_name, rendered_html, snapshot_data, slip_number, revision_number, status, generated_at
+          ) VALUES (
+            ${emp.payroll_employee_id},
+            ${selectedTemplate?.template_id ?? null},
+            ${selectedTemplate?.name ?? null},
+            ${renderedHtml},
+            CAST(${JSON.stringify(snapshotData)} AS jsonb),
+            ${slipNum},
+            ${revision},
+            'GENERATED'::payroll_slip_status,
+            NOW()
+          )
+          ON CONFLICT (slip_number) DO UPDATE SET
+            template_id = EXCLUDED.template_id,
+            template_name = EXCLUDED.template_name,
+            rendered_html = EXCLUDED.rendered_html,
+            snapshot_data = EXCLUDED.snapshot_data,
+            revision_number = EXCLUDED.revision_number,
+            status = 'GENERATED'::payroll_slip_status,
+            generated_at = NOW();
+        `;
+        generatedCount++;
+      } catch (err: any) {
+        failures.push({
+          emp_id: Number(emp.emp_id),
+          employee_code: emp.employee_code || '',
+          employee_name: emp.employee_name || `Employee #${emp.emp_id}`,
+          reason: err?.message || 'Failed to generate salary slip.',
+        });
       }
-
-      const slipNum = `SLIP-${year}${String(month).padStart(2, '0')}-${String(emp.emp_id).padStart(4, '0')}${revision > 1 ? `-R${revision}` : ''}`;
-
-      await this.prisma.$executeRaw`
-        INSERT INTO payroll_salary_slips (
-          payroll_employee_id, slip_number, revision_number, status, generated_at
-        ) VALUES (
-          ${emp.payroll_employee_id}, ${slipNum}, ${revision}, 'GENERATED'::payroll_slip_status, NOW()
-        )
-        ON CONFLICT (slip_number) DO UPDATE SET
-          revision_number = EXCLUDED.revision_number,
-          status = 'GENERATED'::payroll_slip_status,
-          generated_at = NOW();
-      `;
-      generatedCount++;
     }
 
     return {
-      success: true,
-      message: `Successfully generated ${generatedCount} salary slips.`,
+      success: failures.length === 0,
+      message:
+        failures.length === 0
+          ? `Successfully generated ${generatedCount} salary slips.`
+          : `Generated ${generatedCount} salary slips with ${failures.length} failure(s).`,
       generated_count: generatedCount,
+      failed_count: failures.length,
+      failures,
+      template_id: selectedTemplate?.template_id ?? null,
+      template_name: selectedTemplate?.name ?? null,
     };
+  }
+
+  /**
+   * 13b. List all slips for a payroll run (for Admin Review before publishing)
+   */
+  async listRunSlips(year: number, month: number): Promise<any[]> {
+    const [run] = await this.prisma.$queryRaw<any[]>`
+      SELECT * FROM payroll_runs WHERE payroll_year = ${year} AND payroll_month = ${month};
+    `;
+    if (!run) throw new NotFoundException(`Payroll run ${month}/${year} not found`);
+
+    const rows = await this.prisma.$queryRaw<any[]>`
+      SELECT
+        pe.payroll_employee_id,
+        pe.emp_id,
+        pe.employee_code,
+        pe.employee_name,
+        pe.department_names,
+        pe.role_name,
+        pe.total_salary as net_salary,
+        pe.gross_earnings,
+        pe.paid_days,
+        pe.total_working_days,
+        pss.payroll_slip_id,
+        pss.slip_number,
+        pss.revision_number,
+        pss.status as slip_status,
+        pss.template_id,
+        pss.template_name,
+        pss.generated_at,
+        pss.released_at
+      FROM payroll_employees pe
+      LEFT JOIN LATERAL (
+        SELECT *
+        FROM payroll_salary_slips s
+        WHERE s.payroll_employee_id = pe.payroll_employee_id
+          AND s.status <> 'REPLACED'::payroll_slip_status
+        ORDER BY s.revision_number DESC
+        LIMIT 1
+      ) pss ON TRUE
+      WHERE pe.payroll_run_id = ${run.payroll_run_id}
+      ORDER BY pe.employee_name ASC;
+    `;
+
+    return rows.map((r) => ({
+      payroll_employee_id: r.payroll_employee_id,
+      emp_id: Number(r.emp_id),
+      employee_code: r.employee_code,
+      employee_name: r.employee_name,
+      department_names: r.department_names,
+      role_name: r.role_name,
+      net_salary: Number(r.net_salary) || 0,
+      gross_earnings: Number(r.gross_earnings) || 0,
+      paid_days: Number(r.paid_days) || 0,
+      total_working_days: Number(r.total_working_days) || 0,
+      payroll_slip_id: r.payroll_slip_id ?? null,
+      slip_number: r.slip_number ?? null,
+      revision_number: r.revision_number ?? null,
+      slip_status: r.slip_status ?? 'NOT_GENERATED',
+      template_id: r.template_id ?? null,
+      template_name: r.template_name ?? null,
+      generated_at: r.generated_at ?? null,
+      released_at: r.released_at ?? null,
+    }));
   }
 
   /**
    * 14. Release Salary Slips to Employee Portal
    */
-  async releaseSalarySlips(year: number, month: number, adminId: number): Promise<any> {
+  async releaseSalarySlips(year: number, month: number, adminId: number, empIds?: number[]): Promise<any> {
     const [run] = await this.prisma.$queryRaw<any[]>`
       SELECT * FROM payroll_runs WHERE payroll_year = ${year} AND payroll_month = ${month};
     `;
@@ -1042,14 +1493,25 @@ export class PayrollService {
       throw new BadRequestException('Cannot release salary slips for a DRAFT run.');
     }
 
-    const updated = await this.prisma.$executeRaw`
-      UPDATE payroll_salary_slips
-      SET status = 'RELEASED'::payroll_slip_status,
-          released_at = NOW()
-      WHERE payroll_employee_id IN (
-        SELECT payroll_employee_id FROM payroll_employees WHERE payroll_run_id = ${run.payroll_run_id}
-      ) AND status = 'GENERATED'::payroll_slip_status;
-    `;
+    const updated = empIds?.length
+      ? await this.prisma.$executeRaw`
+          UPDATE payroll_salary_slips
+          SET status = 'RELEASED'::payroll_slip_status,
+              released_at = NOW()
+          WHERE payroll_employee_id IN (
+            SELECT payroll_employee_id FROM payroll_employees
+            WHERE payroll_run_id = ${run.payroll_run_id}
+              AND emp_id = ANY(${empIds}::int[])
+          ) AND status = 'GENERATED'::payroll_slip_status;
+        `
+      : await this.prisma.$executeRaw`
+          UPDATE payroll_salary_slips
+          SET status = 'RELEASED'::payroll_slip_status,
+              released_at = NOW()
+          WHERE payroll_employee_id IN (
+            SELECT payroll_employee_id FROM payroll_employees WHERE payroll_run_id = ${run.payroll_run_id}
+          ) AND status = 'GENERATED'::payroll_slip_status;
+        `;
 
     return {
       success: true,
@@ -1075,9 +1537,32 @@ export class PayrollService {
 
     const [slip] = await this.prisma.$queryRaw<any[]>`
       SELECT * FROM payroll_salary_slips 
-      WHERE payroll_employee_id = ${emp.payroll_employee_id} 
+      WHERE payroll_employee_id = ${emp.payroll_employee_id}
+        AND status <> 'REPLACED'::payroll_slip_status
       ORDER BY revision_number DESC LIMIT 1;
     `;
+
+    // Always read from the saved snapshot when available (never recalculate from current data)
+    if (slip?.snapshot_data) {
+      const snap =
+        typeof slip.snapshot_data === 'string'
+          ? JSON.parse(slip.snapshot_data)
+          : slip.snapshot_data;
+      return {
+        ...snap,
+        slip: {
+          ...(snap.slip || {}),
+          slip_number: slip.slip_number ?? snap.slip?.slip_number,
+          revision_number: slip.revision_number ?? snap.slip?.revision_number ?? 1,
+          status: slip.status ?? snap.slip?.status,
+          generated_at: slip.generated_at ?? snap.slip?.generated_at,
+          released_at: slip.released_at ?? snap.slip?.released_at ?? null,
+          template_id: slip.template_id ?? snap.slip?.template_id ?? null,
+          template_name: slip.template_name ?? snap.slip?.template_name ?? null,
+          rendered_html: slip.rendered_html ?? null,
+        },
+      };
+    }
 
     const adjustments = await this.prisma.$queryRaw<any[]>`
       SELECT pa.*, ml.label as category_label
@@ -1134,7 +1619,10 @@ export class PayrollService {
     }
 
     const netSalaryNum = Number(emp.total_salary) || 0;
+    const totalDedNum = (Number(emp.employee_pf) || 0) + (Number(emp.total_deductions) || 0);
     const slipNumber = slip?.slip_number || `SLIP-${year}${String(month).padStart(2, '0')}-${String(emp.emp_id).padStart(4, '0')}`;
+    const maskedAcc = emp.account_number ? `XXXX-XXXX-${String(emp.account_number).slice(-4)}` : 'N/A';
+    const renderedHtml: string | null = slip?.rendered_html ?? null;
 
     return {
       company: {
@@ -1155,6 +1643,9 @@ export class PayrollService {
         payment_reference: run.payment_reference || null,
         generated_at: slip?.generated_at || run.calculated_at,
         released_at: slip?.released_at || null,
+        template_id: slip?.template_id ?? null,
+        template_name: slip?.template_name ?? null,
+        rendered_html: renderedHtml,
       },
       employee: {
         emp_id: emp.emp_id,
@@ -1219,5 +1710,380 @@ export class PayrollService {
     };
 
     return convert(rounded).trim() + ' Rupees Only';
+  }
+
+  /**
+   * 16. Employee Self-Service: List only RELEASED salary slips for the logged-in employee
+   */
+  async listMyReleasedSlips(empId: number): Promise<any[]> {
+    const rows = await this.prisma.$queryRaw<any[]>`
+      SELECT
+        pss.payroll_slip_id,
+        pss.slip_number,
+        pss.revision_number,
+        pss.status,
+        pss.template_name,
+        pss.generated_at,
+        pss.released_at,
+        pr.payroll_year,
+        pr.payroll_month,
+        pe.total_salary as net_salary,
+        pe.gross_earnings,
+        pe.paid_days,
+        pe.total_working_days
+      FROM payroll_salary_slips pss
+      JOIN payroll_employees pe ON pe.payroll_employee_id = pss.payroll_employee_id
+      JOIN payroll_runs pr ON pr.payroll_run_id = pe.payroll_run_id
+      WHERE pe.emp_id = ${empId}
+        AND pss.status = 'RELEASED'::payroll_slip_status
+      ORDER BY pr.payroll_year DESC, pr.payroll_month DESC, pss.revision_number DESC;
+    `;
+
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+
+    return rows.map((r) => ({
+      payroll_slip_id: r.payroll_slip_id,
+      slip_number: r.slip_number,
+      revision_number: r.revision_number,
+      status: r.status,
+      template_name: r.template_name,
+      payroll_year: Number(r.payroll_year),
+      payroll_month: Number(r.payroll_month),
+      pay_period: `${monthNames[Number(r.payroll_month) - 1]} ${r.payroll_year}`,
+      net_salary: Number(r.net_salary) || 0,
+      gross_earnings: Number(r.gross_earnings) || 0,
+      paid_days: Number(r.paid_days) || 0,
+      total_working_days: Number(r.total_working_days) || 0,
+      released_at: r.released_at,
+    }));
+  }
+
+  /**
+   * 17. Employee Self-Service: View single RELEASED salary slip for the logged-in employee
+   */
+  async getMyReleasedSlip(year: number, month: number, empId: number): Promise<any> {
+    const [released] = await this.prisma.$queryRaw<any[]>`
+      SELECT pss.payroll_slip_id
+      FROM payroll_salary_slips pss
+      JOIN payroll_employees pe ON pe.payroll_employee_id = pss.payroll_employee_id
+      JOIN payroll_runs pr ON pr.payroll_run_id = pe.payroll_run_id
+      WHERE pe.emp_id = ${empId}
+        AND pr.payroll_year = ${year}
+        AND pr.payroll_month = ${month}
+        AND pss.status = 'RELEASED'::payroll_slip_status
+      ORDER BY pss.revision_number DESC
+      LIMIT 1;
+    `;
+
+    if (!released) {
+      throw new NotFoundException('Salary slip not found or not yet released by Admin.');
+    }
+
+    return this.getEmployeeSalarySlip(year, month, empId);
+  }
+
+  /**
+   * 18. Render Salary Slip as Word (.docx)
+   */
+  async renderSalarySlipDocx(
+    year: number,
+    month: number,
+    empId: number,
+    isSelfService = false,
+  ): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
+    const payload = isSelfService
+      ? await this.getMyReleasedSlip(year, month, empId)
+      : await this.getEmployeeSalarySlip(year, month, empId);
+
+    const blocks: Array<Paragraph | Table> = [];
+    const renderedHtml: string | null = payload?.slip?.rendered_html ?? null;
+
+    if (renderedHtml) {
+      const cleanedHtml = stripUnresolvedTokens(
+        renderedHtml.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ''),
+      );
+      const ast = parseHtmlToAst(cleanedHtml);
+      blocks.push(...convertNodesToBlocks(ast));
+    } else {
+      const earnings: Array<{ label: string; amount: number }> = payload?.earnings ?? [];
+      const deductions: Array<{ label: string; amount: number }> = payload?.deductions ?? [];
+      blocks.push(
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: payload?.company?.name || 'Vernoxy Pulse Solutions Pvt. Ltd.',
+              bold: true,
+              size: 28,
+              font: 'Calibri',
+            }),
+          ],
+        }),
+        new Paragraph({
+          spacing: { after: 160 },
+          children: [
+            new TextRun({
+              text: `Salary Slip — ${payload?.slip?.pay_period || `${month}/${year}`} (${payload?.slip?.slip_number || ''})`,
+              bold: true,
+              size: 22,
+              font: 'Calibri',
+            }),
+          ],
+        }),
+        new Paragraph({
+          spacing: { after: 120 },
+          children: [
+            new TextRun({
+              text: `Employee: ${payload?.employee?.name || ''} (${payload?.employee?.employee_code || ''}) | Paid Days: ${payload?.attendance?.paid_days ?? 0}/${payload?.attendance?.total_working_days ?? 0}`,
+              size: 20,
+              font: 'Calibri',
+            }),
+          ],
+        }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: 'Earnings', bold: true, font: 'Calibri' })] })] }),
+                new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: 'Amount', bold: true, font: 'Calibri' })] })] }),
+              ],
+            }),
+            ...earnings.map(
+              (e) =>
+                new TableRow({
+                  children: [
+                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: e.label || '', font: 'Calibri' })] })] }),
+                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: this.formatInr(Number(e.amount) || 0), font: 'Calibri' })] })] }),
+                  ],
+                }),
+            ),
+            new TableRow({
+              children: [
+                new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: 'Deductions', bold: true, font: 'Calibri' })] })] }),
+                new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: 'Amount', bold: true, font: 'Calibri' })] })] }),
+              ],
+            }),
+            ...deductions.map(
+              (d) =>
+                new TableRow({
+                  children: [
+                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: d.label || '', font: 'Calibri' })] })] }),
+                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: this.formatInr(Number(d.amount) || 0), font: 'Calibri' })] })] }),
+                  ],
+                }),
+            ),
+          ],
+        }),
+        new Paragraph({
+          spacing: { before: 160 },
+          children: [
+            new TextRun({
+              text: `Net Salary Payable: ${this.formatInr(Number(payload?.totals?.net_salary) || 0)} (${payload?.totals?.net_salary_in_words || ''})`,
+              bold: true,
+              size: 22,
+              font: 'Calibri',
+            }),
+          ],
+        }),
+      );
+    }
+
+    const doc = new Document({
+      title: payload?.slip?.slip_number || `Salary_Slip_${year}_${month}`,
+      creator: 'Vernoxy Pulse',
+      numbering: getVernoxyNumberingConfig(),
+      sections: [
+        {
+          properties: {
+            page: {
+              size: {
+                width: convertMillimetersToTwip(210),
+                height: convertMillimetersToTwip(297),
+              },
+              margin: {
+                top: convertMillimetersToTwip(14),
+                bottom: convertMillimetersToTwip(14),
+                left: convertMillimetersToTwip(14),
+                right: convertMillimetersToTwip(14),
+              },
+            },
+          },
+          children: blocks,
+        },
+      ],
+    });
+
+    const buffer = await Packer.toBuffer(doc);
+    const slipNum = payload?.slip?.slip_number || `Salary_Slip_${year}_${month}`;
+    return {
+      buffer,
+      fileName: `${slipNum}.docx`,
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    };
+  }
+
+  private resolvePdfBrowserPath(): string | undefined {
+    const candidates = [
+      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+      process.env.PUPPETEER_EXECUTABLE_PATH,
+      process.env.CHROME_PATH,
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+    ].filter((p): p is string => Boolean(p));
+
+    for (const p of candidates) {
+      try {
+        if (fs.existsSync(p)) return p;
+      } catch {
+        // ignore
+      }
+    }
+    return undefined;
+  }
+
+  private getWatermarkDataUri(): string | null {
+    const candidates = [
+      path.resolve(process.cwd(), 'apps/web/public/vernoxy_watermark.png'),
+      path.resolve(process.cwd(), '../web/public/vernoxy_watermark.png'),
+      path.resolve(__dirname, '../../../../../../apps/web/public/vernoxy_watermark.png'),
+      path.resolve(__dirname, '../../../../../../../apps/web/public/vernoxy_watermark.png'),
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate)) {
+          return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 19. Render Salary Slip as PDF (.pdf)
+   */
+  async renderSalarySlipPdf(
+    year: number,
+    month: number,
+    empId: number,
+    isSelfService = false,
+  ): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
+    const payload = isSelfService
+      ? await this.getMyReleasedSlip(year, month, empId)
+      : await this.getEmployeeSalarySlip(year, month, empId);
+
+    const watermarkDataUri = this.getWatermarkDataUri();
+    let bodyHtml: string = payload?.slip?.rendered_html ?? '';
+
+    if (!bodyHtml) {
+      const earnings: Array<{ label: string; amount: number }> = payload?.earnings ?? [];
+      const deductions: Array<{ label: string; amount: number }> = payload?.deductions ?? [];
+      const earningsRows = earnings
+        .map(
+          (e) =>
+            `<tr><td style="padding:7px 10px;border-bottom:1px solid #CBD5DF;">${this.escapeHtml(e.label || '')}</td><td style="padding:7px 10px;border-bottom:1px solid #CBD5DF;text-align:right;">${this.formatInr(Number(e.amount) || 0)}</td></tr>`,
+        )
+        .join('');
+      const deductionsRows =
+        deductions.length > 0
+          ? deductions
+              .map(
+                (d) =>
+                  `<tr><td style="padding:7px 10px;border-bottom:1px solid #CBD5DF;">${this.escapeHtml(d.label || '')}</td><td style="padding:7px 10px;border-bottom:1px solid #CBD5DF;text-align:right;">${this.formatInr(Number(d.amount) || 0)}</td></tr>`,
+              )
+              .join('')
+          : '<tr><td style="padding:7px 10px;border-bottom:1px solid #CBD5DF;color:#666B73;">None</td><td style="padding:7px 10px;border-bottom:1px solid #CBD5DF;text-align:right;">₹0.00</td></tr>';
+
+      bodyHtml = `
+        <div style="padding:14mm;font-family:Calibri,Carlito,Arial,sans-serif;color:#2A3038;position:relative;">
+          <h1 style="margin:0 0 4px 0;font-size:18pt;color:#0F172A;">SALARY SLIP</h1>
+          <p style="margin:0 0 14px 0;color:#1269BA;font-weight:700;">Payslip For the Month: ${this.escapeHtml(payload?.slip?.pay_period || `${month}/${year}`)}</p>
+          <p style="margin:0 0 14px 0;font-size:11pt;">
+            <strong>${this.escapeHtml(payload?.employee?.name || '')}</strong> (${this.escapeHtml(payload?.employee?.employee_code || '')}) •
+            Paid Days: ${payload?.attendance?.paid_days ?? 0}/${payload?.attendance?.total_working_days ?? 0}
+          </p>
+          <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">
+            <thead><tr style="background:#0F4C81;color:#fff;"><th style="padding:8px 10px;text-align:left;">EARNINGS</th><th style="padding:8px 10px;text-align:right;">AMOUNT (₹)</th></tr></thead>
+            <tbody>${earningsRows}</tbody>
+          </table>
+          <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">
+            <thead><tr style="background:#0F4C81;color:#fff;"><th style="padding:8px 10px;text-align:left;">DEDUCTIONS</th><th style="padding:8px 10px;text-align:right;">AMOUNT (₹)</th></tr></thead>
+            <tbody>${deductionsRows}</tbody>
+          </table>
+          <p style="font-size:13pt;font-weight:700;margin:12px 0 4px 0;">TOTAL NET PAYABLE: ${this.formatInr(Number(payload?.totals?.net_salary) || 0)}</p>
+          <p style="font-size:10.5pt;color:#475569;margin:0;">Amount in Words: ${this.escapeHtml(payload?.totals?.net_salary_in_words || '')}</p>
+        </div>
+      `;
+    }
+
+    if (watermarkDataUri) {
+      bodyHtml = bodyHtml.replace(
+        /(src=["'])\/?vernoxy_watermark\.png(["'])/gi,
+        `$1${watermarkDataUri}$2`,
+      );
+    }
+
+    const fullHtml = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @page { size: A4 portrait; margin: 0; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 210mm;
+        background: #ffffff;
+        font-family: Calibri, Carlito, Arial, sans-serif;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        box-sizing: border-box;
+      }
+      img[src*="vernoxy_watermark"], img[src^="data:image/png;base64,"] {
+        opacity: 0.6 !important;
+        mix-blend-mode: multiply !important;
+      }
+    </style>
+  </head>
+  <body>${bodyHtml}</body>
+</html>`;
+
+    const executablePath = this.resolvePdfBrowserPath();
+    const browser = await chromium.launch({
+      headless: true,
+      ...(executablePath ? { executablePath } : {}),
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+    });
+
+    try {
+      const page = await browser.newPage();
+      await page.setContent(fullHtml, { waitUntil: 'networkidle' });
+      const pdfBytes = await page.pdf({
+        format: 'A4',
+        printBackground: true,
+        margin: { top: '0mm', right: '0mm', bottom: '0mm', left: '0mm' },
+      });
+      const slipNum = payload?.slip?.slip_number || `Salary_Slip_${year}_${month}`;
+      return {
+        buffer: Buffer.from(pdfBytes),
+        fileName: `${slipNum}.pdf`,
+        mimeType: 'application/pdf',
+      };
+    } finally {
+      await browser.close();
+    }
   }
 }

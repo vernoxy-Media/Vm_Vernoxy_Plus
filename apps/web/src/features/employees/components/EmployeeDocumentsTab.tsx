@@ -8,7 +8,6 @@ import {
   Download,
   Plus,
   Loader2,
-  ExternalLink,
   Trash2,
   X,
   Mail,
@@ -27,6 +26,7 @@ import {
   EmployeeDocumentItem,
 } from '../hooks/use-employee-documents';
 import { GenerateDocumentModal } from './GenerateDocumentModal';
+import { LetterPreviewIframe } from './LetterPreviewIframe';
 
 interface EmployeeDocumentsTabProps {
   employee: {
@@ -83,6 +83,7 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
     docType?: string;
     startAtStep?: 1 | 2 | 3;
     initialDraftContent?: string;
+    initialTemplateId?: number | null;
   }>({
     isOpen: false,
     docType: 'offer_letter',
@@ -195,11 +196,13 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Failed to download document');
+      const disp = res.headers.get('content-disposition') || '';
+      const fnMatch = disp.match(/filename="?([^";]+)"?/i);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = doc.file_name || `${doc.document_type}.pdf`;
+      a.download = fnMatch?.[1] || doc.file_name || `${doc.document_type}.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -611,7 +614,11 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                       ? 'Template: Joining Letter v1'
                       : doc.document_type === 'nda_signed'
                         ? 'Template: NDA - Employee'
-                        : 'Official Template'}
+                        : doc.document_type === 'internship_confirmation'
+                          ? doc.template_name
+                            ? `Template: ${doc.template_name}`
+                            : 'No template selected'
+                          : 'Official Template'}
                 </span>
               )}
             </div>
@@ -639,6 +646,7 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                   docType: doc.document_type,
                   startAtStep: 3,
                   initialDraftContent: doc.draft_content || undefined,
+                  initialTemplateId: doc.template_id,
                 })
               }
               className="font-mono text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-1 rounded-lg border border-amber-200 inline-block max-w-[220px] truncate cursor-pointer transition"
@@ -923,6 +931,26 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                       >
                         Replace
                       </button>
+                      {(doc.document_type === 'internship_confirmation' ||
+                        doc.document_type === 'internship_completion') && (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGenerateModalState({
+                                isOpen: true,
+                                docType: doc.document_type,
+                                startAtStep: 1,
+                                initialTemplateId: doc.template_id,
+                              })
+                            }
+                            className="text-blue-600 hover:text-blue-800 px-1.5 py-1 rounded hover:bg-blue-50 cursor-pointer font-semibold"
+                          >
+                            Regenerate
+                          </button>
+                        </>
+                      )}
                     </>
                   ) : isLocked ? (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold border border-slate-200">
@@ -931,20 +959,39 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                     </span>
                   ) : isLetter ? (
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setGenerateModalState({
-                            isOpen: true,
-                            docType: doc.document_type,
-                            startAtStep: 1,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-2xs transition cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Generate</span>
-                      </button>
+                      {isDraft && doc.document_type === 'internship_confirmation' ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGenerateModalState({
+                              isOpen: true,
+                              docType: doc.document_type,
+                              startAtStep: 3,
+                              initialDraftContent: doc.draft_content || undefined,
+                              initialTemplateId: doc.template_id,
+                            })
+                          }
+                          className="text-blue-600 hover:text-blue-800 hover:underline px-1.5 py-1 rounded cursor-pointer font-semibold"
+                        >
+                          Review
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGenerateModalState({
+                              isOpen: true,
+                              docType: doc.document_type,
+                              startAtStep: 1,
+                              initialTemplateId: doc.template_id,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-2xs transition cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Generate</span>
+                        </button>
+                      )}
                       <span className="text-slate-300">•</span>
                       <button
                         type="button"
@@ -1221,6 +1268,7 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
         initialDocType={generateModalState.docType}
         startAtStep={generateModalState.startAtStep}
         initialDraftContent={generateModalState.initialDraftContent}
+        initialTemplateId={generateModalState.initialTemplateId}
         employee={employee}
         onSuccess={() => {
           refetch();
@@ -1293,49 +1341,25 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
 
                 <div className="flex items-center gap-3">
                   {viewVariant === 'issued' ? (
-                    <>
-                      <a
-                        href={`/api/v1/employees/${employee.emp_id}/documents/${viewingDoc.document_type}/download?type=issued&inline=true`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold px-2 py-1 rounded hover:bg-slate-100"
-                        title="Open in new window"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Open Window</span>
-                      </a>
-                      <a
-                        href={`/api/v1/employees/${employee.emp_id}/documents/${viewingDoc.document_type}/download?type=issued`}
-                        download={`${viewingDoc.document_type}_issued.html`}
-                        className="inline-flex items-center gap-1 text-xs text-slate-700 hover:text-slate-900 font-semibold px-2 py-1 rounded hover:bg-slate-100"
-                        title="Download issued document"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download</span>
-                      </a>
-                    </>
+                    <a
+                      href={`/api/v1/employees/${employee.emp_id}/documents/${viewingDoc.document_type}/download?type=issued`}
+                      download={`${viewingDoc.document_type}_issued.pdf`}
+                      className="inline-flex items-center gap-1 text-xs text-white bg-blue-600 hover:bg-blue-700 font-semibold px-2.5 py-1 rounded-lg"
+                      title="Download as PDF"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download as PDF</span>
+                    </a>
                   ) : blobUrl ? (
-                    <>
-                      <a
-                        href={blobUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold px-2 py-1 rounded hover:bg-slate-100"
-                        title="Open in new window"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Open Window</span>
-                      </a>
-                      <a
-                        href={blobUrl}
-                        download={viewingDoc.file_name || `${viewingDoc.document_type}.pdf`}
-                        className="inline-flex items-center gap-1 text-xs text-slate-700 hover:text-slate-900 font-semibold px-2 py-1 rounded hover:bg-slate-100"
-                        title="Download file"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download</span>
-                      </a>
-                    </>
+                    <a
+                      href={blobUrl}
+                      download={viewingDoc.file_name || `${viewingDoc.document_type}.pdf`}
+                      className="inline-flex items-center gap-1 text-xs text-slate-700 hover:text-slate-900 font-semibold px-2 py-1 rounded hover:bg-slate-100"
+                      title="Download file"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download</span>
+                    </a>
                   ) : null}
 
                   <button
@@ -1358,13 +1382,23 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                       <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
                       <p className="text-xs text-slate-500 font-medium">Loading issued document...</p>
                     </div>
-                  ) : (
-                    <div
-                      className="prose prose-sm max-w-none p-6 rounded-2xl border border-slate-200 bg-white shadow-inner w-full"
-                      dangerouslySetInnerHTML={{
-                        __html: issuedHtml || viewingDoc.draft_content || '<p>No content available</p>',
-                      }}
+                  ) : viewingDoc.document_type === 'internship_confirmation' ||
+                    viewingDoc.document_type === 'internship_completion' ? (
+                    <LetterPreviewIframe
+                      bodyHtml={issuedHtml || viewingDoc.draft_content || '<p>No content available</p>'}
+                      title={viewingDoc.title}
+                      showWatermark={viewingDoc.document_type !== 'internship_confirmation'}
+                      className="rounded-2xl border border-slate-200 shadow-inner"
                     />
+                  ) : (
+                    <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-inner w-full">
+                      <div
+                        className="relative z-10 prose prose-sm max-w-none p-6 w-full"
+                        dangerouslySetInnerHTML={{
+                          __html: issuedHtml || viewingDoc.draft_content || '<p>No content available</p>',
+                        }}
+                      />
+                    </div>
                   )
                 ) : isLoadingFile ? (
                   <div className="text-center py-12 space-y-3">

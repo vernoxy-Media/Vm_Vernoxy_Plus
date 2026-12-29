@@ -5,7 +5,15 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
+import type { ExpenseClaimsControllerGetMyClaimsStatus } from './expenseClaimsControllerGetMyClaimsStatus';
+import type { ExpenseClaimsControllerGetMyClaimsExpenseType } from './expenseClaimsControllerGetMyClaimsExpenseType';
 
 export type ExpenseClaimsControllerGetMyClaimsParams = {
-status: string;
+month?: string;
+from_date?: string;
+to_date?: string;
+status?: ExpenseClaimsControllerGetMyClaimsStatus;
+category_id?: number;
+expense_type?: ExpenseClaimsControllerGetMyClaimsExpenseType;
+page?: number;
 };

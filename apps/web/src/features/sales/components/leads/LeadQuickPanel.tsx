@@ -6,6 +6,7 @@ import {
   Plus,
   CheckCircle2,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Loader2,
   Mail,
@@ -227,7 +228,21 @@ const PanelBody: React.FC<LeadQuickPanelProps & { showHeader: boolean }> = ({ le
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <button type="button" onClick={() => navigate(`/sales/leads/${lead.lead_id}`)} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90">
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    lead.client_id
+                      ? `/sales/clients/${lead.client_id}`
+                      : `/sales/leads/${lead.lead_id}?tab=quotations`,
+                  )
+                }
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 text-sm font-semibold text-blue-700 shadow-2xs transition hover:bg-blue-100 cursor-pointer"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                Create Quotation
+              </button>
+              <button type="button" onClick={() => navigate(`/sales/leads/${lead.lead_id}`)} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 cursor-pointer">
                 <ExternalLink className="h-4 w-4" />
                 Open
               </button>

@@ -149,6 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, onToggleC
     child('Follow-ups', '/sales/follow-ups', starts('/sales/follow-ups'), 'sales-follow-ups', followUpBadge),
     child('Campaign Management', '/sales/campaigns', starts('/sales/campaigns'), 'sales-campaigns'),
     child('Clients', '/sales/clients', starts('/sales/clients'), 'sales-clients'),
+    child('Quotation Master', '/sales/quotation-master', starts('/sales/quotation-master'), 'sales-quotation-master'),
     child('Reports', '/sales/reports', starts('/sales/reports'), 'sales-reports'),
   ];
   const salesExtras: NavChild[] = [
@@ -169,6 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, onToggleC
     entry('Messenger', '/messenger', MessageCircle, starts('/messenger'), 'messenger', messengerUnread > 0 ? messengerUnread : undefined),
     entry('Knowledge Base', '/knowledge-base', BookOpen, (p) => p.startsWith('/knowledge-base') && p !== '/knowledge-base/new'),
     entry('Expenses', '/expense', Receipt, own(starts('/expense', '/expenses'), expenseAdmin)),
+    entry('My Salary Slips', '/my-salary-slips', Banknote, starts('/my-salary-slips'), 'my-salary-slips'),
     entry('Complaints', '/complaints', AlertCircle, own(starts('/complaints', '/complaint'), complaintAdmin)),
     entry('Licenses', '/licenses', Laptop, starts('/licenses', '/my-software')),
     ...(!isOrgAdmin && assignedCandidates > 0
@@ -238,6 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, onToggleC
           child('Salary & Payroll', '/admin/payroll', starts('/admin/payroll'), 'payroll'),
         ]),
         entry('Complaint Management', '/admin/complaints', AlertCircle, (p, q) => p.startsWith('/admin/complaint') || complaintAdmin(p, q), 'complaint-management'),
+        entry('Template Master', '/admin/templates', BookMarked, starts('/admin/templates'), 'template-master'),
         entry('Settings', '/admin/settings/employment-types', Settings, (p) => p.startsWith('/admin/settings'), 'settings'),
       );
     }

@@ -17,4 +17,13 @@ export interface GenerateDocumentDraftDto {
   custom_salary?: number;
   custom_pf?: number;
   notes?: string;
+  college_name?: string;
+  course?: string;
+  roll_number?: string;
+  working_days?: string;
+  office_hours?: string;
+  start_date?: string;
+  end_date?: string;
+  duration_months?: string;
+  ref_no?: string;
 }

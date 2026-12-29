@@ -7,7 +7,7 @@
  */
 
 /**
- * Required in the Log Conversation popup
+ * Required in the Log Conversation popup, unless the call was not received
  */
 export type ConversationBodyDtoOutcome = typeof ConversationBodyDtoOutcome[keyof typeof ConversationBodyDtoOutcome];
 

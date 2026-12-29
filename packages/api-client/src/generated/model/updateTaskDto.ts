@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { UpdateTaskDtoPriority } from './updateTaskDtoPriority';
+import type { UpdateTaskDtoCustomFields } from './updateTaskDtoCustomFields';
 
 export interface UpdateTaskDto {
   /** @maxLength 150 */
@@ -14,11 +15,31 @@ export interface UpdateTaskDto {
   description?: string;
   priority?: UpdateTaskDtoPriority;
   task_type_id?: number;
+  /** @nullable */
+  issue_type_id?: number | null;
+  /** @nullable */
+  epic_id?: number | null;
+  /** @nullable */
+  fix_version_id?: number | null;
+  component_ids?: number[];
   due_date?: string;
+  /** Start date (YYYY-MM-DD) */
+  start_date?: string;
   allocated_minutes?: number;
+  /** Jira duration string for Original estimate */
+  allocated_duration?: string;
   /** Optional new list of 1 to 50 active employee IDs */
   assignee_ids?: number[];
   lead_employee_id?: number;
   /** @maxLength 100 */
   other_task_type?: string;
+  /**
+   * QA assignee of a project task; null removes the QA step
+   * @nullable
+   */
+  qa_assignee_id?: number | null;
+  /** @nullable */
+  story_points?: number | null;
+  /** Custom field values keyed by field_id */
+  custom_fields?: UpdateTaskDtoCustomFields;
 }

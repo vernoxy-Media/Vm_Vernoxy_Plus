@@ -59,6 +59,18 @@ export class SalesReportController {
     }
   }
 
+  @Get('summary/export')
+  @ApiOperation({ summary: 'Export the full sales report summary as a formatted multi-sheet Excel workbook' })
+  async exportSummary(@Query() query: SalesReportQueryDto, @CurrentSalesActor() actor: SalesActor, @Res({ passthrough: true }) res: Response) {
+    try {
+      const file = await this.reports.exportSummary(query, actor);
+      res.set({ 'Content-Type': file.contentType, 'Content-Disposition': `attachment; filename="${file.filename}"`, 'Cache-Control': 'no-store' });
+      return new StreamableFile(file.buffer);
+    } catch (err) {
+      throw mapSalesErrorToHttpException(err);
+    }
+  }
+
   @Get('received-calls')
   @ApiOperation({ summary: 'The received calls behind one outcome of the report, ordered by company. Takes the same filters as the summary.' })
   async receivedCalls(@Query() query: SalesReportCallsQueryDto, @CurrentSalesActor() actor: SalesActor) {

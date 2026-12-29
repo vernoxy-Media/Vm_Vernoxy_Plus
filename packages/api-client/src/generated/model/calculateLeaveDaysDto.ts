@@ -12,4 +12,6 @@ export interface CalculateLeaveDaysDto {
   from_date: string;
   to_date: string;
   duration: CalculateLeaveDaysDtoDuration;
+  /** Admin preview for another employee */
+  emp_id?: number;
 }

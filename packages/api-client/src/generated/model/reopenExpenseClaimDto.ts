@@ -5,10 +5,8 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
-import type { ReopenExpenseClaimDtoTargetStatus } from './reopenExpenseClaimDtoTargetStatus';
 
 export interface ReopenExpenseClaimDto {
-  /** Reason for reopening claim */
-  remarks?: string;
-  target_status?: ReopenExpenseClaimDtoTargetStatus;
+  /** Why the approval is reopened */
+  reason: string;
 }

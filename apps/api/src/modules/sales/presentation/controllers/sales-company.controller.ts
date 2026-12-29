@@ -89,8 +89,12 @@ export class SalesCompanyController {
       this.createUseCase.execute({
         company: { ...body.company },
         contact: body.contact ? { ...body.contact } : undefined,
+        extra_contacts: body.extra_contacts,
         confirm_duplicate: body.confirm_duplicate,
+        merge_mode: body.merge_mode,
+        target_company_id: body.target_company_id,
         actor_emp_id: actor.emp_id,
+        actor,
       }),
     );
   }

@@ -10,6 +10,15 @@ import { createValidationException } from './core/filters/validation-exception.f
 import { EnvConfig } from './core/config/env.config';
 import { gzipResponses } from './core/http/gzip.middleware';
 
+/** The only routes that take a body of up to 10 MB; everywhere else a large body is refused. */
+export const LARGE_BODY_ROUTES = [
+  /^\/api\/v1\/sales\/(clients|leads)\/[^/]+\/quotations/,
+  /^\/api\/v1\/sales\/(quotations|quotation-templates|imports|exports)/,
+  /^\/api\/v1\/admin\/templates/,
+  /^\/api\/v1\/employees\/[^/]+\/documents/,
+  /^\/api\/v1\/payroll\/[^/]+\/[^/]+\/slips/,
+];
+
 export function configureApp(app: INestApplication, env?: EnvConfig): void {
   (app.getHttpAdapter().getInstance() as express.Application).set('trust proxy', true);
 
@@ -24,6 +33,8 @@ export function configureApp(app: INestApplication, env?: EnvConfig): void {
   app.use(cookieParser());
   // A long chat message in Hindi or Gujarati takes 3 bytes a letter, so chat gets more room than the other routes.
   app.use('/api/v1/messenger', express.json({ limit: '256kb' }));
+  // Quotation photos and document templates travel inside the JSON, and imports and exports can list many rows.
+  app.use(LARGE_BODY_ROUTES, express.json({ limit: '10mb' }));
   app.use(express.json({ limit: '10kb' }));
   app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 

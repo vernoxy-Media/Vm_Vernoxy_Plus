@@ -230,6 +230,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       project_manager_email: pm?.email ?? '',
       project_manager_avatar: pm?.profile_picture ?? null,
       status_change_reason: p.status_change_reason,
+      client_id: isManagerOrAdmin ? p.client_id : null,
       client_name: isManagerOrAdmin ? p.client_name : null,
       lead_received_date: isManagerOrAdmin && p.lead_received_date ? p.lead_received_date.toISOString().slice(0, 10) : null,
       project_approved_date: isManagerOrAdmin && p.project_approved_date ? p.project_approved_date.toISOString().slice(0, 10) : null,
@@ -427,6 +428,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
 
     if (filter.project_manager_id) {
       where.project_manager_id = filter.project_manager_id;
+    }
+
+    if (filter.client_id) {
+      where.client_id = filter.client_id;
     }
 
     if (filter.search && filter.search.trim().length > 0) {

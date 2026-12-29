@@ -21,7 +21,7 @@ dep_id?: number;
  */
 role_id?: number;
 /**
- * Filter by status
+ * Filter by status. Omit for everyone except Onboarding; "All" includes Onboarding.
  */
 status?: EmployeeControllerListStatus;
 /**

@@ -8,6 +8,7 @@ export interface SalesExportRepositoryPort {
   leads(ids: number[], scopeEmpId?: number): Promise<ExportRow[]>;
   followUps(ids: number[], scopeEmpId?: number): Promise<ExportRow[]>;
   contacts(companyIds: number[]): Promise<ExportRow[]>;
+  addresses?(companyIds: number[]): Promise<ExportRow[]>;
   /** Conversations and notes of the companies (`leadScope` limits them to the leads of that Lead By user). */
   conversations(companyIds: number[], leadScopeEmpId?: number): Promise<ExportRow[]>;
   companyIdsOfLeads(leadIds: number[]): Promise<number[]>;

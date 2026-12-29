@@ -11,6 +11,8 @@ import type { CreateCredentialDto } from './createCredentialDto';
 
 export interface CreateProjectDto {
   project_name: string;
+  /** Jira-style project key, 2-10 capital letters or digits starting with a letter (PWA). Suggested from the name when left out. */
+  project_key?: string;
   /** Project type (client, internal, product, maintenance, or custom lookup code) */
   project_type: string;
   /** Code of an active Service Fit in Master Data (Settings > Sales > Service Fits) */

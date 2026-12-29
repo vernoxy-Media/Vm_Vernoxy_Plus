@@ -8,4 +8,8 @@
 
 export type AttendanceControllerGetDashboardParams = {
 month?: string;
+/**
+ * Administrators only: view this employee instead of yourself
+ */
+emp_id?: string;
 };

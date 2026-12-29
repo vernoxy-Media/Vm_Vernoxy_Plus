@@ -4,6 +4,9 @@ import { useSalesClientControllerGet } from '@vernoxy-pulse/api-client';
 import { useSalesRights } from '../hooks/useSalesRights';
 import { DetailSkeleton } from '../components/common/SkeletonLoader';
 import { ClientFinancialsCard } from '../components/clients/ClientFinancialsCard';
+import { ClientQuotationsSection } from '../components/clients/ClientQuotationsSection';
+import { ClientProjectOverviewSection } from '../components/clients/ClientProjectOverviewSection';
+import { QuotationSetupModal } from '../components/quotations/QuotationSetupModal';
 import { ReverseConversionModal } from '../components/leads/ReverseConversionModal';
 import { formatDateIST, formatDateTimeIST } from '../utils/date';
 import { getInitials, getAvatarColor } from '../utils/formatters';
@@ -28,6 +31,7 @@ import {
   AlertCircle,
   MapPin,
   Briefcase,
+  Plus,
 } from 'lucide-react';
 
 export const ClientDetailPage: React.FC = () => {
@@ -37,6 +41,7 @@ export const ClientDetailPage: React.FC = () => {
   const clientId = Number(id);
 
   const [isReverseModalOpen, setIsReverseModalOpen] = useState(false);
+  const [quotationSetupOpen, setQuotationSetupOpen] = useState(false);
 
   const {
     data: clientResponse,
@@ -196,13 +201,23 @@ export const ClientDetailPage: React.FC = () => {
             </div>
           </div>
 
-          <Link
-            to={`/sales/companies/${client.company.company_id}`}
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline"
-          >
-            <span>View Company</span>
-            <ExternalLink className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setQuotationSetupOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Quotation
+            </button>
+            <Link
+              to={`/sales/companies/${client.company.company_id}`}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline pl-1"
+            >
+              <span>View Company</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -406,6 +421,23 @@ export const ClientDetailPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Client Quotations Section */}
+      <ClientQuotationsSection
+        clientId={clientId}
+        ownerLabel={client.company.name}
+        showHeaderActions={false}
+      />
+
+      <QuotationSetupModal
+        isOpen={quotationSetupOpen}
+        onClose={() => setQuotationSetupOpen(false)}
+        owner={{ type: 'client', id: clientId }}
+        ownerLabel={client.company.name}
+      />
+
+      {/* Client Project Overview Section */}
+      <ClientProjectOverviewSection clientId={clientId} />
 
       {/* Converted Deals History (if more than 1) */}
       {client.leads && client.leads.length > 0 && (

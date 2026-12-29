@@ -6,9 +6,11 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskBoardCardDtoPriority } from './taskBoardCardDtoPriority';
+import type { TaskBoardCardDtoIssueTypeCode } from './taskBoardCardDtoIssueTypeCode';
 import type { TaskBoardCardDtoStage } from './taskBoardCardDtoStage';
 import type { TaskBoardCardDtoSource } from './taskBoardCardDtoSource';
 import type { TaskAssigneeSummaryDto } from './taskAssigneeSummaryDto';
+import type { TaskLabelDto } from './taskLabelDto';
 
 export interface TaskBoardCardDto {
   task_id: number;
@@ -21,6 +23,20 @@ export interface TaskBoardCardDto {
   task_type_id?: number | null;
   /** @nullable */
   task_type_label?: string | null;
+  /** @nullable */
+  issue_type_id?: number | null;
+  issue_type_code?: TaskBoardCardDtoIssueTypeCode;
+  issue_type_label?: string;
+  /** @nullable */
+  epic_id?: number | null;
+  /** @nullable */
+  epic_key?: string | null;
+  /** @nullable */
+  epic_name?: string | null;
+  /** @nullable */
+  epic_color?: string | null;
+  /** @nullable */
+  rank?: string | null;
   /** @nullable */
   due_date?: string | null;
   /** @nullable */
@@ -35,6 +51,18 @@ export interface TaskBoardCardDto {
   lead_employee_id?: number | null;
   /** @nullable */
   lead_employee_name?: string | null;
+  /**
+   * Manager of the task project
+   * @nullable
+   */
+  project_manager_id?: number | null;
+  /**
+   * QA assignee of a project task
+   * @nullable
+   */
+  qa_assignee_id?: number | null;
+  /** @nullable */
+  qa_assignee_name?: string | null;
   /** @nullable */
   other_task_type?: string | null;
   /** @nullable */
@@ -61,12 +89,17 @@ export interface TaskBoardCardDto {
   /** @nullable */
   completed_at?: string | null;
   created_at: string;
-  /**
-   * The tester (QA assignee) of the task
-   * @nullable
-   */
-  qa_assignee_id?: number | null;
+  /** @nullable */
+  created_by?: number | null;
+  /** @nullable */
+  created_by_name?: string | null;
   /** The viewer only tests this task (not working on it); shown so they can plan the testing */
   as_tester?: boolean;
   assignees: TaskAssigneeSummaryDto[];
+  labels?: TaskLabelDto[];
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
+  /** @nullable */
+  story_points?: number | null;
 }

@@ -481,14 +481,14 @@ export class EmployeeImportHandler {
       let birthDate: Date | undefined;
       if (cell('birth_date')) {
         const d = parseImportDate(cell('birth_date'));
-        if (!d) error('INVALID_DATE', `Birth date "${cell('birth_date')}" is not a valid date (use 20-Nov-1995)`, 'birth_date');
+        if (!d) error('INVALID_DATE', `Birth date "${cell('birth_date')}" is not a valid date (use DD/MM/YYYY)`, 'birth_date');
         else if (ageOn(d, today) < 18) error('UNDERAGE', 'Employees must be 18 or older', 'birth_date');
         else birthDate = d;
       }
       let joiningDate: Date | undefined;
       if (cell('joining_date')) {
         const d = parseImportDate(cell('joining_date'));
-        if (!d) error('INVALID_DATE', `Joining date "${cell('joining_date')}" is not a valid date (use 20-Nov-2026)`, 'joining_date');
+        if (!d) error('INVALID_DATE', `Joining date "${cell('joining_date')}" is not a valid date (use DD/MM/YYYY)`, 'joining_date');
         else joiningDate = d;
       }
 

@@ -164,7 +164,7 @@ export const CompanyDetailPage: React.FC = () => {
   const isClient = company.lead.kind === 'client';
 
   return (
-    <div className="space-y-6 pb-20 max-w-6xl mx-auto">
+    <div className="mx-auto w-full max-w-[1400px] space-y-5 pb-16">
       {/* Top Header Card */}
       <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -313,11 +313,11 @@ export const CompanyDetailPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Details & Contacts */}
-        <div className="lg:col-span-2 space-y-6">
+      {/* Row 1: Company Overview + Online Presence */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-stretch">
+        <div className="lg:col-span-7 flex flex-col">
           {/* Section: Overview & Firmographics */}
-          <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
+          <div className="flex-1 bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
               <Building2 className="w-4 h-4 text-primary" />
               <h3 className="text-sm font-semibold text-gray-900">Company Overview</h3>
@@ -367,9 +367,94 @@ export const CompanyDetailPage: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
 
+        <div className="lg:col-span-5 flex flex-col">
+          {/* Section: Digital Presence & Audit */}
+          <div className="flex-1 bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
+              <Globe className="w-4 h-4 text-sky-600" />
+              <h3 className="text-sm font-semibold text-gray-900">Online Presence</h3>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <p className="text-gray-400 font-medium">Website</p>
+                {f.website ? (
+                  <a
+                    href={f.website}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-primary hover:underline font-medium mt-0.5 break-all"
+                  >
+                    <span>{f.website}</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                ) : (
+                  <p className="text-gray-500 mt-0.5">No website recorded</p>
+                )}
+              </div>
+
+              <div>
+                <p className="text-gray-400 font-medium">Website Quality Assessment</p>
+                <div className="mt-1">
+                  <WebsiteQualityBadge quality={f.website_quality} />
+                </div>
+              </div>
+
+              {f.developed_by && (
+                <div>
+                  <p className="text-gray-400 font-medium">Developed By</p>
+                  <p className="text-gray-800 font-medium mt-0.5">{f.developed_by}</p>
+                </div>
+              )}
+
+              {/* Social Handles */}
+              <div className="pt-2 border-t border-gray-100 space-y-2">
+                <p className="text-gray-400 font-medium">Social & Web Links</p>
+                <div className="flex flex-wrap gap-3">
+                  {f.linkedin_url && (
+                    <a href={f.linkedin_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-gray-700 hover:text-primary transition-colors">
+                      <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>LinkedIn</span>
+                    </a>
+                  )}
+                  {f.instagram_url && (
+                    <a href={f.instagram_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-gray-700 hover:text-primary transition-colors">
+                      <Share2 className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                      <span>Instagram</span>
+                    </a>
+                  )}
+                  {f.facebook_url && (
+                    <a href={f.facebook_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-gray-700 hover:text-primary transition-colors">
+                      <Share2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <span>Facebook</span>
+                    </a>
+                  )}
+                  {f.youtube_url && (
+                    <a href={f.youtube_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-gray-700 hover:text-primary transition-colors">
+                      <Share2 className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                      <span>YouTube</span>
+                    </a>
+                  )}
+                  {f.google_business_profile_url && (
+                    <a href={f.google_business_profile_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-gray-700 hover:text-primary transition-colors">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Google Business Profile</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: Address & Premise + Business Profile & Offerings */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-stretch">
+        <div className="lg:col-span-7 flex flex-col">
           {/* Section: Address & Industrial Zone */}
-          <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
+          <div className="flex-1 bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-emerald-600" />
@@ -442,9 +527,11 @@ export const CompanyDetailPage: React.FC = () => {
               <CompanyOtherAddresses companyId={companyId} />
             </div>
           </div>
+        </div>
 
+        <div className="lg:col-span-5 flex flex-col">
           {/* Section: Business Profile & Offerings */}
-          <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
+          <div className="flex-1 bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
               <Briefcase className="w-4 h-4 text-purple-600" />
               <h3 className="text-sm font-semibold text-gray-900">Business Profile & Offerings</h3>
@@ -496,148 +583,33 @@ export const CompanyDetailPage: React.FC = () => {
               )}
             </div>
           </div>
+        </div>
+      </div>
 
-          {/* Key Contacts Manager */}
+      {/* Row 3: Key Contacts + Activity History */}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        <div className="lg:col-span-7">
           <ContactsManager
             companyId={companyId}
             contacts={company.contacts || []}
           />
-
-          {/* Calls, emails and visits */}
-          <CompanyCommunications
-            companyId={companyId}
-            contacts={company.contacts || []}
-            logOpen={logCommunicationOpen}
-            onLogOpenChange={setLogCommunicationOpen}
-          />
-
-          {/* Follow-ups: open ones and finished ones with their remarks */}
-          <LeadFollowUpsList companyId={companyId} companyName={f.name} contacts={company.contacts || []} />
         </div>
 
-        {/* Right 1 Col: Digital Presence & Activity History */}
-        <div className="space-y-6">
-          {/* Section: Digital Presence & Audit */}
+        <div className="lg:col-span-5">
           <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-              <Globe className="w-4 h-4 text-sky-600" />
-              <h3 className="text-sm font-semibold text-gray-900">Online Presence</h3>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <p className="text-gray-400 font-medium">Website</p>
-                {f.website ? (
-                  <a
-                    href={f.website}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-primary hover:underline font-medium mt-0.5 break-all"
-                  >
-                    <span>{f.website}</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                ) : (
-                  <p className="text-gray-500 mt-0.5">No website recorded</p>
-                )}
-              </div>
-
-              <div>
-                <p className="text-gray-400 font-medium">Website Quality Assessment</p>
-                <div className="mt-1">
-                  <WebsiteQualityBadge quality={f.website_quality} />
-                </div>
-              </div>
-
-              {f.developed_by && (
-                <div>
-                  <p className="text-gray-400 font-medium">Developed By</p>
-                  <p className="text-gray-800 font-medium mt-0.5">{f.developed_by}</p>
-                </div>
-              )}
-
-              {/* Social Handles */}
-              <div className="pt-2 border-t border-gray-100 space-y-2">
-                <p className="text-gray-400 font-medium">Social & Web Links</p>
-                <div className="space-y-1.5">
-                  {f.linkedin_url && (
-                    <a
-                      href={f.linkedin_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 text-gray-700 hover:text-primary transition-colors truncate"
-                    >
-                      <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span className="truncate">LinkedIn Company Page</span>
-                    </a>
-                  )}
-
-                  {f.google_business_profile_url && (
-                    <a
-                      href={f.google_business_profile_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 text-gray-700 hover:text-primary transition-colors truncate"
-                    >
-                      <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span className="truncate">Google Business Profile</span>
-                    </a>
-                  )}
-
-                  {f.instagram_url && (
-                    <a
-                      href={f.instagram_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 text-gray-700 hover:text-primary transition-colors truncate"
-                    >
-                      <Globe className="w-3.5 h-3.5 text-pink-600 shrink-0" />
-                      <span className="truncate">Instagram</span>
-                    </a>
-                  )}
-
-                  {f.facebook_url && (
-                    <a
-                      href={f.facebook_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 text-gray-700 hover:text-primary transition-colors truncate"
-                    >
-                      <Globe className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                      <span className="truncate">Facebook</span>
-                    </a>
-                  )}
-
-                  {f.youtube_url && (
-                    <a
-                      href={f.youtube_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 text-gray-700 hover:text-primary transition-colors truncate"
-                    >
-                      <Globe className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                      <span className="truncate">YouTube</span>
-                    </a>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section: Activity & Change History */}
-          <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs p-5 sm:p-6 space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-              <History className="w-4 h-4 text-gray-600" />
+              <History className="w-4 h-4 text-gray-500" />
               <h3 className="text-sm font-semibold text-gray-900">Activity History</h3>
             </div>
 
             {historyItems.length === 0 ? (
-              <p className="text-xs text-gray-400 py-4 text-center">
+              <p className="text-xs text-gray-400 text-center py-4">
                 No recent activity recorded.
               </p>
             ) : (
-              <div className="space-y-3 relative before:absolute before:inset-0 before:left-2.5 before:w-0.5 before:bg-gray-100">
-                {historyItems.slice(0, 8).map((item) => (
+              <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1 relative before:absolute before:inset-0 before:left-2.5 before:w-0.5 before:bg-gray-100">
+                {historyItems.slice(0, 10).map((item) => (
                   <div key={item.log_id} className="relative flex items-start gap-3 pl-6 text-xs">
                     <span className="absolute left-1.5 top-1.5 w-2 h-2 rounded-full bg-primary ring-4 ring-white" />
                     <div className="space-y-0.5 flex-1 min-w-0">
@@ -654,6 +626,21 @@ export const CompanyDetailPage: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Row 4: Communication + Follow-ups */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        <div className="lg:col-span-6">
+          <CompanyCommunications
+            companyId={companyId}
+            contacts={company.contacts || []}
+            logOpen={logCommunicationOpen}
+            onLogOpenChange={setLogCommunicationOpen}
+          />
+        </div>
+        <div className="lg:col-span-6">
+          <LeadFollowUpsList companyId={companyId} companyName={f.name} contacts={company.contacts || []} />
         </div>
       </div>
 

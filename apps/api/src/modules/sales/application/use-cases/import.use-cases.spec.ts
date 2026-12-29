@@ -84,11 +84,11 @@ function build(opts: { existingByName?: boolean; historyFails?: boolean } = {}) 
     commitCompany: async (d) => {
       if (opts.historyFails) throw new Error('database exploded');
       history.push(d);
-      return { contacts: d.plan.contacts.filter((c) => !c.is_primary).length, interactions: d.plan.interactions.length, follow_ups: d.plan.follow_ups.length, notes: d.plan.notes.length, won: !!d.plan.won };
+      return { contacts: d.plan.contacts.filter((c) => !c.is_primary).length, addresses: d.plan.addresses?.length ?? 0, interactions: d.plan.interactions.length, follow_ups: d.plan.follow_ups.length, notes: d.plan.notes.length, won: !!d.plan.won };
     },
     discardCompany: async (d) => { discarded.push(d.company_id); },
-    listImported: async () => ({ communications: [], follow_ups: [], notes: [], clients: [], leads: [] }),
-    undo: async () => ({ conversations: 1, follow_ups: 2, notes: 1, clients: 1 }),
+    listImported: async () => ({ addresses: [], communications: [], follow_ups: [], notes: [], clients: [], leads: [] }),
+    undo: async () => ({ addresses: 0, conversations: 1, follow_ups: 2, notes: 1, clients: 1 }),
   };
   const jobRepo = {
     create: async (j: DataTransferJob) => { jobs.set(j.jobId, j); return j; },
@@ -119,7 +119,7 @@ describe('ImportUseCases: multi-sheet file', () => {
     expect(r.can_import).toBe(true);
     expect(r.summary).toMatchObject({ total: 1, ready: 1, with_errors: 0 });
     expect(r.will_create).toMatchObject({ companies: 1, leads: 1, interactions: 1, follow_ups: 2, notes: 1, clients: 1 });
-    expect(r.sheets.map((s) => s.name)).toEqual(['Companies', 'Contacts', 'Leads', 'Interactions', 'Follow-ups', 'Won', 'Notes']);
+    expect(r.sheets.map((s) => s.name)).toEqual(['Companies', 'Contacts', 'Leads', 'Communications', 'Follow-ups', 'Won', 'Notes']);
   });
 
   it('imports the company with its primary contact and lead, then saves the history for it', async () => {
@@ -129,7 +129,7 @@ describe('ImportUseCases: multi-sheet file', () => {
     expect(res.status).toBe('completed');
     expect(res.companies_created).toBe(1);
     expect(res.leads_created).toBe(1);
-    expect(res.history).toEqual({ contacts: 0, interactions: 1, follow_ups: 2, notes: 1, clients: 1 });
+    expect(res.history).toEqual({ contacts: 0, addresses: 0, interactions: 1, follow_ups: 2, notes: 1, clients: 1 });
 
     const row = committed[0][0];
     expect(row.contact).toMatchObject({ name: 'Ramesh Patel', mobile: '9824012345', designation: 'Director' });
@@ -145,8 +145,8 @@ describe('ImportUseCases: multi-sheet file', () => {
     const up = await uc.upload(await workbook((s) => { s.interactions.getRow(2).getCell(2).value = 'Somebody Else'; }), 'sales.xlsx', actor);
     expect(up.can_import).toBe(false);
     expect(up.summary.with_errors).toBe(1);
-    expect(up.errors[0].field).toContain('Interactions row 2');
-    expect(up.extra_issues.some((i) => i.sheet === 'Interactions' && i.severity === 'error')).toBe(true);
+    expect(up.errors[0].field).toContain('Communications row 2');
+    expect(up.extra_issues.some((i) => i.sheet === 'Communications' && i.severity === 'error')).toBe(true);
     await expect(uc.confirm(up.job_id, actor)).rejects.toThrow();
     expect(committed).toHaveLength(0);
   });
@@ -214,6 +214,35 @@ describe('ImportUseCases: multi-sheet file', () => {
     const undone = await uc.undo(up.job_id, actor);
     expect(undone).toMatchObject({ companies_removed: 1, conversations: 1, follow_ups: 2, notes: 1, clients: 1 });
   });
+
+  it('imports Communications and Follow-ups for a Companies-sheet contact (including Alt contacts) when Contacts sheet is empty', async () => {
+    const { uc, committed, history } = build();
+    const buf = await workbook((s) => {
+      // Remove all rows from Contacts sheet
+      s.contacts.spliceRows(2, s.contacts.rowCount);
+      // Add Contact Person + comma-separated mobiles columns in Companies sheet
+      const nextCol = s.companies.columnCount + 1;
+      s.companies.getRow(1).getCell(nextCol).value = 'Contact Person';
+      s.companies.getRow(1).getCell(nextCol + 1).value = 'Mobile';
+      s.companies.getRow(2).getCell(nextCol).value = 'Ramesh Patel';
+      s.companies.getRow(2).getCell(nextCol + 1).value = '9824012345, 9824012346';
+      // Reference both main contact (different case/spaces) and (Alt 1) contact
+      s.interactions.getRow(2).getCell(2).value = '  ramesh   PATEL ';
+      s.followups.getRow(2).getCell(2).value = 'Ramesh Patel (Alt 1)';
+    });
+
+    const up = await uc.upload(buf, 'sales.xlsx', actor);
+    expect(up.can_import).toBe(true);
+    expect(up.summary.with_errors).toBe(0);
+
+    const res = await uc.confirm(up.job_id, actor);
+    expect(res.companies_created).toBe(1);
+    expect(committed[0][0].contact.name).toBe('Ramesh Patel');
+    expect(history).toHaveLength(1);
+    expect(history[0].plan.interactions).toHaveLength(1);
+    expect(history[0].plan.follow_ups).toHaveLength(2);
+    expect(history[0].plan.contacts.map((c) => c.name)).toEqual(['Ramesh Patel (Alt 1)']);
+  });
 });
 
 describe('ImportUseCases: preview and template', () => {
@@ -222,7 +251,7 @@ describe('ImportUseCases: preview and template', () => {
     const up = await uc.upload(await workbook((s) => { s.interactions.getRow(2).getCell(2).value = 'Somebody Else'; }), 'sales.xlsx', actor);
     expect(up.preview).toHaveLength(1);
     expect(up.preview[0]).toMatchObject({ row: 2, company_key: 'CMP001', company: 'Shree Ram Industries', status: 'error' });
-    expect(up.preview[0].problems[0]).toContain('Interactions row 2');
+    expect(up.preview[0].problems[0]).toContain('Communications row 2');
     expect(up.preview[0].includes).toMatchObject({ interactions: 0, follow_ups: 2, notes: 1, client: true, lead_status: 'Converted' });
     expect(Object.keys(up.preview[0].cells)).toContain('company_name');
   });
@@ -234,17 +263,51 @@ describe('ImportUseCases: preview and template', () => {
     const ws = wb.getWorksheet('Companies')!;
     const values: Record<string, string> = { 'Company Name': 'Om Traders', City: 'Surat', 'Contact Person': 'Mehul Shah', Mobile: '9898011223', 'Lead Source': 'LinkedIn', 'Lead By': 'Krishna Admin', 'Service Fit': 'ERP' };
     ws.getRow(1).eachCell((cell, col) => {
-      const v = values[String(cell.text)];
+      const v = values[String(cell.text)] ?? values[String(cell.text).replace(/\s*\*$/, '')];
       if (v !== undefined) ws.getRow(2).getCell(col).value = v;
     });
     const { uc, history, committed } = build();
     const up = await uc.upload(Buffer.from(await wb.xlsx.writeBuffer()), 'template.xlsx', actor);
     expect(up.errors).toEqual([]);
     expect(up.will_create).toMatchObject({ companies: 1, leads: 1, interactions: 0, follow_ups: 0 });
-    expect(up.sheets).toEqual([{ name: 'Companies', rows: 1 }]);
+    expect(up.sheets).toEqual([{ name: 'Companies', rows: 1 }, { name: 'Contacts', rows: 0 }, { name: 'Addresses', rows: 0 }, { name: 'Communications', rows: 0 }, { name: 'Follow-ups', rows: 0 }]);
     await uc.confirm(up.job_id, actor);
     expect(committed[0][0].contact.name).toBe('Mehul Shah');
     expect(history).toHaveLength(0);
+  });
+
+  it('imports multiple mobile numbers and extra addresses from the template sheets', async () => {
+    const template = await new ExcelJsSalesImportTemplateAdapter().build('xlsx', lookups());
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(template as never);
+    expect(wb.worksheets.map((s) => s.name)).toEqual(['Companies', 'Contacts', 'Addresses', 'Communications', 'Follow-ups', 'Lists', 'Instructions']);
+
+    const ws = wb.getWorksheet('Companies')!;
+    const values: Record<string, string> = {
+      'Company Key': 'CMP01',
+      'Company Name': 'Apex Valves',
+      City: 'Rajkot',
+      'Contact Person': 'Kiran Shah',
+      Mobile: '9898011223, 9898011224',
+    };
+    ws.getRow(1).eachCell((cell, col) => {
+      const v = values[String(cell.text)] ?? values[String(cell.text).replace(/\s*\*$/, '')];
+      if (v !== undefined) ws.getRow(2).getCell(col).value = v;
+    });
+
+    const wsAddr = wb.getWorksheet('Addresses')!;
+    wsAddr.addRow(['CMP01', 'Branch Office', 'Plot 12, Shapar Industrial Area', 'Rajkot', 'Gujarat', 'India', '360024', '']);
+
+    const { uc, history, committed } = build();
+    const up = await uc.upload(Buffer.from(await wb.xlsx.writeBuffer()), 'multi.xlsx', actor);
+    expect(up.errors).toEqual([]);
+    expect(up.will_create).toMatchObject({ companies: 1, contacts: 1, addresses: 1 });
+    await uc.confirm(up.job_id, actor);
+    expect(committed[0][0].contact.mobile).toBe('9898011223');
+    expect(history[0].plan.contacts).toHaveLength(1);
+    expect(history[0].plan.contacts[0].mobile).toBe('9898011224');
+    expect(history[0].plan.addresses).toHaveLength(1);
+    expect(history[0].plan.addresses[0]).toMatchObject({ label: 'Branch Office', city: 'Rajkot', pin: '360024' });
   });
 });
 
@@ -265,5 +328,39 @@ describe('ImportUseCases: an ordinary single-sheet file still works as before', 
     expect(res.companies_created).toBe(1);
     expect(committed[0][0].contact.name).toBe('Mehul Shah');
     expect(history).toHaveLength(0);
+  });
+
+  it('imports multiple mobile numbers and extra addresses from the template sheets', async () => {
+    const template = await new ExcelJsSalesImportTemplateAdapter().build('xlsx', lookups());
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(template as never);
+    expect(wb.worksheets.map((s) => s.name)).toEqual(['Companies', 'Contacts', 'Addresses', 'Communications', 'Follow-ups', 'Lists', 'Instructions']);
+
+    const ws = wb.getWorksheet('Companies')!;
+    const values: Record<string, string> = {
+      'Company Key': 'CMP01',
+      'Company Name': 'Apex Valves',
+      City: 'Rajkot',
+      'Contact Person': 'Kiran Shah',
+      Mobile: '9898011223, 9898011224',
+    };
+    ws.getRow(1).eachCell((cell, col) => {
+      const v = values[String(cell.text)] ?? values[String(cell.text).replace(/\s*\*$/, '')];
+      if (v !== undefined) ws.getRow(2).getCell(col).value = v;
+    });
+
+    const wsAddr = wb.getWorksheet('Addresses')!;
+    wsAddr.addRow(['CMP01', 'Branch Office', 'Plot 12, Shapar Industrial Area', 'Rajkot', 'Gujarat', 'India', '360024', '']);
+
+    const { uc, history, committed } = build();
+    const up = await uc.upload(Buffer.from(await wb.xlsx.writeBuffer()), 'multi.xlsx', actor);
+    expect(up.errors).toEqual([]);
+    expect(up.will_create).toMatchObject({ companies: 1, contacts: 1, addresses: 1 });
+    await uc.confirm(up.job_id, actor);
+    expect(committed[0][0].contact.mobile).toBe('9898011223');
+    expect(history[0].plan.contacts).toHaveLength(1);
+    expect(history[0].plan.contacts[0].mobile).toBe('9898011224');
+    expect(history[0].plan.addresses).toHaveLength(1);
+    expect(history[0].plan.addresses[0]).toMatchObject({ label: 'Branch Office', city: 'Rajkot', pin: '360024' });
   });
 });

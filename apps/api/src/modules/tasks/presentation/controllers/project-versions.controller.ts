@@ -12,7 +12,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../../../auth/public-api';
 import { EventsService } from '../../../websockets/public-api';
@@ -171,6 +171,7 @@ export class ProjectVersionsController {
   }
 
   @Get('projects/:projectId/versions/:versionId/release-notes')
+  @ApiParam({ name: 'projectId', type: Number })
   async releaseNotes(
     @Req() req: AuthReq,
     @Param('versionId', ParseIntPipe) versionId: number,

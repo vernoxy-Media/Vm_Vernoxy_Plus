@@ -5,7 +5,6 @@ import {
   attendanceControllerPunchOut0 as attendanceControllerPunchOut,
   attendanceControllerStartBreak,
   attendanceControllerEndBreak,
-  attendanceControllerGetDayDetail,
   attendanceControllerCreateCorrection,
 } from '@vernoxy-pulse/api-client';
 import type {
@@ -86,7 +85,7 @@ export function useDayDetail(date: string | null, empId?: number | null) {
     queryFn: async () => {
       const res = empId
         ? await customFetch<any>(`/api/v1/attendance/me/days/${date}?emp_id=${empId}`)
-        : await attendanceControllerGetDayDetail(date!);
+        : await customFetch<any>(`/api/v1/attendance/me/days/${date}`);
       return mapApiDayDetail(res);
     },
     enabled: Boolean(date),

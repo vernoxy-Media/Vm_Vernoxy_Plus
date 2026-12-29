@@ -5,14 +5,46 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
+import type { CreateProjectTaskDtoAllocatedMinutes } from './createProjectTaskDtoAllocatedMinutes';
+import type { CreateSubTaskDto } from './createSubTaskDto';
 import type { CreateProjectTaskDtoPriority } from './createProjectTaskDtoPriority';
+import type { CreateProjectTaskDtoTaskTypeId } from './createProjectTaskDtoTaskTypeId';
+import type { CreateProjectTaskDtoSprintId } from './createProjectTaskDtoSprintId';
+import type { CreateProjectTaskDtoStoryPoints } from './createProjectTaskDtoStoryPoints';
+import type { CreateProjectTaskDtoCustomFields } from './createProjectTaskDtoCustomFields';
 
 export interface CreateProjectTaskDto {
   title: string;
   description?: string;
+  /** @nullable */
+  allocated_minutes?: CreateProjectTaskDtoAllocatedMinutes;
+  assignee_ids?: number[];
+  component_ids?: number[];
+  has_sub_tasks?: boolean;
+  lead_employee_id?: number;
+  sub_tasks?: CreateSubTaskDto[];
   priority?: CreateProjectTaskDtoPriority;
-  sprint_id?: number;
+  /** @nullable */
+  task_type_id?: CreateProjectTaskDtoTaskTypeId;
+  /** Compact inline + Create mode makes allocated_minutes and task_type_id optional */
+  is_quick_create?: boolean;
+  /** @nullable */
+  issue_type_id?: number | null;
+  /** @nullable */
+  epic_id?: number | null;
+  /** @nullable */
+  fix_version_id?: number | null;
+  other_task_type?: string;
+  /** Optional QA assignee who tests the task after the developer finishes */
+  qa_assignee_id?: number;
+  /** @nullable */
+  sprint_id?: CreateProjectTaskDtoSprintId;
+  /** Start date (YYYY-MM-DD) */
+  start_date?: string;
+  /** Due date (YYYY-MM-DD) */
   due_date?: string;
-  allocated_minutes?: number;
-  assignee_ids: number[];
+  /** @nullable */
+  story_points?: CreateProjectTaskDtoStoryPoints;
+  /** Custom field values keyed by field_id */
+  custom_fields?: CreateProjectTaskDtoCustomFields;
 }

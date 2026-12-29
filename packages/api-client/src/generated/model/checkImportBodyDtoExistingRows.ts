@@ -7,7 +7,7 @@
  */
 
 /**
- * Rows already in the database: skip them, or fill only their empty fields
+ * Rows already in the database: skip them, fill only empty fields, or update all changed fields
  */
 export type CheckImportBodyDtoExistingRows = typeof CheckImportBodyDtoExistingRows[keyof typeof CheckImportBodyDtoExistingRows];
 
@@ -16,4 +16,5 @@ export type CheckImportBodyDtoExistingRows = typeof CheckImportBodyDtoExistingRo
 export const CheckImportBodyDtoExistingRows = {
   skip: 'skip',
   update_empty: 'update_empty',
+  update_all: 'update_all',
 } as const;

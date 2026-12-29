@@ -6,11 +6,13 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskDetailDtoPriority } from './taskDetailDtoPriority';
+import type { TaskDetailDtoIssueTypeCode } from './taskDetailDtoIssueTypeCode';
 import type { TaskDetailDtoStage } from './taskDetailDtoStage';
 import type { TaskDetailDtoSource } from './taskDetailDtoSource';
 import type { TaskWorkLogItemDto } from './taskWorkLogItemDto';
 import type { TaskAssigneeSummaryDto } from './taskAssigneeSummaryDto';
 import type { TaskHistoryItemDto } from './taskHistoryItemDto';
+import type { TaskLabelDto } from './taskLabelDto';
 
 export interface TaskDetailDto {
   task_id: number;
@@ -24,7 +26,23 @@ export interface TaskDetailDto {
   /** @nullable */
   task_type_label?: string | null;
   /** @nullable */
+  issue_type_id?: number | null;
+  issue_type_code?: TaskDetailDtoIssueTypeCode;
+  issue_type_label?: string;
+  /** @nullable */
+  epic_id?: number | null;
+  /** @nullable */
+  epic_key?: string | null;
+  /** @nullable */
+  epic_name?: string | null;
+  /** @nullable */
+  epic_color?: string | null;
+  /** @nullable */
+  rank?: string | null;
+  /** @nullable */
   due_date?: string | null;
+  /** @nullable */
+  start_date?: string | null;
   /** @nullable */
   allocated_minutes?: number | null;
   stage: TaskDetailDtoStage;
@@ -58,6 +76,14 @@ export interface TaskDetailDto {
   /** @nullable */
   started_at?: string | null;
   actual_minutes: number;
+  /** @nullable */
+  remaining_estimate_minutes?: number | null;
+  effective_remaining_minutes?: number;
+  /** @nullable */
+  qa_estimate_minutes?: number | null;
+  /** @nullable */
+  overrun_notified_at?: string | null;
+  is_over_estimate?: boolean;
   is_timer_running: boolean;
   /** @nullable */
   timer_started_at?: string | null;
@@ -79,4 +105,10 @@ export interface TaskDetailDto {
   created_by_name?: string | null;
   assignees: TaskAssigneeSummaryDto[];
   history: TaskHistoryItemDto[];
+  labels?: TaskLabelDto[];
+  is_blocked?: boolean;
+  blocked_by_count?: number;
+  blocked_by_codes?: string[];
+  /** @nullable */
+  story_points?: number | null;
 }

@@ -12,7 +12,8 @@ import type {
 } from '@vernoxy-pulse/api-client';
 
 export type TaskStage = TaskBoardCardDtoStage;
-export type TaskPriority = TaskBoardCardDtoPriority;
+/** "critical" (shown as Highest) can no longer be chosen, but older tasks still have it. */
+export type TaskPriority = TaskBoardCardDtoPriority | 'critical';
 export type TaskSource = TaskBoardCardDtoSource;
 
 export interface TaskIssueTypeFields {

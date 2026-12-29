@@ -1,5 +1,6 @@
 import { CompanyFields, ContactFields } from '../../domain/entities/sales-company';
 import { DuplicateMatch } from '../../domain/errors/sales.errors';
+import type { MergeMode, MergePlan } from '../../domain/services/company-merge.service';
 
 export type LeadFilter = 'all' | 'not_a_lead' | 'open' | 'client' | 'lost';
 
@@ -160,6 +161,7 @@ export interface SalesCompanyRepositoryPort {
   findDuplicates(query: DuplicateQuery): Promise<DuplicateMatch[]>;
   create(data: CreateSalesCompanyData): Promise<{ company_id: number; company_code: string }>;
   update(data: UpdateSalesCompanyData): Promise<void>;
+  mergeCompany?(data: { company_id: number; plan: MergePlan; actor_emp_id: number; mode: MergeMode }): Promise<void>;
   getDeleteBlockers(companyId: number): Promise<DeleteBlockers | null>;
   softDelete(companyId: number, actorEmpId: number): Promise<void>;
   getMasters(): Promise<SalesMasters>;

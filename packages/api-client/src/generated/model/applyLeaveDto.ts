@@ -12,8 +12,10 @@ export interface ApplyLeaveDto {
   from_date: string;
   to_date: string;
   duration: ApplyLeaveDtoDuration;
-  /** Reason for leave (10 to 500 characters) */
+  /** 10 to 500 characters */
   reason: string;
-  /** Attachment URL (PDF, JPG, PNG) */
+  /** Uploaded file URL (PDF, JPG or PNG up to 5 MB) */
   attachment_url?: string;
+  /** Original file name of the attachment */
+  attachment_name?: string;
 }

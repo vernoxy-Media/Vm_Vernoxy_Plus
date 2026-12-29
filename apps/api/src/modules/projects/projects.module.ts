@@ -156,6 +156,6 @@ import { BugAttachmentsController } from './presentation/controllers/bug-attachm
       inject: [BOARD_SETTINGS_REPO_TOKEN, ProjectAccessService],
     },
   ],
-  exports: [PROJECT_TOKENS.ProjectRepository],
+  exports: [PROJECT_TOKENS.ProjectRepository, GetProjectsUseCase, GetProjectDetailUseCase],
 })
-export class ProjectsModule {}
+export class ProjectsModule { }

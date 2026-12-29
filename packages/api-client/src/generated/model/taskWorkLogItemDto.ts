@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskWorkLogItemDtoAction } from './taskWorkLogItemDtoAction';
+import type { TaskWorkLogItemDtoPhase } from './taskWorkLogItemDtoPhase';
 
 export interface TaskWorkLogItemDto {
   log_id: string;
@@ -18,5 +19,5 @@ export interface TaskWorkLogItemDto {
   /** @nullable */
   note?: string | null;
   /** qa = time logged by the tester while In QA; missing = development time */
-  phase?: 'qa';
+  phase?: TaskWorkLogItemDtoPhase;
 }

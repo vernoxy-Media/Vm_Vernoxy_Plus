@@ -38,6 +38,9 @@ const CandidateDetailPage = lazy(() => import('@/features/recruitment/pages/Cand
 const PayrollRunsPage = lazy(() => import('@/features/payroll/pages/PayrollRunsPage').then((m) => ({ default: m.PayrollRunsPage })));
 const PayrollRegisterPage = lazy(() => import('@/features/payroll/pages/PayrollRegisterPage').then((m) => ({ default: m.PayrollRegisterPage })));
 const EmployeeSalarySheetPage = lazy(() => import('@/features/payroll/pages/EmployeeSalarySheetPage').then((m) => ({ default: m.EmployeeSalarySheetPage })));
+const MySalarySlipsPage = lazy(() => import('@/features/payroll/pages/MySalarySlipsPage').then((m) => ({ default: m.MySalarySlipsPage })));
+const TemplateMasterListPage = lazy(() => import('@/features/templates/pages/TemplateMasterListPage').then((m) => ({ default: m.TemplateMasterListPage })));
+const TemplateMasterFormPage = lazy(() => import('@/features/templates/pages/TemplateMasterFormPage').then((m) => ({ default: m.TemplateMasterFormPage })));
 const LeavePage = lazy(() => import('@/features/leave/pages/LeavePage').then((m) => ({ default: m.LeavePage })));
 const ExpensesPage = lazy(() => import('@/features/expense/pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const ComplaintsPage = lazy(() => import('@/features/complaint/pages/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
@@ -77,6 +80,10 @@ const SalesDashboardPage = lazy(() => import('@/features/sales/pages/SalesDashbo
 const CampaignsPage = lazy(() => import('@/features/sales/pages/CampaignsPage').then((m) => ({ default: m.CampaignsPage })));
 const CampaignFormPage = lazy(() => import('@/features/sales/pages/CampaignFormPage').then((m) => ({ default: m.CampaignFormPage })));
 const CampaignDetailPage = lazy(() => import('@/features/sales/pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
+const QuotationTemplatesListPage = lazy(() => import('@/features/sales/pages/QuotationTemplatesListPage').then((m) => ({ default: m.QuotationTemplatesListPage })));
+const QuotationTemplateFormPage = lazy(() => import('@/features/sales/pages/QuotationTemplateFormPage').then((m) => ({ default: m.QuotationTemplateFormPage })));
+const QuotationFormPage = lazy(() => import('@/features/sales/pages/QuotationFormPage').then((m) => ({ default: m.QuotationFormPage })));
+const QuotationPreviewPage = lazy(() => import('@/features/sales/pages/QuotationPreviewPage').then((m) => ({ default: m.QuotationPreviewPage })));
 const HomeDashboardPage = lazy(() => import('@/features/home-dashboard/pages/HomeDashboardPage').then((m) => ({ default: m.HomeDashboardPage })));
 
 /** Mounts Jira-style global keyboard shortcuts, the '?' help modal, and a lightweight toast for shortcut feedback. */
@@ -503,6 +510,16 @@ export const App: React.FC = () => {
                 path="/payroll"
                 element={<Navigate to="/admin/payroll" replace />}
               />
+              <Route
+                path="/my-salary-slips"
+                element={
+                  <ProtectedRoute>
+                    <AppLayout>
+                      <MySalarySlipsPage />
+                    </AppLayout>
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Settings & Master Data */}
               <Route
@@ -659,6 +676,38 @@ export const App: React.FC = () => {
                 element={
                   <AdminRoute>
                     <CandidateDetailPage />
+                  </AdminRoute>
+                }
+              />
+
+              {/* Template Master Module */}
+              <Route
+                path="/admin/templates"
+                element={
+                  <AdminRoute>
+                    <AppLayout fluid>
+                      <TemplateMasterListPage />
+                    </AppLayout>
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/admin/templates/new"
+                element={
+                  <AdminRoute>
+                    <AppLayout fluid>
+                      <TemplateMasterFormPage />
+                    </AppLayout>
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/admin/templates/:id/edit"
+                element={
+                  <AdminRoute>
+                    <AppLayout fluid>
+                      <TemplateMasterFormPage />
+                    </AppLayout>
                   </AdminRoute>
                 }
               />
@@ -954,6 +1003,178 @@ export const App: React.FC = () => {
                   <SalesRoute>
                     <AppLayout fluid>
                       <SalesReportsPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/quotation-templates/*"
+                element={<Navigate to="/sales/clients" replace />}
+              />
+              <Route
+                path="/sales/quotations/*"
+                element={<Navigate to="/sales/clients" replace />}
+              />
+              <Route
+                path="/sales/quotation-master"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationTemplatesListPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/quotation-master/new"
+                element={
+                  <SalesRoute requireAdmin>
+                    <AppLayout fluid>
+                      <QuotationTemplateFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/quotation-master/:templateId"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationTemplateFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/quotation-master/:templateId/edit"
+                element={
+                  <SalesRoute requireAdmin>
+                    <AppLayout fluid>
+                      <QuotationTemplateFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/clients/:id/quotation-templates/*"
+                element={<Navigate to="../quotation-master" replace />}
+              />
+              <Route
+                path="/sales/clients/:id/quotation-master"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationTemplatesListPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/clients/:id/quotation-master/new"
+                element={
+                  <SalesRoute requireAdmin>
+                    <AppLayout fluid>
+                      <QuotationTemplateFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/clients/:id/quotation-master/:templateId"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationTemplateFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/clients/:id/quotation-master/:templateId/edit"
+                element={
+                  <SalesRoute requireAdmin>
+                    <AppLayout fluid>
+                      <QuotationTemplateFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/clients/:id/quotations/new"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/clients/:id/quotations/:quotationId"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/clients/:id/quotations/:quotationId/edit"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/clients/:id/quotations/:quotationId/preview"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationPreviewPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/leads/:id/quotations/new"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/leads/:id/quotations/:quotationId"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/leads/:id/quotations/:quotationId/edit"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationFormPage />
+                    </AppLayout>
+                  </SalesRoute>
+                }
+              />
+              <Route
+                path="/sales/leads/:id/quotations/:quotationId/preview"
+                element={
+                  <SalesRoute>
+                    <AppLayout fluid>
+                      <QuotationPreviewPage />
                     </AppLayout>
                   </SalesRoute>
                 }

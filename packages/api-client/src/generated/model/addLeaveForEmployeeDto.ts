@@ -12,10 +12,14 @@ export interface AddLeaveForEmployeeDto {
   from_date: string;
   to_date: string;
   duration: AddLeaveForEmployeeDtoDuration;
-  /** Reason for leave (10 to 500 characters) */
+  /** 10 to 500 characters */
   reason: string;
-  /** Attachment URL (PDF, JPG, PNG) */
+  /** Uploaded file URL (PDF, JPG or PNG up to 5 MB) */
   attachment_url?: string;
-  /** Employee ID for whom Admin is adding leave */
+  /** Original file name of the attachment */
+  attachment_name?: string;
+  /** Active employee for whom the Admin adds leave */
   emp_id: number;
+  /** Remarks to the employee */
+  remarks?: string;
 }

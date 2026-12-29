@@ -7,9 +7,11 @@ import {
   Param,
   Query,
   Req,
+  Res,
   ParseIntPipe,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/presentation/guards/jwt-auth.guard';
 import { OrganizationAdminGuard } from '../../../organization/presentation/guards/organization-admin.guard';
@@ -22,6 +24,8 @@ import {
   UnlockPayrollDto,
   MarkPaidDto,
   UpdatePayrollSettingsDto,
+  GenerateSalarySlipsDto,
+  ReleaseSalarySlipsDto,
 } from '../dto/payroll.dto';
 
 @ApiTags('Payroll')
@@ -29,7 +33,7 @@ import {
 @UseGuards(JwtAuthGuard, OrganizationAdminGuard)
 @Controller('payroll')
 export class PayrollController {
-  constructor(private readonly payrollService: PayrollService) {}
+  constructor(private readonly payrollService: PayrollService) { }
 
   @Get('settings')
   @ApiOperation({ summary: 'Get global payroll settings' })
@@ -162,15 +166,31 @@ export class PayrollController {
     return this.payrollService.markAsPaid(year, month, dto, adminId);
   }
 
+  @Get('salary-slip-templates')
+  @ApiOperation({ summary: 'List active Salary Slip templates for payroll generation' })
+  async listSalarySlipTemplates() {
+    return this.payrollService.listSalarySlipTemplates();
+  }
+
+  @Get(':year/:month/slips')
+  @ApiOperation({ summary: 'List generated/released salary slips for a payroll run (Admin review)' })
+  async listRunSlips(
+    @Param('year', ParseIntPipe) year: number,
+    @Param('month', ParseIntPipe) month: number,
+  ) {
+    return this.payrollService.listRunSlips(year, month);
+  }
+
   @Post(':year/:month/slips/generate')
   @ApiOperation({ summary: 'Generate salary slips for locked/paid payroll run' })
   async generateSlips(
     @Param('year', ParseIntPipe) year: number,
     @Param('month', ParseIntPipe) month: number,
+    @Body() dto: GenerateSalarySlipsDto,
     @Req() req: any,
   ) {
     const adminId = req.user?.emp_id || 1;
-    return this.payrollService.generateSalarySlips(year, month, adminId);
+    return this.payrollService.generateSalarySlips(year, month, adminId, dto);
   }
 
   @Post(':year/:month/slips/release')
@@ -178,10 +198,11 @@ export class PayrollController {
   async releaseSlips(
     @Param('year', ParseIntPipe) year: number,
     @Param('month', ParseIntPipe) month: number,
+    @Body() dto: ReleaseSalarySlipsDto,
     @Req() req: any,
   ) {
     const adminId = req.user?.emp_id || 1;
-    return this.payrollService.releaseSalarySlips(year, month, adminId);
+    return this.payrollService.releaseSalarySlips(year, month, adminId, dto?.emp_ids);
   }
 
   @Get(':year/:month/employee/:empId/slip')
@@ -192,6 +213,44 @@ export class PayrollController {
     @Param('empId', ParseIntPipe) empId: number,
   ) {
     return this.payrollService.getEmployeeSalarySlip(year, month, empId);
+  }
+
+  @Get(':year/:month/employee/:empId/slip/docx')
+  @ApiOperation({ summary: 'Download salary slip as Word (.docx)' })
+  async downloadEmployeeSalarySlipDocx(
+    @Param('year', ParseIntPipe) year: number,
+    @Param('month', ParseIntPipe) month: number,
+    @Param('empId', ParseIntPipe) empId: number,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, fileName, mimeType } = await this.payrollService.renderSalarySlipDocx(
+      year,
+      month,
+      empId,
+      false,
+    );
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(buffer);
+  }
+
+  @Get(':year/:month/employee/:empId/slip/pdf')
+  @ApiOperation({ summary: 'Download salary slip as PDF (.pdf)' })
+  async downloadEmployeeSalarySlipPdf(
+    @Param('year', ParseIntPipe) year: number,
+    @Param('month', ParseIntPipe) month: number,
+    @Param('empId', ParseIntPipe) empId: number,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, fileName, mimeType } = await this.payrollService.renderSalarySlipPdf(
+      year,
+      month,
+      empId,
+      false,
+    );
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(buffer);
   }
 }
 

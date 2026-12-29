@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { MyTasksControllerGetBoardPriority } from './myTasksControllerGetBoardPriority';
+import type { MyTasksControllerGetBoardIssueType } from './myTasksControllerGetBoardIssueType';
 import type { MyTasksControllerGetBoardStage } from './myTasksControllerGetBoardStage';
 import type { MyTasksControllerGetBoardSource } from './myTasksControllerGetBoardSource';
 
@@ -16,11 +17,29 @@ export type MyTasksControllerGetBoardParams = {
 search?: string;
 priority?: MyTasksControllerGetBoardPriority;
 task_type_id?: number;
+issue_type_id?: number;
+issue_type?: MyTasksControllerGetBoardIssueType;
+/**
+ * Filter by epic ID
+ */
+epic_id?: number;
 /**
  * Filter by assignee employee ID
  */
 assignee_id?: number;
+/**
+ * Filter by component ID
+ */
+component_id?: number;
 stage?: MyTasksControllerGetBoardStage;
 source?: MyTasksControllerGetBoardSource;
 overdue_only?: boolean;
+/**
+ * Filter by active label name across projects
+ */
+label?: string;
+/**
+ * When true on My Tasks, return tasks watched by the user (and not assigned to them)
+ */
+watching?: boolean;
 };

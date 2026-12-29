@@ -7,6 +7,6 @@
  */
 
 export interface RequestCancellationDto {
-  /** Reason for cancellation (10 to 500 characters) */
+  /** 10 to 500 characters */
   cancellation_reason: string;
 }

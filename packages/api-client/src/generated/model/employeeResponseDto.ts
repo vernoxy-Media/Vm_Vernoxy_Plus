@@ -6,10 +6,12 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { EmployeeRelationDepartmentDto } from './employeeRelationDepartmentDto';
+import type { EmployeeRelationRoleDto } from './employeeRelationRoleDto';
 import type { EmployeeResponseDtoStatus } from './employeeResponseDtoStatus';
 import type { EmployeeResponseDtoRole } from './employeeResponseDtoRole';
 import type { EmployeeResponseDtoManager } from './employeeResponseDtoManager';
 import type { EmployeeResponseDtoGender } from './employeeResponseDtoGender';
+import type { EmergencyContactDto } from './emergencyContactDto';
 import type { EmployeeResponseDtoEmploymentType } from './employeeResponseDtoEmploymentType';
 import type { EmployeePayPolicyDto } from './employeePayPolicyDto';
 import type { EmployeeResponseDtoOtRateType } from './employeeResponseDtoOtRateType';
@@ -23,11 +25,15 @@ export interface EmployeeResponseDto {
   mob: string;
   dep_id: number;
   departments?: EmployeeRelationDepartmentDto[];
-  /** @nullable */
+  /**
+   * Primary designation
+   * @nullable
+   */
   role_id?: number | null;
   /** Every designation the employee holds */
   role_ids?: number[];
-  roles?: Array<{ role_id: number; role_name: string; dep_id: number; is_primary: boolean }>;
+  /** Every designation with its department */
+  roles?: EmployeeRelationRoleDto[];
   /** @nullable */
   reporting_manager?: number | null;
   /** @nullable */
@@ -61,6 +67,12 @@ export interface EmployeeResponseDto {
   emergency_contact_number?: string | null;
   /** @nullable */
   emergency_contact_relation?: string | null;
+  emergency_contacts?: EmergencyContactDto[];
+  /**
+   * Assigned Leave Policy
+   * @nullable
+   */
+  leave_policy_id?: number | null;
   /** @nullable */
   employment_type_id?: number | null;
   /** @nullable */

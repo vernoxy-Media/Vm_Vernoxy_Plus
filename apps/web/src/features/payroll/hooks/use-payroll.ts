@@ -155,6 +155,8 @@ export interface PayrollRegisterResponse {
   checks: {
     errors: Array<{ emp_id: number | null; employee_code: string; employee_name: string; message: string }>;
     warnings: Array<{ emp_id: number | null; employee_code: string; employee_name: string; message: string }>;
+    attendance_locked?: boolean;
+    pending_ot_count?: number;
     can_lock: boolean;
   };
 }
@@ -380,7 +382,7 @@ export interface SalarySlipPayload {
     cin: string;
     email: string;
   };
-  slip_info: {
+  slip_info?: {
     slip_number: string;
     revision_number: number;
     status: string;
@@ -388,6 +390,20 @@ export interface SalarySlipPayload {
     released_at: string | null;
     payroll_month: string;
     payroll_period: string;
+  };
+  slip?: {
+    slip_number: string;
+    revision_number: number;
+    status: string;
+    pay_period: string;
+    payroll_year: number;
+    payroll_month: number;
+    disbursement_date?: string | null;
+    generated_at: string;
+    released_at: string | null;
+    template_id?: number | null;
+    template_name?: string | null;
+    rendered_html?: string | null;
   };
   employee: {
     emp_id: number;
@@ -425,16 +441,47 @@ export interface SalarySlipPayload {
   };
 }
 
+export interface SalarySlipTemplateOption {
+  template_id: number;
+  code: string;
+  name: string;
+  purpose: string;
+  description: string | null;
+  sample_preview_html: string;
+}
+
+export function useSalarySlipTemplatesQuery(enabled = true) {
+  return useQuery<SalarySlipTemplateOption[]>({
+    queryKey: ['payroll-salary-slip-templates'],
+    queryFn: () => customFetch<SalarySlipTemplateOption[]>('/api/v1/payroll/salary-slip-templates'),
+    enabled,
+  });
+}
+
 export function useGenerateSalarySlipsMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ year, month }: { year: number; month: number }) =>
+    mutationFn: ({
+      year,
+      month,
+      template_id,
+      emp_ids,
+    }: {
+      year: number;
+      month: number;
+      template_id: number;
+      emp_ids?: number[];
+    }) =>
       customFetch<any>(`/api/v1/payroll/${year}/${month}/slips/generate`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ template_id, emp_ids }),
       }),
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ['payroll-runs'] });
       queryClient.invalidateQueries({ queryKey: ['payroll-register', vars.year, vars.month] });
+      queryClient.invalidateQueries({ queryKey: ['payroll-salary-slip'] });
+      queryClient.invalidateQueries({ queryKey: ['payroll-run-slips', vars.year, vars.month] });
     },
   });
 }
@@ -442,14 +489,47 @@ export function useGenerateSalarySlipsMutation() {
 export function useReleaseSalarySlipsMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ year, month }: { year: number; month: number }) =>
+    mutationFn: ({ year, month, emp_ids }: { year: number; month: number; emp_ids?: number[] }) =>
       customFetch<any>(`/api/v1/payroll/${year}/${month}/slips/release`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emp_ids }),
       }),
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ['payroll-runs'] });
       queryClient.invalidateQueries({ queryKey: ['payroll-register', vars.year, vars.month] });
+      queryClient.invalidateQueries({ queryKey: ['payroll-run-slips', vars.year, vars.month] });
+      queryClient.invalidateQueries({ queryKey: ['my-salary-slips'] });
     },
+  });
+}
+
+export interface RunSalarySlipItem {
+  payroll_employee_id: number;
+  emp_id: number;
+  employee_code: string;
+  employee_name: string;
+  department_names: string | null;
+  role_name: string | null;
+  net_salary: number;
+  gross_earnings: number;
+  paid_days: number;
+  total_working_days: number;
+  payroll_slip_id: number | null;
+  slip_number: string | null;
+  revision_number: number | null;
+  slip_status: 'GENERATED' | 'RELEASED' | 'NOT_GENERATED';
+  template_id: number | null;
+  template_name: string | null;
+  generated_at: string | null;
+  released_at: string | null;
+}
+
+export function useRunSalarySlipsQuery(year: number, month: number, enabled = true) {
+  return useQuery<RunSalarySlipItem[]>({
+    queryKey: ['payroll-run-slips', year, month],
+    queryFn: () => customFetch<RunSalarySlipItem[]>(`/api/v1/payroll/${year}/${month}/slips`),
+    enabled: enabled && !!year && !!month,
   });
 }
 
@@ -458,6 +538,37 @@ export function useSalarySlipQuery(year: number, month: number, empId?: number, 
     queryKey: ['payroll-salary-slip', year, month, empId],
     queryFn: () => customFetch<SalarySlipPayload>(`/api/v1/payroll/${year}/${month}/employee/${empId}/slip`),
     enabled: enabled && !!year && !!month && !!empId,
+  });
+}
+
+export interface MyReleasedSalarySlipItem {
+  payroll_slip_id: number;
+  slip_number: string;
+  revision_number: number;
+  status: string;
+  template_name: string | null;
+  payroll_year: number;
+  payroll_month: number;
+  pay_period: string;
+  net_salary: number;
+  gross_earnings: number;
+  paid_days: number;
+  total_working_days: number;
+  released_at: string | null;
+}
+
+export function useMySalarySlipsQuery() {
+  return useQuery<MyReleasedSalarySlipItem[]>({
+    queryKey: ['my-salary-slips'],
+    queryFn: () => customFetch<MyReleasedSalarySlipItem[]>('/api/v1/payroll/my-slips'),
+  });
+}
+
+export function useMySalarySlipDetailQuery(year: number, month: number, enabled = true) {
+  return useQuery<SalarySlipPayload>({
+    queryKey: ['my-salary-slip-detail', year, month],
+    queryFn: () => customFetch<SalarySlipPayload>(`/api/v1/payroll/my-slips/${year}/${month}`),
+    enabled: enabled && !!year && !!month,
   });
 }
 

@@ -5,10 +5,13 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
+import type { ConvertToClientBodyDtoProjectRevenue } from './convertToClientBodyDtoProjectRevenue';
 
 export interface ConvertToClientBodyDto {
   /** Won on: the date the company said yes (YYYY-MM-DD). Today or a past date, not before the lead was added. */
   won_on?: string;
   /** Win note: what was agreed, such as the PO or the scope. Saved on the lead and the client. */
   win_note?: string;
+  /** Admin only, optional: what the client pays for the project (INR). Ignored for everyone else. */
+  project_revenue?: ConvertToClientBodyDtoProjectRevenue;
 }

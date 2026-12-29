@@ -67,7 +67,13 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
                       <span className="text-xs font-semibold text-slate-900 uppercase">{j.format}</span>
                       <span className="text-xs text-slate-400">•</span>
                       <span className="text-xs text-slate-500">
-                        {new Date(j.created_at).toLocaleString()}
+                        {(() => {
+                          const d = new Date(j.created_at);
+                          if (Number.isNaN(d.getTime())) return '—';
+                          const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+                          const p = (n: number) => String(n).padStart(2, '0');
+                          return `${p(ist.getUTCDate())}/${p(ist.getUTCMonth() + 1)}/${ist.getUTCFullYear()} ${p(ist.getUTCHours())}:${p(ist.getUTCMinutes())}`;
+                        })()}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-xs font-medium capitalize ${

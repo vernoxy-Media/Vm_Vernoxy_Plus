@@ -17,9 +17,13 @@ interface LockPayrollModalProps {
   };
   checks: {
     can_lock: boolean;
+    attendance_locked?: boolean;
+    pending_ot_count?: number;
     errors: any[];
     warnings: any[];
   };
+  attendanceLocked?: boolean;
+  pendingOtCount?: number;
 }
 
 export const LockPayrollModal: React.FC<LockPayrollModalProps> = ({
@@ -30,11 +34,17 @@ export const LockPayrollModal: React.FC<LockPayrollModalProps> = ({
   monthName,
   totals,
   checks,
+  attendanceLocked,
+  pendingOtCount,
 }) => {
   const lockMutation = useLockPayrollMutation();
   const [confirmed, setConfirmed] = useState(false);
 
   if (!isOpen) return null;
+
+  const isAttendanceVerified = attendanceLocked ?? checks.attendance_locked ?? true;
+  const pendingOt = pendingOtCount ?? checks.pending_ot_count ?? 0;
+  const allOtResolved = pendingOt === 0;
 
   const totalPf = (totals.employee_pf_total || 0) + (totals.employer_pf_total || 0);
 
@@ -87,17 +97,27 @@ export const LockPayrollModal: React.FC<LockPayrollModalProps> = ({
             </p>
             <div className="space-y-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
               <div className="flex items-center gap-2 text-xs">
-                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span className="text-slate-700">Attendance month verified</span>
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                {checks.can_lock ? (
+                {isAttendanceVerified ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                 ) : (
                   <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
                 )}
-                <span className={checks.can_lock ? 'text-slate-700' : 'text-amber-800 font-semibold'}>
-                  All OT entries are approved or rejected
+                <span className={isAttendanceVerified ? 'text-slate-700' : 'text-amber-800 font-semibold'}>
+                  {isAttendanceVerified
+                    ? 'Attendance month verified'
+                    : 'No attendance records found for this month (non-blocking)'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                {allOtResolved ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                )}
+                <span className={allOtResolved ? 'text-slate-700' : 'text-amber-800 font-semibold'}>
+                  {allOtResolved
+                    ? 'All OT entries are approved or rejected'
+                    : `${pendingOt} OT entries pending approval`}
                 </span>
               </div>
               <div className="flex items-center gap-2 text-xs">

@@ -75,7 +75,7 @@ export const StatCard: React.FC<StatCardProps> = ({ label, value, unit, hint, ic
     </>
   );
   return onClick ? (
-    <button type="button" onClick={onClick} className={`${cls} hover:-translate-y-0.5 hover:shadow-md`}>
+    <button type="button" onClick={onClick} className={`${cls} w-full cursor-pointer hover:-translate-y-0.5 hover:shadow-md`}>
       {body}
     </button>
   ) : (

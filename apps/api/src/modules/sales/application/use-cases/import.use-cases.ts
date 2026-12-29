@@ -8,6 +8,7 @@ import {
   SpreadsheetReaderPort,
   SpreadsheetWriterPort,
   TransferJobRepository,
+  formatIstDateTime,
 } from '../../../data-transfer/public-api';
 import { FileStoragePort, StorageValidator } from '../../../storage/public-api';
 import { SalesActor } from '../ports/sales-access-policy.port';
@@ -25,6 +26,8 @@ import {
 import { SalesImportTemplatePort } from '../ports/sales-import-template.port';
 import { SalesImportHistoryRepositoryPort } from '../ports/sales-import-history.repository.port';
 import {
+  CompanyKeyContactSeed,
+  CompanyKeySeed,
   CompanyPlan,
   HISTORY_SHEETS,
   HistoryIssue,
@@ -66,12 +69,28 @@ import {
   headerOf,
   identityKeys,
 } from '../../domain/services/import-row.service';
+import { canEditSalesCompany } from '../../domain/services/company-duplicate.service';
+import {
+  CompanyDiffItem,
+  FieldChoice,
+  IncomingAddressEntry,
+  IncomingContactEntry,
+  computeCompanyDiff,
+  IncomingCompanyData,
+  MergeMode,
+  planCompanyMerge,
+  SavedCompanySnapshot,
+} from '../../domain/services/company-merge.service';
+import { cleanText, nameKey, normalizeEmail, normalizeMobile } from '../../domain/services/sales-normalization.service';
 
-export type ExistingRowsPolicy = 'skip' | 'update_empty';
+export type ExistingRowsPolicy = 'skip' | 'update_empty' | 'update_all';
+export type ExistingRowAction = 'skip' | 'add_new_only' | 'update_all';
 export interface ImportOptions {
   /** "Also create leads for rows that have Lead Source, Lead By and Service Fit". */
   create_leads: boolean;
   existing_rows: ExistingRowsPolicy;
+  existing_actions?: Record<string, ExistingRowAction>;
+  field_choices?: Record<string, Record<string, FieldChoice>>;
 }
 const DEFAULT_OPTIONS: ImportOptions = { create_leads: true, existing_rows: 'skip' };
 
@@ -126,23 +145,24 @@ export interface PreviewRow {
   company_key: string | null;
   company: string;
   city: string | null;
-  status: 'ready' | 'existing' | 'error';
+  status: 'ready' | 'existing' | 'error' | 'skipped';
   problems: string[];
   warnings: string[];
-  /** Contacts, conversations, follow-ups, notes (and client) coming with this company from the extra sheets. */
-  includes: { contacts: number; interactions: number; follow_ups: number; notes: number; client: boolean; lead_status: string | null };
+  /** Contacts, addresses, conversations, follow-ups, notes (and client) coming with this company from the extra sheets. */
+  includes: { contacts: number; addresses: number; interactions: number; follow_ups: number; notes: number; client: boolean; lead_status: string | null };
   /** File column key -> value, so a value can be corrected in the preview. */
   cells: Record<string, string>;
 }
 
 export interface HistoryTotals {
   contacts: number;
+  addresses: number;
   interactions: number;
   follow_ups: number;
   notes: number;
   clients: number;
 }
-const emptyTotals = (): HistoryTotals => ({ contacts: 0, interactions: 0, follow_ups: 0, notes: 0, clients: 0 });
+const emptyTotals = (): HistoryTotals => ({ contacts: 0, addresses: 0, interactions: 0, follow_ups: 0, notes: 0, clients: 0 });
 
 export interface RowOutcome {
   row_number: number;
@@ -157,6 +177,12 @@ export interface RowOutcome {
   errors: FieldError[];
   warnings: string[];
   existing: ExistingCompany | null;
+  diffs?: CompanyDiffItem[];
+  is_exact_duplicate?: boolean;
+  combined_into?: number | null;
+  combined_contacts?: IncomingContactEntry[];
+  combined_addresses?: IncomingAddressEntry[];
+  combined_explicit_keys?: Set<string>;
   /** The row will also get a lead (all three lead fields present, valid, and "create leads" ticked). */
   commit: ImportCommitRow | null;
   converted: ConvertedRow;
@@ -164,7 +190,14 @@ export interface RowOutcome {
 
 export interface CheckResult {
   job_id: string;
-  summary: { total: number; ready: number; already_in_database: number; with_errors: number };
+  summary: {
+    total: number;
+    ready: number;
+    already_in_database: number;
+    existing_with_new_data: number;
+    exact_duplicates: number;
+    with_errors: number;
+  };
   /** Companies that will be created and how many of them also get a lead. */
   will_create: { companies: number; leads: number } & HistoryTotals;
   will_fill: number;
@@ -179,7 +212,17 @@ export interface CheckResult {
   edits: PreviewEdits;
   errors: Array<{ row: number; company: string | null; field: string; problem: string }>;
   errors_truncated: boolean;
-  existing: Array<{ row: number; company: string; matched_company_id: number; matched_company_code: string | null; matched_by: string }>;
+  existing: Array<{
+    row: number;
+    company: string;
+    matched_company_id: number;
+    matched_company_code: string | null;
+    matched_company_name?: string;
+    matched_company_city?: string | null;
+    matched_by: string;
+    diffs?: CompanyDiffItem[];
+  }>;
+  can_edit: boolean;
   warnings: Array<{ row: number; message: string }>;
   mapping: ColumnMapping;
   options: ImportOptions;
@@ -276,7 +319,7 @@ export class ImportUseCases {
       }),
     );
 
-    const check = await this.runCheck(job, rows, toMapping(matches), DEFAULT_OPTIONS, extra, NO_EDITS);
+    const check = await this.runCheck(job, rows, toMapping(matches), DEFAULT_OPTIONS, extra, NO_EDITS, actor);
     return {
       ...check,
       file: { name: safeName, rows: rows.length, format },
@@ -290,7 +333,15 @@ export class ImportUseCases {
   /** Step 3 "Check and import": every row is checked with the same rules as the Add Company form. */
   async check(
     jobId: string,
-    input: { mapping?: ColumnMapping; create_leads?: boolean; existing_rows?: ExistingRowsPolicy; excluded_rows?: number[]; overrides?: PreviewEdits['overrides'] },
+    input: {
+      mapping?: ColumnMapping;
+      create_leads?: boolean;
+      existing_rows?: ExistingRowsPolicy;
+      existing_actions?: Record<string, ExistingRowAction>;
+      field_choices?: Record<string, Record<string, FieldChoice>>;
+      excluded_rows?: number[];
+      overrides?: PreviewEdits['overrides'];
+    },
     actor: SalesActor,
   ): Promise<CheckResult> {
     const job = await this.openJob(jobId, actor);
@@ -301,9 +352,11 @@ export class ImportUseCases {
     const options: ImportOptions = {
       create_leads: input.create_leads ?? (job.options.create_leads as boolean) ?? DEFAULT_OPTIONS.create_leads,
       existing_rows: input.existing_rows ?? (job.options.existing_rows as ExistingRowsPolicy) ?? DEFAULT_OPTIONS.existing_rows,
+      existing_actions: input.existing_actions ?? (job.options.existing_actions as Record<string, ExistingRowAction> | undefined),
+      field_choices: input.field_choices ?? (job.options.field_choices as Record<string, Record<string, FieldChoice>> | undefined),
     };
     const edits = this.cleanEdits(input.excluded_rows ?? (job.options.excluded_rows as number[] | undefined), input.overrides ?? (job.options.overrides as PreviewEdits['overrides'] | undefined), rows, columns);
-    return this.runCheck(job, rows, mapping, options, extra, edits);
+    return this.runCheck(job, rows, mapping, options, extra, edits, actor);
   }
 
   /** Keeps only row numbers and column keys that exist in the file, and text values. */
@@ -318,22 +371,44 @@ export class ImportUseCases {
    * rows already in the database are skipped or have only their empty fields filled, and each chunk is saved
    * all or nothing. The result is kept in History and the Admin is told.
    */
-  async confirm(jobId: string, actor: SalesActor, now = new Date()): Promise<ImportResult> {
+  async confirm(
+    jobId: string,
+    actor: SalesActor,
+    now = new Date(),
+    confirmInput?: {
+      existing_rows?: ExistingRowsPolicy;
+      existing_actions?: Record<string, ExistingRowAction>;
+      field_choices?: Record<string, Record<string, FieldChoice>>;
+    },
+  ): Promise<ImportResult> {
     const job = await this.openJob(jobId, actor);
     const { rows, extra, columns } = await this.loadRows(job);
     const mapping = job.options.mapping as ColumnMapping;
     const options: ImportOptions = {
       create_leads: (job.options.create_leads as boolean) ?? DEFAULT_OPTIONS.create_leads,
-      existing_rows: (job.options.existing_rows as ExistingRowsPolicy) ?? DEFAULT_OPTIONS.existing_rows,
+      existing_rows: confirmInput?.existing_rows ?? (job.options.existing_rows as ExistingRowsPolicy) ?? DEFAULT_OPTIONS.existing_rows,
+      existing_actions: confirmInput?.existing_actions ?? (job.options.existing_actions as Record<string, ExistingRowAction> | undefined),
+      field_choices: confirmInput?.field_choices ?? (job.options.field_choices as Record<string, Record<string, FieldChoice>> | undefined),
     };
     const edits = this.cleanEdits(job.options.excluded_rows as number[] | undefined, job.options.overrides as PreviewEdits['overrides'] | undefined, rows, columns);
 
     // Checked again right now: someone may have added a company since the last check.
     const outcomes = (await this.analyze(rows, mapping, options, extra, edits)).outcomes;
-    const ready = outcomes.filter((o) => o.status === 'ready');
-    const existing = outcomes.filter((o) => o.status === 'existing');
-    const toFill = options.existing_rows === 'update_empty' ? existing : [];
-    if (ready.length + toFill.length === 0) {
+    const ready = outcomes.filter((o) => o.status === 'ready' && !o.combined_into && !o.is_exact_duplicate);
+    const existingAll = outcomes.filter((o) => o.status === 'existing');
+    const existingWithNew = existingAll.filter((o) => !o.is_exact_duplicate && (o.diffs?.length ?? 0) > 0);
+    const exactDuplicates = outcomes.filter((o) => o.is_exact_duplicate);
+    const combinedRows = outcomes.filter((o) => o.combined_into && !o.is_exact_duplicate);
+
+    const defaultAction: ExistingRowAction =
+      options.existing_rows === 'update_all' ? 'update_all' : options.existing_rows === 'update_empty' ? 'add_new_only' : 'skip';
+    const actionFor = (rowNum: number): ExistingRowAction => options.existing_actions?.[String(rowNum)] ?? defaultAction;
+    const toMerge = existingWithNew.filter((o) => actionFor(o.row_number) !== 'skip');
+
+    if (toMerge.length > 0 && !canEditSalesCompany(actor)) {
+      throw new ForbiddenSalesError('You do not have permission to edit existing companies.');
+    }
+    if (ready.length + toMerge.length === 0) {
       throw new FieldValidationError([{ field: 'file', message: 'There is nothing to import: every row is already in the database or has an error.' }]);
     }
 
@@ -369,11 +444,12 @@ export class ImportUseCases {
             if (o.plan.lead && s.lead_id === null) throw new Error('The lead of this company could not be created.');
             const c = await this.historyRepo.commitCompany({ batch_id: batchId, actor_emp_id: actor.emp_id, company_id: s.company_id, lead_id: s.lead_id, plan: o.plan });
             totals.contacts += c.contacts;
+            totals.addresses += c.addresses;
             totals.interactions += c.interactions;
             totals.follow_ups += c.follow_ups;
             totals.notes += c.notes;
             totals.clients += c.won ? 1 : 0;
-            const parts = [c.contacts && `${c.contacts} contacts`, c.interactions && `${c.interactions} conversations`, c.follow_ups && `${c.follow_ups} follow-ups`, c.notes && `${c.notes} notes`, c.won && 'client'].filter(Boolean);
+            const parts = [c.contacts && `${c.contacts} contacts`, c.addresses && `${c.addresses} addresses`, c.interactions && `${c.interactions} conversations`, c.follow_ups && `${c.follow_ups} follow-ups`, c.notes && `${c.notes} notes`, c.won && 'client'].filter(Boolean);
             if (parts.length > 0) note = `Also saved: ${parts.join(', ')}.`;
           } catch (err) {
             await this.historyRepo.discardCompany({ company_id: s.company_id, lead_id: s.lead_id, actor_emp_id: actor.emp_id }).catch(() => undefined);
@@ -389,25 +465,108 @@ export class ImportUseCases {
     }
 
     let updated = 0;
-    if (toFill.length > 0) {
-      const filled: UpdatedRow[] = await this.repo.updateEmptyFields({
-        batch_id: batchId,
-        actor_emp_id: actor.emp_id,
-        rows: toFill.map((o): UpdateEmptyRow => ({ row_number: o.row_number, company_id: (o.existing as ExistingCompany).company_id, company: o.converted.company, contact: o.converted.contact })),
-      });
-      updated = filled.filter((f) => f.filled.length > 0).length;
-      for (const o of toFill) {
-        const f = filled.find((x) => x.row_number === o.row_number);
-        results.push({
-          row: o.row_number, company: o.company_name, status: f && f.filled.length > 0 ? 'updated' : 'skipped',
-          company_code: o.existing?.company_code ?? null,
-          message: f && f.filled.length > 0 ? `Filled: ${f.filled.join(', ')}` : 'Nothing to fill; all fields already have a value.',
+    if (toMerge.length > 0) {
+      if (this.repo.mergeCompanies && this.repo.loadExistingSnapshots) {
+        const snapshots = await this.repo.loadExistingSnapshots(
+          toMerge.map((o) => (o.existing as ExistingCompany).company_id),
+        );
+        const mergeRows = toMerge
+          .map((o) => {
+            const companyId = (o.existing as ExistingCompany).company_id;
+            const snap = snapshots.get(companyId);
+            if (!snap) return null;
+            const mode: MergeMode = actionFor(o.row_number) === 'update_all' ? 'update_all' : 'add_new_only';
+            const plan = planCompanyMerge(snap, this.toIncomingData(o, mapping), mode, options.field_choices?.[String(o.row_number)]);
+            return { row_number: o.row_number, company_id: companyId, mode, plan };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+        const merged = mergeRows.length > 0
+          ? await this.repo.mergeCompanies({ batch_id: batchId, actor_emp_id: actor.emp_id, rows: mergeRows })
+          : [];
+        for (const o of toMerge) {
+          const m = merged.find((x) => x.row_number === o.row_number);
+          if (m?.error) {
+            failed++;
+            results.push({
+              row: o.row_number,
+              company: o.company_name,
+              status: 'failed',
+              company_code: o.existing?.company_code ?? null,
+              message: m.error,
+            });
+            continue;
+          }
+          if (m && m.changed_fields.length > 0) {
+            updated++;
+            if (m.added_counts) {
+              totals.contacts += m.added_counts.contacts;
+              totals.addresses += m.added_counts.addresses;
+              totals.interactions += m.added_counts.communications;
+              totals.follow_ups += m.added_counts.follow_ups;
+            }
+            results.push({
+              row: o.row_number,
+              company: o.company_name,
+              status: 'updated',
+              company_code: o.existing?.company_code ?? null,
+              message: `Updated: ${m.changed_fields.join(', ')}`,
+            });
+          } else {
+            results.push({
+              row: o.row_number,
+              company: o.company_name,
+              status: 'skipped',
+              company_code: o.existing?.company_code ?? null,
+              message: 'Nothing to update; saved record already matches.',
+            });
+          }
+        }
+      } else {
+        const filled: UpdatedRow[] = await this.repo.updateEmptyFields({
+          batch_id: batchId,
+          actor_emp_id: actor.emp_id,
+          rows: toMerge.map((o): UpdateEmptyRow => ({ row_number: o.row_number, company_id: (o.existing as ExistingCompany).company_id, company: o.converted.company, contact: o.converted.contact })),
         });
+        updated = filled.filter((f) => f.filled.length > 0).length;
+        for (const o of toMerge) {
+          const f = filled.find((x) => x.row_number === o.row_number);
+          results.push({
+            row: o.row_number, company: o.company_name, status: f && f.filled.length > 0 ? 'updated' : 'skipped',
+            company_code: o.existing?.company_code ?? null,
+            message: f && f.filled.length > 0 ? `Filled: ${f.filled.join(', ')}` : 'Nothing to fill; all fields already have a value.',
+          });
+        }
       }
     }
-    const skippedExisting = existing.length - updated;
-    for (const o of existing.filter((x) => options.existing_rows === 'skip')) {
+    const skippedByModal = existingWithNew.filter((x) => actionFor(x.row_number) === 'skip');
+    const skippedExisting = exactDuplicates.length + (existingWithNew.length - updated);
+    for (const o of skippedByModal) {
       results.push({ row: o.row_number, company: o.company_name, status: 'skipped', company_code: o.existing?.company_code ?? null, message: `Already in the database as ${o.existing?.company_code ?? 'a company'}.` });
+    }
+    for (const o of exactDuplicates) {
+      results.push({
+        row: o.row_number,
+        company: o.company_name,
+        status: 'skipped',
+        company_code: o.existing?.company_code ?? null,
+        message: o.existing
+          ? `Exact duplicate of saved company ${o.existing.company_code ?? o.existing.name}.`
+          : `Exact duplicate of row ${o.combined_into}.`,
+      });
+    }
+    const targetResultByRow = new Map(results.map((r) => [r.row, r]));
+    for (const o of combinedRows) {
+      const targetRes = targetResultByRow.get(o.combined_into!);
+      results.push({
+        row: o.row_number,
+        company: o.company_name,
+        status: targetRes?.status ?? 'skipped',
+        company_code: targetRes?.company_code ?? null,
+        lead_code: targetRes?.lead_code ?? null,
+        message: targetRes?.status === 'skipped'
+          ? `Combined with row ${o.combined_into} (skipped).`
+          : `Combined with row ${o.combined_into}.`,
+      });
     }
 
     const errorRows = outcomes.filter((o) => o.status === 'error').length;
@@ -564,9 +723,9 @@ export class ImportUseCases {
       const r = (job.options.result as Record<string, unknown> | undefined) ?? {};
       const h = (r.history as HistoryTotals | undefined) ?? emptyTotals();
       const lines: Array<[string, unknown]> = [
-        ['File', job.originalFilename ?? ''], ['Status', job.status.replace(/_/g, ' ')], ['Started', job.startedAt?.toISOString() ?? ''], ['Finished', job.finishedAt?.toISOString() ?? ''],
+        ['File', job.originalFilename ?? ''], ['Status', job.status.replace(/_/g, ' ')], ['Started', job.startedAt ? formatIstDateTime(job.startedAt) : ''], ['Finished', job.finishedAt ? formatIstDateTime(job.finishedAt) : ''],
         ['Rows in the Companies sheet', job.totalRows], ['Companies created', r.companies_created ?? 0], ['Companies updated', r.companies_updated ?? 0], ['Leads created', r.leads_created ?? 0],
-        ['Contacts added', h.contacts], ['Conversations saved', h.interactions], ['Follow-ups saved', h.follow_ups], ['Notes saved', h.notes], ['Clients created', h.clients],
+        ['Contacts added', h.contacts], ['Addresses added', h.addresses], ['Conversations saved', h.interactions], ['Follow-ups saved', h.follow_ups], ['Notes saved', h.notes], ['Clients created', h.clients],
         ['Skipped (already in the database)', r.skipped_existing ?? 0], ['Rows with errors (not imported)', r.rows_with_errors ?? 0], ['Rows that could not be saved', r.rows_failed ?? 0],
       ];
       sheets = [{ name: 'Summary', headers: [{ key: 'item', header: 'Item', width: 40 }, { key: 'value', header: 'Value', width: 50 }], data: lines.map(([item, value]) => ({ item, value })) }];
@@ -692,10 +851,11 @@ export class ImportUseCases {
     const first = sheetRows[0];
     const keys = first ? Object.keys(first.cells) : [];
 
-    // The extra sheets of a multi-sheet file (Contacts, Leads, Interactions, Follow-ups, Won, Notes). All optional.
+    // The extra sheets of a multi-sheet file (Contacts, Addresses, Leads, Communications/Interactions, Follow-ups, Won, Notes). All optional.
     const extra: RawSheets = {};
     for (const [name, list] of parsed.sheets.entries()) {
-      const wanted = HISTORY_SHEETS.find((h) => h === name.trim().toLowerCase());
+      const lowerName = name.trim().toLowerCase();
+      const wanted = lowerName === 'communications' ? 'interactions' : HISTORY_SHEETS.find((h) => h === lowerName);
       if (!wanted) continue;
       if (list.length > MAX_EXTRA_SHEET_ROWS) {
         throw new FileProblemError(`The ${name} sheet has ${list.length} rows. A sheet can have up to ${MAX_EXTRA_SHEET_ROWS.toLocaleString('en-US')} rows.`, 'TOO_MANY_ROWS', 422);
@@ -721,9 +881,9 @@ export class ImportUseCases {
     return this.parse(buffer, job.format);
   }
 
-  private async runCheck(job: DataTransferJob, rows: RawRow[], mapping: ColumnMapping, options: ImportOptions, extra: RawSheets, edits: PreviewEdits): Promise<CheckResult> {
+  private async runCheck(job: DataTransferJob, rows: RawRow[], mapping: ColumnMapping, options: ImportOptions, extra: RawSheets, edits: PreviewEdits, actor?: SalesActor): Promise<CheckResult> {
     const { outcomes, extraIssues } = await this.analyze(rows, mapping, options, extra, edits);
-    const result = this.summarize(job.jobId, outcomes, mapping, options, extra, edits, extraIssues);
+    const result = this.summarize(job.jobId, outcomes, mapping, options, extra, edits, extraIssues, canEditSalesCompany(actor));
 
     const issues: JobIssue[] = [];
     for (const o of outcomes) {
@@ -746,23 +906,37 @@ export class ImportUseCases {
     return result;
   }
 
-  private summarize(jobId: string, outcomes: RowOutcome[], mapping: ColumnMapping, options: ImportOptions, extra: RawSheets, edits: PreviewEdits, extraIssues: HistoryIssue[]): CheckResult {
-    const ready = outcomes.filter((o) => o.status === 'ready');
+  private summarize(jobId: string, outcomes: RowOutcome[], mapping: ColumnMapping, options: ImportOptions, extra: RawSheets, edits: PreviewEdits, extraIssues: HistoryIssue[], canEdit = true): CheckResult {
+    const ready = outcomes.filter((o) => o.status === 'ready' && !o.combined_into && !o.is_exact_duplicate);
     const plans = ready.map((o) => o.plan).filter((p): p is CompanyPlan => !!p);
     const history: HistoryTotals = {
       contacts: plans.reduce((n, p) => n + p.contacts.filter((c) => !c.is_primary).length, 0),
+      addresses: plans.reduce((n, p) => n + (p.addresses?.length ?? 0), 0),
       interactions: plans.reduce((n, p) => n + p.interactions.length, 0),
       follow_ups: plans.reduce((n, p) => n + p.follow_ups.length, 0),
       notes: plans.reduce((n, p) => n + p.notes.length, 0),
       clients: plans.filter((p) => p.won).length,
     };
-    const existing = outcomes.filter((o) => o.status === 'existing');
+    const existingAll = outcomes.filter((o) => o.status === 'existing');
+    const existingWithNew = existingAll.filter((o) => !o.is_exact_duplicate && (o.diffs?.length ?? 0) > 0);
+    const exactDuplicates = outcomes.filter((o) => o.is_exact_duplicate);
     const bad = outcomes.filter((o) => o.status === 'error');
     const errorList = bad.flatMap((o) => o.errors.map((e) => ({ row: o.row_number, company: o.company_name || null, field: e.field, problem: e.message })));
-    const willFill = options.existing_rows === 'update_empty' ? existing.length : 0;
+    const defaultAction: ExistingRowAction =
+      options.existing_rows === 'update_all' ? 'update_all' : options.existing_rows === 'update_empty' ? 'add_new_only' : 'skip';
+    const willFill = canEdit
+      ? existingWithNew.filter((o) => (options.existing_actions?.[String(o.row_number)] ?? defaultAction) !== 'skip').length
+      : 0;
     return {
       job_id: jobId,
-      summary: { total: outcomes.length, ready: ready.length, already_in_database: existing.length, with_errors: bad.length },
+      summary: {
+        total: outcomes.length,
+        ready: ready.length,
+        already_in_database: existingAll.length,
+        existing_with_new_data: existingWithNew.length,
+        exact_duplicates: exactDuplicates.length,
+        with_errors: bad.length,
+      },
       will_create: { companies: ready.length, leads: ready.filter((o) => o.commit?.lead).length, ...history },
       will_fill: willFill,
       sheets: [{ name: 'Companies', rows: outcomes.length + edits.excluded_rows.length }, ...Object.entries(extra).map(([name, list]) => ({ name: SHEET_TITLE[name as HistorySheet], rows: (list ?? []).length }))],
@@ -776,11 +950,12 @@ export class ImportUseCases {
           company_key: o.company_key ?? null,
           company: o.company_name,
           city: o.converted.company.city,
-          status: o.status,
+          status: o.is_exact_duplicate ? 'skipped' : o.status,
           problems: o.errors.map((e) => `${e.field}: ${e.message}`),
           warnings: o.warnings,
           includes: {
             contacts: o.plan ? o.plan.contacts.filter((c) => !c.is_primary).length : 0,
+            addresses: o.plan?.addresses?.length ?? 0,
             interactions: o.plan?.interactions.length ?? 0,
             follow_ups: o.plan?.follow_ups.length ?? 0,
             notes: o.plan?.notes.length ?? 0,
@@ -793,14 +968,84 @@ export class ImportUseCases {
       edits,
       errors: errorList.slice(0, MAX_ROWS_RETURNED),
       errors_truncated: errorList.length > MAX_ROWS_RETURNED,
-      existing: existing.slice(0, MAX_ROWS_RETURNED).map((o) => ({
-        row: o.row_number, company: o.company_name, matched_company_id: (o.existing as ExistingCompany).company_id,
-        matched_company_code: o.existing?.company_code ?? null, matched_by: o.existing?.matched_by ?? '',
+      existing: existingWithNew.slice(0, MAX_ROWS_RETURNED).map((o) => ({
+        row: o.row_number,
+        company: o.company_name,
+        matched_company_id: (o.existing as ExistingCompany).company_id,
+        matched_company_code: o.existing?.company_code ?? null,
+        matched_company_name: o.existing?.name,
+        matched_company_city: o.existing?.city ?? null,
+        matched_by: o.existing?.matched_by ?? '',
+        diffs: o.diffs ?? [],
       })),
+      can_edit: canEdit,
       warnings: outcomes.flatMap((o) => o.warnings.map((message) => ({ row: o.row_number, message }))).slice(0, MAX_ROWS_RETURNED),
       mapping,
       options,
-      can_import: ready.length + willFill > 0,
+      can_import: ready.length > 0 || (canEdit && existingWithNew.length > 0),
+    };
+  }
+
+  private toIncomingData(o: RowOutcome, mapping: ColumnMapping): IncomingCompanyData {
+    const rawValues = pickValues(o.cells ?? {}, mapping);
+    const explicitKeys = new Set<string>(o.combined_explicit_keys ?? []);
+    for (const [k, v] of Object.entries(rawValues)) {
+      if (v && v.trim() !== '') explicitKeys.add(k);
+    }
+    const baseName = o.converted.contact.name ?? o.converted.company.name;
+    const extraContacts = o.converted.extra_mobiles.map((mob, idx) => ({
+      name: `${baseName} (Alt ${idx + 1})`,
+      designation: o.converted.contact.designation,
+      mobile: mob,
+      email: null,
+    }));
+    const sheetContacts = (o.plan?.contacts ?? []).filter((c) => !c.is_primary).map((c) => ({
+      name: c.name,
+      designation: c.designation,
+      mobile: c.mobile,
+      email: c.email,
+    }));
+    const extraAddresses: IncomingAddressEntry[] = [
+      ...(o.combined_addresses ?? []),
+      ...(o.plan?.addresses ?? []).map((a) => ({
+        label: a.label,
+        full_address: a.full_address,
+        city: a.city,
+        state: a.state,
+        country: a.country,
+        pin: a.pin,
+        google_maps_url: a.google_maps_url,
+      })),
+    ];
+    return {
+      fields: o.converted.company,
+      explicitKeys,
+      contact: o.converted.contact.name || o.converted.contact.mobile || o.converted.contact.email ? o.converted.contact : null,
+      extraContacts: [...extraContacts, ...(o.combined_contacts ?? []), ...sheetContacts],
+      extraAddresses,
+      interactions: (o.plan?.interactions ?? []).map((i) => ({
+        contact_name: i.contact_name,
+        type: i.type,
+        at: i.at,
+        what_discussed: i.what_discussed,
+        outcome: i.outcome,
+        call_status: i.call_status,
+        not_received_reason: i.not_received_reason,
+        call_duration_seconds: i.call_duration_seconds,
+        done_by_id: i.done_by_id,
+      })),
+      follow_ups: (o.plan?.follow_ups ?? []).map((f) => ({
+        contact_name: f.contact_name,
+        follow_up_on: f.follow_up_on,
+        type: f.type,
+        purpose: f.purpose,
+        assigned_to_id: f.assigned_to_id,
+        status: f.status,
+        done_on: f.done_on,
+        outcome: f.outcome,
+        what_happened: f.what_happened,
+        reason: f.reason,
+      })),
     };
   }
 
@@ -823,19 +1068,62 @@ export class ImportUseCases {
       return fix ? { rowNumber: r.rowNumber, cells: { ...r.cells, ...fix } } : r;
     });
 
-    // Multi-sheet files: what the extra sheets say about each company, found through its Company Key.
+    // Multi-sheet files & Company Key tracking across all files:
     const hasExtra = Object.values(extra).some((list) => list && list.length > 0);
-    const keyed = new Map<string, { row: number }>();
+    const keyed = new Map<string, CompanyKeySeed & { name: string }>();
     const keyOfRow = new Map<number, string>();
     const dupKeyErrors = new Map<number, string>();
-    if (hasExtra) {
-      for (const r of corrected) {
-        const key = cellReader(r.cells)('Company Key');
-        if (!key) continue;
-        if (keyed.has(key)) dupKeyErrors.set(r.rowNumber, `The Company Key "${key}" is already used in row ${keyed.get(key)!.row}.`);
-        else keyed.set(key, { row: r.rowNumber });
-        keyOfRow.set(r.rowNumber, key);
+    const extractSeedContacts = (r: RawRow, values: Record<string, string>, rowName: string): CompanyKeyContactSeed[] => {
+      const converted = convertRow(r.rowNumber, values);
+      const out: CompanyKeyContactSeed[] = [];
+      if (converted.contact.name) {
+        out.push({
+          row: r.rowNumber,
+          name: converted.contact.name,
+          designation: converted.contact.designation,
+          mobile: converted.contact.mobile,
+          email: converted.contact.email,
+          is_primary: true,
+        });
       }
+      if (converted.extra_mobiles.length > 0) {
+        const baseName = converted.contact.name ?? (rowName || converted.company.name);
+        converted.extra_mobiles.forEach((mob, idx) => {
+          out.push({
+            row: r.rowNumber,
+            name: `${baseName} (Alt ${idx + 1})`,
+            designation: converted.contact.designation,
+            mobile: mob,
+            email: null,
+            is_primary: false,
+          });
+        });
+      }
+      return out;
+    };
+    for (const r of corrected) {
+      if (excluded.has(r.rowNumber)) continue;
+      const key = cellReader(r.cells)('Company Key', 'Company ID');
+      if (!key) continue;
+      const values = pickValues(r.cells, mapping);
+      const rowName = cleanText(values.name) ?? '';
+      const seedContacts = extractSeedContacts(r, values, rowName);
+      if (keyed.has(key)) {
+        const first = keyed.get(key)!;
+        if (nameKey(rowName) !== nameKey(first.name)) {
+          dupKeyErrors.set(r.rowNumber, `The Company Key "${key}" is already used in row ${first.row} for a different company ("${first.name}").`);
+        } else {
+          first.contacts ??= [];
+          for (const sc of seedContacts) {
+            if (!first.contacts.some((c) => nameKey(c.name) === nameKey(sc.name))) {
+              first.contacts.push({ ...sc, is_primary: false });
+            }
+          }
+        }
+      } else {
+        keyed.set(key, { row: r.rowNumber, name: rowName, contacts: seedContacts });
+      }
+      keyOfRow.set(r.rowNumber, key);
     }
     const built = hasExtra ? buildHistory(extra, keyed, lookups.users) : null;
     const excludedKeys = new Set([...keyOfRow].filter(([row]) => excluded.has(row)).map(([, key]) => key));
@@ -844,8 +1132,29 @@ export class ImportUseCases {
     const rows = corrected.filter((r) => !excluded.has(r.rowNumber));
     const outcomes: RowOutcome[] = rows.map((r) => {
       const key = keyOfRow.get(r.rowNumber) ?? null;
-      const plan = key && built && !dupKeyErrors.has(r.rowNumber) ? (built.plans.get(key) ?? null) : null;
+      const isFirstForKey = !key || keyed.get(key)?.row === r.rowNumber;
+      let plan = key && built && isFirstForKey && !dupKeyErrors.has(r.rowNumber) ? (built.plans.get(key) ?? null) : null;
       const o = this.checkRow(r, mapping, options, lookups, plan);
+      if (o.converted.extra_mobiles.length > 0) {
+        const baseName = o.converted.contact.name ?? o.converted.company.name;
+        const extraContacts = o.converted.extra_mobiles.map((mob, idx) => ({
+          row: r.rowNumber,
+          name: `${baseName} (Alt ${idx + 1})`,
+          designation: o.converted.contact.designation,
+          mobile: mob,
+          email: null,
+          is_primary: false,
+        }));
+        if (plan) {
+          const existingNames = new Set(plan.contacts.map((c) => nameKey(c.name)));
+          const newExtras = extraContacts.filter((c) => !existingNames.has(nameKey(c.name)));
+          if (newExtras.length > 0) {
+            plan = { ...plan, contacts: [...plan.contacts, ...newExtras] };
+          }
+        } else {
+          plan = { key: key ?? `ROW-${r.rowNumber}`, contacts: extraContacts, addresses: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null };
+        }
+      }
       o.company_key = key;
       o.plan = plan;
       o.cells = r.cells;
@@ -862,57 +1171,299 @@ export class ImportUseCases {
         o.status = 'error';
         o.commit = null;
       }
-      if (key && built) for (const i of built.issues.filter((x) => x.company_key === key && x.severity === 'warning')) o.warnings.push(`${i.sheet} row ${i.row}: ${i.message}`);
+      if (key && built && isFirstForKey) {
+        for (const i of built.issues.filter((x) => x.company_key === key && x.severity === 'warning')) o.warnings.push(`${i.sheet} row ${i.row}: ${i.message}`);
+      }
       return o;
     });
 
-    // Duplicates inside the file: the first row wins, later ones are errors to fix.
-    const seen = { name_city: new Map<string, number>(), mobile: new Map<string, number>(), email: new Map<string, number>() };
+    // In-file duplicate & combining check:
+    // - Same Company Key + same Company Name (or same company identity):
+    //   - If nothing differs -> Exact duplicate (skipped, never imported).
+    //   - If other columns differ -> Combine into the first row (never create twice).
+    // - Different Company Name sharing a mobile or email -> Error.
+    const primaryByKey = new Map<string, RowOutcome>();
+    const seen = { name_city: new Map<string, RowOutcome>(), mobile: new Map<string, RowOutcome>(), email: new Map<string, RowOutcome>() };
     for (const o of outcomes) {
       if (o.status === 'error') continue;
       const k = identityKeys(o.converted.company, o.converted.contact);
-      const hit =
-        (seen.name_city.has(k.name_city) && { field: 'Company Name', row: seen.name_city.get(k.name_city)! }) ||
-        (k.mobile && seen.mobile.has(k.mobile) && { field: 'Mobile', row: seen.mobile.get(k.mobile)! }) ||
-        (k.email && seen.email.has(k.email) && { field: 'Email', row: seen.email.get(k.email)! });
-      if (hit) {
-        o.errors.push({ field: hit.field, message: `Duplicate of row ${hit.row} in this file.` });
-        o.status = 'error';
+      let target: RowOutcome | undefined = o.company_key ? primaryByKey.get(o.company_key) : undefined;
+      let hitField: string | null = null;
+      if (!target) {
+        if (seen.name_city.has(k.name_city)) {
+          target = seen.name_city.get(k.name_city);
+          hitField = 'Company Name';
+        } else if (k.mobile && seen.mobile.has(k.mobile)) {
+          target = seen.mobile.get(k.mobile);
+          hitField = 'Mobile';
+        } else if (k.email && seen.email.has(k.email)) {
+          target = seen.email.get(k.email);
+          hitField = 'Email';
+        }
+      }
+
+      if (target) {
+        if (hitField && nameKey(o.company_name) !== nameKey(target.company_name)) {
+          o.errors.push({ field: hitField, message: `Duplicate of row ${target.row_number} in this file.` });
+          o.status = 'error';
+          o.commit = null;
+          continue;
+        }
+        const combined = this.mergeInFileRow(target, o, mapping);
+        o.combined_into = target.row_number;
         o.commit = null;
+        if (!combined) {
+          o.is_exact_duplicate = true;
+        }
         continue;
       }
-      seen.name_city.set(k.name_city, o.row_number);
-      if (k.mobile) seen.mobile.set(k.mobile, o.row_number);
-      if (k.email) seen.email.set(k.email, o.row_number);
+
+      if (o.company_key) primaryByKey.set(o.company_key, o);
+      seen.name_city.set(k.name_city, o);
+      if (k.mobile) seen.mobile.set(k.mobile, o);
+      if (k.email) seen.email.set(k.email, o);
     }
 
     // Duplicates in the database (same checks as the Add Company form).
-    const live = outcomes.filter((o) => o.status === 'ready');
+    const live = outcomes.filter((o) => o.status === 'ready' && !o.combined_into && !o.is_exact_duplicate);
     const keys = live.map((o) => identityKeys(o.converted.company, o.converted.contact));
+    const extraMobiles = live.flatMap((o) => (o.combined_contacts ?? []).map((c) => normalizeMobile(c.mobile)).filter((x): x is string => !!x));
+    const extraEmails = live.flatMap((o) => (o.combined_contacts ?? []).map((c) => normalizeEmail(c.email)).filter((x): x is string => !!x));
     const index = await this.repo.findExisting({
       name_city: keys.map((k) => k.name_city),
-      mobiles: keys.map((k) => k.mobile).filter((x): x is string => !!x),
-      emails: keys.map((k) => k.email).filter((x): x is string => !!x),
+      mobiles: [...keys.map((k) => k.mobile).filter((x): x is string => !!x), ...extraMobiles],
+      emails: [...keys.map((k) => k.email).filter((x): x is string => !!x), ...extraEmails],
     });
     live.forEach((o, i) => {
       const k = keys[i];
-      const hit = index.by_name_city.get(k.name_city) ?? (k.mobile ? index.by_mobile.get(k.mobile) : undefined) ?? (k.email ? index.by_email.get(k.email) : undefined);
+      let hit = index.by_name_city.get(k.name_city) ?? (k.mobile ? index.by_mobile.get(k.mobile) : undefined) ?? (k.email ? index.by_email.get(k.email) : undefined);
+      if (!hit && o.combined_contacts) {
+        for (const c of o.combined_contacts) {
+          const cm = normalizeMobile(c.mobile);
+          const ce = normalizeEmail(c.email);
+          hit = (cm ? index.by_mobile.get(cm) : undefined) ?? (ce ? index.by_email.get(ce) : undefined);
+          if (hit) break;
+        }
+      }
       if (hit) {
         o.status = 'existing';
         o.existing = hit;
         o.commit = null;
-        if (o.plan) o.warnings.push('The company is already in the database, so its contacts, conversations, follow-ups and notes from the other sheets are not imported.');
+        if (o.plan && (o.plan.notes.length > 0 || o.plan.lead || o.plan.won)) {
+          o.warnings.push('This company is already in the database: only company fields, contacts, addresses, communications and follow-ups can be updated (leads, notes and won status are not changed).');
+        }
       }
     });
+    const existingRows = live.filter((o) => o.status === 'existing' && o.existing);
+    if (existingRows.length > 0 && this.repo.loadExistingSnapshots) {
+      const snapshots: Map<number, SavedCompanySnapshot> = await this.repo.loadExistingSnapshots(
+        existingRows.map((o) => o.existing!.company_id),
+      );
+      for (const o of existingRows) {
+        const snap = snapshots.get(o.existing!.company_id);
+        o.diffs = snap ? computeCompanyDiff(snap, this.toIncomingData(o, mapping)) : [];
+        if (snap && o.diffs.length === 0) {
+          o.is_exact_duplicate = true;
+        }
+      }
+    }
     return { outcomes, extraIssues };
+  }
+
+  /**
+   * Compares `incoming` against `target` (first row for the same company in this file).
+   * Returns true if `incoming` carried at least one new/differing value (and merges it into `target`);
+   * returns false if `incoming` is an exact duplicate of `target`.
+   */
+  private mergeInFileRow(target: RowOutcome, incoming: RowOutcome, mapping: ColumnMapping): boolean {
+    const targetData = this.toIncomingData(target, mapping);
+    const incData = this.toIncomingData(incoming, mapping);
+    const diffs = computeCompanyDiff(
+      {
+        fields: target.converted.company,
+        contacts: [
+          ...(targetData.contact ? [{ company_person_id: 0, person_id: 0, name: targetData.contact.name ?? target.company_name, designation: targetData.contact.designation ?? null, mobile: targetData.contact.mobile ?? null, email: targetData.contact.email ?? null, is_primary: true }] : []),
+          ...(targetData.extraContacts ?? []).map((c, idx) => ({ company_person_id: 0, person_id: 0, name: c.name ?? `Contact ${idx + 1}`, designation: c.designation ?? null, mobile: c.mobile ?? null, email: c.email ?? null, is_primary: false })),
+        ],
+        addresses: (targetData.extraAddresses ?? []).map((a, idx) => ({
+          address_id: idx,
+          label: a.label ?? 'Additional Address',
+          full_address: a.full_address ?? null,
+          city: a.city ?? null,
+          state: a.state ?? null,
+          country: a.country ?? 'India',
+          pin: a.pin ?? null,
+          google_maps_url: a.google_maps_url ?? null,
+        })),
+      },
+      incData,
+    );
+
+    const incHasDiffAddr =
+      (cleanText(incoming.converted.company.full_address) || cleanText(incoming.converted.company.city)) &&
+      (cleanText(incoming.converted.company.full_address)?.toLowerCase() !== cleanText(target.converted.company.full_address)?.toLowerCase() ||
+        cleanText(incoming.converted.company.city)?.toLowerCase() !== cleanText(target.converted.company.city)?.toLowerCase() ||
+        cleanText(incoming.converted.company.pin)?.toLowerCase() !== cleanText(target.converted.company.pin)?.toLowerCase());
+
+    if (diffs.length === 0 && !incHasDiffAddr) {
+      return false;
+    }
+
+    target.combined_explicit_keys ??= new Set<string>();
+    const targetCompany = target.converted.company as unknown as Record<string, unknown>;
+    const incCompany = incoming.converted.company as unknown as Record<string, unknown>;
+    for (const k of incData.explicitKeys ?? []) {
+      const incVal = incCompany[k];
+      if (incVal === null || incVal === undefined || incVal === '') continue;
+      const curVal = targetCompany[k];
+      if (curVal === null || curVal === undefined || curVal === '') {
+        targetCompany[k] = incVal;
+        target.combined_explicit_keys.add(k);
+        if (target.commit) {
+          (target.commit.company as unknown as Record<string, unknown>)[k] = incVal;
+          if (k === 'industry' && incoming.commit?.industry_id) {
+            target.commit.industry_id = incoming.commit.industry_id;
+          }
+        }
+      }
+    }
+
+    // Add any new contacts from incoming row
+    const incContacts: IncomingContactEntry[] = [];
+    if (incData.contact) incContacts.push(incData.contact);
+    if (incData.extraContacts) incContacts.push(...incData.extraContacts);
+    if (incContacts.length > 0) {
+      target.combined_contacts ??= [];
+      const existingMobs = new Set<string>(
+        [
+          normalizeMobile(target.converted.contact.mobile),
+          ...target.converted.extra_mobiles.map((m) => normalizeMobile(m)),
+          ...target.combined_contacts.map((c) => normalizeMobile(c.mobile)),
+        ].filter((x): x is string => Boolean(x)),
+      );
+      const existingEmails = new Set<string>(
+        [
+          normalizeEmail(target.converted.contact.email),
+          ...target.combined_contacts.map((c) => normalizeEmail(c.email)),
+        ].filter((x): x is string => Boolean(x)),
+      );
+      for (const c of incContacts) {
+        const mob = normalizeMobile(c.mobile);
+        const em = normalizeEmail(c.email);
+        const nm = cleanText(c.name);
+        const isDupMob = mob && existingMobs.has(mob);
+        const isDupEm = em && existingEmails.has(em);
+        const isDupName = nm && nameKey(nm) === nameKey(target.converted.contact.name) && !mob && !em;
+        if ((mob && !isDupMob) || (em && !isDupEm) || (!isDupMob && !isDupEm && nm && !isDupName)) {
+          target.combined_contacts.push({
+            name: nm ?? target.company_name,
+            designation: cleanText(c.designation),
+            mobile: isDupMob ? null : mob,
+            email: isDupEm ? null : em,
+          });
+          if (mob) existingMobs.add(mob);
+          if (em) existingEmails.add(em);
+          if (target.plan) {
+            target.plan.contacts.push({
+              row: incoming.row_number,
+              name: nm ?? target.company_name,
+              designation: cleanText(c.designation),
+              mobile: isDupMob ? null : mob,
+              email: isDupEm ? null : em,
+              is_primary: false,
+            });
+          } else {
+            target.plan = {
+              key: target.company_key ?? `ROW-${target.row_number}`,
+              contacts: [{
+                row: incoming.row_number,
+                name: nm ?? target.company_name,
+                designation: cleanText(c.designation),
+                mobile: isDupMob ? null : mob,
+                email: isDupEm ? null : em,
+                is_primary: false,
+              }],
+              addresses: [],
+              lead: null,
+              interactions: [],
+              follow_ups: [],
+              notes: [],
+              won: null,
+            };
+          }
+        }
+      }
+    }
+
+    // Add any different address from incoming row
+    if (incHasDiffAddr) {
+      target.combined_addresses ??= [];
+      const addrEntry: IncomingAddressEntry = {
+        label: 'Additional Address',
+        full_address: cleanText(incoming.converted.company.full_address),
+        city: cleanText(incoming.converted.company.city),
+        state: cleanText(incoming.converted.company.state),
+        country: cleanText(incoming.converted.company.country) ?? 'India',
+        pin: cleanText(incoming.converted.company.pin),
+        google_maps_url: cleanText(incoming.converted.company.google_maps_url),
+      };
+      target.combined_addresses.push(addrEntry);
+      if (target.plan) {
+        target.plan.addresses.push({
+          row: incoming.row_number,
+          label: 'Additional Address',
+          full_address: addrEntry.full_address ?? null,
+          city: addrEntry.city ?? null,
+          state: addrEntry.state ?? null,
+          country: addrEntry.country ?? 'India',
+          pin: addrEntry.pin ?? null,
+          google_maps_url: addrEntry.google_maps_url ?? null,
+        });
+      } else {
+        target.plan = {
+          key: target.company_key ?? `ROW-${target.row_number}`,
+          contacts: [],
+          addresses: [{
+            row: incoming.row_number,
+            label: 'Additional Address',
+            full_address: addrEntry.full_address ?? null,
+            city: addrEntry.city ?? null,
+            state: addrEntry.state ?? null,
+            country: addrEntry.country ?? 'India',
+            pin: addrEntry.pin ?? null,
+            google_maps_url: addrEntry.google_maps_url ?? null,
+          }],
+          lead: null,
+          interactions: [],
+          follow_ups: [],
+          notes: [],
+          won: null,
+        };
+      }
+    }
+
+    return true;
   }
 
   private checkRow(r: RawRow, mapping: ColumnMapping, options: ImportOptions, lk: ImportLookups, plan: CompanyPlan | null = null): RowOutcome {
     // A multi-sheet file keeps the contact and the lead in their own sheets: they feed the same checks as the company row.
     const values = pickValues(r.cells, mapping);
     if (plan) {
-      const primary = plan.contacts.find((c) => c.is_primary);
+      const primary = plan.contacts.find((c) => c.is_primary) ?? (!values.contact_name ? plan.contacts[0] : undefined);
       if (primary) {
+        if (values.contact_name && nameKey(values.contact_name) !== nameKey(primary.name)) {
+          const alreadyListed = plan.contacts.some((c) => nameKey(c.name) === nameKey(values.contact_name));
+          if (!alreadyListed) {
+            plan.contacts.push({
+              row: r.rowNumber,
+              name: values.contact_name,
+              designation: values.designation ?? null,
+              mobile: values.mobile ?? null,
+              email: values.email ?? null,
+              is_primary: false,
+            });
+          }
+        }
         values.contact_name = primary.name;
         if (primary.designation) values.designation = primary.designation;
         if (primary.mobile) values.mobile = primary.mobile;

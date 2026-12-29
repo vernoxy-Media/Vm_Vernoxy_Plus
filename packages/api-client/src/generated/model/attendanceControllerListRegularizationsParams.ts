@@ -17,4 +17,8 @@ from_date?: string;
 to_date?: string;
 search?: string;
 scope?: AttendanceControllerListRegularizationsScope;
+/**
+ * Administrators only: requests of this employee
+ */
+emp_id?: number;
 };

@@ -17,6 +17,8 @@ import {
 import { CompanyFields, OPEN_LEAD_STAGES } from '../../domain/entities/sales-company';
 import { ConflictSalesError, DuplicateMatch, FieldValidationError } from '../../domain/errors/sales.errors';
 import { initialsOf } from '../../domain/services/sales-normalization.service';
+import { isSameNameAndCity, normalizeDuplicateInputs } from '../../domain/services/company-duplicate.service';
+import type { MergeMode, MergePlan } from '../../domain/services/company-merge.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -343,25 +345,29 @@ export class PrismaSalesCompanyRepository implements SalesCompanyRepositoryPort 
       }
     };
 
-    if (q.name) {
+    const norm = normalizeDuplicateInputs(q);
+
+    if (norm.name) {
       const rows = await this.prisma.companies.findMany({
         where: {
           ...base,
-          name: { equals: q.name.trim(), mode: 'insensitive' },
-          city: q.city ? { equals: q.city.trim(), mode: 'insensitive' } : null,
+          name: { equals: norm.name, mode: 'insensitive' },
         },
         select,
-        take: MAX_DUPLICATES,
+        take: 25,
       });
-      rows.forEach((r) => push(r, 'SAME_NAME_CITY'));
+      rows
+        .filter((r) => isSameNameAndCity(norm.name, norm.city, r.name, r.city))
+        .slice(0, MAX_DUPLICATES)
+        .forEach((r) => push(r, 'SAME_NAME_CITY'));
     }
-    if (q.mobile) {
+    if (norm.mobile) {
       const rows = await this.prisma.companies.findMany({
         where: {
           ...base,
           OR: [
-            { mobile: q.mobile },
-            { company_persons: { some: { deleted_at: null, persons: { mobile: q.mobile, deleted_at: null } } } },
+            { mobile: norm.mobile },
+            { company_persons: { some: { deleted_at: null, persons: { mobile: norm.mobile, deleted_at: null } } } },
           ],
         },
         select,
@@ -369,13 +375,13 @@ export class PrismaSalesCompanyRepository implements SalesCompanyRepositoryPort 
       });
       rows.forEach((r) => push(r, 'SAME_MOBILE'));
     }
-    if (q.email) {
+    if (norm.email) {
       const rows = await this.prisma.companies.findMany({
         where: {
           ...base,
           OR: [
-            { email: { equals: q.email, mode: 'insensitive' } },
-            { company_persons: { some: { deleted_at: null, persons: { email: { equals: q.email, mode: 'insensitive' }, deleted_at: null } } } },
+            { email: { equals: norm.email, mode: 'insensitive' } },
+            { company_persons: { some: { deleted_at: null, persons: { email: { equals: norm.email, mode: 'insensitive' }, deleted_at: null } } } },
           ],
         },
         select,
@@ -476,6 +482,77 @@ export class PrismaSalesCompanyRepository implements SalesCompanyRepositoryPort 
         await this.log(tx, data.company_id, 'UPDATED', `Company updated (${Object.keys(changes).join(', ')})`, data.actor_emp_id, { changes });
       }
       await this.logDuplicateConfirmation(tx, data.company_id, data.confirmed_duplicates, data.actor_emp_id);
+    });
+  }
+
+  async mergeCompany(data: { company_id: number; plan: MergePlan; actor_emp_id: number; mode: MergeMode }): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const { plan } = data;
+      const setEntries = Object.entries(plan.companySet).filter(([, v]) => v !== undefined);
+      const companyUpdate: Record<string, unknown> = {};
+      let industryUpdate: { industryId: number; subIndustryId: number | null } | undefined;
+
+      for (const [k, v] of setEntries) {
+        if (k === 'industry') {
+          industryUpdate = (await this.resolveIndustry(tx, v as string | null, false)) ?? undefined;
+        } else {
+          companyUpdate[k] = v;
+        }
+      }
+      if (companyUpdate.full_address !== undefined) companyUpdate.address = companyUpdate.full_address;
+
+      if (Object.keys(companyUpdate).length > 0 || industryUpdate) {
+        await tx.companies.update({
+          where: { company_id: data.company_id },
+          data: {
+            ...(companyUpdate as Prisma.companiesUncheckedUpdateInput),
+            ...(industryUpdate ? { industry_id: industryUpdate.industryId, sub_industry_id: industryUpdate.subIndustryId } : {}),
+            updated_by: data.actor_emp_id,
+          },
+        });
+      }
+
+      for (const cu of plan.contactUpdates) {
+        if (Object.keys(cu.personSet).length > 0) {
+          await tx.persons.update({
+            where: { person_id: cu.person_id },
+            data: { ...cu.personSet, updated_by: data.actor_emp_id },
+          });
+        }
+        if (cu.designationSet !== undefined) {
+          await tx.company_persons.update({
+            where: { company_person_id: cu.company_person_id },
+            data: { designation: cu.designationSet, updated_by: data.actor_emp_id },
+          });
+        }
+      }
+
+      for (const add of plan.contactsToAdd) {
+        const person = await tx.persons.create({
+          data: { name: add.name, mobile: add.mobile, email: add.email, created_by: data.actor_emp_id },
+          select: { person_id: true },
+        });
+        await tx.company_persons.create({
+          data: {
+            company_id: data.company_id,
+            person_id: person.person_id,
+            designation: add.designation,
+            is_primary: add.is_primary,
+            created_by: data.actor_emp_id,
+          },
+        });
+      }
+
+      if (Object.keys(plan.changes).length > 0) {
+        await this.log(
+          tx,
+          data.company_id,
+          'UPDATED',
+          `Company merged (${data.mode === 'update_all' ? 'Update all' : 'Add new data only'}: ${Object.keys(plan.changes).join(', ')})`,
+          data.actor_emp_id,
+          { mode: data.mode, changes: plan.changes },
+        );
+      }
     });
   }
 

@@ -13,6 +13,7 @@ import type { EmployeeDocumentItemDtoFileSize } from './employeeDocumentItemDtoF
 import type { EmployeeDocumentItemDtoMimeType } from './employeeDocumentItemDtoMimeType';
 import type { EmployeeDocumentItemDtoDraftContent } from './employeeDocumentItemDtoDraftContent';
 import type { EmployeeDocumentItemDtoTemplateId } from './employeeDocumentItemDtoTemplateId';
+import type { EmployeeDocumentItemDtoTemplateName } from './employeeDocumentItemDtoTemplateName';
 import type { EmployeeDocumentItemDtoIssuedAt } from './employeeDocumentItemDtoIssuedAt';
 import type { EmployeeDocumentItemDtoUpdatedAt } from './employeeDocumentItemDtoUpdatedAt';
 
@@ -31,6 +32,7 @@ export interface EmployeeDocumentItemDto {
   mime_type?: EmployeeDocumentItemDtoMimeType;
   draft_content?: EmployeeDocumentItemDtoDraftContent;
   template_id?: EmployeeDocumentItemDtoTemplateId;
+  template_name?: EmployeeDocumentItemDtoTemplateName;
   issued_at?: EmployeeDocumentItemDtoIssuedAt;
   created_at: string;
   updated_at?: EmployeeDocumentItemDtoUpdatedAt;

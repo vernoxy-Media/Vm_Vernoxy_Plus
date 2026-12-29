@@ -11,6 +11,9 @@ import {
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { AUTH_TOKENS } from '../../../auth/application/ports/tokens';
 import { MailPort, DocumentRequestMailItem } from '../../../auth/application/ports/auth.ports';
+import { TemplatePlaceholderService } from '../../domain/services/template-placeholder.service';
+import { sanitizeTemplateHtml } from '../../domain/services/template-html.service';
+import { EmployeeDocumentPdfService } from '../../infrastructure/pdf/employee-document-pdf.service';
 import {
   EmployeeDocumentItemDto,
   DocumentTemplateItemDto,
@@ -42,6 +45,8 @@ export const PREDEFINED_DOCS: PredefinedDoc[] = [
   { type: 'experience_letter', category: 'given_to_employee', title: 'Experience Letter', lockWhenActive: true },
   { type: 'salary_slip', category: 'given_to_employee', title: 'Salary Slip', lockWhenActive: true },
   { type: 'relieving_letter', category: 'given_to_employee', title: 'Relieving Letter', lockWhenActive: true },
+  { type: 'internship_confirmation', category: 'given_to_employee', title: 'Internship Confirmation Letter' },
+  { type: 'internship_completion', category: 'given_to_employee', title: 'Internship Completion Letter' },
 
   // Taken from employee (BFD Screen 8 Part 2 rules)
   { type: 'marksheet_10th', category: 'taken_from_employee', title: '10th Standard Marksheet', isRequiredForActivation: true },
@@ -86,12 +91,14 @@ function generateTemporaryPassword(): string {
 @Injectable()
 export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EmployeeDocumentService.name);
+  private readonly placeholderService = new TemplatePlaceholderService();
   private autoActivateInterval: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     @Optional() @Inject(AUTH_TOKENS.MailPort) private readonly mailPort?: MailPort,
-  ) {}
+    @Optional() private readonly pdfService?: EmployeeDocumentPdfService,
+  ) { }
 
   onModuleInit() {
     // Check auto-activation on startup and every 5 minutes
@@ -164,7 +171,11 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
 
     // Fetch existing docs
     const existingDocs = await this.prisma.$queryRaw<any[]>`
-      SELECT * FROM employee_documents WHERE emp_id = ${empId} ORDER BY doc_id ASC
+      SELECT ed.*, dt.name as template_name
+      FROM employee_documents ed
+      LEFT JOIN document_templates dt ON dt.template_id = ed.template_id AND dt.deleted_at IS NULL
+      WHERE ed.emp_id = ${empId}
+      ORDER BY ed.doc_id ASC
     `;
 
     const existingMap = new Map<string, any>();
@@ -222,6 +233,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
           mime_type: doc.mime_type,
           draft_content: isHtmlDraft ? doc.draft_content : null,
           template_id: doc.template_id,
+          template_name: doc.template_name || null,
           issued_at: doc.issued_at ? new Date(doc.issued_at).toISOString() : null,
           created_at: new Date(doc.created_at).toISOString(),
           updated_at: doc.updated_at ? new Date(doc.updated_at).toISOString() : null,
@@ -384,7 +396,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
           fs.unlinkSync(path.join(storageDir, f));
         }
       }
-    } catch {}
+    } catch { }
 
     const safeExt = file.originalname.includes('.')
       ? file.originalname.split('.').pop()!.replace(/[^a-zA-Z0-9]/g, '')
@@ -440,7 +452,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
             fs.unlinkSync(path.join(storageDir, f));
           }
         }
-      } catch {}
+      } catch { }
     }
 
     const nextStatus = target.is_ticked ? 'file_pending' : 'not_ticked';
@@ -468,16 +480,17 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
       const isNda = documentType.includes('nda');
       if (isNda) {
         templates = await this.prisma.$queryRaw<any[]>`
-          SELECT * FROM document_templates WHERE is_active = TRUE AND document_type IN ('nda', 'nda_signed') ORDER BY template_id ASC
+          SELECT * FROM document_templates WHERE is_active = TRUE AND deleted_at IS NULL AND document_type IN ('nda', 'nda_signed') ORDER BY template_id ASC
         `;
       } else {
+        const mappedType = documentType === 'salary_slip' ? 'salary_slip_final' : documentType;
         templates = await this.prisma.$queryRaw<any[]>`
-          SELECT * FROM document_templates WHERE is_active = TRUE AND document_type = ${documentType} ORDER BY template_id ASC
+          SELECT * FROM document_templates WHERE is_active = TRUE AND deleted_at IS NULL AND document_type = ${mappedType} ORDER BY template_id ASC
         `;
       }
     } else {
       templates = await this.prisma.$queryRaw<any[]>`
-        SELECT * FROM document_templates WHERE is_active = TRUE ORDER BY template_id ASC
+        SELECT * FROM document_templates WHERE is_active = TRUE AND deleted_at IS NULL AND document_type <> 'salary_slip' ORDER BY template_id ASC
       `;
     }
 
@@ -539,24 +552,42 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     `;
     const depNames = deptRows.map((d) => d.name).join(', ') || emp.primary_dep_name || 'General';
 
-    // 2. Fetch template
+    // 2. Fetch template (keep exit salary_slip_final separate from monthly payroll salary_slip)
+    const isNda = dto.document_type.includes('nda');
+    const targetDocType = dto.document_type === 'salary_slip' ? 'salary_slip_final' : dto.document_type;
     let tpl: any;
-    if (dto.template_id) {
+    if (dto.template_id !== undefined && dto.template_id !== null) {
       const tRows = await this.prisma.$queryRaw<any[]>`
-        SELECT * FROM document_templates WHERE template_id = ${dto.template_id} AND is_active = TRUE
+        SELECT * FROM document_templates WHERE template_id = ${dto.template_id} AND deleted_at IS NULL
       `;
-      if (tRows && tRows.length > 0) tpl = tRows[0];
-    }
-    if (!tpl) {
-      const isNda = dto.document_type.includes('nda');
+      if (!tRows || tRows.length === 0) {
+        throw new NotFoundException(`Template with ID ${dto.template_id} not found`);
+      }
+      const candidateTpl = tRows[0];
+      if (!candidateTpl.is_active) {
+        throw new BadRequestException(`Template "${candidateTpl.name}" is inactive`);
+      }
+      const matchesType = isNda
+        ? ['nda', 'nda_signed'].includes(candidateTpl.document_type)
+        : candidateTpl.document_type === targetDocType;
+      if (!matchesType) {
+        throw new BadRequestException(
+          `Template "${candidateTpl.name}" is of type "${candidateTpl.document_type}", expected "${targetDocType}"`,
+        );
+      }
+      tpl = candidateTpl;
+    } else {
+      if (dto.document_type === 'internship_confirmation') {
+        throw new BadRequestException('template_id is required for internship_confirmation');
+      }
       let tRows: any[];
       if (isNda) {
         tRows = await this.prisma.$queryRaw<any[]>`
-          SELECT * FROM document_templates WHERE document_type IN ('nda', 'nda_signed') AND is_active = TRUE LIMIT 1
+          SELECT * FROM document_templates WHERE document_type IN ('nda', 'nda_signed') AND is_active = TRUE AND deleted_at IS NULL LIMIT 1
         `;
       } else {
         tRows = await this.prisma.$queryRaw<any[]>`
-          SELECT * FROM document_templates WHERE document_type = ${dto.document_type} AND is_active = TRUE LIMIT 1
+          SELECT * FROM document_templates WHERE document_type = ${targetDocType} AND is_active = TRUE AND deleted_at IS NULL LIMIT 1
         `;
       }
       if (tRows && tRows.length > 0) tpl = tRows[0];
@@ -566,10 +597,15 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     }
 
     // 3. Format dates and variables
+    const isInternshipDoc = ['internship_confirmation', 'internship_completion'].includes(dto.document_type);
     const formatDate = (date: any) => {
       if (!date) return '-';
       const d = new Date(date);
-      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      return d.toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: isInternshipDoc ? 'long' : 'short',
+        year: 'numeric',
+      });
     };
 
     const salaryVal = dto.custom_salary !== undefined ? Number(dto.custom_salary) : Number(emp.salary || 0);
@@ -587,35 +623,79 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     const shiftStr = emp.shift || 'General Shift (09:30 AM - 06:30 PM)';
     const probationStr = emp.probation_period || '3 Months';
 
-    // 4. Substitute placeholders
-    let draftHtml = tpl.content_html;
-    draftHtml = draftHtml.replace(/\{\{current_date\}\}/g, todayStr);
-    draftHtml = draftHtml.replace(/\{\{employee_name\}\}/g, empName);
-    draftHtml = draftHtml.replace(/\{\{employee_code\}\}/g, emp.employee_code || `EMP-${String(emp.emp_id).padStart(4, '0')}`);
-    draftHtml = draftHtml.replace(/\{\{designation\}\}/g, designationStr);
-    draftHtml = draftHtml.replace(/\{\{department\}\}/g, finalDepNames);
-    draftHtml = draftHtml.replace(/\{\{joining_date\}\}/g, joiningDateStr);
-    draftHtml = draftHtml.replace(/\{\{proposed_joining_date\}\}/g, proposedJoiningDateStr);
-    draftHtml = draftHtml.replace(/\{\{offer_valid_till_date\}\}/g, offerValidTillStr);
-    draftHtml = draftHtml.replace(/\{\{salary\}\}/g, salaryVal.toLocaleString());
-    draftHtml = draftHtml.replace(/\{\{pf\}\}/g, pfVal.toLocaleString());
-    draftHtml = draftHtml.replace(/\{\{employee_address\}\}/g, emp.address || 'Surat, Gujarat');
-    draftHtml = draftHtml.replace(/\{\{reporting_manager\}\}/g, reportingManagerStr);
-    draftHtml = draftHtml.replace(/\{\{shift\}\}/g, shiftStr);
-    draftHtml = draftHtml.replace(/\{\{probation\}\}/g, probationStr);
-    draftHtml = draftHtml.replace(/\{\{termination_date\}\}/g, termDateStr);
+    const endDateStr = emp.termination_date
+      ? formatDate(emp.termination_date)
+      : emp.probation_end_date
+        ? formatDate(emp.probation_end_date)
+        : todayStr;
 
-    // 5. Save draft into employee_documents
-    await this.prisma.$executeRaw`
-      UPDATE employee_documents
-      SET draft_content = ${draftHtml},
-          template_id = ${tpl.template_id},
-          status = 'draft',
-          is_ticked = TRUE,
-          updated_at = NOW(),
-          updated_by = ${adminId}
+    let collegeNameStr = '';
+    if (isInternshipDoc) {
+      try {
+        const candRows = await this.prisma.$queryRaw<Array<{ college_name: string | null }>>`
+          SELECT college_name FROM candidates WHERE converted_to_emp_id = ${empId} LIMIT 1
+        `;
+        collegeNameStr = candRows?.[0]?.college_name || '';
+      } catch {
+        // ignore
+      }
+    }
+    const refNoStr =
+      dto.ref_no?.trim() ||
+      `VM/HR/${new Date().getFullYear()}/${String(empId).padStart(3, '0')}`;
+    const startDateStr = dto.start_date ? formatDate(dto.start_date) : joiningDateStr;
+    const finalEndDateStr = dto.end_date ? formatDate(dto.end_date) : endDateStr;
+
+    // 4. Substitute placeholders via unified registry service (escapes inserted values)
+    const draftHtml = this.placeholderService.render(dto.document_type, tpl.content_html, {
+      ref_no: refNoStr,
+      issue_date: todayStr,
+      current_date: todayStr,
+      full_name: empName,
+      employee_name: empName,
+      employee_code: emp.employee_code || `EMP-${String(emp.emp_id).padStart(4, '0')}`,
+      designation: designationStr,
+      department: finalDepNames,
+      joining_date: joiningDateStr,
+      start_date: startDateStr,
+      proposed_joining_date: proposedJoiningDateStr,
+      offer_valid_till_date: offerValidTillStr,
+      salary: salaryVal.toLocaleString(),
+      pf: pfVal.toLocaleString(),
+      employee_address: emp.address || 'Surat, Gujarat',
+      college_name: dto.college_name?.trim() ?? collegeNameStr,
+      course: dto.course?.trim() ?? '',
+      roll_number: dto.roll_number?.trim() ?? '',
+      working_days: dto.working_days?.trim() || 'Monday to Friday',
+      office_hours: dto.office_hours?.trim() || '10:00 AM – 06:00 PM',
+      duration_months: dto.duration_months?.trim() || 'three',
+      reporting_manager: reportingManagerStr,
+      shift: shiftStr,
+      probation: probationStr,
+      termination_date: termDateStr,
+      end_date: finalEndDateStr,
+    });
+
+    // 5. Save draft into employee_documents unless the document is already issued
+    // (Regenerating an issued letter must not overwrite the issued copy until approved)
+    const currentDocRows = await this.prisma.$queryRaw<Array<{ status: string }>>`
+      SELECT status FROM employee_documents
       WHERE emp_id = ${empId} AND document_type = ${dto.document_type}
     `;
+    const isAlreadyIssued = currentDocRows?.[0]?.status === 'issued';
+
+    if (!isAlreadyIssued) {
+      await this.prisma.$executeRaw`
+        UPDATE employee_documents
+        SET draft_content = ${draftHtml},
+            template_id = ${tpl.template_id},
+            status = 'draft',
+            is_ticked = TRUE,
+            updated_at = NOW(),
+            updated_by = ${adminId}
+        WHERE emp_id = ${empId} AND document_type = ${dto.document_type}
+      `;
+    }
 
     const refreshed = await this.getEmployeeDocuments(empId);
     const updatedDoc = refreshed.find((d) => d.document_type === dto.document_type)!;
@@ -646,17 +726,23 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    const isInternshipPdf = ['internship_confirmation', 'internship_completion'].includes(dto.document_type);
+    const storedHtml = isInternshipPdf ? sanitizeTemplateHtml(dto.final_content) : dto.final_content;
     const cleanName = emp.name.replace(/[^a-zA-Z0-9]/g, '_');
-    const fileName = `${dto.document_type}_${cleanName}.doc`;
+    const fileName = isInternshipPdf
+      ? `${dto.document_type}_${cleanName}.pdf`
+      : `${dto.document_type}_${cleanName}.doc`;
+    const mimeType = isInternshipPdf ? 'application/pdf' : 'application/msword';
     const fileUrl = `/api/v1/employees/${empId}/documents/${dto.document_type}/download`;
 
     await this.prisma.$executeRaw`
       UPDATE employee_documents
-      SET draft_content = ${dto.final_content},
+      SET draft_content = ${storedHtml},
+          template_id = COALESCE(${dto.template_id ?? null}, template_id),
           file_name = ${fileName},
           file_url = ${fileUrl},
-          mime_type = 'application/msword',
-          file_size = ${Buffer.byteLength(dto.final_content, 'utf8')},
+          mime_type = ${mimeType},
+          file_size = ${Buffer.byteLength(storedHtml, 'utf8')},
           status = 'issued',
           is_ticked = TRUE,
           issued_at = NOW(),
@@ -706,7 +792,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
         UPDATE candidates
         SET stage = 'rejected', rejection_reason = ${reason || 'Offer declined by candidate'}, updated_at = NOW()
         WHERE converted_to_emp_id = ${empId}
-      `.catch(() => {});
+      `.catch(() => { });
     }
 
     const refreshed = await this.getEmployeeDocuments(empId);
@@ -724,6 +810,8 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException(`Document ${documentType} not found`);
     }
 
+    const isInternshipPdf = ['internship_confirmation', 'internship_completion'].includes(documentType);
+
     // If 'issued' is explicitly requested
     if (variant === 'issued') {
       let issuedHtml = doc.draft_content;
@@ -736,10 +824,26 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
             SET draft_content = ${issuedHtml}
             WHERE emp_id = ${empId} AND document_type = ${documentType}
           `;
-        } catch (e) {}
+        } catch (e) { }
+      }
+
+      if (issuedHtml && isInternshipPdf && this.pdfService) {
+        const pdfBuffer = await this.pdfService.renderHtmlToPdf(doc.title, issuedHtml, {
+          letterhead: true,
+          watermark: documentType === 'internship_completion',
+        });
+        return {
+          content: pdfBuffer,
+          fileName: doc.file_name?.endsWith('.pdf') ? doc.file_name : `${documentType}.pdf`,
+          mimeType: 'application/pdf',
+        };
       }
 
       if (issuedHtml) {
+        const wordBodyHtml =
+          isInternshipPdf && this.pdfService
+            ? this.pdfService.injectWatermarkHtml(issuedHtml)
+            : issuedHtml;
         const docHtml = `
           <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
           <head>
@@ -747,14 +851,21 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
             <title>${doc.title} (Issued)</title>
             <style>
               body { font-family: 'Calibri', 'Arial', sans-serif; font-size: 11pt; line-height: 1.5; color: #1e293b; padding: 40px; }
-              h2 { color: #0f172a; border-bottom: 2px solid #2563eb; padding-bottom: 8px; }
-              table { border-collapse: collapse; width: 100%; margin: 16px 0; }
-              th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
-              th { background-color: #f1f5f9; }
+              h1 { font-size: 18pt; font-weight: 700; color: #0f172a; margin: 0 0 8px 0; }
+              h2 { font-size: 15pt; font-weight: 700; color: #0f172a; margin: 0 0 8px 0; }
+              h3 { font-size: 12.5pt; font-weight: 700; color: #0f172a; margin: 0 0 6px 0; }
+              p { margin: 0 0 8px 0; }
+              ul { list-style-type: disc; padding-left: 20px; margin: 0 0 8px 0; }
+              ol { list-style-type: decimal; padding-left: 20px; margin: 0 0 8px 0; }
+              li p { margin: 0; }
+              table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+              th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }
+              th { background-color: #f1f5f9; font-weight: 700; }
+              th p, td p { margin: 0; }
             </style>
           </head>
           <body>
-            ${issuedHtml}
+            ${wordBodyHtml}
           </body>
           </html>
         `;
@@ -783,6 +894,23 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (doc.draft_content) {
+      if (isInternshipPdf && this.pdfService) {
+        const pdfBuffer = await this.pdfService.renderHtmlToPdf(doc.title, doc.draft_content, {
+          letterhead: true,
+          watermark: documentType === 'internship_completion',
+        });
+        return {
+          content: pdfBuffer,
+          fileName: doc.file_name?.endsWith('.pdf') ? doc.file_name : `${documentType}.pdf`,
+          mimeType: 'application/pdf',
+        };
+      }
+
+      const wordBodyHtml =
+        isInternshipPdf && this.pdfService
+          ? this.pdfService.injectWatermarkHtml(doc.draft_content)
+          : doc.draft_content;
+
       // Export as HTML/MS Word document
       const docHtml = `
         <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
@@ -791,14 +919,21 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
           <title>${doc.title}</title>
           <style>
             body { font-family: 'Calibri', 'Arial', sans-serif; font-size: 11pt; line-height: 1.5; color: #1e293b; padding: 40px; }
-            h2 { color: #0f172a; border-bottom: 2px solid #2563eb; padding-bottom: 8px; }
-            table { border-collapse: collapse; width: 100%; margin: 16px 0; }
-            th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
-            th { background-color: #f1f5f9; }
+            h1 { font-size: 18pt; font-weight: 700; color: #0f172a; margin: 0 0 8px 0; }
+            h2 { font-size: 15pt; font-weight: 700; color: #0f172a; margin: 0 0 8px 0; }
+            h3 { font-size: 12.5pt; font-weight: 700; color: #0f172a; margin: 0 0 6px 0; }
+            p { margin: 0 0 8px 0; }
+            ul { list-style-type: disc; padding-left: 20px; margin: 0 0 8px 0; }
+            ol { list-style-type: decimal; padding-left: 20px; margin: 0 0 8px 0; }
+            li p { margin: 0; }
+            table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+            th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }
+            th { background-color: #f1f5f9; font-weight: 700; }
+            th p, td p { margin: 0; }
           </style>
         </head>
         <body>
-          ${doc.draft_content}
+          ${wordBodyHtml}
         </body>
         </html>
       `;
@@ -832,7 +967,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
           SET draft_content = ${issuedContent}
           WHERE emp_id = ${empId} AND document_type = ${documentType}
         `;
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (!issuedContent) {
@@ -1033,7 +1168,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.$executeRaw`
         INSERT INTO notifications (recipient_id, kind, title, body, entity_type, entity_id, created_by)
         VALUES (${emp.reporting_manager}, 'welcome_team_member', 'New Team Member', ${`${emp.name} joins your team today.`}, 'employees', ${empId}, ${adminId})
-      `.catch(() => {});
+      `.catch(() => { });
     }
 
     if (this.mailPort) {

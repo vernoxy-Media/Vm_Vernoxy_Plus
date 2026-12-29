@@ -8,6 +8,8 @@ import {
   ImportBatch,
   ImportCommitRow,
   ImportLookups,
+  MergeImportRow,
+  MergedImportRow,
   SalesImportRepositoryPort,
   UndoBlocker,
   UpdateEmptyRow,
@@ -16,6 +18,10 @@ import {
 import { ImportedHistoryIds } from '../../application/ports/sales-import-history.repository.port';
 import { CompanyFields } from '../../domain/entities/sales-company';
 import { joinServiceFit } from '../../domain/entities/sales-lead';
+import { companyNameCityKey } from '../../domain/services/company-duplicate.service';
+import type { SavedCompanySnapshot } from '../../domain/services/company-merge.service';
+import { nameKey } from '../../domain/services/sales-normalization.service';
+import { WriteCtx, insertCommunication, insertFollowUp } from './prisma-import-writers';
 
 type Tx = Prisma.TransactionClient;
 
@@ -34,6 +40,35 @@ const asIds = (v: Prisma.JsonValue | null): number[] => (Array.isArray(v) ? v.fi
 interface UpdatedEntry {
   company_id: number;
   set: Record<string, unknown>;
+  prev?: Record<string, unknown>;
+  contact_updates?: Array<{
+    company_person_id: number;
+    person_id: number;
+    person_set?: Record<string, unknown>;
+    person_prev?: Record<string, unknown>;
+    designation_set?: string | null;
+    designation_prev?: string | null;
+  }>;
+  added_company_person_ids?: number[];
+  added_person_ids?: number[];
+  address_updates?: Array<{
+    address_id: number;
+    set: Record<string, unknown>;
+    prev: Record<string, unknown>;
+  }>;
+  added_address_ids?: number[];
+  communication_updates?: Array<{
+    communication_id: number;
+    set: Record<string, unknown>;
+    prev: Record<string, unknown>;
+  }>;
+  added_communication_ids?: number[];
+  follow_up_updates?: Array<{
+    follow_up_id: number;
+    set: Record<string, unknown>;
+    prev: Record<string, unknown>;
+  }>;
+  added_follow_up_ids?: number[];
 }
 const asUpdated = (v: Prisma.JsonValue | null): UpdatedEntry[] =>
   Array.isArray(v) ? (v as unknown as UpdatedEntry[]).filter((e) => e && typeof e.company_id === 'number') : [];
@@ -105,9 +140,8 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
   async findExisting(keys: { name_city: string[]; mobiles: string[]; emails: string[] }): Promise<ExistingIndex> {
     const index: ExistingIndex = { by_name_city: new Map(), by_mobile: new Map(), by_email: new Map() };
     const select = { company_id: true, company_code: true, name: true, city: true, mobile: true, email: true } as const;
-    const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
-    const make = (r: { company_id: number; company_code: string | null; name: string }, by: ExistingCompany['matched_by']): ExistingCompany => ({
-      company_id: r.company_id, company_code: r.company_code, name: r.name, matched_by: by,
+    const make = (r: { company_id: number; company_code: string | null; name: string; city: string | null }, by: ExistingCompany['matched_by']): ExistingCompany => ({
+      company_id: r.company_id, company_code: r.company_code, name: r.name, city: r.city, matched_by: by,
     });
 
     // name + city: narrow by name in the database, then compare name and city in the same way the importer does.
@@ -118,7 +152,7 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
         select,
       });
       for (const r of rows) {
-        const k = `${norm(r.name)}|${norm(r.city ?? '')}`;
+        const k = companyNameCityKey(r.name, r.city);
         if (!index.by_name_city.has(k)) index.by_name_city.set(k, make(r, 'name_city'));
       }
     }
@@ -344,6 +378,379 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
     }, TX);
   }
 
+  async loadExistingSnapshots(companyIds: number[]): Promise<Map<number, SavedCompanySnapshot>> {
+    const out = new Map<number, SavedCompanySnapshot>();
+    const ids = [...new Set(companyIds)];
+    if (ids.length === 0) return out;
+    const rows = await this.prisma.companies.findMany({
+      where: { company_id: { in: ids }, deleted_at: null },
+      include: {
+        industries_companies_industry_idToindustries: { select: { name: true } },
+        company_persons: {
+          where: { deleted_at: null },
+          include: { persons: { select: { person_id: true, name: true, mobile: true, email: true } } },
+        },
+        company_addresses: {
+          where: { deleted_at: null },
+          select: { address_id: true, label: true, full_address: true, city: true, state: true, country: true, pin: true, google_maps_url: true },
+        },
+        crm_communications: {
+          where: { deleted_at: null },
+          select: {
+            communication_id: true,
+            contact_person_name: true,
+            type: true,
+            communication_date: true,
+            what_discussed: true,
+            outcome: true,
+            call_status: true,
+            not_received_reason: true,
+            call_duration_seconds: true,
+          },
+        },
+        crm_follow_ups: {
+          where: { deleted_at: null },
+          select: {
+            follow_up_id: true,
+            contact_person_name: true,
+            follow_up_on: true,
+            type: true,
+            purpose: true,
+            assigned_to: true,
+            status: true,
+            done_on: true,
+            outcome: true,
+            what_happened: true,
+            reason: true,
+          },
+        },
+      },
+    });
+    for (const r of rows) {
+      out.set(r.company_id, {
+        fields: {
+          name: r.name,
+          no_of_branches: r.no_of_branches,
+          no_of_plants: r.no_of_plants,
+          full_address: r.full_address ?? r.address ?? null,
+          city: r.city,
+          state: r.state,
+          country: r.country ?? 'India',
+          pin: r.pin,
+          google_maps_url: r.google_maps_url,
+          is_gidc: r.is_gidc ?? false,
+          gidc_name: r.gidc_name,
+          gidc_area_phase: r.gidc_area_phase,
+          nature_of_business: r.nature_of_business,
+          industry: r.industries_companies_industry_idToindustries?.name ?? null,
+          products_services: r.products_services,
+          estimated_employees: r.estimated_employees,
+          estimated_turnover: r.estimated_turnover !== null && r.estimated_turnover !== undefined ? Number(r.estimated_turnover) : null,
+          year_established: r.year_established,
+          existing_major_clients: r.existing_major_clients,
+          website: r.website,
+          website_quality: r.website_quality ?? 'No Website',
+          developed_by: r.developed_by,
+          linkedin_url: r.linkedin_url,
+          instagram_url: r.instagram_url,
+          facebook_url: r.facebook_url,
+          youtube_url: r.youtube_url,
+          google_business_profile_url: r.google_business_profile_url,
+        },
+        contacts: r.company_persons.map((cp) => ({
+          company_person_id: cp.company_person_id,
+          person_id: cp.persons.person_id,
+          name: cp.persons.name,
+          designation: cp.designation,
+          mobile: cp.persons.mobile,
+          email: cp.persons.email,
+          is_primary: cp.is_primary,
+        })),
+        addresses: r.company_addresses.map((a) => ({
+          address_id: a.address_id,
+          label: a.label,
+          full_address: a.full_address,
+          city: a.city,
+          state: a.state,
+          country: a.country,
+          pin: a.pin,
+          google_maps_url: a.google_maps_url,
+        })),
+        communications: r.crm_communications.map((c) => ({
+          communication_id: c.communication_id,
+          contact_person_name: c.contact_person_name,
+          type: c.type,
+          communication_date: c.communication_date,
+          what_discussed: c.what_discussed,
+          outcome: c.outcome,
+          call_status: c.call_status,
+          not_received_reason: c.not_received_reason,
+          call_duration_seconds: c.call_duration_seconds,
+        })),
+        follow_ups: r.crm_follow_ups.map((f) => ({
+          follow_up_id: f.follow_up_id,
+          contact_person_name: f.contact_person_name,
+          follow_up_on: f.follow_up_on,
+          type: f.type,
+          purpose: f.purpose,
+          assigned_to: f.assigned_to,
+          status: f.status,
+          done_on: f.done_on,
+          outcome: f.outcome,
+          what_happened: f.what_happened,
+          reason: f.reason,
+        })),
+      });
+    }
+    return out;
+  }
+
+  async mergeCompanies(data: { batch_id: number; rows: MergeImportRow[]; actor_emp_id: number }): Promise<MergedImportRow[]> {
+    const out: MergedImportRow[] = [];
+
+    for (const row of data.rows) {
+      try {
+        const result = await this.prisma.$transaction(async (tx) => {
+          const { plan } = row;
+          const set: Record<string, unknown> = {};
+          const prev: Record<string, unknown> = {};
+          let industryId: number | undefined;
+          let prevIndustryId: number | null | undefined;
+
+          for (const [k, v] of Object.entries(plan.companySet)) {
+            if (v === undefined) continue;
+            if (k === 'industry') {
+              const ind = await tx.industries.findFirst({
+                where: { deleted_at: null, is_active: true, name: { equals: String(v), mode: 'insensitive' } },
+                select: { industry_id: true },
+              });
+              if (ind) {
+                const cur = await tx.companies.findUnique({ where: { company_id: row.company_id }, select: { industry_id: true } });
+                prevIndustryId = cur?.industry_id ?? null;
+                industryId = ind.industry_id;
+              }
+            } else {
+              set[k] = v;
+              prev[k] = plan.companyPrev[k] ?? null;
+            }
+          }
+          if (set.full_address !== undefined) set.address = set.full_address;
+
+          if (Object.keys(set).length > 0 || industryId !== undefined) {
+            await tx.companies.update({
+              where: { company_id: row.company_id },
+              data: {
+                ...(set as Prisma.companiesUncheckedUpdateInput),
+                ...(industryId !== undefined ? { industry_id: industryId } : {}),
+                updated_by: data.actor_emp_id,
+              },
+            });
+          }
+
+          const contactUpdates: NonNullable<UpdatedEntry['contact_updates']> = [];
+          for (const cu of plan.contactUpdates) {
+            if (Object.keys(cu.personSet).length > 0) {
+              await tx.persons.update({
+                where: { person_id: cu.person_id },
+                data: { ...cu.personSet, updated_by: data.actor_emp_id },
+              });
+            }
+            if (cu.designationSet !== undefined) {
+              await tx.company_persons.update({
+                where: { company_person_id: cu.company_person_id },
+                data: { designation: cu.designationSet, updated_by: data.actor_emp_id },
+              });
+            }
+            contactUpdates.push({
+              company_person_id: cu.company_person_id,
+              person_id: cu.person_id,
+              person_set: Object.keys(cu.personSet).length > 0 ? cu.personSet : undefined,
+              person_prev: Object.keys(cu.personPrev).length > 0 ? cu.personPrev : undefined,
+              designation_set: cu.designationSet,
+              designation_prev: cu.designationPrev,
+            });
+          }
+
+          const addedCompanyPersonIds: number[] = [];
+          const addedPersonIds: number[] = [];
+          for (const add of plan.contactsToAdd) {
+            const person = await tx.persons.create({
+              data: { name: add.name, mobile: add.mobile, email: add.email, created_by: data.actor_emp_id },
+              select: { person_id: true },
+            });
+            const cp = await tx.company_persons.create({
+              data: {
+                company_id: row.company_id,
+                person_id: person.person_id,
+                designation: add.designation,
+                is_primary: add.is_primary,
+                created_by: data.actor_emp_id,
+              },
+              select: { company_person_id: true },
+            });
+            addedPersonIds.push(person.person_id);
+            addedCompanyPersonIds.push(cp.company_person_id);
+          }
+
+          const addressUpdates: NonNullable<UpdatedEntry['address_updates']> = [];
+          for (const au of plan.addressUpdates ?? []) {
+            await tx.company_addresses.update({
+              where: { address_id: au.address_id },
+              data: { ...(au.set as Prisma.company_addressesUncheckedUpdateInput), updated_by: data.actor_emp_id },
+            });
+            addressUpdates.push(au);
+          }
+
+          const addedAddressIds: number[] = [];
+          for (const addr of plan.addressesToAdd ?? []) {
+            const createdAddr = await tx.company_addresses.create({
+              data: {
+                company_id: row.company_id,
+                label: addr.label,
+                full_address: addr.full_address,
+                city: addr.city,
+                state: addr.state,
+                country: addr.country,
+                pin: addr.pin,
+                google_maps_url: addr.google_maps_url,
+                created_by: data.actor_emp_id,
+              },
+              select: { address_id: true },
+            });
+            addedAddressIds.push(createdAddr.address_id);
+          }
+
+          // Build contact lookup (existing + newly added) for communications and follow-ups
+          const commToAdd = plan.communicationsToAdd ?? [];
+          const fuToAdd = plan.followUpsToAdd ?? [];
+          const personOf = new Map<string, number>();
+          if (commToAdd.length > 0 || fuToAdd.length > 0) {
+            const links = await tx.company_persons.findMany({
+              where: { company_id: row.company_id, deleted_at: null },
+              select: { person_id: true, persons: { select: { name: true } } },
+            });
+            for (const l of links) personOf.set(nameKey(l.persons.name), l.person_id);
+          }
+          const resolveContactId = (name: string): number => {
+            const id = personOf.get(nameKey(name));
+            if (id === undefined) throw new Error(`The contact "${name}" was not found for this company.`);
+            return id;
+          };
+
+          const communicationUpdates: NonNullable<UpdatedEntry['communication_updates']> = [];
+          for (const cu of plan.communicationUpdates ?? []) {
+            await tx.crm_communications.update({
+              where: { communication_id: cu.communication_id },
+              data: { ...(cu.set as Prisma.crm_communicationsUncheckedUpdateInput), updated_at: new Date() },
+            });
+            communicationUpdates.push(cu);
+          }
+
+          const writeCtx: WriteCtx = { tx, actor: data.actor_emp_id, batchId: data.batch_id, companyId: row.company_id };
+          const addedCommunicationIds: number[] = [];
+          for (const ic of commToAdd) {
+            const notReceived = ic.type === 'Call' && ic.call_status === 'Not received';
+            const what = notReceived
+              ? `Call not received: ${ic.not_received_reason ?? ''}${ic.what_discussed ? `. ${ic.what_discussed}` : ''}`
+              : (ic.what_discussed as string);
+            const cid = await insertCommunication(writeCtx, null, {
+              type: ic.type,
+              at: ic.at,
+              contact_id: resolveContactId(ic.contact_name),
+              contact_name: ic.contact_name,
+              what,
+              outcome: notReceived ? null : ic.outcome,
+              call_status: ic.call_status,
+              reason: ic.not_received_reason,
+              seconds: ic.call_duration_seconds,
+              by: ic.done_by_id ?? data.actor_emp_id,
+            });
+            addedCommunicationIds.push(cid);
+          }
+
+          const followUpUpdates: NonNullable<UpdatedEntry['follow_up_updates']> = [];
+          for (const fu of plan.followUpUpdates ?? []) {
+            await tx.crm_follow_ups.update({
+              where: { follow_up_id: fu.follow_up_id },
+              data: { ...(fu.set as Prisma.crm_follow_upsUncheckedUpdateInput), updated_at: new Date() },
+            });
+            followUpUpdates.push(fu);
+          }
+
+          const addedFollowUpIds: number[] = [];
+          for (const f of fuToAdd) {
+            const res = await insertFollowUp(writeCtx, null, { person_id: resolveContactId(f.contact_name), name: f.contact_name }, f);
+            addedFollowUpIds.push(res.follow_up_id);
+            if (res.communication_id !== null) addedCommunicationIds.push(res.communication_id);
+          }
+
+          const changedFields = Object.keys(plan.changes);
+          if (changedFields.length > 0) {
+            const storedSet = {
+              ...Object.fromEntries(Object.entries(set).filter(([k]) => k !== 'address')),
+              ...(industryId !== undefined ? { industry_id: industryId } : {}),
+            };
+            const storedPrev = { ...prev, ...(industryId !== undefined ? { industry_id: prevIndustryId ?? null } : {}) };
+            const entry: UpdatedEntry = {
+              company_id: row.company_id,
+              set: storedSet,
+              prev: storedPrev,
+              ...(contactUpdates.length > 0 ? { contact_updates: contactUpdates } : {}),
+              ...(addedCompanyPersonIds.length > 0 ? { added_company_person_ids: addedCompanyPersonIds } : {}),
+              ...(addedPersonIds.length > 0 ? { added_person_ids: addedPersonIds } : {}),
+              ...(addressUpdates.length > 0 ? { address_updates: addressUpdates } : {}),
+              ...(addedAddressIds.length > 0 ? { added_address_ids: addedAddressIds } : {}),
+              ...(communicationUpdates.length > 0 ? { communication_updates: communicationUpdates } : {}),
+              ...(addedCommunicationIds.length > 0 ? { added_communication_ids: addedCommunicationIds } : {}),
+              ...(followUpUpdates.length > 0 ? { follow_up_updates: followUpUpdates } : {}),
+              ...(addedFollowUpIds.length > 0 ? { added_follow_up_ids: addedFollowUpIds } : {}),
+            };
+
+            await tx.activity_logs.create({
+              data: {
+                entity_type: 'COMPANY',
+                entity_id: row.company_id,
+                event: 'UPDATED',
+                summary: `Company ${row.mode === 'update_all' ? 'updated' : 'enriched'} by import (${changedFields.join(', ')})`,
+                details: { batch_id: data.batch_id, mode: row.mode, changes: plan.changes } as Prisma.InputJsonValue,
+                performed_by: data.actor_emp_id,
+              },
+            });
+
+            const batch = await tx.crm_import_batches.findUniqueOrThrow({ where: { batch_id: data.batch_id }, select: { companies_updated: true } });
+            await tx.crm_import_batches.update({
+              where: { batch_id: data.batch_id },
+              data: { companies_updated: [...asUpdated(batch.companies_updated), entry] as unknown as Prisma.InputJsonValue },
+            });
+          }
+
+          return {
+            row_number: row.row_number,
+            company_id: row.company_id,
+            changed_fields: changedFields,
+            added_counts: {
+              contacts: addedCompanyPersonIds.length,
+              addresses: addedAddressIds.length,
+              communications: commToAdd.length,
+              follow_ups: addedFollowUpIds.length,
+            },
+          };
+        }, TX);
+
+        out.push(result);
+      } catch (err) {
+        out.push({
+          row_number: row.row_number,
+          company_id: row.company_id,
+          changed_fields: [],
+          error: err instanceof Error ? err.message.slice(0, 300) : 'Could not update this company.',
+        });
+      }
+    }
+
+    return out;
+  }
+
   // ----------------------------------------------------------------- undo ----
 
   async getBatchByJob(jobId: string): Promise<ImportBatch | null> {
@@ -369,7 +776,7 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
     if (ids.length === 0) return [];
     const importedLeads = batch.leads_created;
     // Records the import itself saved from the extra sheets are not "work done since the import".
-    const own = imported ?? { communications: [], follow_ups: [], notes: [], clients: [], leads: [] };
+    const own = imported ?? { addresses: [], communications: [], follow_ups: [], notes: [], clients: [], leads: [] };
     const importedClientCompanies = own.clients.length
       ? (await this.prisma.clients.findMany({ where: { client_id: { in: own.clients } }, select: { company_id: true } })).map((c) => c.company_id)
       : [];
@@ -423,18 +830,104 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
       }
       const companies = await tx.companies.updateMany({ where: { company_id: { in: batch.companies_created }, deleted_at: null }, data: { deleted_at: now, deleted_by: by } });
 
-      // Put back the fields the import filled, but only where nobody has changed them since.
+      // Put back the fields the import filled or overwrote, but only where nobody has changed them since.
       const stored = await tx.crm_import_batches.findUniqueOrThrow({ where: { batch_id: batch.batch_id }, select: { companies_updated: true } });
       for (const e of asUpdated(stored.companies_updated)) {
         const cur = (await tx.companies.findUnique({ where: { company_id: e.company_id } })) as unknown as Record<string, unknown> | null;
-        if (!cur) continue;
-        const revert: Record<string, null> = {};
-        for (const [k, v] of Object.entries(e.set)) {
-          const have = cur[k] instanceof Prisma.Decimal ? Number(cur[k]) : cur[k];
-          if (have === v) revert[k] = null;
+        if (cur) {
+          const revert: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(e.set)) {
+            const have = cur[k] instanceof Prisma.Decimal ? Number(cur[k]) : cur[k];
+            if (have === v) revert[k] = e.prev ? (e.prev[k] ?? null) : null;
+          }
+          if (Object.keys(revert).length > 0) {
+            await tx.companies.update({
+              where: { company_id: e.company_id },
+              data: {
+                ...(revert as Prisma.companiesUncheckedUpdateInput),
+                ...(revert.full_address !== undefined ? { address: revert.full_address as string | null } : {}),
+                updated_by: by,
+              },
+            });
+          }
         }
-        if (Object.keys(revert).length > 0) {
-          await tx.companies.update({ where: { company_id: e.company_id }, data: { ...revert, ...(revert.full_address === null ? { address: null } : {}), updated_by: by } });
+        for (const cu of e.contact_updates ?? []) {
+          if (cu.person_set && cu.person_prev) {
+            const pCur = (await tx.persons.findUnique({ where: { person_id: cu.person_id } })) as unknown as Record<string, unknown> | null;
+            if (pCur) {
+              const pRevert: Record<string, unknown> = {};
+              for (const [k, v] of Object.entries(cu.person_set)) {
+                if ((pCur[k] ?? null) === (v ?? null)) pRevert[k] = cu.person_prev[k] ?? null;
+              }
+              if (Object.keys(pRevert).length > 0) {
+                await tx.persons.update({ where: { person_id: cu.person_id }, data: { ...pRevert, updated_by: by } });
+              }
+            }
+          }
+          if (cu.designation_set !== undefined && cu.designation_prev !== undefined) {
+            const cpCur = await tx.company_persons.findUnique({ where: { company_person_id: cu.company_person_id }, select: { designation: true } });
+            if (cpCur && (cpCur.designation ?? null) === (cu.designation_set ?? null)) {
+              await tx.company_persons.update({ where: { company_person_id: cu.company_person_id }, data: { designation: cu.designation_prev, updated_by: by } });
+            }
+          }
+        }
+        if (e.added_company_person_ids && e.added_company_person_ids.length > 0) {
+          await tx.company_persons.updateMany({ where: { company_person_id: { in: e.added_company_person_ids }, deleted_at: null }, data: { deleted_at: now, deleted_by: by } });
+        }
+        if (e.added_person_ids && e.added_person_ids.length > 0) {
+          const stillLinked = await tx.company_persons.findMany({ where: { person_id: { in: e.added_person_ids }, deleted_at: null }, select: { person_id: true } });
+          const keep = new Set(stillLinked.map((l) => l.person_id));
+          const removeIds = e.added_person_ids.filter((id) => !keep.has(id));
+          if (removeIds.length > 0) {
+            await tx.persons.updateMany({ where: { person_id: { in: removeIds }, deleted_at: null }, data: { deleted_at: now, deleted_by: by } });
+          }
+        }
+        for (const au of e.address_updates ?? []) {
+          const aCur = (await tx.company_addresses.findUnique({ where: { address_id: au.address_id } })) as unknown as Record<string, unknown> | null;
+          if (aCur) {
+            const aRevert: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(au.set)) {
+              if ((aCur[k] ?? null) === (v ?? null)) aRevert[k] = au.prev[k] ?? null;
+            }
+            if (Object.keys(aRevert).length > 0) {
+              await tx.company_addresses.update({ where: { address_id: au.address_id }, data: { ...aRevert, updated_by: by } });
+            }
+          }
+        }
+        if (e.added_address_ids && e.added_address_ids.length > 0) {
+          await tx.company_addresses.updateMany({ where: { address_id: { in: e.added_address_ids }, deleted_at: null }, data: { deleted_at: now, deleted_by: by } });
+        }
+        for (const cu of e.communication_updates ?? []) {
+          const cCur = (await tx.crm_communications.findUnique({ where: { communication_id: cu.communication_id } })) as unknown as Record<string, unknown> | null;
+          if (cCur) {
+            const cRevert: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(cu.set)) {
+              if ((cCur[k] ?? null) === (v ?? null)) cRevert[k] = cu.prev[k] ?? null;
+            }
+            if (Object.keys(cRevert).length > 0) {
+              await tx.crm_communications.update({ where: { communication_id: cu.communication_id }, data: { ...cRevert, updated_at: now } });
+            }
+          }
+        }
+        if (e.added_communication_ids && e.added_communication_ids.length > 0) {
+          await tx.crm_communications.updateMany({ where: { communication_id: { in: e.added_communication_ids }, deleted_at: null }, data: { deleted_at: now } });
+        }
+        for (const fu of e.follow_up_updates ?? []) {
+          const fCur = (await tx.crm_follow_ups.findUnique({ where: { follow_up_id: fu.follow_up_id } })) as unknown as Record<string, unknown> | null;
+          if (fCur) {
+            const fRevert: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(fu.set)) {
+              const curVal = fCur[k] instanceof Date ? (fCur[k] as Date).toISOString() : (fCur[k] ?? null);
+              const setVal = v instanceof Date ? v.toISOString() : (v ?? null);
+              if (curVal === setVal) fRevert[k] = fu.prev[k] ?? null;
+            }
+            if (Object.keys(fRevert).length > 0) {
+              await tx.crm_follow_ups.update({ where: { follow_up_id: fu.follow_up_id }, data: { ...fRevert, updated_at: now } });
+            }
+          }
+        }
+        if (e.added_follow_up_ids && e.added_follow_up_ids.length > 0) {
+          await tx.crm_follow_ups.updateMany({ where: { follow_up_id: { in: e.added_follow_up_ids }, deleted_at: null }, data: { deleted_at: now } });
         }
       }
 

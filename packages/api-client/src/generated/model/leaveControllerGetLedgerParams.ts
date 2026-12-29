@@ -9,4 +9,5 @@
 export type LeaveControllerGetLedgerParams = {
 empId: string;
 typeId: string;
+year: string;
 };

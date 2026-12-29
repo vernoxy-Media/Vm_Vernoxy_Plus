@@ -9,5 +9,15 @@
 export interface FinalizeDocumentDraftDto {
   document_type: string;
   final_content: string;
+  template_id?: number;
   notes?: string;
+  college_name?: string;
+  course?: string;
+  roll_number?: string;
+  working_days?: string;
+  office_hours?: string;
+  start_date?: string;
+  end_date?: string;
+  duration_months?: string;
+  ref_no?: string;
 }

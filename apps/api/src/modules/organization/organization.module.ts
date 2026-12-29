@@ -82,15 +82,24 @@ import { DeactivateEmployeeUseCase } from './application/use-cases/deactivate-em
 import { GetDeactivateWarningUseCase } from './application/use-cases/get-deactivate-warning.use-case';
 import { GetEmployeeHistoryUseCase } from './application/use-cases/get-employee-history.use-case';
 import { EmployeeDocumentController } from './presentation/controllers/employee-document.controller';
+import { TemplateMasterController } from './presentation/controllers/template-master.controller';
 import { EmployeeDocumentService } from './application/services/employee-document.service';
+import {
+  TEMPLATE_MASTER_REPOSITORY_TOKEN,
+  TemplateMasterRepositoryPort,
+} from './application/ports/template-master.repository.port';
+import { TemplateMasterUseCases } from './application/use-cases/template-master.use-cases';
+import { PrismaTemplateMasterRepository } from './infrastructure/persistence/prisma-template-master.repository';
+import { EmployeeDocumentPdfService } from './infrastructure/pdf/employee-document-pdf.service';
 import { AUTH_TOKENS } from '../auth/application/ports/tokens';
 import { MailPort } from '../auth/application/ports/auth.ports';
 
 @Module({
   imports: [AuthModule, StorageModule, DataTransferModule],
   // EmployeeImportController comes first so "employees/import/..." is not read as "employees/:id"
-  controllers: [EmployeeImportController, DepartmentController, RoleController, EmployeeController, EmployeeDocumentController],
+  controllers: [EmployeeImportController, DepartmentController, RoleController, EmployeeController, EmployeeDocumentController, TemplateMasterController],
   providers: [
+    EmployeeDocumentPdfService,
     EmployeeDocumentService,
     EmployeeImportHandler,
     {
@@ -312,6 +321,15 @@ import { MailPort } from '../auth/application/ports/auth.ports';
       provide: GetEmployeeHistoryUseCase,
       inject: [EMPLOYEE_REPOSITORY_TOKEN],
       useFactory: (eRepo: EmployeeRepositoryPort) => new GetEmployeeHistoryUseCase(eRepo),
+    },
+    {
+      provide: TEMPLATE_MASTER_REPOSITORY_TOKEN,
+      useClass: PrismaTemplateMasterRepository,
+    },
+    {
+      provide: TemplateMasterUseCases,
+      inject: [TEMPLATE_MASTER_REPOSITORY_TOKEN],
+      useFactory: (repo: TemplateMasterRepositoryPort) => new TemplateMasterUseCases(repo),
     },
     {
       provide: ORGANIZATION_PUBLIC_API_TOKEN,

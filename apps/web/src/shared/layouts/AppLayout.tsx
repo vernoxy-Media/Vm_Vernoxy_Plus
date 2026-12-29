@@ -65,7 +65,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   }
 
   return (
-    <div className="min-h-screen dashboard-canvas-bg text-[#1E293B] font-sans relative overflow-x-hidden flex">
+    <div className="min-h-screen dashboard-canvas-bg text-[#1E293B] font-sans relative overflow-x-clip flex">
       {/* 2% Monochrome noise texture (Linear / Vercel style) */}
       <div className="noise-overlay" aria-hidden="true" />
       <BirthdayConfettiBurst />
@@ -196,7 +196,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         </header>
 
         <main
-          className={`flex-1 min-w-0 w-full overflow-x-hidden px-4 sm:px-6 lg:px-8 pt-[84px] lg:pt-6 pb-8 ${
+          className={`flex-1 min-w-0 w-full overflow-x-clip px-4 sm:px-6 lg:px-8 pt-[84px] lg:pt-6 pb-8 ${
             fluid ? 'max-w-full' : 'max-w-7xl'
           }`}
         >

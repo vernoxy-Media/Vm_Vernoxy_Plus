@@ -77,6 +77,9 @@ model companies {
   crm_lead_notes                                   crm_lead_notes[]
   kb_feedback                                      kb_feedback[]
   leads                                            leads[]
+  crm_campaign_calls                               crm_campaign_calls[]
+  crm_campaign_companies                           crm_campaign_companies[]
+  quotations                                       quotations[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -97,6 +100,9 @@ model company_addresses {
   deleted_at      DateTime? @db.Timestamptz(6)
   deleted_by      Int?
   companies       companies @relation(fields: [company_id], references: [company_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_company_addresses_created_byToemployees employees? @relation("company_addresses_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_company_addresses_deleted_byToemployees employees? @relation("company_addresses_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_company_addresses_updated_byToemployees employees? @relation("company_addresses_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -590,6 +596,49 @@ model employees {
   task_components_task_components_created_byToemployees                                      task_components[]                 @relation("task_components_created_byToemployees")
   task_components_task_components_deleted_byToemployees                                      task_components[]                 @relation("task_components_deleted_byToemployees")
   task_key_history_task_key_history_moved_byToemployees                                      task_key_history[]                @relation("task_key_history_moved_byToemployees")
+  attendance_month_locks_attendance_month_locks_locked_byToemployees                         attendance_month_locks[]          @relation("attendance_month_locks_locked_byToemployees")
+  attendance_month_locks_attendance_month_locks_unlocked_byToemployees                       attendance_month_locks[]          @relation("attendance_month_locks_unlocked_byToemployees")
+  client_users_client_users_created_byToemployees                                            client_users[]                    @relation("client_users_created_byToemployees")
+  client_users_client_users_deleted_byToemployees                                            client_users[]                    @relation("client_users_deleted_byToemployees")
+  client_users_client_users_updated_byToemployees                                            client_users[]                    @relation("client_users_updated_byToemployees")
+  company_addresses_company_addresses_created_byToemployees                                  company_addresses[]               @relation("company_addresses_created_byToemployees")
+  company_addresses_company_addresses_deleted_byToemployees                                  company_addresses[]               @relation("company_addresses_deleted_byToemployees")
+  company_addresses_company_addresses_updated_byToemployees                                  company_addresses[]               @relation("company_addresses_updated_byToemployees")
+  crm_campaign_calls_crm_campaign_calls_created_byToemployees                                crm_campaign_calls[]              @relation("crm_campaign_calls_created_byToemployees")
+  crm_campaign_calls_crm_campaign_calls_deleted_byToemployees                                crm_campaign_calls[]              @relation("crm_campaign_calls_deleted_byToemployees")
+  crm_campaign_calls_crm_campaign_calls_emp_idToemployees                                    crm_campaign_calls[]              @relation("crm_campaign_calls_emp_idToemployees")
+  crm_campaign_calls_crm_campaign_calls_updated_byToemployees                                crm_campaign_calls[]              @relation("crm_campaign_calls_updated_byToemployees")
+  crm_campaign_companies_crm_campaign_companies_assigned_toToemployees                       crm_campaign_companies[]          @relation("crm_campaign_companies_assigned_toToemployees")
+  crm_campaign_companies_crm_campaign_companies_created_byToemployees                        crm_campaign_companies[]          @relation("crm_campaign_companies_created_byToemployees")
+  crm_campaign_companies_crm_campaign_companies_deleted_byToemployees                        crm_campaign_companies[]          @relation("crm_campaign_companies_deleted_byToemployees")
+  crm_campaign_companies_crm_campaign_companies_updated_byToemployees                        crm_campaign_companies[]          @relation("crm_campaign_companies_updated_byToemployees")
+  crm_campaign_targets_crm_campaign_targets_created_byToemployees                            crm_campaign_targets[]            @relation("crm_campaign_targets_created_byToemployees")
+  crm_campaign_targets_crm_campaign_targets_deleted_byToemployees                            crm_campaign_targets[]            @relation("crm_campaign_targets_deleted_byToemployees")
+  crm_campaign_targets_crm_campaign_targets_emp_idToemployees                                crm_campaign_targets[]            @relation("crm_campaign_targets_emp_idToemployees")
+  crm_campaign_targets_crm_campaign_targets_updated_byToemployees                            crm_campaign_targets[]            @relation("crm_campaign_targets_updated_byToemployees")
+  crm_campaigns_crm_campaigns_created_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_created_byToemployees")
+  crm_campaigns_crm_campaigns_deleted_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_deleted_byToemployees")
+  crm_campaigns_crm_campaigns_updated_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_updated_byToemployees")
+  document_template_assets                                                                   document_template_assets[]
+  document_templates_document_templates_approved_byToemployees                               document_templates[]              @relation("document_templates_approved_byToemployees")
+  document_templates_document_templates_deleted_byToemployees                                document_templates[]              @relation("document_templates_deleted_byToemployees")
+  employee_document_checklist_employee_document_checklist_created_byToemployees              employee_document_checklist[]     @relation("employee_document_checklist_created_byToemployees")
+  employee_document_checklist_employee_document_checklist_updated_byToemployees              employee_document_checklist[]     @relation("employee_document_checklist_updated_byToemployees")
+  employee_emergency_contacts                                                                employee_emergency_contacts[]
+  payroll_adjustments_payroll_adjustments_removed_byToemployees                              payroll_adjustments[]             @relation("payroll_adjustments_removed_byToemployees")
+  push_subscriptions                                                                         push_subscriptions[]
+  quotation_template_items_quotation_template_items_created_byToemployees                    quotation_template_items[]        @relation("quotation_template_items_created_byToemployees")
+  quotation_template_items_quotation_template_items_deleted_byToemployees                    quotation_template_items[]        @relation("quotation_template_items_deleted_byToemployees")
+  quotation_template_items_quotation_template_items_updated_byToemployees                    quotation_template_items[]        @relation("quotation_template_items_updated_byToemployees")
+  quotation_templates_quotation_templates_created_byToemployees                              quotation_templates[]             @relation("quotation_templates_created_byToemployees")
+  quotation_templates_quotation_templates_deleted_byToemployees                              quotation_templates[]             @relation("quotation_templates_deleted_byToemployees")
+  quotation_templates_quotation_templates_updated_byToemployees                              quotation_templates[]             @relation("quotation_templates_updated_byToemployees")
+  quotations_quotations_created_byToemployees                                                quotations[]                      @relation("quotations_created_byToemployees")
+  quotations_quotations_deleted_byToemployees                                                quotations[]                      @relation("quotations_deleted_byToemployees")
+  quotations_quotations_prepared_by_emp_idToemployees                                        quotations[]                      @relation("quotations_prepared_by_emp_idToemployees")
+  quotations_quotations_updated_byToemployees                                                quotations[]                      @relation("quotations_updated_byToemployees")
+  tasks_tasks_qa_assignee_idToemployees                                                      tasks[]                           @relation("tasks_qa_assignee_idToemployees")
+  tasks_tasks_timer_paused_byToemployees                                                     tasks[]                           @relation("tasks_timer_paused_byToemployees")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -613,6 +662,7 @@ model industries {
   other_industries                                industries[] @relation("industriesToindustries")
   employees_industries_updated_byToemployees      employees?   @relation("industries_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_industries_updated_by")
   leads                                           leads[]
+  crm_campaigns                                   crm_campaigns[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -699,6 +749,7 @@ model leads {
   employees_leads_updated_byToemployees             employees?           @relation("leads_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_leads_updated_by")
   industries                                        industries?          @relation(fields: [industry_id], references: [industry_id], onDelete: NoAction, onUpdate: NoAction)
   employees_leads_lead_by_idToemployees             employees?           @relation("leads_lead_by_idToemployees", fields: [lead_by_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  quotations                                        quotations[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1216,6 +1267,8 @@ model tasks {
   automation_executions                       automation_executions[]
   employees_tasks_timer_started_byToemployees employees?            @relation("tasks_timer_started_byToemployees", fields: [timer_started_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_timer_started_by")
   employees_tasks_updated_byToemployees       employees?            @relation("tasks_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_updated_by")
+  employees_tasks_qa_assignee_idToemployees        employees?                 @relation("tasks_qa_assignee_idToemployees", fields: [qa_assignee_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_qa_assignee_id")
+  employees_tasks_timer_paused_byToemployees       employees?                 @relation("tasks_timer_paused_byToemployees", fields: [timer_paused_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tasks_timer_paused_by")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1532,6 +1585,9 @@ model projects {
   tasks                                            tasks[]
   task_key_history_old_project                     task_key_history[]     @relation("task_key_history_old_project")
   task_key_history_new_project                     task_key_history[]     @relation("task_key_history_new_project")
+  clients                                                    clients?                 @relation(fields: [client_id], references: [client_id], onDelete: NoAction, onUpdate: NoAction)
+  expense_claims                                             expense_claims[]
+  quotations                                                 quotations[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1629,6 +1685,9 @@ model payroll_settings {
   updated_at                                       DateTime?              @db.Timestamptz(6)
   created_at                                       DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   employees_payroll_settings_updated_byToemployees employees?             @relation("payroll_settings_updated_byToemployees", fields: [updated_by], references: [emp_id], onUpdate: NoAction, map: "fk_payroll_settings_updated_by")
+  accounts_emp_ids                                 Int[]                  @default([])
+  company_name                                     String?                @db.VarChar(150)
+  company_address                                  String?                @db.VarChar(300)
 }
 
 model payroll_runs {
@@ -1752,6 +1811,9 @@ model payroll_employees {
   payroll_ot_entries    payroll_ot_entries[]
   payroll_run_history   payroll_run_history[]
   payroll_salary_slips  payroll_salary_slips[]
+  issues                Json                    @default("[]")
+  paid_on               DateTime?               @db.Date
+  payment_reference     String?                 @db.VarChar(100)
 
   @@unique([payroll_run_id, emp_id], map: "ux_payroll_employees_run_emp")
   @@index([payroll_run_id, emp_id], map: "ix_payroll_employees_run_emp")
@@ -1803,6 +1865,10 @@ model payroll_adjustments {
   employees               employees?              @relation(fields: [created_by], references: [emp_id], onUpdate: NoAction, map: "fk_payroll_adjustments_created_by")
   payroll_employee_days   payroll_employee_days?  @relation(fields: [payroll_employee_day_id], references: [payroll_employee_day_id], onUpdate: NoAction, map: "fk_payroll_adjustments_day")
   payroll_employees       payroll_employees       @relation(fields: [payroll_employee_id], references: [payroll_employee_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_payroll_adjustments_employee")
+  employees_payroll_adjustments_removed_byToemployees employees?              @relation("payroll_adjustments_removed_byToemployees", fields: [removed_by], references: [emp_id], onUpdate: NoAction)
+  removed_reason                                      String?                 @db.VarChar(250)
+  removed_by                                          Int?
+  removed_at                                          DateTime?               @db.Timestamptz(6)
 
   @@index([payroll_employee_id, type], map: "ix_payroll_adjustments_employee_type")
 }
@@ -1854,6 +1920,10 @@ model payroll_salary_slips {
   updated_at          DateTime?           @db.Timestamptz(6)
   payroll_employees   payroll_employees   @relation(fields: [payroll_employee_id], references: [payroll_employee_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_payroll_salary_slips_employee")
   document_templates  document_templates? @relation(fields: [template_id], references: [template_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_payroll_salary_slips_template")
+  content_html        String?
+  rendered_html       String?
+  template_name       String?             @db.VarChar(200)
+  snapshot_data       Json?
 
   @@index([payroll_employee_id], map: "ix_payroll_salary_slips_employee")
   @@index([slip_number], map: "ix_payroll_salary_slips_number")
@@ -1875,6 +1945,16 @@ model document_templates {
   employees_document_templates_updated_byToemployees employees?             @relation("document_templates_updated_byToemployees", fields: [updated_by], references: [emp_id], onUpdate: NoAction)
   documents                                          employee_documents[]
   payroll_salary_slips                               payroll_salary_slips[]
+  employees_document_templates_approved_byToemployees employees?             @relation("document_templates_approved_byToemployees", fields: [approved_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_document_templates_deleted_byToemployees  employees?             @relation("document_templates_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  layout_json                                         Json?
+  status                                              String                 @default("APPROVED") @db.VarChar(20)
+  version                                             Int                    @default(1)
+  approved_by                                         Int?
+  approved_at                                         DateTime?              @db.Timestamptz(6)
+  purpose                                             String                 @default("")
+  deleted_at                                          DateTime?              @db.Timestamptz(6)
+  deleted_by                                          Int?
 
   @@index([document_type], map: "ix_document_templates_type")
 }
@@ -2011,6 +2091,7 @@ model crm_communications {
   employees           employees?       @relation(fields: [created_by], references: [emp_id], onUpdate: NoAction)
   leads               leads?           @relation(fields: [lead_id], references: [lead_id], onUpdate: NoAction)
   crm_follow_ups      crm_follow_ups[]
+  crm_campaign_calls    crm_campaign_calls[]
 
   @@index([communication_date(sort: Desc)], map: "idx_crm_comm_date")
 }
@@ -2140,6 +2221,8 @@ model leave_general_settings {
   updated_at                  DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   updated_by                  Int?
   employees                   employees? @relation(fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  leave_policies              leave_policies? @relation(fields: [default_policy_id], references: [policy_id], onUpdate: NoAction)
+  default_policy_id           Int?
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -2179,6 +2262,7 @@ model leave_policies {
   employees_leave_policies_created_byToemployees      employees?           @relation("leave_policies_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
   employees_leave_policies_updated_byToemployees      employees?           @relation("leave_policies_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
   leave_policy_rules                                  leave_policy_rules[]
+  leave_general_settings                              leave_general_settings[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -2371,6 +2455,7 @@ model expense_claims {
   payroll_runs                                                                     payroll_runs?        @relation(fields: [payroll_run_id], references: [payroll_run_id], onDelete: NoAction, onUpdate: NoAction)
   employees_expense_claims_reimbursed_byToemployees                                employees?           @relation("expense_claims_reimbursed_byToemployees", fields: [reimbursed_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
   employees_expense_claims_updated_byToemployees                                   employees?           @relation("expense_claims_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  projects                                                                         projects?            @relation(fields: [project_id], references: [project_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_expense_claims_project_id")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -2683,6 +2768,7 @@ model software_license_terms {
   created_at        DateTime          @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   employees         employees         @relation(fields: [recorded_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
   software_licenses software_licenses @relation(fields: [software_id], references: [software_id], onUpdate: NoAction)
+  software_license_billing_cycles software_license_billing_cycles? @relation(fields: [billing_cycle], references: [name], onDelete: Restrict, map: "fk_software_license_terms_billing_cycle")
 
   @@unique([software_id, term_number], map: "ux_software_license_terms_seq")
   @@index([software_id, start_date, expiry_date], map: "ix_software_license_terms_dates")
@@ -2784,6 +2870,9 @@ model clients {
   employees_clients_owner_idToemployees       employees? @relation("clients_owner_idToemployees", fields: [owner_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_clients_owner_id")
   employees_clients_updated_byToemployees     employees? @relation("clients_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_clients_updated_by")
   leads_leads_converted_client_idToclients    leads[]    @relation("leads_converted_client_idToclients")
+  client_users                                client_users[]
+  projects                                    projects[]
+  quotations                                  quotations[]
 
   @@index([converted_from_lead_id], map: "ix_clients_converted_from_lead")
 }
@@ -3703,6 +3792,10 @@ model client_users {
   updated_by           Int?
   deleted_at           DateTime? @db.Timestamptz(6)
   deleted_by           Int?
+  clients                                      clients    @relation(fields: [client_id], references: [client_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_client_users_created_byToemployees employees? @relation("client_users_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_client_users_deleted_byToemployees employees? @relation("client_users_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_client_users_updated_byToemployees employees? @relation("client_users_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 model sprint_scope_events {
@@ -4091,4 +4184,341 @@ model automation_execution_actions {
   message               String?
   duration_ms           Int                   @default(0)
   automation_executions automation_executions @relation(fields: [execution_id], references: [execution_id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model quotation_templates {
+  template_id                                         Int                        @id @default(autoincrement())
+  name                                                String                     @db.VarChar(200)
+  service_type                                        String                     @db.VarChar(150)
+  title                                               String                     @db.VarChar(250)
+  about_us                                            String
+  major_services                                      String
+  system_overview                                     String?
+  key_highlights                                      String?
+  objective                                           String?
+  terms_and_conditions                                String?
+  signature_block                                     String?
+  is_active                                           Boolean                    @default(true)
+  created_at                                          DateTime                   @default(now()) @db.Timestamptz(6)
+  created_by                                          Int?
+  updated_at                                          DateTime?                  @db.Timestamptz(6)
+  updated_by                                          Int?
+  deleted_at                                          DateTime?                  @db.Timestamptz(6)
+  deleted_by                                          Int?
+  quotation_template_items                            quotation_template_items[]
+  employees_quotation_templates_created_byToemployees employees?                 @relation("quotation_templates_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_quotation_templates_deleted_byToemployees employees?                 @relation("quotation_templates_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_quotation_templates_updated_byToemployees employees?                 @relation("quotation_templates_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  quotations                                          quotations[]
+}
+
+model quotation_template_items {
+  item_id                                                  Int                 @id @default(autoincrement())
+  template_id                                              Int
+  sr_no                                                    Int
+  service_name                                             String              @db.VarChar(200)
+  description                                              String?
+  key_features                                             String?
+  unit                                                     String?             @db.VarChar(60)
+  amount                                                   Decimal?            @db.Decimal(12, 2)
+  amount_note                                              String?             @db.VarChar(120)
+  sort_order                                               Int
+  created_at                                               DateTime            @default(now()) @db.Timestamptz(6)
+  created_by                                               Int?
+  updated_at                                               DateTime?           @db.Timestamptz(6)
+  updated_by                                               Int?
+  deleted_at                                               DateTime?           @db.Timestamptz(6)
+  deleted_by                                               Int?
+  employees_quotation_template_items_created_byToemployees employees?          @relation("quotation_template_items_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_quotation_template_items_deleted_byToemployees employees?          @relation("quotation_template_items_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  quotation_templates                                      quotation_templates @relation(fields: [template_id], references: [template_id], onDelete: Cascade, onUpdate: NoAction)
+  employees_quotation_template_items_updated_byToemployees employees?          @relation("quotation_template_items_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model quotation_offer_sequences {
+  offer_month String @id @db.Char(4)
+  last_seq    Int    @default(0)
+}
+
+model quotations {
+  quotation_id                                                Int                  @id @default(autoincrement())
+  offer_number                                                String               @db.VarChar(200)
+  offer_sequence_month                                        String               @db.Char(4)
+  offer_sequence_no                                           Int
+  revision                                                    Int                  @default(0)
+  root_quotation_id                                           Int?
+  parent_quotation_id                                         Int?
+  quotation_date                                              DateTime             @default(dbgenerated("CURRENT_DATE")) @db.Date
+  status                                                      String               @default("draft") @db.VarChar(20)
+  template_id                                                 Int?
+  service_type                                                String               @db.VarChar(150)
+  project_id                                                  Int?
+  client_id                                                   Int?
+  company_id                                                  Int?
+  contact_person                                              String?              @db.VarChar(150)
+  kind_attn_client_name                                       String?              @db.VarChar(150)
+  kind_attn_company_name                                      String               @db.VarChar(150)
+  kind_attn_location                                          String?              @db.VarChar(200)
+  prepared_by_emp_id                                          Int?
+  prepared_by_name                                            String               @db.VarChar(150)
+  prepared_by_date                                            DateTime             @default(dbgenerated("CURRENT_DATE")) @db.Date
+  prepared_by_email                                           String?              @db.VarChar(150)
+  prepared_by_phone                                           String?              @db.VarChar(40)
+  title                                                       String               @db.VarChar(250)
+  about_us                                                    String
+  major_services                                              String
+  system_overview                                             String?
+  key_highlights                                              String?
+  objective                                                   String?
+  terms_and_conditions                                        String?
+  signature_block                                             String?
+  cover_photo                                                 String?
+  about_photo                                                 String?
+  logo_photo                                                  String?
+  created_at                                                  DateTime             @default(now()) @db.Timestamptz(6)
+  created_by                                                  Int?
+  updated_at                                                  DateTime?            @db.Timestamptz(6)
+  updated_by                                                  Int?
+  deleted_at                                                  DateTime?            @db.Timestamptz(6)
+  deleted_by                                                  Int?
+  lead_id                                                     Int?
+  gst_percent                                                 Decimal              @default(0) @db.Decimal(5, 2)
+  quotation_items                                             quotation_items[]
+  clients                                                     clients?             @relation(fields: [client_id], references: [client_id], onUpdate: NoAction)
+  companies                                                   companies?           @relation(fields: [company_id], references: [company_id], onUpdate: NoAction)
+  employees_quotations_created_byToemployees                  employees?           @relation("quotations_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_quotations_deleted_byToemployees                  employees?           @relation("quotations_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  leads                                                       leads?               @relation(fields: [lead_id], references: [lead_id], onUpdate: NoAction)
+  quotations_quotations_parent_quotation_idToquotations       quotations?          @relation("quotations_parent_quotation_idToquotations", fields: [parent_quotation_id], references: [quotation_id], onDelete: NoAction, onUpdate: NoAction)
+  other_quotations_quotations_parent_quotation_idToquotations quotations[]         @relation("quotations_parent_quotation_idToquotations")
+  employees_quotations_prepared_by_emp_idToemployees          employees?           @relation("quotations_prepared_by_emp_idToemployees", fields: [prepared_by_emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  projects                                                    projects?            @relation(fields: [project_id], references: [project_id], onUpdate: NoAction)
+  quotations_quotations_root_quotation_idToquotations         quotations?          @relation("quotations_root_quotation_idToquotations", fields: [root_quotation_id], references: [quotation_id], onDelete: NoAction, onUpdate: NoAction)
+  other_quotations_quotations_root_quotation_idToquotations   quotations[]         @relation("quotations_root_quotation_idToquotations")
+  quotation_templates                                         quotation_templates? @relation(fields: [template_id], references: [template_id], onUpdate: NoAction)
+  employees_quotations_updated_byToemployees                  employees?           @relation("quotations_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model quotation_items {
+  item_id      Int        @id @default(autoincrement())
+  quotation_id Int
+  sr_no        Int
+  service_name String     @db.VarChar(200)
+  description  String?
+  key_features String?
+  unit         String?    @db.VarChar(60)
+  amount       Decimal?   @db.Decimal(12, 2)
+  amount_note  String?    @db.VarChar(120)
+  sort_order   Int
+  created_at   DateTime   @default(now()) @db.Timestamptz(6)
+  quotations   quotations @relation(fields: [quotation_id], references: [quotation_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([quotation_id, sort_order, item_id], map: "idx_quotation_items_quotation_sort")
+}
+
+model attendance_month_locks {
+  lock_year                                               Int
+  lock_month                                              Int
+  is_locked                                               Boolean    @default(true)
+  lock_mode                                               String     @default("MANUAL") @db.VarChar(10)
+  locked_at                                               DateTime?  @db.Timestamptz(6)
+  locked_by                                               Int?
+  unlocked_at                                             DateTime?  @db.Timestamptz(6)
+  unlocked_by                                             Int?
+  unlock_reason                                           String?    @db.VarChar(250)
+  updated_at                                              DateTime?  @db.Timestamptz(6)
+  employees_attendance_month_locks_locked_byToemployees   employees? @relation("attendance_month_locks_locked_byToemployees", fields: [locked_by], references: [emp_id], onUpdate: NoAction)
+  employees_attendance_month_locks_unlocked_byToemployees employees? @relation("attendance_month_locks_unlocked_byToemployees", fields: [unlocked_by], references: [emp_id], onUpdate: NoAction)
+
+  @@id([lock_year, lock_month], map: "pk_attendance_month_locks")
+}
+
+model crm_campaign_calls {
+  call_id                                            Int                    @id @default(autoincrement())
+  campaign_company_id                                Int
+  campaign_id                                        Int
+  company_id                                         Int
+  emp_id                                             Int
+  communication_id                                   Int?
+  call_status                                        String                 @db.VarChar(20)
+  outcome                                            String?                @db.VarChar(100)
+  called_at                                          DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_at                                         DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                         Int?
+  updated_at                                         DateTime?              @db.Timestamptz(6)
+  updated_by                                         Int?
+  deleted_at                                         DateTime?              @db.Timestamptz(6)
+  deleted_by                                         Int?
+  crm_campaign_companies                             crm_campaign_companies @relation(fields: [campaign_company_id], references: [campaign_company_id], onDelete: NoAction, onUpdate: NoAction)
+  crm_campaigns                                      crm_campaigns          @relation(fields: [campaign_id], references: [campaign_id], onDelete: NoAction, onUpdate: NoAction)
+  crm_communications                                 crm_communications?    @relation(fields: [communication_id], references: [communication_id], onDelete: NoAction, onUpdate: NoAction)
+  companies                                          companies              @relation(fields: [company_id], references: [company_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_calls_created_byToemployees employees?             @relation("crm_campaign_calls_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_calls_deleted_byToemployees employees?             @relation("crm_campaign_calls_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_calls_emp_idToemployees     employees              @relation("crm_campaign_calls_emp_idToemployees", fields: [emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_calls_updated_byToemployees employees?             @relation("crm_campaign_calls_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model crm_campaign_companies {
+  campaign_company_id                                     Int                  @id @default(autoincrement())
+  campaign_id                                             Int
+  company_id                                              Int
+  assigned_to                                             Int?
+  call_attempts                                           Int                  @default(0)
+  last_call_status                                        String?              @db.VarChar(20)
+  last_outcome                                            String?              @db.VarChar(100)
+  last_called_at                                          DateTime?            @db.Timestamptz(6)
+  next_follow_up_on                                       DateTime?            @db.Timestamptz(6)
+  created_at                                              DateTime             @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                              Int?
+  updated_at                                              DateTime?            @db.Timestamptz(6)
+  updated_by                                              Int?
+  deleted_at                                              DateTime?            @db.Timestamptz(6)
+  deleted_by                                              Int?
+  crm_campaign_calls                                      crm_campaign_calls[]
+  employees_crm_campaign_companies_assigned_toToemployees employees?           @relation("crm_campaign_companies_assigned_toToemployees", fields: [assigned_to], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  crm_campaigns                                           crm_campaigns        @relation(fields: [campaign_id], references: [campaign_id], onDelete: NoAction, onUpdate: NoAction)
+  companies                                               companies            @relation(fields: [company_id], references: [company_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_companies_created_byToemployees  employees?           @relation("crm_campaign_companies_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_companies_deleted_byToemployees  employees?           @relation("crm_campaign_companies_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_companies_updated_byToemployees  employees?           @relation("crm_campaign_companies_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model crm_campaign_targets {
+  target_id                                            Int           @id @default(autoincrement())
+  campaign_id                                          Int
+  emp_id                                               Int
+  daily_target                                         Int           @default(0)
+  created_at                                           DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                           Int?
+  updated_at                                           DateTime?     @db.Timestamptz(6)
+  updated_by                                           Int?
+  deleted_at                                           DateTime?     @db.Timestamptz(6)
+  deleted_by                                           Int?
+  crm_campaigns                                        crm_campaigns @relation(fields: [campaign_id], references: [campaign_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_targets_created_byToemployees employees?    @relation("crm_campaign_targets_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_targets_deleted_byToemployees employees?    @relation("crm_campaign_targets_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_targets_emp_idToemployees     employees     @relation("crm_campaign_targets_emp_idToemployees", fields: [emp_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaign_targets_updated_byToemployees employees?    @relation("crm_campaign_targets_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model crm_campaigns {
+  campaign_id                                   Int                      @id @default(autoincrement())
+  name                                          String                   @db.VarChar(200)
+  campaign_type                                 String                   @default("Calling") @db.VarChar(30)
+  target_cities                                 String[]                 @default([])
+  target_state                                  String?                  @db.VarChar(100)
+  industry_id                                   Int?
+  start_date                                    DateTime                 @db.Date
+  end_date                                      DateTime                 @db.Date
+  objective                                     String?
+  description                                   String?
+  status                                        String                   @default("Draft") @db.VarChar(20)
+  created_at                                    DateTime                 @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                    Int?
+  updated_at                                    DateTime?                @db.Timestamptz(6)
+  updated_by                                    Int?
+  deleted_at                                    DateTime?                @db.Timestamptz(6)
+  deleted_by                                    Int?
+  crm_campaign_calls                            crm_campaign_calls[]
+  crm_campaign_companies                        crm_campaign_companies[]
+  crm_campaign_targets                          crm_campaign_targets[]
+  employees_crm_campaigns_created_byToemployees employees?               @relation("crm_campaigns_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaigns_deleted_byToemployees employees?               @relation("crm_campaigns_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  industries                                    industries?              @relation(fields: [industry_id], references: [industry_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_crm_campaigns_updated_byToemployees employees?               @relation("crm_campaigns_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model document_template_assets {
+  asset_id     Int        @id @default(autoincrement())
+  purpose      String     @db.VarChar(40)
+  file_name    String?    @db.VarChar(200)
+  content_type String     @db.VarChar(50)
+  byte_size    Int
+  data         Bytes
+  created_at   DateTime   @default(now()) @db.Timestamptz(6)
+  created_by   Int?
+  employees    employees? @relation(fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model employee_document_checklist {
+  checklist_id                                                Int        @id @default(autoincrement())
+  document_type                                               String     @unique(map: "ux_employee_document_checklist_type") @db.VarChar(50)
+  title                                                       String     @db.VarChar(150)
+  category                                                    String     @db.VarChar(50)
+  is_required_for_activation                                  Boolean    @default(false)
+  lock_when_active                                            Boolean    @default(false)
+  is_system                                                   Boolean    @default(false)
+  display_order                                               Int        @default(1)
+  is_active                                                   Boolean    @default(true)
+  created_at                                                  DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                                  Int?
+  updated_at                                                  DateTime?  @db.Timestamptz(6)
+  updated_by                                                  Int?
+  employees_employee_document_checklist_created_byToemployees employees? @relation("employee_document_checklist_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  employees_employee_document_checklist_updated_byToemployees employees? @relation("employee_document_checklist_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model employee_emergency_contacts {
+  contact_id Int       @id(map: "pk_employee_emergency_contacts") @default(autoincrement())
+  emp_id     Int
+  name       String    @db.VarChar(150)
+  relation   String?   @db.VarChar(50)
+  phone      String    @db.VarChar(20)
+  sort_order Int       @default(1) @db.SmallInt
+  created_at DateTime  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  employees  employees @relation(fields: [emp_id], references: [emp_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_employee_emergency_contacts_emp")
+
+  @@index([emp_id, sort_order], map: "ix_employee_emergency_contacts_emp")
+}
+
+model push_subscriptions {
+  subscription_id Int       @id(map: "pk_push_subscriptions") @default(autoincrement())
+  emp_id          Int
+  endpoint        String    @unique(map: "ux_push_subscriptions_endpoint")
+  p256dh          String    @db.VarChar(200)
+  auth            String    @db.VarChar(100)
+  user_agent      String?   @db.VarChar(300)
+  created_at      DateTime  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  last_seen_at    DateTime  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  employees       employees @relation(fields: [emp_id], references: [emp_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_push_subscriptions_emp")
+
+  @@index([emp_id], map: "ix_push_subscriptions_emp")
+}
+
+model software_license_billing_cycles {
+  cycle_id               Int                      @id @default(autoincrement())
+  name                   String                   @unique(map: "ux_software_license_billing_cycles_name") @db.VarChar(30)
+  kind                   String                   @db.VarChar(10)
+  months                 Int?                     @db.SmallInt
+  display_order          Int                      @default(1)
+  is_active              Boolean                  @default(true)
+  created_at             DateTime                 @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at             DateTime?                @db.Timestamptz(6)
+  software_license_terms software_license_terms[]
+}
+
+enum bug_priority {
+  high
+  medium
+  low
+}
+
+enum bug_type {
+  frontend
+  backend
+  ui
+  database
+  other
+}
+
+enum project_category {
+  ecom_website
+  portfolio_website
+  seo
+  social_media
+  crm
+  erp
+  brochure
+  other
 }

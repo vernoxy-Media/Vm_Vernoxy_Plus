@@ -15,6 +15,7 @@ export interface ExportBodyDto {
   /** Column keys, for "visible" and "custom" */
   fields?: string[];
   include_contacts?: boolean;
+  include_addresses?: boolean;
   include_conversations?: boolean;
   /** Companies only: add the Next Follow-up column */
   include_next_follow_up?: boolean;

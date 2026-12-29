@@ -5,8 +5,8 @@ import {
   Download,
   AlertCircle,
   Loader2,
-  
-  
+
+
   X,
 } from 'lucide-react';
 import { useSalesImportExportControllerUpload } from '@vernoxy-pulse/api-client';
@@ -123,6 +123,38 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({ onUploaded }) => {
         </div>
       )}
 
+      {/* Step 1: Download Blank Template first */}
+      <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div>
+          <p className="font-semibold text-blue-950">Step 1: Download the Blank Excel Template</p>
+          <p className="text-2xs text-blue-800/80 mt-0.5">
+            Includes all fields, Contacts (multiple numbers), Addresses, Communications, Follow-ups, dropdown lists, and mandatory (*) / condition rules in Instructions.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleDownloadTemplate('xlsx')}
+            disabled={isDownloadingTemplate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-300 bg-white text-blue-800 hover:bg-blue-50 shadow-2xs transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-blue-600" />
+            <span>Download Blank Excel (.xlsx)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleDownloadTemplate('csv')}
+            disabled={isDownloadingTemplate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 shadow-2xs transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-gray-500" />
+            <span>CSV (.csv)</span>
+          </button>
+        </div>
+      </div>
+
       {/* Drag & Drop Zone */}
       <div
         onDragEnter={handleDrag}
@@ -130,13 +162,12 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({ onUploaded }) => {
         onDragLeave={handleDrag}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
-        className={`relative border-2 border-dashed rounded-2xl p-8 sm:p-12 text-center cursor-pointer transition-all ${
-          dragActive
+        className={`relative border-2 border-dashed rounded-2xl p-8 sm:p-12 text-center cursor-pointer transition-all ${dragActive
             ? 'border-primary bg-primary/5 ring-4 ring-primary/20'
             : selectedFile
-            ? 'border-emerald-400 bg-emerald-50/20'
-            : 'border-gray-300 hover:border-gray-400 bg-gray-50/50 hover:bg-gray-50'
-        }`}
+              ? 'border-emerald-400 bg-emerald-50/20'
+              : 'border-gray-300 hover:border-gray-400 bg-gray-50/50 hover:bg-gray-50'
+          }`}
       >
         <input
           ref={fileInputRef}
@@ -176,7 +207,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({ onUploaded }) => {
             </div>
             <div>
               <p className="text-sm font-bold text-gray-900">
-                Drag and drop your spreadsheet here
+                Step 2: Upload your filled spreadsheet here
               </p>
               <p className="text-xs text-gray-500 mt-1">or browse files from your computer</p>
             </div>
@@ -189,38 +220,6 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({ onUploaded }) => {
             </div>
           </div>
         )}
-      </div>
-
-      {/* Template Download strip */}
-      <div className="p-4 rounded-xl border border-gray-200 bg-gray-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div>
-          <p className="font-semibold text-gray-900">Need the official import template?</p>
-          <p className="text-2xs text-gray-500 mt-0.5">
-            Pre-configured with all 36 fields, dropdown lists, instructions, and sample rows.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleDownloadTemplate('xlsx')}
-            disabled={isDownloadingTemplate}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 shadow-2xs transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-gray-500" />
-            <span>Excel (.xlsx)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleDownloadTemplate('csv')}
-            disabled={isDownloadingTemplate}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 shadow-2xs transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-gray-500" />
-            <span>CSV (.csv)</span>
-          </button>
-        </div>
       </div>
 
       {/* Submit Button */}

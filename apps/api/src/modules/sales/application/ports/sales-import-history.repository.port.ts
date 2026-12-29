@@ -11,6 +11,7 @@ export interface HistoryCommitData {
 
 export interface HistoryCommitCounts {
   contacts: number;
+  addresses: number;
   interactions: number;
   follow_ups: number;
   notes: number;
@@ -19,6 +20,7 @@ export interface HistoryCommitCounts {
 
 /** Everything an import added besides companies and leads, found again for the undo. */
 export interface ImportedHistoryIds {
+  addresses: number[];
   communications: number[];
   follow_ups: number[];
   notes: number[];
@@ -35,7 +37,7 @@ export interface SalesImportHistoryRepositoryPort {
   discardCompany(data: { company_id: number; lead_id: number | null; actor_emp_id: number }): Promise<void>;
   listImported(batchId: number): Promise<ImportedHistoryIds>;
   /** The undo of everything `commitCompany` saved for the batch. */
-  undo(data: { batch_id: number; company_ids: number[]; actor_emp_id: number }): Promise<{ conversations: number; follow_ups: number; notes: number; clients: number }>;
+  undo(data: { batch_id: number; company_ids: number[]; actor_emp_id: number }): Promise<{ addresses: number; conversations: number; follow_ups: number; notes: number; clients: number }>;
 }
 
 export const SALES_IMPORT_HISTORY_REPOSITORY_PORT_TOKEN = Symbol('SalesImportHistoryRepositoryPort');

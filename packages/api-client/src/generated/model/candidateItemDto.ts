@@ -41,6 +41,8 @@ import type { CandidateItemDtoOnHoldNotes } from './candidateItemDtoOnHoldNotes'
 import type { CandidateItemDtoDecisionDate } from './candidateItemDtoDecisionDate';
 import type { CandidateItemDtoDecisionBy } from './candidateItemDtoDecisionBy';
 import type { CandidateItemDtoDecisionByName } from './candidateItemDtoDecisionByName';
+import type { CandidateItemDtoAssignedToEmpId } from './candidateItemDtoAssignedToEmpId';
+import type { CandidateItemDtoAssignedToName } from './candidateItemDtoAssignedToName';
 
 export interface CandidateItemDto {
   candidate_id: number;
@@ -95,5 +97,9 @@ export interface CandidateItemDto {
   decision_date?: CandidateItemDtoDecisionDate;
   decision_by?: CandidateItemDtoDecisionBy;
   decision_by_name?: CandidateItemDtoDecisionByName;
+  /** @nullable */
+  assigned_to_emp_id?: CandidateItemDtoAssignedToEmpId;
+  /** @nullable */
+  assigned_to_name?: CandidateItemDtoAssignedToName;
   created_at: string;
 }

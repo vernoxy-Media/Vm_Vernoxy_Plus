@@ -48,7 +48,7 @@ import {
 @UseGuards(JwtAuthGuard, OrganizationAdminGuard)
 @Controller()
 export class EmployeeDocumentController {
-  constructor(private readonly documentService: EmployeeDocumentService) {}
+  constructor(private readonly documentService: EmployeeDocumentService) { }
 
   @Get('employees/:id/activation-status')
   @ApiOperation({ summary: 'Check if employee has uploaded all mandatory documents to activate account' })

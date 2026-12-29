@@ -9,6 +9,11 @@ export { OrganizationAdminGuard } from './presentation/guards/organization-admin
 export { Department } from './domain/entities/department.entity';
 export { Role } from './domain/entities/role.entity';
 export { Employee } from './domain/entities/employee.entity';
+export {
+  TemplatePlaceholderService,
+  type PlaceholderDefinition,
+  type PlaceholderFormat,
+} from './domain/services/template-placeholder.service';
 
 export interface EmployeePublicSummary {
   emp_id: number;

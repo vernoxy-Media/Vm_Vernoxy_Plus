@@ -5,7 +5,6 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
-import type { CreateLeaveTypeDtoAppliesTo } from './createLeaveTypeDtoAppliesTo';
 import type { CreateLeaveTypeDtoStatus } from './createLeaveTypeDtoStatus';
 
 export interface CreateLeaveTypeDto {
@@ -15,14 +14,14 @@ export interface CreateLeaveTypeDto {
   code: string;
   /** Paid = Full Day in Payroll, Unpaid = LOP */
   is_paid: boolean;
-  /** Balance tracked (false only if unpaid) */
+  /** Balance tracked (false = "No limit", Unpaid only) */
   balance_tracked: boolean;
-  /** Whether half-days are allowed */
   half_day_allowed: boolean;
-  applies_to: CreateLeaveTypeDtoAppliesTo;
-  /** Color in calendars */
+  /** From lookup leave_applies_to */
+  applies_to: string;
+  /** From lookup leave_calendar_color */
   calendar_color: string;
-  /** Description (up to 200 chars) */
+  /** Up to 200 characters */
   description?: string;
   status?: CreateLeaveTypeDtoStatus;
 }

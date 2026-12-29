@@ -14,4 +14,8 @@ export interface MasterLookupItemDto {
   sort_order: number;
   is_active: boolean;
   created_at: string;
+  /** @nullable */
+  parent_id?: number | null;
+  /** @nullable */
+  parent_label?: string | null;
 }

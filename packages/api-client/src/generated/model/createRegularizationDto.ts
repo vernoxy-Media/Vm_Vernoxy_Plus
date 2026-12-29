@@ -19,7 +19,6 @@ export interface CreateRegularizationDto {
   requested_check_in_at?: string;
   requested_check_out_at?: string;
   reason: CreateRegularizationDtoReason;
-  remarks: string;
-  attachment_url?: string;
+  remarks?: string;
   attachment_name?: string;
 }

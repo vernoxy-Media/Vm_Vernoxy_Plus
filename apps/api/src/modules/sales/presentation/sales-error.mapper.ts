@@ -31,7 +31,7 @@ export function mapSalesErrorToHttpException(error: unknown): HttpException {
   if (error instanceof DuplicateCompanyError) {
     // The global exception filter forwards only `errors`, so the matches ride inside errors[0].
     return problem(HttpStatus.CONFLICT, 'Conflict', error.code, error.message, {
-      errors: [{ field: 'name', code: error.code, message: error.message, matches: error.matches }],
+      errors: [{ field: 'name', code: error.code, message: error.message, matches: error.matches, can_edit: error.canEdit }],
     });
   }
   if (error instanceof DuplicateContactError) {

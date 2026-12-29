@@ -16,6 +16,7 @@ export interface EmployeeDocumentItem {
   mime_type?: string | null;
   draft_content?: string | null;
   template_id?: number | null;
+  template_name?: string | null;
   issued_at?: string | null;
   created_at: string;
   updated_at?: string | null;
@@ -127,6 +128,15 @@ export function useGenerateDocumentDraftMutation() {
       customSalary,
       customPf,
       notes,
+      collegeName,
+      course,
+      rollNumber,
+      workingDays,
+      officeHours,
+      startDate,
+      endDate,
+      durationMonths,
+      refNo,
     }: {
       empId: number;
       templateId?: number;
@@ -139,6 +149,15 @@ export function useGenerateDocumentDraftMutation() {
       customSalary?: number;
       customPf?: number;
       notes?: string;
+      collegeName?: string;
+      course?: string;
+      rollNumber?: string;
+      workingDays?: string;
+      officeHours?: string;
+      startDate?: string;
+      endDate?: string;
+      durationMonths?: string;
+      refNo?: string;
     }) =>
       customFetch<{ draft_content: string; document: EmployeeDocumentItem }>(
         `/api/v1/employees/${empId}/documents/generate-draft`,
@@ -155,6 +174,15 @@ export function useGenerateDocumentDraftMutation() {
             custom_salary: customSalary,
             custom_pf: customPf,
             notes,
+            college_name: collegeName,
+            course,
+            roll_number: rollNumber,
+            working_days: workingDays,
+            office_hours: officeHours,
+            start_date: startDate,
+            end_date: endDate,
+            duration_months: durationMonths,
+            ref_no: refNo,
           }),
         },
       ),
@@ -171,11 +199,13 @@ export function useFinalizeDocumentDraftMutation() {
       empId,
       documentType,
       finalContent,
+      templateId,
       notes,
     }: {
       empId: number;
       documentType: string;
       finalContent: string;
+      templateId?: number;
       notes?: string;
     }) =>
       customFetch<EmployeeDocumentItem>(`/api/v1/employees/${empId}/documents/finalize`, {
@@ -183,6 +213,7 @@ export function useFinalizeDocumentDraftMutation() {
         body: JSON.stringify({
           document_type: documentType,
           final_content: finalContent,
+          template_id: templateId,
           notes,
         }),
       }),

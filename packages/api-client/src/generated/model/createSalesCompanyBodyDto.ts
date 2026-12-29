@@ -7,6 +7,7 @@
  */
 import type { CompanyBodyDto } from './companyBodyDto';
 import type { ContactBodyDto } from './contactBodyDto';
+import type { CreateSalesCompanyBodyDtoMergeMode } from './createSalesCompanyBodyDtoMergeMode';
 
 export interface CreateSalesCompanyBodyDto {
   company: CompanyBodyDto;
@@ -14,4 +15,7 @@ export interface CreateSalesCompanyBodyDto {
   contact?: ContactBodyDto;
   /** Send true after the user confirms "This is a different company" */
   confirm_duplicate?: boolean;
+  merge_mode?: CreateSalesCompanyBodyDtoMergeMode;
+  target_company_id?: number;
+  extra_contacts?: ContactBodyDto[];
 }

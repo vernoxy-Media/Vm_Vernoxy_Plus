@@ -7,6 +7,7 @@
  */
 import type { ConversationBodyDtoType } from './conversationBodyDtoType';
 import type { ConversationBodyDtoOutcome } from './conversationBodyDtoOutcome';
+import type { ConversationBodyDtoCallStatus } from './conversationBodyDtoCallStatus';
 import type { NextFollowUpDto } from './nextFollowUpDto';
 
 export interface ConversationBodyDto {
@@ -15,9 +16,16 @@ export interface ConversationBodyDto {
   contact_id?: number;
   /** Defaults to now; cannot be in the future */
   communication_date?: string;
+  /** Required, unless the call was not received */
   what_discussed?: string;
-  /** Required in the Log Conversation popup */
+  /** Required in the Log Conversation popup, unless the call was not received */
   outcome?: ConversationBodyDtoOutcome;
+  /** Calls only. Received needs the call time and what was discussed; Not received needs a reason. */
+  call_status?: ConversationBodyDtoCallStatus;
+  /** A call that was not received: the reason, from the Call Not Received Reasons list */
+  not_received_reason?: string;
+  /** A received call: how long it lasted, in seconds (3 min 28 sec = 208) */
+  call_duration_seconds?: number;
   /** The "Schedule next follow-up" part, saved together with the conversation */
   next_follow_up?: NextFollowUpDto;
 }

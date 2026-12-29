@@ -5,14 +5,20 @@
  * Sales CRM + HRMS REST API contracts
  * OpenAPI spec version: 1.0.0
  */
-import type { UpdateGeneralSettingsDtoLeaveYearStart } from './updateGeneralSettingsDtoLeaveYearStart';
-import type { UpdateGeneralSettingsDtoYearEndProcessing } from './updateGeneralSettingsDtoYearEndProcessing';
+import type { UpdateGeneralSettingsDtoDefaultPolicyId } from './updateGeneralSettingsDtoDefaultPolicyId';
 
 export interface UpdateGeneralSettingsDto {
-  leave_year_start?: UpdateGeneralSettingsDtoLeaveYearStart;
+  leave_year_start?: string;
   count_sandwich_leave?: boolean;
   pending_reminder_hours?: number;
   approve_after_leave_started?: boolean;
-  year_end_processing?: UpdateGeneralSettingsDtoYearEndProcessing;
+  year_end_processing?: string;
   comp_off_hours_per_day?: number;
+  /**
+   * The Leave Policy a new employee gets. null: none.
+   * @nullable
+   */
+  default_policy_id?: UpdateGeneralSettingsDtoDefaultPolicyId;
+  /** Also give the default policy to active employees who have no policy now. */
+  assign_to_employees_without_policy?: boolean;
 }

@@ -2,7 +2,7 @@ import { CreateSalesCompanyUseCase } from './create-sales-company.use-case';
 import { UpdateSalesCompanyUseCase } from './update-sales-company.use-case';
 import { DeleteSalesCompanyUseCase } from './delete-sales-company.use-case';
 import { SalesCompanyDetail, SalesCompanyRepositoryPort } from '../ports/sales-company.repository.port';
-import { DuplicateMatch, DuplicateCompanyError, FieldValidationError } from '../../domain/errors/sales.errors';
+import { DuplicateMatch, DuplicateCompanyError, FieldValidationError, ForbiddenSalesError } from '../../domain/errors/sales.errors';
 import { mergeCompanyFields } from '../../domain/services/company-input.service';
 
 const dup: DuplicateMatch = { company_id: 7, company_code: 'COM-0007', name: 'Acme', city: 'Surat', reason: 'SAME_NAME_CITY' };
@@ -84,6 +84,67 @@ describe('CreateSalesCompanyUseCase', () => {
       actor_emp_id: 5,
     });
     expect(repo.findDuplicates).toHaveBeenCalledWith(expect.objectContaining({ mobile: '9825041236', email: 'r@x.in' }));
+  });
+  it('supports Update all, Add new data only, and blocks merge without edit permission', async () => {
+    const existing = detail({
+      company_id: 7,
+      company_code: 'COM-0007',
+      fields: mergeCompanyFields(null, { name: 'Acme', city: 'Surat', website: 'https://old.com', pin: null, country: 'India', website_quality: 'No Website' }),
+    });
+    const mergeCompany = jest.fn().mockResolvedValue(undefined);
+    const repo = fakeRepo({
+      findDuplicates: jest.fn().mockResolvedValue([dup]),
+      getDetail: jest.fn().mockResolvedValue(existing),
+      mergeCompany,
+    });
+    const uc = new CreateSalesCompanyUseCase(repo);
+
+    // Without edit permission: error carries canEdit=false and merge_mode is rejected
+    const err = await uc
+      .execute({
+        company: { name: 'Acme', city: 'Surat', website: 'https://new.com', pin: '395007' },
+        actor_emp_id: 9,
+        actor: { emp_id: 9, is_admin: false, is_sales: false },
+      })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(DuplicateCompanyError);
+    expect(err.canEdit).toBe(false);
+    expect(err.matches[0].diffs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'website', kind: 'changed' }),
+        expect.objectContaining({ field: 'pin', kind: 'new' }),
+      ]),
+    );
+
+    await expect(
+      uc.execute({
+        company: { name: 'Acme', city: 'Surat', website: 'https://new.com' },
+        merge_mode: 'update_all',
+        target_company_id: 7,
+        actor_emp_id: 9,
+        actor: { emp_id: 9, is_admin: false, is_sales: false },
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenSalesError);
+
+    // With edit permission: Add new data only
+    await uc.execute({
+      company: { name: 'Acme', city: 'Surat', website: 'https://new.com', pin: '395007' },
+      merge_mode: 'add_new_only',
+      target_company_id: 7,
+      actor_emp_id: 5,
+      actor: { emp_id: 5, is_admin: false, is_sales: true },
+    });
+    expect(mergeCompany.mock.calls[0][0].plan.companySet).toEqual({ pin: '395007' });
+
+    // With edit permission: Update all
+    await uc.execute({
+      company: { name: 'Acme', city: 'Surat', website: 'https://new.com', pin: '395007' },
+      merge_mode: 'update_all',
+      target_company_id: 7,
+      actor_emp_id: 5,
+      actor: { emp_id: 5, is_admin: true, is_sales: false },
+    });
+    expect(mergeCompany.mock.calls[1][0].plan.companySet).toEqual({ pin: '395007', website: 'https://new.com' });
   });
 });
 

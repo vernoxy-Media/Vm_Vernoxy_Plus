@@ -138,7 +138,8 @@ export class PrismaSalesReportRepository implements SalesReportRepositoryPort {
 
     const companyWhere = { deleted_at: null, ...(companyIds ? { company_id: { in: companyIds } } : {}) };
 
-    const [companiesTotal, companiesInPeriod, overdue] = await Promise.all([
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const [companiesTotal, companiesInPeriod, overdue, noRecentContact] = await Promise.all([
       this.prisma.companies.count({ where: companyWhere }),
       this.prisma.companies.count({ where: { ...companyWhere, ...(range.from || range.to ? { created_at: created } : {}) } }),
       this.prisma.crm_follow_ups.count({
@@ -150,7 +151,22 @@ export class PrismaSalesReportRepository implements SalesReportRepositoryPort {
           ...(companyIds ? { OR: [{ company_id: { in: companyIds } }, { leads: { company_id: { in: companyIds } } }] } : {}),
         },
       }),
+      this.prisma.leads.count({
+        where: {
+          deleted_at: null,
+          lead_stage: { notIn: ['Converted', 'Lost'] },
+          created_at: { lte: sevenDaysAgo },
+          ...(personId ? { lead_by_id: personId } : {}),
+          ...(companyIds ? { company_id: { in: companyIds } } : {}),
+          crm_communications: { none: { deleted_at: null, communication_date: { gte: sevenDaysAgo } } },
+        },
+      }),
     ]);
-    return { companies_total: companiesTotal, companies_in_period: companiesInPeriod, overdue_follow_ups: overdue };
+    return {
+      companies_total: companiesTotal,
+      companies_in_period: companiesInPeriod,
+      overdue_follow_ups: overdue,
+      leads_no_recent_contact: noRecentContact,
+    };
   }
 }

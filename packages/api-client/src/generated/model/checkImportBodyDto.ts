@@ -7,12 +7,23 @@
  */
 import type { CheckImportBodyDtoMapping } from './checkImportBodyDtoMapping';
 import type { CheckImportBodyDtoExistingRows } from './checkImportBodyDtoExistingRows';
+import type { CheckImportBodyDtoExistingActions } from './checkImportBodyDtoExistingActions';
+import type { CheckImportBodyDtoFieldChoices } from './checkImportBodyDtoFieldChoices';
+import type { CheckImportBodyDtoOverrides } from './checkImportBodyDtoOverrides';
 
 export interface CheckImportBodyDto {
   /** File column key -> field key (null = do not import). Starts as the automatic match. */
   mapping?: CheckImportBodyDtoMapping;
   /** Also create a lead for rows that have Lead Source, Lead By and Service Fit */
   create_leads?: boolean;
-  /** Rows already in the database: skip them, or fill only their empty fields */
+  /** Rows already in the database: skip them, fill only empty fields, or update all changed fields */
   existing_rows?: CheckImportBodyDtoExistingRows;
+  /** Per-row action for existing companies (row number -> action) */
+  existing_actions?: CheckImportBodyDtoExistingActions;
+  /** Per-row, per-field choice for differing single-value fields (row number -> field -> choice) */
+  field_choices?: CheckImportBodyDtoFieldChoices;
+  /** Row numbers of companies to leave out of this import (preview "Exclude"). */
+  excluded_rows?: number[];
+  /** Row number -> (file column key -> corrected value), from the preview. */
+  overrides?: CheckImportBodyDtoOverrides;
 }

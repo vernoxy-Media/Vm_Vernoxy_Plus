@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -37,14 +37,32 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
   const [isUndone, setIsUndone] = useState(false);
   const [isDownloadingErrors, setIsDownloadingErrors] = useState(false);
 
+  const invalidateSalesData = () =>
+    queryClient.invalidateQueries({
+      predicate: (q) => {
+        const k = String(q.queryKey[0] ?? '');
+        return (
+          k.startsWith('/api/v1/sales/companies') ||
+          k.startsWith('/api/v1/sales/leads') ||
+          k.startsWith('/api/v1/sales/follow-ups') ||
+          k.startsWith('/api/v1/sales/clients') ||
+          k.startsWith('/api/v1/sales/dashboard') ||
+          k.startsWith('/api/v1/sales/history')
+        );
+      },
+      refetchType: 'all',
+    });
+
+  useEffect(() => {
+    invalidateSalesData();
+  }, [queryClient, confirmData.job_id]);
+
   const undoMutation = useSalesImportExportControllerUndo({
     mutation: {
       onSuccess: () => {
         setIsUndone(true);
         setUndoModalOpen(false);
-        queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/companies'] });
-        queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/leads'] });
-        queryClient.invalidateQueries({ queryKey: ['/api/v1/sales/history'] });
+        invalidateSalesData();
       },
       onError: (err: unknown) => {
         const parsed = parseApiError(err);
@@ -137,6 +155,34 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
         </div>
       </div>
 
+      {((confirmData.history?.contacts ?? 0) > 0 ||
+        (confirmData.history?.addresses ?? 0) > 0 ||
+        (confirmData.history?.interactions ?? 0) > 0 ||
+        (confirmData.history?.follow_ups ?? 0) > 0) && (
+        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs text-emerald-900 flex flex-wrap items-center gap-4">
+          {(confirmData.history?.contacts ?? 0) > 0 && (
+            <span>
+              <strong>{confirmData.history?.contacts}</strong> additional contact{confirmData.history?.contacts === 1 ? '' : 's'} saved
+            </span>
+          )}
+          {(confirmData.history?.addresses ?? 0) > 0 && (
+            <span>
+              <strong>{confirmData.history?.addresses}</strong> extra address{confirmData.history?.addresses === 1 ? '' : 'es'} saved
+            </span>
+          )}
+          {(confirmData.history?.interactions ?? 0) > 0 && (
+            <span>
+              <strong>{confirmData.history?.interactions}</strong> communication{confirmData.history?.interactions === 1 ? '' : 's'} saved
+            </span>
+          )}
+          {(confirmData.history?.follow_ups ?? 0) > 0 && (
+            <span>
+              <strong>{confirmData.history?.follow_ups}</strong> follow-up{confirmData.history?.follow_ups === 1 ? '' : 's'} saved
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Admin Undo & Error Download Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-gray-200 bg-gray-50/60 text-xs">
         <div className="space-y-0.5">
@@ -198,6 +244,7 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
                     <th className="py-2.5 px-3">Company Name</th>
                     <th className="py-2.5 px-3">Status</th>
                     <th className="py-2.5 px-3">Code Assigned</th>
+                    <th className="py-2.5 px-3">Details</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 bg-white">
@@ -222,6 +269,9 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
                       </td>
                       <td className="py-2.5 px-3 font-mono text-2xs text-gray-600">
                         {row.company_code || '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-2xs text-gray-600">
+                        {row.message || '—'}
                       </td>
                     </tr>
                   ))}

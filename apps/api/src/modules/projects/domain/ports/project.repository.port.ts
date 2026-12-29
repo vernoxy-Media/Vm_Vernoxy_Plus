@@ -97,6 +97,7 @@ export interface ProjectsFilter {
   end_date?: string;
   employee_id?: number; // for non-admin scope
   is_admin?: boolean;
+  client_id?: number;
 }
 
 export interface AssignableEmployee {

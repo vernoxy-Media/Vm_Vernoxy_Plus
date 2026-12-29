@@ -1,5 +1,6 @@
 import { CompanyFields, ContactFields } from '../../domain/entities/sales-company';
 import { ImportedHistoryIds } from './sales-import-history.repository.port';
+import type { MergeMode, MergePlan, SavedCompanySnapshot } from '../../domain/services/company-merge.service';
 
 /** Master values, loaded once per import so every row is checked without a query of its own. */
 export interface ImportLookups {
@@ -22,6 +23,7 @@ export interface ExistingCompany {
   company_id: number;
   company_code: string | null;
   name: string;
+  city?: string | null;
   matched_by: 'name_city' | 'mobile' | 'email';
 }
 
@@ -60,6 +62,26 @@ export interface UpdatedRow {
   filled: string[];
 }
 
+export interface MergeImportRow {
+  row_number: number;
+  company_id: number;
+  mode: MergeMode;
+  plan: MergePlan;
+}
+
+export interface MergedImportRow {
+  row_number: number;
+  company_id: number;
+  changed_fields: string[];
+  error?: string;
+  added_counts?: {
+    contacts: number;
+    addresses: number;
+    communications: number;
+    follow_ups: number;
+  };
+}
+
 export interface ImportBatch {
   batch_id: number;
   job_id: string | null;
@@ -84,12 +106,15 @@ export interface UndoBlocker {
 export interface SalesImportRepositoryPort {
   loadLookups(): Promise<ImportLookups>;
   findExisting(keys: { name_city: string[]; mobiles: string[]; emails: string[] }): Promise<ExistingIndex>;
+  loadExistingSnapshots?(companyIds: number[]): Promise<Map<number, SavedCompanySnapshot>>;
 
   createBatch(data: { job_id: string; file_name: string; actor_emp_id: number; can_undo_until: Date }): Promise<number>;
   /** One chunk, all or nothing: the companies, their primary contacts, their leads, History and the batch ids. */
   commitChunk(data: { batch_id: number; rows: ImportCommitRow[]; default_industry_id: number; default_customer_type_id: number; new_stage_id: number; actor_emp_id: number }): Promise<CommittedRow[]>;
   /** Fills only the fields that are empty in the database; nothing filled is ever overwritten. */
   updateEmptyFields(data: { batch_id: number; rows: UpdateEmptyRow[]; actor_emp_id: number }): Promise<UpdatedRow[]>;
+  /** Merges existing companies according to per-row mode ('update_all' or 'add_new_only'), keeping full undo history. */
+  mergeCompanies?(data: { batch_id: number; rows: MergeImportRow[]; actor_emp_id: number }): Promise<MergedImportRow[]>;
 
   getBatchByJob(jobId: string): Promise<ImportBatch | null>;
   /** Companies of the batch that got a lead, conversation, note or follow-up of their own since the import. */

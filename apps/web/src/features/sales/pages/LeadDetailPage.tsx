@@ -16,6 +16,7 @@ import {
   AlertCircle,
   ExternalLink,
   MessageSquare,
+  FileSpreadsheet,
   FileText,
   History,
   Users,
@@ -46,6 +47,8 @@ import { NotesList } from '../components/leads/NotesList';
 import { LeadFollowUpsList } from '../components/leads/LeadFollowUpsList';
 import { ContactsManager } from '../components/companies/ContactsManager';
 import { LeadActivityTimeline } from '../components/leads/LeadActivityTimeline';
+import { ClientQuotationsSection } from '../components/clients/ClientQuotationsSection';
+import { QuotationSetupModal } from '../components/quotations/QuotationSetupModal';
 
 import { useSalesRights } from '../hooks/useSalesRights';
 import { formatDateIST, } from '../utils/date';
@@ -65,7 +68,7 @@ export const LeadDetailPage: React.FC = () => {
   const { isAdmin } = useSalesRights();
 
   // Active tab state
-  type TabType = 'overview' | 'conversations' | 'notes' | 'follow-ups' | 'contacts' | 'activity';
+  type TabType = 'overview' | 'conversations' | 'notes' | 'follow-ups' | 'quotations' | 'contacts' | 'activity';
   const [activeTab, setActiveTab] = useState<TabType>('overview');
 
   // Modals state
@@ -73,6 +76,7 @@ export const LeadDetailPage: React.FC = () => {
   const [changeLeadByOpen, setChangeLeadByOpen] = useState(false);
   const [markWonOpen, setMarkWonOpen] = useState(false);
   const [reverseConversionOpen, setReverseConversionOpen] = useState(false);
+  const [quotationSetupOpen, setQuotationSetupOpen] = useState(false);
 
   // ?action=won opens Mark as Won; ?action=log opens the Conversations tab with the Log Conversation pop-up
   const [autoOpenLog, setAutoOpenLog] = useState(false);
@@ -84,7 +88,7 @@ export const LeadDetailPage: React.FC = () => {
       setAutoOpenLog(true);
     }
     const wanted = searchParams.get('tab');
-    if (wanted === 'follow-ups' || wanted === 'notes' || wanted === 'conversations' || wanted === 'contacts' || wanted === 'activity') setActiveTab(wanted);
+    if (wanted === 'follow-ups' || wanted === 'notes' || wanted === 'conversations' || wanted === 'quotations' || wanted === 'contacts' || wanted === 'activity') setActiveTab(wanted);
   }, [searchParams]);
 
   // Fetch lead details
@@ -204,6 +208,7 @@ export const LeadDetailPage: React.FC = () => {
     { id: 'conversations' as const, label: 'Conversations', icon: MessageSquare, count: lead.counts?.conversations || 0 },
     { id: 'notes' as const, label: 'Notes', icon: FileText, count: lead.counts?.notes || 0 },
     { id: 'follow-ups' as const, label: 'Follow-ups', icon: Calendar, count: lead.counts?.open_follow_ups || 0 },
+    { id: 'quotations' as const, label: 'Quotations', icon: FileSpreadsheet, count: undefined as number | undefined },
     { id: 'contacts' as const, label: 'Contacts', icon: Users, count: contacts.length },
     { id: 'activity' as const, label: 'Activity', icon: History, count: undefined as number | undefined },
   ];
@@ -324,6 +329,17 @@ export const LeadDetailPage: React.FC = () => {
                   })}
                 </div>
               </div>
+            )}
+
+            {lead.status !== 'Converted' && (
+              <button
+                type="button"
+                onClick={() => setQuotationSetupOpen(true)}
+                className={`${softBtn} border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer`}
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                Add Quotation
+              </button>
             )}
 
             {lead.status !== 'Converted' && lead.status !== 'Lost' && (
@@ -597,9 +613,23 @@ export const LeadDetailPage: React.FC = () => {
         <ContactsManager companyId={companyId} contacts={contacts} />
       )}
 
+      {activeTab === 'quotations' && (
+        <ClientQuotationsSection
+          owner={{ type: 'lead', id: leadId }}
+          ownerLabel={lead.company?.name}
+          canCreate={lead.status !== 'Converted'}
+        />
+      )}
+
       {activeTab === 'activity' && <LeadActivityTimeline leadId={leadId} />}
 
       {/* Modals */}
+      <QuotationSetupModal
+        isOpen={quotationSetupOpen}
+        onClose={() => setQuotationSetupOpen(false)}
+        owner={{ type: 'lead', id: leadId }}
+        ownerLabel={lead.company?.name}
+      />
       <MarkLostModal
         isOpen={lostModalOpen}
         onClose={() => setLostModalOpen(false)}

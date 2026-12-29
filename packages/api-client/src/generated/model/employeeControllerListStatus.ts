@@ -14,4 +14,5 @@ export const EmployeeControllerListStatus = {
   Active: 'Active',
   Inactive: 'Inactive',
   Onboarding: 'Onboarding',
+  All: 'All',
 } as const;

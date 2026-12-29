@@ -13,12 +13,15 @@ import {
   FileCheck,
   Lock,
 } from 'lucide-react';
+import { getAccessToken } from '@vernoxy-pulse/api-client';
 import {
   useDocumentTemplatesQuery,
   useGenerateDocumentDraftMutation,
   useFinalizeDocumentDraftMutation,
   useEmployeeDocumentsQuery,
 } from '../hooks/use-employee-documents';
+import { LetterRichTextEditor } from './LetterRichTextEditor';
+import { LetterPreviewIframe } from './LetterPreviewIframe';
 
 interface GenerateDocumentModalProps {
   isOpen: boolean;
@@ -26,6 +29,7 @@ interface GenerateDocumentModalProps {
   initialDocType?: string;
   startAtStep?: 1 | 2 | 3;
   initialDraftContent?: string;
+  initialTemplateId?: number | null;
   employee: {
     emp_id: number;
     name: string;
@@ -50,12 +54,16 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
   initialDocType,
   startAtStep,
   initialDraftContent,
+  initialTemplateId,
   employee,
   onSuccess,
 }) => {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(startAtStep || 2);
   const [docType, setDocType] = useState<string>(initialDocType || 'offer_letter');
-  const [selectedTemplateId, setSelectedTemplateId] = useState<number | undefined>(undefined);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<number | undefined>(
+    initialTemplateId ?? undefined,
+  );
+  const [pendingTemplateId, setPendingTemplateId] = useState<number | null>(null);
 
   const { data: employeeDocs } = useEmployeeDocumentsQuery(employee.emp_id);
   const isOfferLetterAccepted = Boolean(
@@ -85,16 +93,38 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
   const [offerValidTillDate, setOfferValidTillDate] = useState<string>('');
   const [customSalary, setCustomSalary] = useState<number>(employee.salary ? Number(employee.salary) : 0);
 
+  // Internship Confirmation / Completion fields
+  const defaultRefNo = `VM/HR/${new Date().getFullYear()}/${String(employee.emp_id).padStart(3, '0')}`;
+  const [refNo, setRefNo] = useState<string>(defaultRefNo);
+  const [collegeName, setCollegeName] = useState<string>('');
+  const [course, setCourse] = useState<string>('');
+  const [rollNumber, setRollNumber] = useState<string>('');
+  const [workingDays, setWorkingDays] = useState<string>('Monday to Friday');
+  const [officeHours, setOfficeHours] = useState<string>('10:00 AM – 06:00 PM');
+  const [startDate, setStartDate] = useState<string>(
+    employee.joining_date ? new Date(employee.joining_date).toISOString().split('T')[0] : todayStr,
+  );
+  const [endDate, setEndDate] = useState<string>('');
+  const [durationMonths, setDurationMonths] = useState<string>('three');
+
   // Draft state
   const [draftContent, setDraftContent] = useState<string>(initialDraftContent || '');
   const [isFinalized, setIsFinalized] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [step3Tab, setStep3Tab] = useState<'preview' | 'edit'>('preview');
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  const isInternshipPdf =
+    docType === 'internship_confirmation' || docType === 'internship_completion';
+  const isInternshipConfirmationFlow = initialDocType === 'internship_confirmation';
+  const hasSavedOrGeneratedDraft = Boolean(draftContent && draftContent.trim().length > 0);
 
   const resetModal = () => {
     const targetDocType = initialDocType || 'offer_letter';
     setDocType(targetDocType);
     setCurrentStep(startAtStep || (targetDocType === 'offer_letter' || targetDocType === 'joining_letter' ? 2 : 1));
-    setSelectedTemplateId(undefined);
+    setSelectedTemplateId(initialTemplateId ?? undefined);
+    setPendingTemplateId(null);
     setCandidateName(employee.name || '');
     setDesignation(employee.role?.role_name || '');
     setDepartment(employee.departments?.map((d) => d.name).join(', ') || employee.department?.name || '');
@@ -103,7 +133,19 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
     );
     setOfferValidTillDate('');
     setCustomSalary(employee.salary ? Number(employee.salary) : 0);
+    setRefNo(`VM/HR/${new Date().getFullYear()}/${String(employee.emp_id).padStart(3, '0')}`);
+    setCollegeName('');
+    setCourse('');
+    setRollNumber('');
+    setWorkingDays('Monday to Friday');
+    setOfficeHours('10:00 AM – 06:00 PM');
+    setStartDate(
+      employee.joining_date ? new Date(employee.joining_date).toISOString().split('T')[0] : todayStr,
+    );
+    setEndDate('');
+    setDurationMonths('three');
     setDraftContent(initialDraftContent || '');
+    setStep3Tab('preview');
     setIsFinalized(false);
     setErrorMessage(null);
   };
@@ -112,20 +154,72 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
     if (isOpen) {
       resetModal();
     }
-  }, [isOpen, initialDocType, startAtStep, initialDraftContent]);
+  }, [isOpen, initialDocType, startAtStep, initialDraftContent, initialTemplateId]);
 
   // Queries & Mutations
-  const { data: templates, isLoading: isTemplatesLoading } = useDocumentTemplatesQuery();
+  const { data: templates, isLoading: isTemplatesLoading } = useDocumentTemplatesQuery(undefined);
   const generateDraftMutation = useGenerateDocumentDraftMutation();
   const finalizeMutation = useFinalizeDocumentDraftMutation();
 
-  const filteredTemplates = templates?.filter((t) => t.document_type === docType) || [];
+  const filteredTemplates =
+    templates?.filter((t) =>
+      docType === 'salary_slip'
+        ? t.document_type === 'salary_slip_final'
+        : t.document_type === docType && t.is_active,
+    ) || [];
+
+  const isMissingInternshipTemplate =
+    isInternshipConfirmationFlow && !isTemplatesLoading && filteredTemplates.length === 0;
 
   useEffect(() => {
-    if (filteredTemplates.length > 0 && !selectedTemplateId) {
-      setSelectedTemplateId(filteredTemplates[0].template_id);
+    if (filteredTemplates.length === 0) {
+      if (selectedTemplateId !== undefined) {
+        setSelectedTemplateId(undefined);
+      }
+      return;
     }
-  }, [filteredTemplates, selectedTemplateId]);
+    const isCurrentValid =
+      selectedTemplateId !== undefined &&
+      filteredTemplates.some((t) => t.template_id === selectedTemplateId);
+    if (!isCurrentValid) {
+      const matchingInitial =
+        docType === initialDocType &&
+        initialTemplateId &&
+        filteredTemplates.some((t) => t.template_id === initialTemplateId)
+          ? initialTemplateId
+          : undefined;
+      setSelectedTemplateId(matchingInitial ?? filteredTemplates[0].template_id);
+    }
+  }, [filteredTemplates, selectedTemplateId, docType, initialDocType, initialTemplateId]);
+
+  const handleDownloadIssuedPdf = async () => {
+    setErrorMessage(null);
+    setIsDownloadingPdf(true);
+    try {
+      const token = getAccessToken();
+      const url = `/api/v1/employees/${employee.emp_id}/documents/${docType}/download?type=issued`;
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        throw new Error('Failed to generate PDF.');
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      const cleanName = employee.name.replace(/[^a-zA-Z0-9]/g, '_');
+      a.download = `${docType}_${cleanName}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(objUrl);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to download PDF.');
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -156,6 +250,19 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
         proposedJoiningDate: proposedJoiningDate || undefined,
         offerValidTillDate: offerValidTillDate || undefined,
         customSalary: customSalary || undefined,
+        ...(isInternshipPdf
+          ? {
+              refNo: refNo.trim() || undefined,
+              collegeName: collegeName.trim(),
+              course: course.trim(),
+              rollNumber: rollNumber.trim(),
+              workingDays: workingDays.trim() || undefined,
+              officeHours: officeHours.trim() || undefined,
+              startDate: startDate || undefined,
+              endDate: endDate || undefined,
+              durationMonths: durationMonths.trim() || undefined,
+            }
+          : {}),
       });
 
       setDraftContent(result.draft_content);
@@ -172,6 +279,7 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
         empId: employee.emp_id,
         documentType: docType,
         finalContent: draftContent,
+        templateId: selectedTemplateId,
       });
 
       setIsFinalized(true);
@@ -179,18 +287,6 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to finalize and issue document.');
     }
-  };
-
-  const handleDownloadWordDraft = () => {
-    const blob = new Blob([draftContent], { type: 'application/msword;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${docType}_${employee.name.replace(/\s+/g, '_')}_draft.doc`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -208,6 +304,10 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                   ? 'Generate Official Offer Letter'
                   : docType === 'joining_letter'
                   ? 'Generate Official Joining Letter'
+                  : docType === 'internship_confirmation'
+                  ? 'Generate Internship Confirmation Letter'
+                  : docType === 'internship_completion'
+                  ? 'Generate Internship Completion Letter'
                   : 'Generate Company Document'}
               </h3>
               <p className="text-xs text-slate-500">
@@ -247,10 +347,13 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
 
           <button
             type="button"
-            onClick={() => setCurrentStep(2)}
-            className={`flex items-center gap-2 font-bold cursor-pointer transition ${
+            disabled={isMissingInternshipTemplate}
+            onClick={() => {
+              if (!isMissingInternshipTemplate) setCurrentStep(2);
+            }}
+            className={`flex items-center gap-2 font-bold transition ${
               currentStep === 2 ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'
-            }`}
+            } ${isMissingInternshipTemplate ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
           >
             <span
               className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs ${
@@ -301,12 +404,14 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                 <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                   Select Document Category
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   {[
                     { id: 'offer_letter', label: 'Offer Letter' },
                     { id: 'joining_letter', label: 'Joining Letter' },
                     { id: 'nda_signed', label: 'NDA Agreement' },
                     { id: 'experience_letter', label: 'Experience Letter' },
+                    { id: 'internship_confirmation', label: 'Internship Confirmation' },
+                    { id: 'internship_completion', label: 'Internship Completion' },
                   ].map((cat) => {
                     const isJoiningLocked = cat.id === 'joining_letter' && !isOfferLetterAccepted;
                     const isExitLocked = cat.id === 'experience_letter' && employee.status !== 'Inactive';
@@ -319,6 +424,7 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                         onClick={() => {
                           setDocType(cat.id);
                           setSelectedTemplateId(undefined);
+                          setPendingTemplateId(null);
                         }}
                         className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between gap-2 transition relative ${
                           docType === cat.id
@@ -350,7 +456,37 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                 </div>
               )}
 
-              {/* Template list */}
+              {pendingTemplateId !== null && (
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+                  <div className="flex items-start gap-2 text-xs text-amber-900">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      Changing the template will overwrite your existing draft and any manual edits when you regenerate. Do you want to continue?
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPendingTemplateId(null)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTemplateId(pendingTemplateId);
+                        setPendingTemplateId(null);
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 cursor-pointer"
+                    >
+                      Change Template
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Template selection */}
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                   Available Templates
@@ -377,7 +513,14 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                             type="radio"
                             name="document_template"
                             checked={selectedTemplateId === t.template_id}
-                            onChange={() => setSelectedTemplateId(t.template_id)}
+                            onChange={() => {
+                              if (t.template_id === selectedTemplateId) return;
+                              if (isInternshipConfirmationFlow && hasSavedOrGeneratedDraft) {
+                                setPendingTemplateId(t.template_id);
+                              } else {
+                                setSelectedTemplateId(t.template_id);
+                              }
+                            }}
                             className="text-blue-600 focus:ring-blue-500 cursor-pointer"
                           />
                           <div>
@@ -619,6 +762,121 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                     </div>
                   </div>
                 </div>
+              ) : isInternshipPdf ? (
+                /* Internship Confirmation / Completion Fields */
+                <div className="space-y-4">
+                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-100 flex items-start justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <h4 className="text-xs font-bold text-sky-900 uppercase tracking-wider flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-sky-600" />
+                        Internship Letter Details
+                      </h4>
+                      <p className="text-2xs text-sky-700">
+                        Fill in or verify the intern&apos;s college, schedule, duration, and reference details. Empty fields remain blank in the table.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Full Name</label>
+                      <input
+                        type="text"
+                        value={candidateName}
+                        onChange={(e) => setCandidateName(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Reference Number</label>
+                      <input
+                        type="text"
+                        value={refNo}
+                        onChange={(e) => setRefNo(e.target.value)}
+                        placeholder="VM/HR/2026/008"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label className="text-xs font-semibold text-slate-700 block">Name of the College/University</label>
+                      <input
+                        type="text"
+                        value={collegeName}
+                        onChange={(e) => setCollegeName(e.target.value)}
+                        placeholder="Optional — leave blank if not applicable"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Course</label>
+                      <input
+                        type="text"
+                        value={course}
+                        onChange={(e) => setCourse(e.target.value)}
+                        placeholder="e.g. B.Tech Computer Engineering"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Roll Number</label>
+                      <input
+                        type="text"
+                        value={rollNumber}
+                        onChange={(e) => setRollNumber(e.target.value)}
+                        placeholder="e.g. 24bce508"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Working Days</label>
+                      <input
+                        type="text"
+                        value={workingDays}
+                        onChange={(e) => setWorkingDays(e.target.value)}
+                        placeholder="Monday to Friday"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Office Hours</label>
+                      <input
+                        type="text"
+                        value={officeHours}
+                        onChange={(e) => setOfficeHours(e.target.value)}
+                        placeholder="10:00 AM – 06:00 PM"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Start Date</label>
+                      <input
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">End Date</label>
+                      <input
+                        type="date"
+                        value={endDate}
+                        onChange={(e) => setEndDate(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Duration in Months</label>
+                      <input
+                        type="text"
+                        value={durationMonths}
+                        onChange={(e) => setDurationMonths(e.target.value)}
+                        placeholder="e.g. three"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
               ) : (
                 /* Other general documents */
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -645,14 +903,14 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
             </div>
           )}
 
-          {/* STEP 3: Review Draft, Inline Edit, Word Download & Finalize / Post */}
+          {/* STEP 3: Review Draft, Inline Edit & Finalize / Issue */}
           {currentStep === 3 && (
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 bg-blue-50/70 rounded-2xl border border-blue-100">
                 <div className="flex items-center gap-2 text-xs text-blue-900 font-medium">
                   <FileCheck className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>
-                    Draft letter ready. You can edit content directly below before posting, or download Word draft.
+                    Draft letter ready. You can preview or edit the content below before issuing.
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -664,30 +922,79 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Edit Fields</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadWordDraft}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 transition shadow-2xs cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Word (.doc)</span>
-                  </button>
+                  {isInternshipPdf && (
+                    <button
+                      type="button"
+                      disabled={isDownloadingPdf}
+                      onClick={handleDownloadIssuedPdf}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50"
+                    >
+                      {isDownloadingPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>Download as PDF</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Editable Word-like Document Canvas */}
               <div className="border border-slate-200 rounded-2xl shadow-inner bg-white overflow-hidden">
                 <div className="px-4 py-2 border-b border-slate-100 bg-slate-50 flex items-center justify-between text-2xs text-slate-500">
-                  <span className="font-semibold uppercase tracking-wider">Document Preview & Text Editor</span>
-                  <span>Directly Editable HTML/Text</span>
+                  <span className="font-semibold uppercase tracking-wider">
+                    {isInternshipPdf ? 'Letter Preview & Editor' : 'Document Preview & Text Editor'}
+                  </span>
+                  {isInternshipPdf ? (
+                    <div className="inline-flex items-center gap-1 bg-slate-200/70 p-0.5 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setStep3Tab('preview')}
+                        className={`px-2.5 py-1 rounded-md text-2xs font-semibold transition cursor-pointer ${
+                          step3Tab === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                        }`}
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStep3Tab('edit')}
+                        className={`px-2.5 py-1 rounded-md text-2xs font-semibold transition cursor-pointer ${
+                          step3Tab === 'edit' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                        }`}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  ) : (
+                    <span>Directly Editable HTML/Text</span>
+                  )}
                 </div>
-                <textarea
-                  rows={14}
-                  value={draftContent}
-                  onChange={(e) => setDraftContent(e.target.value)}
-                  className="w-full p-4 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y leading-relaxed"
-                  placeholder="Letter content..."
-                />
+                {isInternshipPdf ? (
+                  step3Tab === 'preview' ? (
+                    <div className="max-h-[420px] overflow-y-auto bg-white">
+                      <LetterPreviewIframe
+                        bodyHtml={draftContent}
+                        title="Letter Preview"
+                        showWatermark={docType !== 'internship_confirmation'}
+                      />
+                    </div>
+                  ) : (
+                    <LetterRichTextEditor
+                      value={draftContent}
+                      onChange={setDraftContent}
+                    />
+                  )
+                ) : (
+                  <textarea
+                    rows={14}
+                    value={draftContent}
+                    onChange={(e) => setDraftContent(e.target.value)}
+                    className="w-full p-4 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y leading-relaxed"
+                    placeholder="Letter content..."
+                  />
+                )}
               </div>
 
               {isFinalized && (
@@ -731,8 +1038,11 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
               <button
                 type="button"
                 onClick={handleNextToStep2}
-                disabled={docType === 'joining_letter' && !isOfferLetterAccepted}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition disabled:opacity-50 cursor-pointer"
+                disabled={
+                  (docType === 'joining_letter' && !isOfferLetterAccepted) ||
+                  (isInternshipConfirmationFlow && (!selectedTemplateId || filteredTemplates.length === 0))
+                }
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <span>Check Details</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -748,7 +1058,7 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
               >
                 {generateDraftMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Create Word Draft & Review</span>
+                <span>{isInternshipPdf ? 'Create Draft & Preview' : 'Create Word Draft & Review'}</span>
               </button>
             )}
 

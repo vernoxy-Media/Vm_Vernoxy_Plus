@@ -191,12 +191,22 @@ export interface SalesMastersResponse {
   created_by_users?: Array<{ emp_id: number; name: string }>;
 }
 
+export interface CompanyDiffItem {
+  field: string;
+  choice_key?: string;
+  label: string;
+  saved: string | null;
+  incoming: string;
+  kind: 'changed' | 'new';
+}
+
 export interface DuplicateMatchItem {
   company_id: number;
   company_code: string | null;
   name: string;
   city: string | null;
   reason: 'SAME_NAME_CITY' | 'SAME_MOBILE' | 'SAME_EMAIL';
+  diffs?: CompanyDiffItem[];
 }
 
 export interface DeleteBlockers {
@@ -511,7 +521,7 @@ export interface ImportPreviewRow {
   company_key: string | null;
   company: string;
   city: string | null;
-  status: 'ready' | 'existing' | 'error';
+  status: 'ready' | 'existing' | 'error' | 'skipped';
   problems: string[];
   warnings: string[];
   includes: { contacts: number; interactions: number; follow_ups: number; notes: number; client: boolean; lead_status: string | null };
@@ -527,11 +537,19 @@ export interface ImportPreviewEdits {
 
 export interface ImportCheckResponse {
   job_id: string;
-  summary: { total: number; ready: number; already_in_database: number; with_errors: number };
+  summary: {
+    total: number;
+    ready: number;
+    already_in_database: number;
+    existing_with_new_data?: number;
+    exact_duplicates?: number;
+    with_errors: number;
+  };
   will_create: {
     companies: number;
     leads: number;
     contacts?: number;
+    addresses?: number;
     interactions?: number;
     follow_ups?: number;
     notes?: number;
@@ -551,11 +569,15 @@ export interface ImportCheckResponse {
     company: string;
     matched_company_id: number;
     matched_company_code: string | null;
+    matched_company_name?: string;
+    matched_company_city?: string | null;
     matched_by: string;
+    diffs?: CompanyDiffItem[];
   }>;
+  can_edit?: boolean;
   warnings: Array<{ row: number; message: string }>;
   mapping: Record<string, string>;
-  options: { create_leads: boolean; existing_rows: 'skip' | 'update_empty' };
+  options: { create_leads: boolean; existing_rows: 'skip' | 'update_empty' | 'update_all' };
   can_import: boolean;
 }
 
@@ -571,7 +593,7 @@ export interface ImportConfirmResponse {
   companies_created: number;
   companies_updated: number;
   leads_created: number;
-  history?: { contacts: number; interactions: number; follow_ups: number; notes: number; clients: number };
+  history?: { contacts: number; addresses?: number; interactions: number; follow_ups: number; notes: number; clients: number };
   skipped_existing: number;
   rows_with_errors: number;
   rows_failed: number;
@@ -592,7 +614,7 @@ export interface ImportJobResponse {
   file_name: string | null;
   rows: number;
   counts: { ready: number; errors: number; created: number; skipped: number; failed: number };
-  options: { create_leads: boolean; existing_rows: 'skip' | 'update_empty' };
+  options: { create_leads: boolean; existing_rows: 'skip' | 'update_empty' | 'update_all' };
   result: Record<string, number> | null;
   row_results: Array<{
     row: number;
@@ -645,6 +667,7 @@ export interface ApiFieldError {
   code?: string;
   message: string;
   matches?: DuplicateMatchItem[];
+  can_edit?: boolean;
   lead?: { lead_id: number; lead_code: string | null; stage: string };
   blockers?: Array<{ company_id: number; company_code: string | null; name: string; reason: string }>;
 }
@@ -719,6 +742,7 @@ export interface SalesReportResponse {
     conversion_rate: number;
     avg_days_to_convert: number | null;
     overdue_follow_ups: number;
+    leads_no_recent_contact?: number;
   };
   by_stage: Array<{ stage: string; count: number }>;
   by_source: SalesReportCountRow[];
