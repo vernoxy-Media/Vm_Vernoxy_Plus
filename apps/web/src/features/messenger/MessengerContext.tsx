@@ -8,12 +8,13 @@ import { Avatar } from '@/shared/ui/Avatar';
 import { ChatLogo } from './components/ChatLogo';
 import { messengerApi } from './api';
 import type { Conversation, Message, PresenceState } from './types';
-import { conversationTitle, isMuted, messagePreview } from './utils';
+import { conversationSlug, conversationTitle, isMuted, messagePreview } from './utils';
 import { getSettings, playPing } from './settings';
 
-/** The address of a conversation (and optionally a message in it): /messenger/<opaque id>?m=<message>. */
+/** The address of a conversation (and optionally a message in it): /messenger/<name>-<opaque id>?m=<message>. */
 export function conversationPath(list: Conversation[] | undefined, conversationId: number, messageId?: number): string {
-  const ref = list?.find((c) => c.conversation_id === conversationId)?.public_id ?? String(conversationId);
+  const conv = list?.find((c) => c.conversation_id === conversationId);
+  const ref = conv ? conversationSlug(conv) : String(conversationId);
   return `/messenger/${ref}${messageId ? `?m=${messageId}` : ''}`;
 }
 

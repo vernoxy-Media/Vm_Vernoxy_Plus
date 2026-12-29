@@ -177,6 +177,7 @@ export class MyTasksController {
         epic_id: dto.epic_id,
         sprint_id: dto.sprint_id,
         actorEmpId: empId,
+        actorName: (req.user as any).name || undefined,
         isAdmin,
       });
       this.eventsService.emitToBoard('task:updated', task);

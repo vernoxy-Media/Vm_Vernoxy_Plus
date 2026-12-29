@@ -4,9 +4,17 @@ import {
   canConvertQuickTask,
   canReopenTask,
   canReporterApprove,
+  projectApproverNote,
 } from './task-quick-reopen';
 
 describe('task-quick-reopen helpers', () => {
+  it('names the approver of a project task', () => {
+    const members = [{ emp_id: 1, name: 'Asha Patel' }, { emp_id: 2, name: 'Ravi Shah' }];
+    assert.match(projectApproverNote({ is_pm: false, project_manager_id: 1, members }), /^Asha Patel \(Project Manager\) or an Admin/);
+    assert.match(projectApproverNote({ is_pm: true, project_manager_id: 2, members }), /^You manage this project/);
+    assert.match(projectApproverNote({ is_pm: false, members }), /^The Project Manager or an Admin/);
+  });
+
   it('allows self-approval only for personal quick tasks and blocks self-approval on project tasks', () => {
     assert.equal(
       canReporterApprove({

@@ -11,6 +11,7 @@ export interface AccessibleProject {
   project_no: string;
   project_name: string;
   is_pm: boolean;
+  project_manager_id?: number;
   member_ids: number[];
   members: AccessibleProjectMember[];
 }

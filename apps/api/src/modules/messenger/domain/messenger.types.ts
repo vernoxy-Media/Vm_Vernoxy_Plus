@@ -1,5 +1,6 @@
 export const MESSENGER_LIMITS = {
-  maxBodyLength: 4000,
+  /** For a message and for the caption of a file. Keep in sync with MAX_BODY in the web app. */
+  maxBodyLength: 20_000,
   editWindowMinutes: 15,
   deleteForEveryoneWindowMinutes: 60,
   maxPinnedMessages: 10,
@@ -11,7 +12,7 @@ export const MESSENGER_LIMITS = {
   pageSize: 50,
 } as const;
 
-export const BLOCKED_FILE_EXTENSIONS = ['exe', 'bat', 'cmd', 'msi', 'sh', 'ps1', 'vbs', 'jar', 'apk', 'dll'];
+export const BLOCKED_FILE_EXTENSIONS = ['exe', 'bat', 'cmd', 'msi', 'sh', 'ps1', 'vbs', 'jar', 'dll'];
 
 export type MuteDuration = '8h' | '1w' | 'always';
 export type ManualStatus = 'auto' | 'available' | 'busy' | 'dnd';

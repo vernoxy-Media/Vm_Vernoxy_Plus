@@ -1,4 +1,5 @@
 import { messagePreview } from '../../push/public-api';
+import { fileExtension, resolveMime } from '../domain/file-rules';
 import type { ConversationIdCodecPort } from '../domain/ports/conversation-id-codec.port';
 import type { MessengerEventsPort } from '../domain/ports/messenger-events.port';
 import type { ConversationContext, MessengerRepositoryPort } from '../domain/ports/messenger.repository.port';
@@ -110,7 +111,7 @@ export class MessengerService {
   private cleanBody(raw: string | undefined | null, required = true): string {
     const body = (raw ?? '').trim();
     if (!body && required) throw new MessengerError('invalid', 'Message cannot be empty.');
-    if (body.length > L.maxBodyLength) throw new MessengerError('invalid', 'Message is too long (max 4,000 characters).');
+    if (body.length > L.maxBodyLength) throw new MessengerError('invalid', `Message is too long (max ${L.maxBodyLength.toLocaleString('en-US')} characters).`);
     return body;
   }
 
@@ -415,11 +416,12 @@ export class MessengerService {
   ) {
     const conv = await this.context(empId, conversationId);
     this.assertCanPost(empId, conv);
-    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-    if (BLOCKED_FILE_EXTENSIONS.includes(ext)) throw new MessengerError('invalid', 'This file type is not allowed.');
+    if (BLOCKED_FILE_EXTENSIONS.includes(fileExtension(file.name))) throw new MessengerError('invalid', 'This file type is not allowed.');
     if (file.size > L.maxFileBytes) throw new MessengerError('invalid', 'File exceeds the 25 MB limit.');
     const caption = (input.caption ?? '').trim();
-    if (caption.length > 1000) throw new MessengerError('invalid', 'Caption cannot exceed 1,000 characters.');
+    if (caption.length > L.maxBodyLength) {
+      throw new MessengerError('invalid', `Caption is too long (max ${L.maxBodyLength.toLocaleString('en-US')} characters).`);
+    }
     const replyToId = await this.validReply(conversationId, input.reply_to_id);
     const path = await save();
     return this.publish(conversationId, empId, {
@@ -572,7 +574,8 @@ export class MessengerService {
   async fileOf(empId: number, messageId: number) {
     const { raw } = await this.mustAccessMessage(empId, messageId);
     if (raw.kind !== 'file' || raw.deleted_at || !raw.file_path) throw new MessengerError('not_found', 'File not available.');
-    return { path: raw.file_path, name: raw.file_name ?? 'file', mime: raw.mime_type ?? 'application/octet-stream' };
+    const name = raw.file_name ?? 'file';
+    return { path: raw.file_path, name, mime: resolveMime(name, raw.mime_type) };
   }
 
   // ------------------------------------------------------------------ Search

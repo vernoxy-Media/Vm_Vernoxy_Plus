@@ -10,6 +10,7 @@ import { NewChatModal } from '../components/dialogs';
 import { InfoPanel } from '../components/InfoPanel';
 import { conversationPath, msgKeys, useMessenger } from '../MessengerContext';
 import type { Conversation } from '../types';
+import { conversationRef, conversationSlug } from '../utils';
 
 export const MessengerPage: React.FC = () => {
   const { conversationId } = useParams();
@@ -21,8 +22,8 @@ export const MessengerPage: React.FC = () => {
   const [modal, setModal] = useState<'chat' | 'group' | null>(null);
   const [missing, setMissing] = useState(false);
 
-  // The address holds an opaque id; the database number only exists inside the app.
-  const ref = conversationId ?? null;
+  // The address holds the chat's name and an opaque id; the database number only exists inside the app.
+  const ref = conversationId ? conversationRef(conversationId) : null;
   const conversation = ref ? conversations.find((c) => c.public_id === ref) : undefined;
   const id = conversation?.conversation_id ?? null;
   const selected = ref !== null;
@@ -32,6 +33,12 @@ export const MessengerPage: React.FC = () => {
     (cid: number, messageId?: number) => navigate(conversationPath(qc.getQueryData<Conversation[]>(msgKeys.conversations), cid, messageId)),
     [navigate, qc],
   );
+
+  // Links from notifications, and links made before a rename, get the current name in the address.
+  const slug = conversation ? conversationSlug(conversation) : null;
+  useEffect(() => {
+    if (slug && conversationId !== slug) navigate({ pathname: `/messenger/${slug}`, search: search.toString() }, { replace: true });
+  }, [slug, conversationId, navigate, search]);
 
   // A conversation that is not in the list yet (just created, or an old numeric link): ask the server what it is.
   useEffect(() => {
@@ -43,7 +50,7 @@ export const MessengerPage: React.FC = () => {
       .then(async (c) => {
         if (!live) return;
         await qc.invalidateQueries({ queryKey: msgKeys.conversations });
-        navigate(`/messenger/${c.public_id}${search.toString() ? `?${search.toString()}` : ''}`, { replace: true });
+        navigate(`/messenger/${conversationSlug(c)}${search.toString() ? `?${search.toString()}` : ''}`, { replace: true });
       })
       .catch(() => live && setMissing(true));
     return () => {
@@ -59,7 +66,7 @@ export const MessengerPage: React.FC = () => {
       const c = await messengerApi.openDirect(empId);
       await qc.invalidateQueries({ queryKey: msgKeys.conversations });
       setInfoOpen(false);
-      navigate(`/messenger/${c.public_id}`);
+      navigate(`/messenger/${conversationSlug(c)}`);
     },
     [navigate, qc],
   );

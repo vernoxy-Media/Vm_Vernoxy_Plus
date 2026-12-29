@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, BellOff, Download, Bell, Check, Crown, ExternalLink, FileText, Loader2, LogOut, Pencil, Pin, PinOff, Plus, Search, ShieldOff, UserMinus, X, XCircle } from 'lucide-react';
+import { Archive, BellOff, Download, Bell, Check, Crown, ExternalLink, Loader2, LogOut, Pencil, Pin, PinOff, Plus, Search, ShieldOff, UserMinus, X, XCircle } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { errorMessage, messengerApi, type MuteChoice } from '../api';
 import { msgKeys, useMessenger } from '../MessengerContext';
 import type { Conversation, ConversationDetail, Message, Person } from '../types';
-import { canPreviewFile, conversationTitle, formatSize, isMuted, presenceLabel, tokenize } from '../utils';
-import { Lightbox, Modal, PersonAvatar, downloadMessageFile, useFileUrl } from './parts';
+import { conversationTitle, formatSize, isMuted, linkHref, linkLabel, presenceLabel, previewKind, tokenize } from '../utils';
+import { FileIcon, Lightbox, Modal, PersonAvatar, downloadMessageFile, useFileUrl } from './parts';
 
 interface Props {
   conversation: Conversation;
@@ -50,10 +50,10 @@ export const InfoPanel: React.FC<Props> = ({ conversation: conv, onClose, onOpen
   const { data: files, isLoading: loadingFiles } = useQuery({ queryKey: ['msg', 'files', id], queryFn: () => messengerApi.messages(id, { files: true }), staleTime: 15_000 });
   const { data: linkMsgs } = useQuery({ queryKey: ['msg', 'links', id], queryFn: () => messengerApi.messages(id, { q: 'http' }), enabled: tab === 'links', staleTime: 15_000 });
 
-  const media = useMemo(() => [...(files?.messages ?? [])].filter((m) => m.file?.mime.startsWith('image/')).reverse(), [files]);
-  const docs = useMemo(() => [...(files?.messages ?? [])].filter((m) => !m.file?.mime.startsWith('image/')).reverse(), [files]);
+  const media = useMemo(() => [...(files?.messages ?? [])].filter((m) => previewKind(m.file) === 'image').reverse(), [files]);
+  const docs = useMemo(() => [...(files?.messages ?? [])].filter((m) => previewKind(m.file) !== 'image').reverse(), [files]);
   // Documents the viewer can show inline; everything else (pptx, docx, xlsx...) is downloaded on click.
-  const previewDocs = useMemo(() => docs.filter((m) => canPreviewFile(m.file?.mime ?? '')), [docs]);
+  const previewDocs = useMemo(() => docs.filter((m) => previewKind(m.file) !== null), [docs]);
   const openDoc = (m: Message) => {
     const i = previewDocs.findIndex((d) => d.message_id === m.message_id);
     if (i >= 0) setDocViewer(i);
@@ -175,8 +175,8 @@ export const InfoPanel: React.FC<Props> = ({ conversation: conv, onClose, onOpen
             <ul className="divide-y divide-slate-100">
               {docs.map((m) => (
                 <li key={m.message_id} className="flex items-center gap-1">
-                  <button type="button" onClick={() => openDoc(m)} title={canPreviewFile(m.file?.mime ?? '') ? 'Open' : 'Download'} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1 py-2 text-left transition hover:bg-slate-50">
-                    <FileText className="h-8 w-8 shrink-0 text-rose-500" />
+                  <button type="button" onClick={() => openDoc(m)} title={previewKind(m.file) !== null ? 'Open' : 'Download'} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1 py-2 text-left transition hover:bg-slate-50">
+                    <FileIcon file={m.file!} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-slate-800">{m.file?.name}</span>
                       <span className="block text-xs text-slate-500">{formatSize(m.file?.size ?? 0)} · {m.sender_name} · {new Date(m.created_at).toLocaleDateString()}</span>
@@ -193,7 +193,7 @@ export const InfoPanel: React.FC<Props> = ({ conversation: conv, onClose, onOpen
             <ul className="divide-y divide-slate-100">
               {links.map((l, i) => (
                 <li key={i} className="py-2">
-                  <a href={l.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 break-all text-sm text-sky-700 hover:underline"><ExternalLink className="h-4 w-4 shrink-0" />{l.url}</a>
+                  <a href={linkHref(l.url)} title={l.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 break-all text-sm text-sky-700 hover:underline"><ExternalLink className="h-4 w-4 shrink-0" />{linkLabel(l.url)}</a>
                   <span className="text-xs text-slate-500">{l.m.sender_name} · {new Date(l.m.created_at).toLocaleDateString()}</span>
                 </li>
               ))}

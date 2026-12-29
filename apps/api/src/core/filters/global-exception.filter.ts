@@ -14,6 +14,7 @@ const HTTP_STATUS_TITLES: Record<number, string> = {
   403: 'Forbidden',
   404: 'Not Found',
   409: 'Conflict',
+  413: 'Payload Too Large',
   422: 'Unprocessable Entity',
   429: 'Too Many Requests',
   500: 'Internal Server Error',
@@ -28,10 +29,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
+    // The body parser's own error, not an HttpException: the request was too big, the server did not fail.
+    const tooLarge = (exception as { type?: unknown } | null)?.type === 'entity.too.large';
+
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        : tooLarge
+          ? HttpStatus.PAYLOAD_TOO_LARGE
+          : HttpStatus.INTERNAL_SERVER_ERROR;
 
     const exceptionResponse =
       exception instanceof HttpException ? exception.getResponse() : null;
@@ -51,6 +57,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       } else if (respObj.detail) {
         detail = respObj.detail;
       }
+    } else if (tooLarge) {
+      detail = 'This text is too long to save. Please shorten it and try again.';
     } else if (exception instanceof Error) {
       detail = exception.message;
     }

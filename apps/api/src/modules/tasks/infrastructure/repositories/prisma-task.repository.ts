@@ -3353,17 +3353,24 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
   ): Promise<TaskEntity> {
     const eventIds: number[] = [];
     const converted = await this.prisma.$transaction(async (tx) => {
+      // The task takes the project's next issue key, which the database only allows inside a move.
+      await tx.$executeRawUnsafe(`SET LOCAL vernoxy.allow_task_move = 'on'`);
       const existing = await tx.tasks.findFirst({
-        where: { task_id: taskId, deleted_at: null },
+        where: { task_id: taskId, deleted_at: null, project_id: null },
         select: {
           task_id: true,
           task_code: true,
           title: true,
           parent_task_id: true,
           story_points: true,
+          other_tasks: {
+            where: { deleted_at: null },
+            orderBy: [{ created_at: 'asc' }, { task_id: 'asc' }],
+            select: { task_id: true, task_code: true },
+          },
         },
       });
-      if (!existing) throw new Error(`Task ${taskId} not found`);
+      if (!existing) throw new TaskNotFoundError(taskId);
 
       const targetSprintId = input.sprint_id ?? null;
       const tailRows: Array<{ rank: string | null }> = await tx.$queryRaw`
@@ -3379,7 +3386,9 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       `;
       const tailRank = rankBetween(tailRows[0]?.rank ?? null, null).rank;
 
+      const newCode = await nextProjectIssueKeyTx(tx, input.project_id);
       const updateData: any = {
+        task_code: newCode,
         source: 'project',
         project_id: input.project_id,
         sprint_id: targetSprintId,
@@ -3395,6 +3404,34 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
         data: updateData,
       });
 
+      // Sub-tasks go along, each with its own key. The old codes stay searchable through the key history.
+      const renamed = [{ task_id: taskId, from: existing.task_code, to: newCode }];
+      for (const sub of existing.other_tasks) {
+        const subCode = await nextProjectIssueKeyTx(tx, input.project_id);
+        await tx.tasks.update({
+          where: { task_id: sub.task_id },
+          data: {
+            task_code: subCode,
+            source: 'project',
+            project_id: input.project_id,
+            sprint_id: targetSprintId,
+            updated_at: new Date(),
+            updated_by: input.actor_emp_id,
+          },
+        });
+        renamed.push({ task_id: sub.task_id, from: sub.task_code, to: subCode });
+      }
+      await tx.task_key_history.createMany({
+        data: renamed.map((r) => ({
+          task_id: r.task_id,
+          old_task_code: r.from,
+          new_task_code: r.to,
+          old_project_id: null,
+          new_project_id: input.project_id,
+          moved_by: input.actor_emp_id,
+        })),
+      });
+
       const proj = await tx.projects.findUnique({
         where: { project_id: input.project_id },
         select: { project_no: true, project_name: true },
@@ -3405,8 +3442,13 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           entity_type: 'TASK',
           entity_id: taskId,
           event: 'edited',
-          summary: `Converted quick task to project ${proj?.project_no ?? input.project_id}`,
-          details: { project_id: input.project_id, sprint_id: targetSprintId },
+          summary: `Linked to project ${proj?.project_name ?? input.project_id} (${existing.task_code} is now ${newCode})`,
+          details: {
+            project_id: input.project_id,
+            sprint_id: targetSprintId,
+            old_task_code: existing.task_code,
+            new_task_code: newCode,
+          },
           performed_by: input.actor_emp_id,
         },
       });
@@ -3416,7 +3458,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           entity_type: 'PROJECT',
           entity_id: input.project_id,
           event: 'task_created',
-          summary: `Quick task ${existing.task_code} ("${existing.title}") was moved into project.`,
+          summary: `Quick task ${existing.task_code} ("${existing.title}") was linked to this project as ${newCode}.`,
           performed_by: input.actor_emp_id,
         },
       });
@@ -3440,7 +3482,7 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
       });
 
       return this.fetchTaskEntity(taskId, tx);
-    });
+    }, ISSUE_CREATE_TX);
     this.automationDispatch?.dispatch(eventIds);
     return converted;
   }

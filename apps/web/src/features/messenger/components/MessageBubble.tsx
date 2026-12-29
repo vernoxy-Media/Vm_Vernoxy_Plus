@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import type { Conversation, Message } from '../types';
 import { DELETE_WINDOW_MINUTES, EDIT_WINDOW_MINUTES, QUICK_REACTIONS } from '../types';
-import { formatTime, nameColour, tokenize, withinMinutes } from '../utils';
+import { formatTime, isLongText, linkHref, linkLabel, nameColour, previewKind, tokenize, withinMinutes } from '../utils';
 import { FileCard, ImageThumb } from './parts';
 import { TEXT_SIZE_PX, useSettings } from '../settings';
 
@@ -46,8 +46,8 @@ export const RichText: React.FC<{ text: string }> = ({ text }) => (
   <>
     {tokenize(text).map((t, i) =>
       t.type === 'link' ? (
-        <a key={i} href={t.value} target="_blank" rel="noopener noreferrer" className="break-all text-sky-700 underline underline-offset-2">
-          {t.value}
+        <a key={i} href={linkHref(t.value)} title={t.value} target="_blank" rel="noopener noreferrer" className="break-all text-sky-700 underline underline-offset-2">
+          {linkLabel(t.value)}
         </a>
       ) : t.type === 'mention' ? (
         <span key={i} className="rounded bg-sky-100 px-1 font-medium text-sky-800">{t.value}</span>
@@ -99,6 +99,8 @@ export const MessageBubble: React.FC<Props> = (p) => {
   // Only messages that just arrived animate in, not the whole history on open.
   const fresh = Date.now() - new Date(m.created_at).getTime() < 4000;
   const [menu, setMenu] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const long = isLongText(m.body);
   const { textSize } = useSettings();
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -139,7 +141,7 @@ export const MessageBubble: React.FC<Props> = (p) => {
   }
 
   const deleted = !!m.deleted;
-  const isImg = m.file && m.file.mime.startsWith('image/') && !deleted;
+  const isImg = previewKind(m.file) === 'image' && !deleted;
   const canEdit = mine && !deleted && !m.pending && withinMinutes(m.created_at, EDIT_WINDOW_MINUTES);
   const canDeleteAll = !deleted && !m.pending && ((mine && withinMinutes(m.created_at, DELETE_WINDOW_MINUTES)) || (conv.kind === 'group' && conv.my_is_admin));
   const canPin = !deleted && !m.pending && (conv.kind === 'direct' || conv.my_is_admin) && !conv.is_closed;
@@ -234,10 +236,30 @@ export const MessageBubble: React.FC<Props> = (p) => {
               </div>
             )}
             {m.body && (
-              <p style={{ fontSize: TEXT_SIZE_PX[textSize] }} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-snug text-slate-900">
-                <RichText text={m.body} />
-                <span className="inline-block w-20 align-bottom" aria-hidden />
-              </p>
+              <>
+                <p
+                  style={{ fontSize: TEXT_SIZE_PX[textSize] }}
+                  className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-snug text-slate-900 ${
+                    long && !expanded ? 'max-h-80 overflow-hidden [mask-image:linear-gradient(to_bottom,black_80%,transparent)]' : ''
+                  }`}
+                >
+                  <RichText text={m.body} />
+                  <span className="inline-block w-20 align-bottom" aria-hidden />
+                </p>
+                {long && (
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setExpanded((v) => !v);
+                    }}
+                    className="mb-3 mt-0.5 text-[13px] font-semibold text-sky-700 hover:underline"
+                  >
+                    {expanded ? 'Show less' : 'Read more'}
+                  </button>
+                )}
+              </>
             )}
             {!m.body && <span className="inline-block h-3 w-16" aria-hidden />}
           </>

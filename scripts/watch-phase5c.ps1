@@ -1,7 +1,7 @@
-# Runs the Phase 5C (automation rules) browser test in a visible, slowed-down Chromium window.
-# Usage (from repo root):  powershell -ExecutionPolicy Bypass -File scripts\watch-phase5c.ps1 [-SlowMo 700]
+# Runs a browser test in a visible, slowed-down Chromium window. Default: Phase 5C (automation rules).
+# Usage (from repo root):  powershell -ExecutionPolicy Bypass -File scripts\watch-phase5c.ps1 [-SlowMo 700] [-Spec messenger-quick-task] [-Only "Quick task"]
 # Starts its own API (3100) and web (5180) against the TEST database (.env.test) and stops them afterwards.
-param([ValidateRange(1, 5000)][int]$SlowMo = 700)
+param([ValidateRange(1, 5000)][int]$SlowMo = 700, [ValidatePattern('^[\w-]+$')][string]$Spec = 'jira-phase5c', [string]$Only = '.')
 
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 $root = Split-Path $PSScriptRoot -Parent
@@ -24,6 +24,8 @@ $env:PORT = '3100'
 $env:VITE_API_URL = 'http://127.0.0.1:3100'
 $env:PLAYWRIGHT_BASE_URL = 'http://localhost:5180'
 $env:PW_SLOW_MO = "$SlowMo"
+# Test files stay on this computer, never in the shared Cloudinary account.
+$env:STORAGE_DRIVER = 'local'
 
 function Wait-Port([int]$Port, $Process, [string]$Name) {
   $deadline = (Get-Date).AddMinutes(4)
@@ -49,7 +51,7 @@ try {
   Write-Host 'Opening the browser. Please do not click inside it while the test runs.' -ForegroundColor Green
   Push-Location (Join-Path $root 'apps\web')
   try {
-    pnpm exec playwright test e2e/jira-phase5c.spec.ts --headed
+    pnpm exec playwright test "e2e/$Spec.spec.ts" --headed --grep $Only
     $code = $LASTEXITCODE
   } finally { Pop-Location }
 } catch {

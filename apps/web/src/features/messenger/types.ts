@@ -114,7 +114,8 @@ export interface MessageInfoEntry {
 
 export const EDIT_WINDOW_MINUTES = 15;
 export const DELETE_WINDOW_MINUTES = 60;
-export const MAX_BODY = 4000;
+/** Longest message or caption. Keep in sync with MESSENGER_LIMITS.maxBodyLength in the API. */
+export const MAX_BODY = 20_000;
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
-export const BLOCKED_EXTENSIONS = ['exe', 'bat', 'cmd', 'msi', 'sh', 'ps1', 'vbs', 'jar', 'apk', 'dll'];
+export const BLOCKED_EXTENSIONS = ['exe', 'bat', 'cmd', 'msi', 'sh', 'ps1', 'vbs', 'jar', 'dll'];
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];

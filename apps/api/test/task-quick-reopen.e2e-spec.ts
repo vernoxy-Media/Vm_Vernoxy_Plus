@@ -252,7 +252,25 @@ describe('Jira-style Quick Tasks, Reporter Approval & Reopen (e2e)', () => {
     const convSrcRes = await request(app.getHttpServer())
       .post('/api/v1/my-tasks/quick-task')
       .set('Authorization', `Bearer ${repToken}`)
-      .send({ title: 'Convertible Personal Quick' })
+      .send({
+        title: 'Convertible Personal Quick',
+        allocated_minutes: 60,
+        has_sub_tasks: true,
+        sub_tasks: [{ title: 'Convertible sub', allocated_minutes: 60, assignee_ids: [] }],
+      })
+      .expect(201);
+    const oldCode = convSrcRes.body.task_code;
+    const subBefore = await prisma.tasks.findFirstOrThrow({ where: { parent_task_id: convSrcRes.body.task_id } });
+    // Time worked before the task was linked must count in the project afterwards.
+    await request(app.getHttpServer())
+      .post(`/api/v1/my-tasks/${subBefore.task_id}/move`)
+      .set('Authorization', `Bearer ${repToken}`)
+      .send({ target_stage: 'in_progress' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/tasks/${subBefore.task_id}/work-logs`)
+      .set('Authorization', `Bearer ${repToken}`)
+      .send({ duration_minutes: 45, category: 'development' })
       .expect(201);
 
     await request(app.getHttpServer())
@@ -269,6 +287,34 @@ describe('Jira-style Quick Tasks, Reporter Approval & Reopen (e2e)', () => {
     expect(convertedRes.body.source).toBe('project');
     expect(convertedRes.body.project_id).toBe(projectId);
     expect(convertedRes.body.sprint_id).toBe(activeSprintId);
+
+    // It takes the project's own issue key, its sub-task goes along, and the old code still finds it
+    const project = await prisma.projects.findUniqueOrThrow({ where: { project_id: projectId } });
+    expect(convertedRes.body.task_code).toMatch(new RegExp(`^${project.project_key}-\\d+$`));
+    const subAfter = await prisma.tasks.findUniqueOrThrow({ where: { task_id: subBefore.task_id } });
+    expect(subAfter.project_id).toBe(projectId);
+    expect(subAfter.sprint_id).toBe(activeSprintId);
+    expect(subAfter.task_code).toMatch(new RegExp(`^${project.project_key}-\\d+$`));
+    expect(subAfter.actual_minutes).toBe(45);
+    const history = await prisma.task_key_history.findFirstOrThrow({ where: { task_id: convSrcRes.body.task_id } });
+    expect(history).toMatchObject({ old_task_code: oldCode, new_task_code: convertedRes.body.task_code, new_project_id: projectId });
+    const projectMinutes: Array<{ minutes: number }> = await prisma.$queryRaw`
+      SELECT COALESCE(SUM(wl.duration_minutes), 0)::int AS minutes FROM task_work_logs wl
+      JOIN tasks t ON t.task_id = wl.task_id WHERE t.project_id = ${projectId} AND wl.deleted_at IS NULL`;
+    expect(projectMinutes[0].minutes).toBe(45);
+
+    // The Project Manager is told
+    const pmNotice = await prisma.notifications.findFirst({
+      where: { recipient_id: pmEmpId, entity_id: convSrcRes.body.task_id, kind: 'task_linked_to_project' },
+    });
+    expect(pmNotice?.body).toContain('You will approve it');
+
+    // A second attempt is refused
+    await request(app.getHttpServer())
+      .post(`/api/v1/my-tasks/${convSrcRes.body.task_id}/convert`)
+      .set('Authorization', `Bearer ${repToken}`)
+      .send({ project_id: projectId })
+      .expect((r: any) => expect(r.status).toBeGreaterThanOrEqual(400));
 
     // Personal quick self-approval succeeds
     await request(app.getHttpServer())

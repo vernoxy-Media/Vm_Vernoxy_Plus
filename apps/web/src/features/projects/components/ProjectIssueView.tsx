@@ -1008,7 +1008,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   onClick={() => setConvertOpen(true)}
                   className={BTN_SUBTLE}
                 >
-                  <FolderKanban className="h-4 w-4" /> Convert to project task
+                  <FolderKanban className="h-4 w-4" /> Link to project
                 </button>
               )}
               {showAddChild && (
@@ -1932,6 +1932,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         taskCode={task.task_code}
         taskTitle={task.title}
         defaultIssueTypeId={task.issue_type_id}
+        loggedMinutes={task.actual_minutes || 0}
         onClose={() => setConvertOpen(false)}
         onConverted={() => {
           onStoryPointsUpdated?.();

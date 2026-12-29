@@ -12,6 +12,8 @@ import {
 } from '../api/task-reopen-quick.api';
 import { fetchProjectSprints } from '@/features/projects/api/projects.api';
 import { parseApiError } from '@/shared/utils/api-error';
+import { projectApproverNote } from '../utils/task-quick-reopen';
+import { formatMinutesJiraCompact } from './time-tracking-bar.utils';
 
 export interface ConvertQuickTaskModalProps {
   isOpen: boolean;
@@ -19,6 +21,8 @@ export interface ConvertQuickTaskModalProps {
   taskCode: string;
   taskTitle: string;
   defaultIssueTypeId?: number | null;
+  /** Time already logged on the task, in minutes. */
+  loggedMinutes?: number;
   onClose: () => void;
   onConverted: () => void;
 }
@@ -29,6 +33,7 @@ export const ConvertQuickTaskModal: React.FC<ConvertQuickTaskModalProps> = ({
   taskCode,
   taskTitle,
   defaultIssueTypeId,
+  loggedMinutes = 0,
   onClose,
   onConverted,
 }) => {
@@ -92,17 +97,18 @@ export const ConvertQuickTaskModal: React.FC<ConvertQuickTaskModalProps> = ({
       onConverted();
       onClose();
     } catch (err) {
-      setError(parseApiError(err, 'Could not convert this quick task').message);
+      setError(parseApiError(err, 'Could not link this task to the project').message);
     } finally {
       setBusy(false);
     }
   };
 
+  const project = projects.find((p) => p.project_id === numericProjId);
   const openSprints = sprints.filter((s) => s.status !== 'completed');
 
   return (
     <JiraModal
-      title={`Convert ${taskCode} to project task`}
+      title={`Link ${taskCode} to a project`}
       size="md"
       zIndex={70}
       onClose={onClose}
@@ -114,13 +120,13 @@ export const ConvertQuickTaskModal: React.FC<ConvertQuickTaskModalProps> = ({
           </button>
           <button type="submit" disabled={busy || !numericProjId} className={J_BTN_PRIMARY}>
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderKanban className="h-3.5 w-3.5" />}
-            Convert to project task
+            Link to project
           </button>
         </>
       }
     >
       <p className="text-[13px] text-[#42526E]">
-        Move <span className="font-semibold text-[#172B4D]">{taskTitle}</span> into a project board. Current assignees must be active members of the chosen project.
+        <span className="font-semibold text-[#172B4D]">{taskTitle}</span> will appear on the project board with the project's own issue key. You can still find it by its old code, {taskCode}.
       </p>
       {error && <JBanner>{error}</JBanner>}
 
@@ -145,6 +151,17 @@ export const ConvertQuickTaskModal: React.FC<ConvertQuickTaskModalProps> = ({
           disabled={projectsLoading}
         />
       </div>
+
+      {project && (
+        <ul className="space-y-1 rounded-[3px] bg-[#DEEBFF] px-3 py-2 text-[13px] text-[#172B4D]" aria-label="What happens next">
+          <li>{projectApproverNote(project)}</li>
+          <li>
+            {loggedMinutes > 0
+              ? `The ${formatMinutesJiraCompact(loggedMinutes)} already logged moves with the task and counts in the project.`
+              : 'Time you log on this task counts in the project.'}
+          </li>
+        </ul>
+      )}
 
       {issueTypeLookups.length > 0 && (
         <div>

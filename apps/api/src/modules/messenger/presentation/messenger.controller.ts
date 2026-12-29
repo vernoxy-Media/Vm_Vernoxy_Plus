@@ -33,6 +33,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../../auth/public-api';
 import { MessengerService } from '../application/messenger.service';
+import { cleanFileName, contentDisposition, resolveMime } from '../domain/file-rules';
 import { MESSENGER_LIMITS, MessengerError } from '../domain/messenger.types';
 import { MESSENGER_FILE_STORE, MessengerFileStorePort } from '../domain/ports/messenger-file-store.port';
 import {
@@ -242,13 +243,12 @@ export class MessengerController {
     @Body('reply_to_id') replyTo?: string,
   ) {
     if (!file) throw new BadRequestException('File is required.');
-    const name = Buffer.from(file.originalname, 'latin1').toString('utf8');
+    const name = cleanFileName(Buffer.from(file.originalname, 'latin1').toString('utf8'));
     // Rules are checked before anything is written to disk.
-    const meta = { name, path: '', size: file.size, mime: file.mimetype || 'application/octet-stream' };
-    await this.service.sendFile(me(req), id, meta, { caption, reply_to_id: replyTo ? Number(replyTo) : undefined }, async () => {
+    const meta = { name, path: '', size: file.size, mime: resolveMime(name, file.mimetype) };
+    return this.service.sendFile(me(req), id, meta, { caption, reply_to_id: replyTo ? Number(replyTo) : undefined }, async () => {
       return this.files.save(id, name, file.buffer);
     });
-    return { success: true };
   }
 
   @Get('messages/:id/file')
@@ -263,7 +263,7 @@ export class MessengerController {
     if (!stream) throw new NotFoundException('File not available.');
     res.set({
       'Content-Type': meta.mime,
-      'Content-Disposition': `${download === '1' ? 'attachment' : 'inline'}; filename="${encodeURIComponent(meta.name)}"`,
+      'Content-Disposition': contentDisposition(meta.name, download === '1'),
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, max-age=300',
     });

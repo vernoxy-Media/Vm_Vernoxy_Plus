@@ -1,4 +1,4 @@
-import { customFetch, getAccessToken } from '@vernoxy-pulse/api-client';
+import { customFetch, getAccessToken, restoreSession } from '@vernoxy-pulse/api-client';
 import type {
   Conversation,
   ConversationDetail,
@@ -57,7 +57,7 @@ export const messengerApi = {
     form.append('file', file);
     if (caption) form.append('caption', caption);
     if (replyToId) form.append('reply_to_id', String(replyToId));
-    return customFetch<void>(`${base}/conversations/${id}/files`, { method: 'POST', body: form });
+    return customFetch<Message>(`${base}/conversations/${id}/files`, { method: 'POST', body: form });
   },
   edit: (id: number, body: string) => customFetch<Message>(`${base}/messages/${id}`, patch({ body })),
   remove: (id: number, mode: 'me' | 'everyone') => customFetch<void>(`${base}/messages/${id}/delete`, json({ mode })),
@@ -78,10 +78,14 @@ export const messengerApi = {
 
 /** Fetches a private chat file with the user's token. Callers turn it into an object URL. */
 export async function fetchMessageFile(messageId: number, download = false): Promise<Blob> {
-  const res = await fetch(`${base}/messages/${messageId}/file${download ? '?download=1' : ''}`, {
-    headers: { Authorization: `Bearer ${getAccessToken() ?? ''}`, 'X-Requested-With': 'pulse-web' },
-    credentials: 'include',
-  });
+  const get = (token: string | null) =>
+    fetch(`${base}/messages/${messageId}/file${download ? '?download=1' : ''}`, {
+      headers: { Authorization: `Bearer ${token ?? ''}`, 'X-Requested-With': 'pulse-web' },
+      credentials: 'include',
+    });
+  let res = await get(getAccessToken());
+  // The sign-in is renewed every few minutes; a file opened after that must not fail.
+  if (res.status === 401) res = await get(await restoreSession());
   if (!res.ok) throw new Error('File not available');
   return res.blob();
 }

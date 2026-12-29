@@ -44,12 +44,12 @@ export class PrefsDto {
 }
 
 export class SendMessageDto {
-  @IsString() @MaxLength(10000) body!: string;
+  @IsString() @MaxLength(40000) body!: string;
   @IsOptional() @Type(() => Number) @IsInt() reply_to_id?: number;
 }
 
 export class EditMessageDto {
-  @IsString() @MaxLength(10000) body!: string;
+  @IsString() @MaxLength(40000) body!: string;
 }
 
 export class DeleteMessageDto {
@@ -63,7 +63,7 @@ export class ReactDto {
 export class ForwardDto {
   @IsArray() @ArrayMaxSize(50) @Type(() => Number) @IsInt({ each: true }) message_ids!: number[];
   @IsArray() @ArrayMaxSize(50) @Type(() => Number) @IsInt({ each: true }) conversation_ids!: number[];
-  @IsOptional() @IsString() @MaxLength(10000) comment?: string;
+  @IsOptional() @IsString() @MaxLength(40000) comment?: string;
 }
 
 export class StatusDto {

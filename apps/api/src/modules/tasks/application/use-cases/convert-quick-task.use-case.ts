@@ -17,6 +17,7 @@ export interface ConvertQuickTaskCommand {
   epic_id?: number | null;
   sprint_id?: number | null;
   actorEmpId: number;
+  actorName?: string;
   isAdmin: boolean;
 }
 
@@ -113,9 +114,38 @@ export class ConvertQuickTaskUseCase {
       actor_emp_id: command.actorEmpId,
     });
 
+    // From now on the Project Manager approves this work, so they are told, also when it is already waiting for approval.
+    const pmId = project.project_manager_id;
+    if (pmId && pmId !== command.actorEmpId) {
+      const who = command.actorName ?? 'A team member';
+      this.createNotificationUseCase
+        .executeMany([
+          converted.stage === 'requested'
+            ? {
+                recipient_id: pmId,
+                kind: 'task_review_requested',
+                title: `Submitted for Review: ${converted.task_code}`,
+                body: `${who} linked "${converted.title}" to your project. It is waiting for your approval.`,
+                entity_type: 'task',
+                entity_id: converted.task_id,
+                created_by: command.actorEmpId,
+              }
+            : {
+                recipient_id: pmId,
+                kind: 'task_linked_to_project',
+                title: `Task linked to ${project.project_no}: ${converted.task_code}`,
+                body: `${who} linked "${converted.title}" to your project. You will approve it once it is submitted.`,
+                entity_type: 'task',
+                entity_id: converted.task_id,
+                created_by: command.actorEmpId,
+              },
+        ])
+        .catch(() => {});
+    }
+
     const assigneeRecipients = converted.assignees
       .map((a) => a.employee_id)
-      .filter((id) => id !== command.actorEmpId);
+      .filter((id) => id !== command.actorEmpId && id !== pmId);
     if (assigneeRecipients.length > 0) {
       this.createNotificationUseCase
         .executeMany(

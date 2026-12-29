@@ -22,6 +22,8 @@ export function configureApp(app: INestApplication, env?: EnvConfig): void {
   // Replies are sent gzipped when the browser accepts it (lists of tasks, projects, chats are mostly repeating JSON)
   app.use(gzipResponses());
   app.use(cookieParser());
+  // A long chat message in Hindi or Gujarati takes 3 bytes a letter, so chat gets more room than the other routes.
+  app.use('/api/v1/messenger', express.json({ limit: '256kb' }));
   app.use(express.json({ limit: '10kb' }));
   app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 

@@ -8,7 +8,7 @@ import { useSocket } from '@/shared/socket/SocketContext';
 import { errorMessage, messengerApi } from '../api';
 import { MessagesCache, msgKeys, useMessenger } from '../MessengerContext';
 import type { Conversation, ConversationDetail, Message } from '../types';
-import { canPreviewFile, conversationTitle, dayLabel, formatTime, presenceLabel, messagePreview } from '../utils';
+import { conversationTitle, dayLabel, formatTime, presenceLabel, messagePreview, previewKind } from '../utils';
 import { Composer } from './Composer';
 import { DeleteDialog, ForwardDialog, InfoDialog } from './dialogs';
 import { MessageBubble } from './MessageBubble';
@@ -79,6 +79,7 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
   const [pinIdx, setPinIdx] = useState(0);
   const [offline, setOffline] = useState(!navigator.onLine);
   const outbox = useRef<Map<string, Outbox>>(new Map());
+  const inFlight = useRef<Set<string>>(new Set());
   const firstUnread = useRef<{ id: number; messageId: number | null } | null>(null);
   const prevCount = useRef(0);
   const initialised = useRef<number | null>(null);
@@ -240,26 +241,26 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
   const attempt = useCallback(
     async (tempId: string) => {
       const item = outbox.current.get(tempId);
-      if (!item) return;
+      // Already on its way: a reconnect or a second tap on Retry must not send it twice.
+      if (!item || inFlight.current.has(tempId)) return;
+      inFlight.current.add(tempId);
       patchMessages((l) => l.map((m) => (m.temp_id === tempId ? { ...m, pending: 'sending' } : m)));
       try {
-        if (item.file) {
-          await messengerApi.sendFile(id, item.file, item.text || undefined, item.replyToId);
-          outbox.current.delete(tempId);
-          patchMessages((l) => l.filter((m) => m.temp_id !== tempId));
-        } else {
-          const saved = await messengerApi.send(id, item.text, item.replyToId);
-          outbox.current.delete(tempId);
-          patchMessages((l) => {
-            const without = l.filter((m) => m.temp_id !== tempId);
-            return without.some((m) => m.message_id === saved.message_id) ? without : [...without, saved];
-          });
-        }
+        const saved = item.file
+          ? await messengerApi.sendFile(id, item.file, item.text || undefined, item.replyToId)
+          : await messengerApi.send(id, item.text, item.replyToId);
+        outbox.current.delete(tempId);
+        patchMessages((l) => {
+          const without = l.filter((m) => m.temp_id !== tempId);
+          return without.some((m) => m.message_id === saved.message_id) ? without : [...without, saved];
+        });
       } catch (e) {
         if (!navigator.onLine) return; // stays "sending"; goes out when the connection returns
         const msg = errorMessage(e);
         patchMessages((l) => l.map((m) => (m.temp_id === tempId ? { ...m, pending: 'failed' } : m)));
         showFlash(msg);
+      } finally {
+        inFlight.current.delete(tempId);
       }
     },
     [id, patchMessages, qc, showFlash],
@@ -279,7 +280,8 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
     };
   }, [attempt]);
 
-  const queueSend = (text: string, file: File | undefined, replyToId?: number) => {
+  /** Shows the message as "sending" and returns its temporary id. */
+  const queueSend = (text: string, file: File | undefined, replyToId?: number): string => {
     const tempId = `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     outbox.current.set(tempId, { text, file, replyToId });
     const temp: Message = {
@@ -303,17 +305,19 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
       pinned: false,
     };
     patchMessages((l) => [...l, temp]);
-    void attempt(tempId);
+    return tempId;
   };
 
   const onSend = (text: string, files: File[]) => {
     const replyId = replyTo?.message_id;
     setReplyTo(null);
     if (!files.length) {
-      queueSend(text, undefined, replyId);
+      void attempt(queueSend(text, undefined, replyId));
       return;
     }
-    files.forEach((f, i) => queueSend(i === 0 ? text : '', f, i === 0 ? replyId : undefined));
+    const ids = files.map((f, i) => queueSend(i === 0 ? text : '', f, i === 0 ? replyId : undefined));
+    // One after the other, so several files arrive in the order they were picked.
+    void ids.reduce((before, tempId) => before.then(() => attempt(tempId)), Promise.resolve());
   };
 
   const onSaveEdit = async (text: string) => {
@@ -392,7 +396,7 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
         : null;
 
   const fileMessages = useMemo(
-    () => messages.filter((m) => m.kind === 'file' && m.file && canPreviewFile(m.file.mime) && !m.deleted && m.message_id > 0),
+    () => messages.filter((m) => m.kind === 'file' && previewKind(m.file) !== null && !m.deleted && m.message_id > 0),
     [messages],
   );
   const pinned = detail?.pinned_messages ?? [];
@@ -462,8 +466,8 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
           onOpenFile={() => {
             // Unsupported office formats (including Apple Pages) cannot render in a browser viewer.
             // Open their download directly instead of showing an empty preview screen.
-            if (!canPreviewFile(m.file?.mime ?? '')) {
-              void downloadMessageFile(m).catch(() => undefined);
+            if (previewKind(m.file) === null) {
+              void downloadMessageFile(m).catch(() => showFlash('Could not download this file. Please try again.'));
               return;
             }
             const i = fileMessages.findIndex((f) => f.message_id === m.message_id);

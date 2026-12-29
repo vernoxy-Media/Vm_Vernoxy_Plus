@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Lock, Paperclip, Pencil, Send, Smile, X } from 'lucide-react';
+import { Lock, Paperclip, Pencil, Send, Smile, X } from 'lucide-react';
 import type { Member, Message } from '../types';
 import { BLOCKED_EXTENSIONS, MAX_BODY, MAX_FILE_BYTES } from '../types';
-import { formatSize } from '../utils';
-import { EmojiPicker } from './parts';
+import { formatSize, previewKind } from '../utils';
+import { EmojiPicker, FileIcon } from './parts';
 import { getSettings } from '../settings';
 
 export const draftKey = (id: number) => `msg-draft-${id}`;
@@ -147,7 +147,7 @@ export const Composer: React.FC<Props> = (p) => {
 
   const submit = () => {
     if (!canSend) {
-      if (tooLong) p.onError('Message is too long (max 4,000 characters).');
+      if (tooLong) p.onError(`Message is too long (max ${MAX_BODY.toLocaleString('en-US')} characters).`);
       return;
     }
     if (p.editing) {
@@ -193,10 +193,10 @@ export const Composer: React.FC<Props> = (p) => {
         <div className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white/70 px-3 py-2">
           {files.map((f, i) => (
             <div key={`${f.name}-${i}`} className="relative flex w-40 shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 pr-7">
-              {f.type.startsWith('image/') ? (
+              {previewKind({ name: f.name, mime: f.type }) === 'image' ? (
                 <img src={URL.createObjectURL(f)} alt="" className="h-9 w-9 rounded object-cover" onLoad={(e) => URL.revokeObjectURL((e.target as HTMLImageElement).src)} />
               ) : (
-                <FileText className="h-9 w-9 text-rose-500" />
+                <FileIcon file={{ name: f.name, mime: f.type }} />
               )}
               <span className="min-w-0">
                 <span className="block truncate text-xs font-medium text-slate-800">{f.name}</span>
@@ -296,7 +296,11 @@ export const Composer: React.FC<Props> = (p) => {
         </button>
       </div>
       {text.length > MAX_BODY - 200 && (
-        <p className={`px-4 pb-1 text-right text-[11px] ${tooLong ? 'text-red-600' : 'text-slate-400'}`}>{text.length}/{MAX_BODY}</p>
+        <p className={`px-4 pb-1 text-right text-[11px] ${tooLong ? 'text-red-600' : 'text-slate-400'}`}>
+          {tooLong
+            ? `${(text.length - MAX_BODY).toLocaleString('en-US')} characters over the ${MAX_BODY.toLocaleString('en-US')} limit. Shorten it or send it as a file.`
+            : `${text.length.toLocaleString('en-US')}/${MAX_BODY.toLocaleString('en-US')}`}
+        </p>
       )}
     </div>
   );

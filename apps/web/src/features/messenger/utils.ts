@@ -30,6 +30,9 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** Long enough to fold behind "Read more", so one message does not fill the whole chat. */
+export const isLongText = (body: string | null) => !!body && (body.length > 1200 || body.split('\n').length > 20);
+
 export function isMuted(c: Pick<Conversation, 'muted_until'>): boolean {
   return !!c.muted_until && new Date(c.muted_until).getTime() > Date.now();
 }
@@ -45,14 +48,78 @@ export function messagePreview(m: { kind: string; body: string | null; file_name
   return m.body ?? '';
 }
 
-export function isImage(mime: string) {
-  return mime.startsWith('image/');
+interface FileLike {
+  name: string;
+  mime: string;
 }
 
-/** File types the browser-based messenger viewer can render inline. */
-export function canPreviewFile(mime: string) {
-  return isImage(mime) || mime === 'application/pdf' || mime.startsWith('video/') || mime.startsWith('audio/');
+export const fileExt = (name: string) => {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+};
+
+// Only what every current browser can draw or play. HEIC, TIFF, PSD, MKV... are files to download, not broken previews.
+const PREVIEW_EXT: Record<'image' | 'video' | 'audio' | 'pdf', string[]> = {
+  image: ['jpg', 'jpeg', 'jfif', 'png', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico'],
+  video: ['mp4', 'm4v', 'webm', 'mov'],
+  audio: ['mp3', 'm4a', 'wav', 'ogg', 'opus', 'aac', 'flac'],
+  pdf: ['pdf'],
+};
+const PREVIEW_MIME = /^(image\/(jpeg|png|gif|webp|avif|bmp|svg\+xml|x-icon|vnd\.microsoft\.icon)|video\/(mp4|webm|quicktime)|audio\/.+|application\/pdf)$/;
+
+/** How the chat can show a file itself, or null when it can only be downloaded. */
+export function previewKind(f: FileLike | null | undefined): 'image' | 'video' | 'audio' | 'pdf' | null {
+  if (!f) return null;
+  if (PREVIEW_MIME.test(f.mime)) return f.mime === 'application/pdf' ? 'pdf' : (f.mime.split('/')[0] as 'image' | 'video' | 'audio');
+  // Phones and Windows often send no type at all: go by the extension then.
+  if (f.mime && f.mime !== 'application/octet-stream') return null;
+  const ext = fileExt(f.name);
+  return (Object.keys(PREVIEW_EXT) as Array<keyof typeof PREVIEW_EXT>).find((k) => PREVIEW_EXT[k].includes(ext)) ?? null;
 }
+
+export type FileGroup = 'pdf' | 'word' | 'sheet' | 'slides' | 'image' | 'video' | 'audio' | 'archive' | 'code' | 'app' | 'file';
+const GROUP_EXT: Array<[FileGroup, string[]]> = [
+  ['pdf', ['pdf']],
+  ['word', ['doc', 'docx', 'odt', 'rtf', 'txt', 'md', 'pages']],
+  ['sheet', ['xls', 'xlsx', 'xlsm', 'csv', 'ods', 'numbers']],
+  ['slides', ['ppt', 'pptx', 'odp', 'key']],
+  ['image', [...PREVIEW_EXT.image, 'heic', 'heif', 'tif', 'tiff', 'psd', 'ai', 'eps', 'raw', 'cr2', 'nef']],
+  ['video', [...PREVIEW_EXT.video, 'mkv', 'avi', 'wmv', 'flv', '3gp', 'mpg', 'mpeg']],
+  ['audio', [...PREVIEW_EXT.audio, 'wma', 'amr', 'mid']],
+  ['archive', ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2']],
+  ['code', ['js', 'ts', 'tsx', 'jsx', 'json', 'xml', 'html', 'css', 'sql', 'py', 'java', 'php', 'yml', 'yaml', 'log']],
+  ['app', ['apk', 'aab', 'ipa']],
+];
+
+/** Which icon and colour a file card gets. */
+export function fileGroup(f: FileLike): FileGroup {
+  const ext = fileExt(f.name);
+  const byExt = GROUP_EXT.find(([, list]) => list.includes(ext))?.[0];
+  if (byExt) return byExt;
+  const top = f.mime.split('/')[0];
+  return top === 'image' || top === 'video' || top === 'audio' ? top : 'file';
+}
+
+/** Readable words for the address bar: "Priya Sharma" -> "priya-sharma". Empty for names without Latin letters. */
+export function slugify(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+}
+
+/** The conversation's part of the address: its name for people, its opaque id for the app. */
+export function conversationSlug(c: Pick<Conversation, 'kind' | 'name' | 'peer' | 'public_id'>): string {
+  const words = slugify((c.kind === 'direct' ? c.peer?.name : c.name) ?? '');
+  return words ? `${words}-${c.public_id}` : c.public_id;
+}
+
+/** The opaque id inside an address. The words before it are only for reading, so a renamed group keeps its old links. */
+export const conversationRef = (param: string): string => param.slice(param.lastIndexOf('-') + 1);
 
 export type Presence = 'online' | 'away' | 'busy' | 'dnd' | 'offline';
 
@@ -106,15 +173,40 @@ export function groupByDay(messages: Message[]): Array<{ day: string; items: Mes
 const NAME_COLOURS = ['text-indigo-700', 'text-sky-700', 'text-violet-700', 'text-rose-700', 'text-amber-700', 'text-teal-700', 'text-indigo-700', 'text-fuchsia-700'];
 export const nameColour = (id: number | null) => NAME_COLOURS[Math.abs(id ?? 0) % NAME_COLOURS.length];
 
+/** A full stop, comma or closing bracket after a link belongs to the sentence, not to the link. */
+function trimLink(url: string): string {
+  let out = url;
+  for (;;) {
+    const end = out[out.length - 1];
+    const unmatched = end === ')' && out.split(')').length > out.split('(').length;
+    if (!unmatched && !/[.,;:!?'"\]}*]/.test(end)) return out;
+    out = out.slice(0, -1);
+  }
+}
+
+export const linkHref = (value: string) => (/^https?:\/\//i.test(value) ? value : `https://${value}`);
+
+/** A link as people read it: no "https://www.", and long ones shortened in the middle. The full address stays in href. */
+export function linkLabel(value: string): string {
+  let text = value.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
+  try {
+    text = decodeURI(text);
+  } catch {
+    // Not valid percent-encoding: show it as it was typed.
+  }
+  return text.length > 60 ? `${text.slice(0, 40)}…${text.slice(-16)}` : text;
+}
+
 /** Splits text into plain, link and @mention parts for rendering. */
 export function tokenize(text: string): Array<{ type: 'text' | 'link' | 'mention'; value: string }> {
   const out: Array<{ type: 'text' | 'link' | 'mention'; value: string }> = [];
-  const re = /(https?:\/\/[^\s<]+)|(@[\w.]+(?: [A-Z][\w.]*)?)/g;
+  const re = /((?:https?|HTTPS?):\/\/[^\s<]+|\bwww\.[^\s<]+\.[^\s<]+)|(@[\w.]+(?: [A-Z][\w.]*)?)/g;
   let last = 0;
   for (const m of text.matchAll(re)) {
+    const value = m[1] ? trimLink(m[0]) : m[0];
     if (m.index! > last) out.push({ type: 'text', value: text.slice(last, m.index) });
-    out.push({ type: m[1] ? 'link' : 'mention', value: m[0] });
-    last = m.index! + m[0].length;
+    out.push({ type: m[1] ? 'link' : 'mention', value });
+    last = m.index! + value.length;
   }
   if (last < text.length) out.push({ type: 'text', value: text.slice(last) });
   return out;

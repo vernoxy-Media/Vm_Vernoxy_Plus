@@ -14,6 +14,7 @@ import { fetchProjectEpics } from '../api/project-epics.api';
 import { fetchProjectVersions } from '@/features/projects/api/versions.api';
 import { ComponentPicker } from '@/features/projects/components/ComponentPicker';
 import { fetchAccessibleProjects } from '../api/task-reopen-quick.api';
+import { projectApproverNote } from '../utils/task-quick-reopen';
 import { fetchProjectCustomFields } from '@/features/projects/api/custom-fields.api';
 import { CreateIssueCustomFieldInput } from '@/features/projects/components/CustomFieldInputs';
 import {
@@ -526,6 +527,11 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               clearable
               buttonClassName={INPUT}
             />
+            <p className="mt-1 text-[12px] text-[#5E6C84]">
+              {selectedQuickProject
+                ? `${projectApproverNote(selectedQuickProject)} Time you log counts in the project.`
+                : 'Without a project this is your own task and you close it yourself. You can link it to a project later.'}
+            </p>
           </div>
           {projectId != null && selectedQuickProject && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

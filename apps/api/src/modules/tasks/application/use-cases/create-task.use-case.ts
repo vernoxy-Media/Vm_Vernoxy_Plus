@@ -367,6 +367,29 @@ export class CreateTaskUseCase {
         event_key: 'issue_assigned' as const,
       });
     }
+    // An employee added their own task to a project: its Project Manager approves it later, so they hear about it now.
+    if (isQuick && command.project_id && this.projectScope) {
+      const proj = await this.projectScope
+        .getAccessibleProject(command.project_id, command.creator_emp_id, true)
+        .catch(() => null);
+      const pmId = proj?.project_manager_id;
+      if (proj && pmId && pmId !== command.creator_emp_id && !inputs.some((i) => i.recipient_id === pmId)) {
+        const creator = proj.members.find((m) => m.emp_id === command.creator_emp_id)?.name ?? 'A team member';
+        await this.createNotificationUseCase
+          .executeMany([
+            {
+              recipient_id: pmId,
+              kind: 'task_linked_to_project',
+              title: `New task in ${proj.project_no}: ${task.task_code}`,
+              body: `${creator} added "${task.title}" to your project. You will approve it once it is submitted.`,
+              entity_type: 'task',
+              entity_id: task.task_id,
+              created_by: command.creator_emp_id,
+            },
+          ])
+          .catch(() => {});
+      }
+    }
     if (inputs.length) {
       await this.createNotificationUseCase.executeMany(inputs).catch(() => {});
       if (this.emailOutbox) {
