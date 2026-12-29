@@ -453,8 +453,14 @@ describe('Organization Management API (e2e)', () => {
     let empRoleId: number;
     let otherDepId: number;
     let otherRoleId: number;
+    // The personal details the Add Employee form requires
+    let personal: { gender_id: number; employment_type_id: number; personal_email: string; birth_date: string };
 
     beforeAll(async () => {
+      const gender = await prisma.master_lookup.findFirstOrThrow({ where: { lookup_type: 'gender' } });
+      const employmentType = await prisma.master_lookup.findFirstOrThrow({ where: { lookup_type: 'employment_type' } });
+      personal = { gender_id: gender.lookup_id, employment_type_id: employmentType.lookup_id, personal_email: 'personal@example.com', birth_date: '1995-05-15' };
+
       const dep1 = await prisma.departments.create({
         data: { name: `HR_${Date.now()}`, is_active: true },
       });
@@ -482,6 +488,7 @@ describe('Organization Management API (e2e)', () => {
         .post('/api/v1/employees')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          ...personal,
           name: 'Sarah Connor',
           email: empEmail,
           mob: empMob,
@@ -509,11 +516,30 @@ describe('Organization Management API (e2e)', () => {
       expect(event).not.toBeNull();
     });
 
+    it('requires the personal details of the employee', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/employees')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          name: 'No Details',
+          email: `nodetails_${Date.now()}@vernoxy.com`,
+          mob: `+9193${Math.floor(10000000 + Math.random() * 90000000)}`,
+          password: 'ComplexP@ssw0rd2026!',
+          dep_id: empDepId,
+          role_id: empRoleId,
+          joining_date: '2026-05-01',
+        })
+        .expect(422);
+
+      expect(res.body.code).toBe('VALIDATION_ERROR');
+    });
+
     it('rejects employee creation when role does NOT belong to the department', async () => {
       const res = await request(app.getHttpServer())
         .post('/api/v1/employees')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          ...personal,
           name: 'Role Mismatch',
           email: `mismatch_${Date.now()}@vernoxy.com`,
           mob: `+9195${Math.floor(10000000 + Math.random() * 90000000)}`,
@@ -532,6 +558,7 @@ describe('Organization Management API (e2e)', () => {
         .post('/api/v1/employees')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          ...personal,
           name: 'Weak Pass',
           email: `weak_${Date.now()}@vernoxy.com`,
           mob: `+9194${Math.floor(10000000 + Math.random() * 90000000)}`,

@@ -104,11 +104,14 @@ describe('Sales - Mark as Won and Convert to Client (e2e)', () => {
       expect(res.body.result_note).toMatch(/Converted and is locked/);
     });
 
-    it('is switched off for a lead that is not Qualified and for someone who does not own it', async () => {
+    it('is open for any open lead, and switched off for a Lost one and for someone who does not own it', async () => {
       const fresh = await newLead('NotReady', kishan, 'Contacted');
       const a = await api().get(`/api/v1/sales/leads/${fresh.leadId}/client-form`).set(as(kishan)).expect(200);
-      expect(a.body).toMatchObject({ can_convert: false });
-      expect(a.body.blocked_reason).toMatch(/Only a Qualified lead/);
+      expect(a.body).toMatchObject({ can_convert: true, blocked_reason: null });
+      const lost = await newLead('GoneAway', kishan, 'Lost');
+      const l = await api().get(`/api/v1/sales/leads/${lost.leadId}/client-form`).set(as(kishan)).expect(200);
+      expect(l.body).toMatchObject({ can_convert: false });
+      expect(l.body.blocked_reason).toMatch(/This lead is Lost/);
 
       const q = await newLead('NotMine');
       const b = await api().get(`/api/v1/sales/leads/${q.leadId}/client-form`).set(as(dhruv)).expect(200);
@@ -122,11 +125,12 @@ describe('Sales - Mark as Won and Convert to Client (e2e)', () => {
   // --------------------------------------------------------------------- convert ----
 
   describe('Convert to Client', () => {
-    it('refuses a lead that is not Qualified, a stranger, and a form with problems - saving nothing', async () => {
-      const contacted = await newLead('NeedQualify', kishan, 'Contacted');
-      const notQ = await win(contacted.leadId, kishan).expect(409);
-      expect(notQ.body.code).toBe('INVALID_TRANSITION');
-      expect(notQ.body.detail).toMatch(/Only a Qualified lead can be marked as Won \(this lead is Contacted\)\. Qualify it first\./);
+    it('refuses a Lost lead, a stranger, and a form with problems - saving nothing', async () => {
+      const lost = await newLead('WasLost', kishan, 'Lost');
+      const refused = await win(lost.leadId, kishan).expect(409);
+      expect(refused.body.code).toBe('INVALID_TRANSITION');
+      expect(refused.body.detail).toMatch(/This lead is Lost\. Move it to another stage first/);
+      expect(await prisma.clients.count({ where: { company_id: lost.company.company_id } })).toBe(0);
 
       const t = await newLead('Invalid');
       await win(t.leadId, dhruv).expect(403);
@@ -188,6 +192,12 @@ describe('Sales - Mark as Won and Convert to Client (e2e)', () => {
       expect(told.map((n) => n.recipient_id)).toContain(boss);
       expect(told.map((n) => n.recipient_id)).not.toContain(kishan);
       expect(told[0].body).toBe(`${t.code} was won and converted to client ${client.client_code}.`);
+    });
+
+    it('a lead can be won straight from Contacted', async () => {
+      const t = await newLead('Quick', kishan, 'Contacted');
+      const res = await win(t.leadId, kishan).expect(201);
+      expect(res.body.lead.status).toBe('Converted');
     });
 
     it('when the Admin converts someone else\'s lead, its Lead By user is told too', async () => {

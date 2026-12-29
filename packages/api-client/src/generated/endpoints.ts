@@ -62321,7 +62321,7 @@ export function useSalesClientControllerForm<TData = Awaited<ReturnType<typeof s
 
 
 /**
- * @summary Mark as Won and Convert to Client in one step (Qualified leads only). The lead becomes Converted and locked, the Win note is saved, pending follow-ups are cancelled. The Admin and Lead By user are told.
+ * @summary Mark as Won and Convert to Client in one step (any open lead; a Lost lead must be moved to another stage first). The lead becomes Converted and locked, the Win note is saved, pending follow-ups are cancelled. The Admin and Lead By user are told.
  */
 export type salesClientControllerConvertResponse201 = {
   data: void
@@ -62389,7 +62389,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SalesClientControllerConvertMutationError = unknown
 
     /**
- * @summary Mark as Won and Convert to Client in one step (Qualified leads only). The lead becomes Converted and locked, the Win note is saved, pending follow-ups are cancelled. The Admin and Lead By user are told.
+ * @summary Mark as Won and Convert to Client in one step (any open lead; a Lost lead must be moved to another stage first). The lead becomes Converted and locked, the Win note is saved, pending follow-ups are cancelled. The Admin and Lead By user are told.
  */
 export const useSalesClientControllerConvert = <TError = unknown,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof salesClientControllerConvert>>, TError,{id: number;data: ConvertToClientBodyDto}, TContext>, request?: SecondParameter<typeof customFetch>}

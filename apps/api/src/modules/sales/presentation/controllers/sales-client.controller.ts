@@ -34,7 +34,7 @@ export class SalesClientController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary:
-      'Mark as Won and Convert to Client in one step (Qualified leads only). The lead becomes Converted and locked, the Win note is saved, pending follow-ups are cancelled. The Admin and Lead By user are told.',
+      'Mark as Won and Convert to Client in one step (any open lead; a Lost lead must be moved to another stage first). The lead becomes Converted and locked, the Win note is saved, pending follow-ups are cancelled. The Admin and Lead By user are told.',
   })
   convert(@Param('id', ParseIntPipe) id: number, @Body() body: ConvertToClientBodyDto, @CurrentSalesActor() actor: SalesActor) {
     return run(() => this.clients.convert(id, body, actor));

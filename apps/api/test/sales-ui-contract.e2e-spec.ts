@@ -170,8 +170,8 @@ describe('Sales - what the screens send (e2e)', () => {
       const own = await api().get(`${U}/leads/${leadId}/follow-ups`).set(as(kishan)).expect(200);
       expect(own.body[0].related_to.lead_id).toBe(leadId);
 
-      // Complete: outcome is one of the five, next_step.action is one of the five
-      await api().post(`${U}/follow-ups/${one.follow_up_id}/complete`).set(as(kishan)).send({ outcome: 'Interested', what_happened: 'Quote sent', next_step: { action: 'none' } }).expect(200);
+      // Complete: a call says if it was received; outcome is one of the five, next_step.action is one of the five
+      await api().post(`${U}/follow-ups/${one.follow_up_id}/complete`).set(as(kishan)).send({ call_status: 'Received', call_duration_seconds: 208, outcome: 'Interested', what_happened: 'Quote sent', next_step: { action: 'none' } }).expect(200);
     });
 
     it('Mark as Won: the pop-up form has client_id_preview, won_on range and carried_forward lines', async () => {
