@@ -2,7 +2,12 @@ import { Readable } from 'stream';
 import { ImportUseCases } from './import.use-cases';
 import { ForbiddenSalesError } from '../../domain/errors/sales.errors';
 import { mergeCompanyFields } from '../../domain/services/company-input.service';
-import type { SavedCompanySnapshot } from '../../domain/services/company-merge.service';
+import {
+  computeCompanyDiff,
+  planCompanyMerge,
+  type SavedCompanySnapshot,
+} from '../../domain/services/company-merge.service';
+import { PrismaSalesImportRepository } from '../../infrastructure/persistence/prisma-sales-import.repository';
 import { ExcelJsSpreadsheetAdapter } from '../../../data-transfer/infrastructure/spreadsheet/exceljs-spreadsheet.adapter';
 import { CsvSpreadsheetAdapter } from '../../../data-transfer/infrastructure/spreadsheet/csv-spreadsheet.adapter';
 import { DataTransferJob, FileInspectionService } from '../../../data-transfer/public-api';
@@ -341,5 +346,299 @@ describe('Sales import duplicate comparison and per-company merge', () => {
     await setupCancel.uc.upload(Buffer.from(csvText, 'utf8'), 'mixed.csv', admin);
     expect(setupCancel.repo.commitChunk).not.toHaveBeenCalled();
     expect(setupCancel.repo.mergeCompanies).not.toHaveBeenCalled();
+  });
+
+  it('matches addresses by type+city and communications/follow-ups by contact+date+time+type, updating changed rows and avoiding duplicates', () => {
+    const commDate = new Date('2026-10-15T05:00:00.000Z'); // 10:30 IST
+    const fuDate = new Date('2026-10-20T09:00:00.000Z'); // 14:30 IST
+
+    const saved: SavedCompanySnapshot = {
+      fields: mergeCompanyFields(null, { name: 'Alpha Corp', city: 'Surat', website: 'https://old.com', pin: null }),
+      contacts: [
+        { company_person_id: 10, person_id: 100, name: 'Ramesh', designation: 'Manager', mobile: '9824011111', email: null, is_primary: true },
+      ],
+      addresses: [
+        { address_id: 20, label: 'Branch', full_address: 'Old Plot 1', city: 'Surat', state: 'Gujarat', country: 'India', pin: '395001', google_maps_url: null },
+      ],
+      communications: [
+        {
+          communication_id: 30,
+          contact_person_name: 'Ramesh',
+          type: 'Call',
+          communication_date: commDate,
+          what_discussed: 'Initial intro',
+          outcome: 'Interested',
+          call_status: 'Received',
+          not_received_reason: null,
+          call_duration_seconds: 120,
+        },
+      ],
+      follow_ups: [
+        {
+          follow_up_id: 40,
+          contact_person_name: 'Ramesh',
+          follow_up_on: fuDate,
+          type: 'Meeting',
+          purpose: 'Demo',
+          assigned_to: 7,
+          status: 'Pending',
+          done_on: null,
+          outcome: null,
+          what_happened: null,
+          reason: null,
+        },
+      ],
+    };
+
+    const incoming = {
+      fields: { name: 'Alpha Corp', city: 'Surat', website: '', pin: '395007' },
+      explicitKeys: new Set(['name', 'city', 'pin']), // blank website not in explicitKeys
+      extraAddresses: [
+        // Matches existing Branch + Surat -> updates full_address & pin, blanks erase nothing
+        { label: 'Branch', city: 'Surat', full_address: 'New Plot 99', state: '', pin: '395009' },
+        // New address (different type + city)
+        { label: 'Factory', city: 'Vapi', full_address: 'GIDC Phase 2', state: 'Gujarat', pin: '396195' },
+      ],
+      interactions: [
+        // Matches existing communication -> updates outcome
+        {
+          contact_name: 'Ramesh',
+          type: 'Call',
+          at: commDate,
+          what_discussed: 'Initial intro',
+          outcome: 'Proposal Requested',
+          call_status: 'Received',
+          not_received_reason: null,
+          call_duration_seconds: null,
+          done_by_id: 7,
+        },
+        // New communication
+        {
+          contact_name: 'Ramesh',
+          type: 'Email',
+          at: new Date('2026-10-16T06:00:00.000Z'),
+          what_discussed: 'Sent brochure',
+          outcome: 'Neutral',
+          call_status: null,
+          not_received_reason: null,
+          call_duration_seconds: null,
+          done_by_id: 7,
+        },
+      ],
+      follow_ups: [
+        // Matches existing follow-up -> updates purpose & status
+        {
+          contact_name: 'Ramesh',
+          follow_up_on: fuDate,
+          type: 'Meeting',
+          purpose: 'Technical Demo',
+          assigned_to_id: 7,
+          status: 'Completed' as const,
+          done_on: new Date('2026-10-20T10:00:00.000Z'),
+          outcome: 'Interested',
+          what_happened: 'Liked the product',
+          reason: null,
+        },
+        // New follow-up
+        {
+          contact_name: 'Ramesh',
+          follow_up_on: new Date('2026-10-25T05:30:00.000Z'),
+          type: 'Call',
+          purpose: 'Pricing discussion',
+          assigned_to_id: 7,
+          status: 'Pending' as const,
+          done_on: null,
+          outcome: null,
+          what_happened: null,
+          reason: null,
+        },
+      ],
+    };
+
+    const diffs = computeCompanyDiff(saved, incoming);
+    expect(diffs.some((d) => d.field === 'website')).toBe(false); // blank never erases
+    expect(diffs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'pin', kind: 'new', incoming: '395007' }),
+        expect.objectContaining({ field: 'address_field', kind: 'changed', saved: 'Old Plot 1', incoming: 'New Plot 99' }),
+        expect.objectContaining({ field: 'address', kind: 'new' }),
+        expect.objectContaining({ field: 'communication_field', kind: 'changed', saved: 'Interested', incoming: 'Proposal Requested' }),
+        expect.objectContaining({ field: 'communication', kind: 'new' }),
+        expect.objectContaining({ field: 'follow_up_field', kind: 'changed', saved: 'Demo', incoming: 'Technical Demo' }),
+        expect.objectContaining({ field: 'follow_up', kind: 'new' }),
+      ]),
+    );
+
+    const plan = planCompanyMerge(saved, incoming, 'update_all');
+    expect(plan.companySet).toEqual({ pin: '395007' });
+    expect(plan.addressUpdates).toEqual([
+      {
+        address_id: 20,
+        set: { full_address: 'New Plot 99', pin: '395009' },
+        prev: { full_address: 'Old Plot 1', pin: '395001' },
+      },
+    ]);
+    expect(plan.addressesToAdd).toHaveLength(1);
+    expect(plan.communicationUpdates).toEqual([
+      {
+        communication_id: 30,
+        set: { outcome: 'Proposal Requested' },
+        prev: { outcome: 'Interested' },
+      },
+    ]);
+    expect(plan.communicationsToAdd).toHaveLength(1);
+    expect(plan.followUpUpdates).toHaveLength(1);
+    expect(plan.followUpUpdates[0].follow_up_id).toBe(40);
+    expect(plan.followUpUpdates[0].set).toMatchObject({
+      purpose: 'Technical Demo',
+      status: 'Completed',
+      outcome: 'Interested',
+      what_happened: 'Liked the product',
+    });
+    expect(plan.followUpsToAdd).toHaveLength(1);
+
+    // Re-importing the exact same data produces 0 diffs (no duplicates)
+    const afterMerge: SavedCompanySnapshot = {
+      fields: { ...saved.fields, pin: '395007' },
+      contacts: saved.contacts,
+      addresses: [
+        { address_id: 20, label: 'Branch', full_address: 'New Plot 99', city: 'Surat', state: 'Gujarat', country: 'India', pin: '395009', google_maps_url: null },
+        { address_id: 21, label: 'Factory', full_address: 'GIDC Phase 2', city: 'Vapi', state: 'Gujarat', country: 'India', pin: '396195', google_maps_url: null },
+      ],
+      communications: [
+        { ...saved.communications![0], outcome: 'Proposal Requested' },
+        {
+          communication_id: 31,
+          contact_person_name: 'Ramesh',
+          type: 'Email',
+          communication_date: new Date('2026-10-16T06:00:00.000Z'),
+          what_discussed: 'Sent brochure',
+          outcome: 'Neutral',
+          call_status: null,
+          not_received_reason: null,
+          call_duration_seconds: null,
+        },
+      ],
+      follow_ups: [
+        {
+          ...saved.follow_ups![0],
+          purpose: 'Technical Demo',
+          status: 'Completed',
+          done_on: new Date('2026-10-20T10:00:00.000Z'),
+          outcome: 'Interested',
+          what_happened: 'Liked the product',
+        },
+        {
+          follow_up_id: 41,
+          contact_person_name: 'Ramesh',
+          follow_up_on: new Date('2026-10-25T05:30:00.000Z'),
+          type: 'Call',
+          purpose: 'Pricing discussion',
+          assigned_to: 7,
+          status: 'Pending',
+          done_on: null,
+          outcome: null,
+          what_happened: null,
+          reason: null,
+        },
+      ],
+    };
+    expect(computeCompanyDiff(afterMerge, incoming)).toEqual([]);
+  });
+
+  it('reverts updated company/address/communication/follow-up fields and soft-deletes added rows on undo', async () => {
+    const tx = {
+      leads: { updateMany: jest.fn(async () => ({ count: 0 })) },
+      company_persons: {
+        findMany: jest.fn(async () => []),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+      persons: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      companies: {
+        updateMany: jest.fn(async () => ({ count: 0 })),
+        findUnique: jest.fn(async () => ({ company_id: 1, website: 'https://new.com' })),
+        update: jest.fn(async () => ({})),
+      },
+      company_addresses: {
+        findUnique: jest.fn(async () => ({ address_id: 20, pin: '395009' })),
+        update: jest.fn(async () => ({})),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+      crm_communications: {
+        findUnique: jest.fn(async () => ({ communication_id: 30, outcome: 'Proposal Requested' })),
+        update: jest.fn(async () => ({})),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+      crm_follow_ups: {
+        findUnique: jest.fn(async () => ({ follow_up_id: 40, purpose: 'Technical Demo' })),
+        update: jest.fn(async () => ({})),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+      crm_import_batches: {
+        findUniqueOrThrow: jest.fn(async () => ({
+          companies_updated: [
+            {
+              company_id: 1,
+              set: { website: 'https://new.com' },
+              prev: { website: 'https://old.com' },
+              added_company_person_ids: [101],
+              added_person_ids: [201],
+              address_updates: [{ address_id: 20, set: { pin: '395009' }, prev: { pin: '395001' } }],
+              added_address_ids: [21],
+              communication_updates: [{ communication_id: 30, set: { outcome: 'Proposal Requested' }, prev: { outcome: 'Interested' } }],
+              added_communication_ids: [31],
+              follow_up_updates: [{ follow_up_id: 40, set: { purpose: 'Technical Demo' }, prev: { purpose: 'Demo' } }],
+              added_follow_up_ids: [41],
+            },
+          ],
+        })),
+        update: jest.fn(async () => ({})),
+      },
+      activity_logs: { createMany: jest.fn(async () => ({ count: 0 })) },
+    };
+
+    const prisma = { $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
+    const repo = new PrismaSalesImportRepository(prisma as never);
+
+    await repo.undo({
+      batch: {
+        batch_id: 42,
+        job_id: 'job-1',
+        file_name: 'test.csv',
+        imported_by: 7,
+        imported_at: new Date(),
+        can_undo_until: new Date(Date.now() + 3600_000),
+        is_undone: false,
+        undone_at: null,
+        companies_created: [],
+        leads_created: [],
+        companies_updated: [1],
+      },
+      actor_emp_id: 7,
+    });
+
+    expect(tx.companies.update).toHaveBeenCalledWith({
+      where: { company_id: 1 },
+      data: { website: 'https://old.com', updated_by: 7 },
+    });
+    expect(tx.company_addresses.update).toHaveBeenCalledWith({
+      where: { address_id: 20 },
+      data: { pin: '395001', updated_by: 7 },
+    });
+    expect(tx.crm_communications.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { communication_id: 30 }, data: expect.objectContaining({ outcome: 'Interested' }) }),
+    );
+    expect(tx.crm_follow_ups.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { follow_up_id: 40 }, data: expect.objectContaining({ purpose: 'Demo' }) }),
+    );
+    expect(tx.company_addresses.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { address_id: { in: [21] }, deleted_at: null } }),
+    );
+    expect(tx.crm_communications.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { communication_id: { in: [31] }, deleted_at: null } }),
+    );
+    expect(tx.crm_follow_ups.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { follow_up_id: { in: [41] }, deleted_at: null } }),
+    );
   });
 });

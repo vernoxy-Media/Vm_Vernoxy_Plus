@@ -17,6 +17,8 @@ const ALLOWED_TAGS = new Set([
   'ol',
   'li',
   'table',
+  'colgroup',
+  'col',
   'thead',
   'tbody',
   'tfoot',
@@ -25,7 +27,7 @@ const ALLOWED_TAGS = new Set([
   'td',
 ]);
 
-const VOID_TAGS = new Set(['br', 'hr']);
+const VOID_TAGS = new Set(['br', 'hr', 'col']);
 
 const DANGEROUS_STYLE_RE = /(?:expression\s*\(|url\s*\(|javascript:|vbscript:|data:|@import|-moz-binding|behavior\s*:)/i;
 

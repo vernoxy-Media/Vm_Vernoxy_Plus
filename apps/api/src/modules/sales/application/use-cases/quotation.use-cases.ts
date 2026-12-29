@@ -1,4 +1,6 @@
+import sharp from 'sharp';
 import { GetProjectDetailUseCase, GetProjectsUseCase, ProjectEntity } from '../../../projects/public-api';
+import { sanitizeQuotationHtml } from '../../domain/services/quotation-html.service';
 import {
   QUOTATION_STATUSES,
   Quotation,
@@ -58,8 +60,82 @@ export interface RawQuotationInput {
   objective?: unknown;
   terms_and_conditions?: unknown;
   signature_block?: unknown;
+  cover_photo?: unknown;
+  about_photo?: unknown;
+  logo_photo?: unknown;
   gst_percent?: unknown;
   items?: RawQuotationItemInput[];
+}
+
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const PHOTO_DATA_URI_REGEX = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i;
+
+const sanitizeRichField = (v: string | null): string | null => {
+  if (v === null) return null;
+  if (/<\/?[a-z][\s\S]*>/i.test(v)) {
+    const cleaned = sanitizeQuotationHtml(v).trim();
+    return cleaned === '' ? null : cleaned;
+  }
+  return v;
+};
+
+async function sanitizePhotoField(
+  raw: unknown,
+  field: string,
+  errors: FieldError[],
+): Promise<string | null> {
+  if (raw === undefined || raw === null) return null;
+  const s = String(raw).trim();
+  if (s === '') return null;
+  if (s === 'none') return 'none';
+
+  const match = s.match(PHOTO_DATA_URI_REGEX);
+  if (!match) {
+    errors.push({
+      field,
+      message: 'Photo must be a valid JPG, PNG, or WebP image.',
+    });
+    return null;
+  }
+
+  const buf = Buffer.from(match[2], 'base64');
+  if (buf.length === 0 || buf.length > MAX_PHOTO_BYTES) {
+    errors.push({
+      field,
+      message: 'Photo size must be 5 MB or less.',
+    });
+    return null;
+  }
+
+  try {
+    const meta = await sharp(buf).metadata();
+    if (!meta.format || !['jpeg', 'png', 'webp'].includes(meta.format)) {
+      errors.push({
+        field,
+        message: 'Photo must be a valid JPG, PNG, or WebP image.',
+      });
+      return null;
+    }
+    let outBuf: Buffer;
+    let outMime: string;
+    if (meta.format === 'png') {
+      outBuf = await sharp(buf).rotate().png({ compressionLevel: 9 }).toBuffer();
+      outMime = 'image/png';
+    } else if (meta.format === 'webp') {
+      outBuf = await sharp(buf).rotate().webp({ quality: 90 }).toBuffer();
+      outMime = 'image/webp';
+    } else {
+      outBuf = await sharp(buf).rotate().jpeg({ quality: 90 }).toBuffer();
+      outMime = 'image/jpeg';
+    }
+    return `data:${outMime};base64,${outBuf.toString('base64')}`;
+  } catch {
+    errors.push({
+      field,
+      message: 'Photo could not be processed. Please upload a valid JPG, PNG, or WebP image.',
+    });
+    return null;
+  }
 }
 
 const textOrNull = (v: unknown): string | null => {
@@ -328,14 +404,14 @@ export class QuotationUseCases {
 
   async create(clientId: number, raw: RawQuotationInput, actor: SalesActor): Promise<Quotation> {
     const client = await this.assertClientAccess(clientId, actor);
-    const input = this.validate(raw, { clientId, leadId: null }, client.company.company_id);
+    const input = await this.validate(raw, { clientId, leadId: null }, client.company.company_id);
     await this.assertProjectBelongsToClient(input.project_id, clientId, actor);
     return this.repo.create(input, actor.emp_id);
   }
 
   async createForLead(leadId: number, raw: RawQuotationInput, actor: SalesActor): Promise<Quotation> {
     const lead = await this.assertLeadAccess(leadId, actor, true);
-    const input = this.validate(raw, { clientId: null, leadId }, lead.company.company_id);
+    const input = await this.validate(raw, { clientId: null, leadId }, lead.company.company_id);
     await this.assertProjectBelongsToClient(input.project_id, lead.client_id, actor);
     return this.repo.create(input, actor.emp_id);
   }
@@ -353,7 +429,7 @@ export class QuotationUseCases {
         'This quotation is locked because it has already been sent. Use Revise to create a new revision.',
       );
     }
-    const input = this.validate(raw, { clientId, leadId: existing.lead_id }, client.company.company_id);
+    const input = await this.validate(raw, { clientId, leadId: existing.lead_id }, client.company.company_id);
     await this.assertProjectBelongsToClient(input.project_id, clientId, actor);
     return this.repo.updateDraft(id, input, actor.emp_id);
   }
@@ -371,7 +447,7 @@ export class QuotationUseCases {
         'This quotation is locked because it has already been sent. Use Revise to create a new revision.',
       );
     }
-    const input = this.validate(raw, { clientId: existing.client_id, leadId }, lead.company.company_id);
+    const input = await this.validate(raw, { clientId: existing.client_id, leadId }, lead.company.company_id);
     await this.assertProjectBelongsToClient(input.project_id, lead.client_id, actor);
     return this.repo.updateDraft(id, input, actor.emp_id);
   }
@@ -461,11 +537,11 @@ export class QuotationUseCases {
     await this.repo.softDelete(id, actor.emp_id);
   }
 
-  private validate(
+  private async validate(
     raw: RawQuotationInput,
     owner: { clientId: number | null; leadId: number | null },
     companyId: number,
-  ): UpsertQuotationInput {
+  ): Promise<UpsertQuotationInput> {
     const errors: FieldError[] = [];
     if (!owner.clientId && !owner.leadId) {
       errors.push({ field: 'client_id', message: 'A quotation must belong to either a client or a lead' });
@@ -541,14 +617,20 @@ export class QuotationUseCases {
       items.push({
         sr_no: Number.isInteger(Number(it.sr_no)) && Number(it.sr_no) > 0 ? Number(it.sr_no) : idx + 1,
         service_name: serviceName ?? '',
-        description: textOrNull(it.description),
-        key_features: textOrNull(it.key_features),
+        description: sanitizeRichField(textOrNull(it.description)),
+        key_features: sanitizeRichField(textOrNull(it.key_features)),
         unit: trimOrNull(it.unit),
         amount,
         amount_note: trimOrNull(it.amount_note),
         sort_order: Number.isInteger(Number(it.sort_order)) ? Number(it.sort_order) : idx + 1,
       });
     });
+
+    const [coverPhoto, aboutPhoto, logoPhoto] = await Promise.all([
+      sanitizePhotoField(raw.cover_photo, 'cover_photo', errors),
+      sanitizePhotoField(raw.about_photo, 'about_photo', errors),
+      sanitizePhotoField(raw.logo_photo, 'logo_photo', errors),
+    ]);
 
     if (errors.length > 0) throw new FieldValidationError(errors);
 
@@ -569,13 +651,16 @@ export class QuotationUseCases {
       prepared_by_email: trimOrNull(raw.prepared_by_email),
       prepared_by_phone: trimOrNull(raw.prepared_by_phone),
       title: title!,
-      about_us: aboutUs!,
-      major_services: majorServices!,
-      system_overview: textOrNull(raw.system_overview),
-      key_highlights: textOrNull(raw.key_highlights),
-      objective: textOrNull(raw.objective),
-      terms_and_conditions: textOrNull(raw.terms_and_conditions),
-      signature_block: textOrNull(raw.signature_block),
+      about_us: sanitizeRichField(aboutUs!) ?? aboutUs!,
+      major_services: sanitizeRichField(majorServices!) ?? majorServices!,
+      system_overview: sanitizeRichField(textOrNull(raw.system_overview)),
+      key_highlights: sanitizeRichField(textOrNull(raw.key_highlights)),
+      objective: sanitizeRichField(textOrNull(raw.objective)),
+      terms_and_conditions: sanitizeRichField(textOrNull(raw.terms_and_conditions)),
+      signature_block: sanitizeRichField(textOrNull(raw.signature_block)),
+      cover_photo: coverPhoto,
+      about_photo: aboutPhoto,
+      logo_photo: logoPhoto,
       gst_percent: gstPercent,
       items,
     };

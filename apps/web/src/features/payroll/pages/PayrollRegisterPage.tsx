@@ -14,6 +14,7 @@ import {
   ChevronRight,
   FileText,
   Send,
+  Loader2,
 } from 'lucide-react';
 import {
   usePayrollRegisterQuery,
@@ -22,7 +23,9 @@ import {
   useGenerateSalarySlipsMutation,
   useReleaseSalarySlipsMutation,
   useSalarySlipTemplatesQuery,
+  useRunSalarySlipsQuery,
 } from '../hooks/use-payroll';
+import { TEMPLATE_SAMPLE_PREVIEW_CSS } from '../../templates/utils/sample-preview';
 import { LockPayrollModal } from '../components/LockPayrollModal';
 import { MarkPaidModal } from '../components/MarkPaidModal';
 import { UnlockPayrollModal } from '../components/UnlockPayrollModal';
@@ -57,7 +60,22 @@ export const PayrollRegisterPage: React.FC = () => {
   const [slipGenerationFailures, setSlipGenerationFailures] = useState<
     Array<{ emp_id: number; employee_code: string; employee_name: string; reason: string }>
   >([]);
-  const { data: slipTemplates = [] } = useSalarySlipTemplatesQuery(isGenerateSlipsModalOpen);
+  const {
+    data: slipTemplates = [],
+    isLoading: isLoadingSlipTemplates,
+    isFetching: isFetchingSlipTemplates,
+  } = useSalarySlipTemplatesQuery(isGenerateSlipsModalOpen);
+  const { data: runSlips = [] } = useRunSalarySlipsQuery(year, month, isGenerateSlipsModalOpen);
+  const templatesLoading = isLoadingSlipTemplates || isFetchingSlipTemplates;
+  const selectedTemplate =
+    slipTemplates.find((t) => t.template_id === Number(selectedSlipTemplateId)) || null;
+  const targetSlipEmployees =
+    selectedEmpIds.length > 0
+      ? runSlips.filter((s) => selectedEmpIds.includes(s.emp_id))
+      : runSlips;
+  const existingSlipCount = targetSlipEmployees.filter(
+    (s) => s.slip_status === 'GENERATED' || s.slip_status === 'RELEASED',
+  ).length;
 
   if (isLoading) {
     return (
@@ -161,16 +179,13 @@ export const PayrollRegisterPage: React.FC = () => {
   };
 
   const handleGenerateSlips = async () => {
+    if (!selectedSlipTemplateId) return;
     setSlipGenerationFailures([]);
     try {
-      const templateIdNum =
-        selectedSlipTemplateId !== ''
-          ? Number(selectedSlipTemplateId)
-          : slipTemplates[0]?.template_id;
       const res = await generateSlipsMutation.mutateAsync({
         year,
         month,
-        template_id: templateIdNum,
+        template_id: Number(selectedSlipTemplateId),
         emp_ids: selectedEmpIds.length > 0 ? selectedEmpIds : undefined,
       });
       setIsGenerateSlipsModalOpen(false);
@@ -881,11 +896,18 @@ export const PayrollRegisterPage: React.FC = () => {
           onClick={() => setIsGenerateSlipsModalOpen(false)}
         >
           <div
-            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200"
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">Generate Salary Slips</h3>
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Generate Salary Slips</h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {selectedEmpIds.length > 0
+                    ? `Generating individual salary slips for ${selectedEmpIds.length} selected employee(s).`
+                    : `Generating individual salary slips for all ${employees.length} employee(s) in this payroll run.`}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsGenerateSlipsModalOpen(false)}
@@ -894,46 +916,117 @@ export const PayrollRegisterPage: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-600">
-              {selectedEmpIds.length > 0
-                ? `Generating individual salary slips for ${selectedEmpIds.length} selected employee(s).`
-                : `Generating individual salary slips for all ${employees.length} employee(s) in this payroll run.`}
-            </p>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Salary Slip Template *
-              </label>
-              <select
-                value={selectedSlipTemplateId || slipTemplates[0]?.template_id || ''}
-                onChange={(e) => setSelectedSlipTemplateId(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-hidden"
-              >
-                {slipTemplates.length === 0 ? (
-                  <option value="">Default Built-in Format (No Active Template)</option>
-                ) : (
-                  slipTemplates.map((tpl) => (
-                    <option key={tpl.template_id} value={tpl.template_id}>
-                      {tpl.name}
-                    </option>
-                  ))
+
+            <div className="p-6 overflow-y-auto flex-1 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Select Template *
+                </label>
+                <div className="relative">
+                  <select
+                    value={selectedSlipTemplateId}
+                    disabled={templatesLoading || slipTemplates.length === 0}
+                    onChange={(e) =>
+                      setSelectedSlipTemplateId(e.target.value ? Number(e.target.value) : '')
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-hidden disabled:bg-slate-50 disabled:text-slate-500"
+                  >
+                    {templatesLoading ? (
+                      <option value="">Loading templates...</option>
+                    ) : slipTemplates.length === 0 ? (
+                      <option value="">
+                        No active Salary Slip template found. Add one in Template Master
+                      </option>
+                    ) : (
+                      <>
+                        <option value="">Select a template</option>
+                        {slipTemplates.map((tpl) => (
+                          <option key={tpl.template_id} value={tpl.template_id}>
+                            {tpl.name}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                  {templatesLoading && (
+                    <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                      <span>Loading active Salary Slip templates...</span>
+                    </div>
+                  )}
+                </div>
+                {!templatesLoading && slipTemplates.length === 0 && (
+                  <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 flex items-center justify-between gap-2">
+                    <span>No active Salary Slip template found. Add one in Template Master.</span>
+                    <Link
+                      to="/admin/templates"
+                      className="font-semibold text-amber-900 underline hover:text-amber-700 shrink-0"
+                    >
+                      Open Template Master
+                    </Link>
+                  </div>
                 )}
-              </select>
+              </div>
+
+              {existingSlipCount > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">Existing Salary Slips Will Be Replaced</p>
+                    <p className="text-amber-800 mt-0.5">
+                      {existingSlipCount} selected employee(s) already have a generated or released
+                      salary slip for {monthName}. Regenerating will mark the existing slip(s) as{' '}
+                      <span className="font-bold">REPLACED</span> and create a new revision.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {selectedTemplate && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-slate-700">
+                      Template Preview (Sample Data) — {selectedTemplate.name}
+                    </p>
+                    <span className="text-[11px] text-slate-400">
+                      Placeholder values shown are sample data
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-100/80 p-4 max-h-[45vh] overflow-y-auto flex justify-center">
+                    <style>{TEMPLATE_SAMPLE_PREVIEW_CSS}</style>
+                    <div
+                      className="tpl-sample-preview bg-white shadow-sm w-full max-w-[210mm] overflow-x-auto"
+                      style={{ fontFamily: 'Calibri, Carlito, Arial, sans-serif' }}
+                      dangerouslySetInnerHTML={{
+                        __html: selectedTemplate.sample_preview_html || '',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
+
+            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsGenerateSlipsModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={generateSlipsMutation.isPending}
+                disabled={
+                  generateSlipsMutation.isPending || templatesLoading || !selectedSlipTemplateId
+                }
                 onClick={handleGenerateSlips}
                 className="px-4 py-2 rounded-xl bg-blue-600 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                {generateSlipsMutation.isPending ? 'Generating...' : 'Generate Slips'}
+                {generateSlipsMutation.isPending
+                  ? 'Generating...'
+                  : existingSlipCount > 0
+                    ? 'Regenerate & Replace'
+                    : 'Generate Slips'}
               </button>
             </div>
           </div>

@@ -4,6 +4,8 @@ import { SalesActor } from '../ports/sales-access-policy.port';
 import {
   DEFAULT_ABOUT_US,
   DEFAULT_MAJOR_SERVICES,
+  DEFAULT_SIGNATURE_BLOCK,
+  DEFAULT_TERMS_AND_CONDITIONS,
   QuotationTemplate,
   QuotationTemplateSummary,
 } from '../../domain/entities/quotation-template';
@@ -190,5 +192,79 @@ describe('QuotationTemplateUseCases', () => {
         admin,
       ),
     ).rejects.toThrow(FieldValidationError);
+  });
+
+  it('returns DEFAULT_TERMS_AND_CONDITIONS and DEFAULT_SIGNATURE_BLOCK from defaults() and fills blanks on save', async () => {
+    const uc = new QuotationTemplateUseCases(makeRepo());
+    const defs = uc.defaults();
+    expect(defs.about_us).toBe(DEFAULT_ABOUT_US);
+    expect(defs.terms_and_conditions).toBe(DEFAULT_TERMS_AND_CONDITIONS);
+    expect(defs.terms_and_conditions).toContain('**1. Pricing & Taxes:**');
+    expect(defs.terms_and_conditions).toContain('**11. Confidentiality:**');
+    expect(defs.signature_block).toBe(DEFAULT_SIGNATURE_BLOCK);
+
+    const created = await uc.create(
+      {
+        name: 'Custom Web Template',
+        service_type: 'Website Design & Development',
+        title: 'Quotation For Website',
+        about_us: '   ',
+        terms_and_conditions: '',
+        signature_block: null,
+        items: [],
+      },
+      admin,
+    );
+
+    expect(created.about_us).toBe(DEFAULT_ABOUT_US);
+    expect(created.terms_and_conditions).toBe(DEFAULT_TERMS_AND_CONDITIONS);
+    expect(created.signature_block).toBe(DEFAULT_SIGNATURE_BLOCK);
+  });
+
+  it('persists edits to one template without affecting other templates', async () => {
+    const uc = new QuotationTemplateUseCases(makeRepo());
+    const tplA = await uc.create(
+      {
+        name: 'Template A',
+        service_type: 'ERP',
+        title: 'Title A',
+        items: [],
+      },
+      admin,
+    );
+    const tplB = await uc.create(
+      {
+        name: 'Template B',
+        service_type: 'Marketing',
+        title: 'Title B',
+        items: [],
+      },
+      admin,
+    );
+
+    await uc.update(
+      tplA.template_id,
+      {
+        name: 'Template A',
+        service_type: 'ERP',
+        title: 'Title A',
+        about_us: 'Edited About Us A',
+        terms_and_conditions: 'Edited Terms A',
+        signature_block: 'Edited Signature A',
+        items: [],
+      },
+      admin,
+    );
+
+    const reloadedA = await uc.get(tplA.template_id);
+    const reloadedB = await uc.get(tplB.template_id);
+
+    expect(reloadedA.about_us).toBe('Edited About Us A');
+    expect(reloadedA.terms_and_conditions).toBe('Edited Terms A');
+    expect(reloadedA.signature_block).toBe('Edited Signature A');
+
+    expect(reloadedB.about_us).toBe(DEFAULT_ABOUT_US);
+    expect(reloadedB.terms_and_conditions).toBe(DEFAULT_TERMS_AND_CONDITIONS);
+    expect(reloadedB.signature_block).toBe(DEFAULT_SIGNATURE_BLOCK);
   });
 });

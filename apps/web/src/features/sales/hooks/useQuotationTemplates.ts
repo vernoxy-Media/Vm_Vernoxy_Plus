@@ -39,6 +39,7 @@ export interface QuotationTemplateDto extends QuotationTemplateSummaryDto {
 export interface QuotationTemplateDefaultsDto {
   about_us: string;
   major_services: string;
+  terms_and_conditions: string;
   signature_block: string;
 }
 

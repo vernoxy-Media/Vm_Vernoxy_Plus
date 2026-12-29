@@ -96,8 +96,26 @@ export class QuotationPdfService implements OnModuleDestroy {
     return this.browserPromise;
   }
 
+  private resolveAssetsForQuotation(quotation: Quotation): QuotationPdfAssets {
+    return {
+      logoDataUri:
+        quotation.logo_photo === 'none'
+          ? ''
+          : quotation.logo_photo || this.assets.logoDataUri,
+      coverPhotoDataUri:
+        quotation.cover_photo === 'none'
+          ? undefined
+          : quotation.cover_photo || this.assets.coverPhotoDataUri,
+      aboutPhotoDataUri:
+        quotation.about_photo === 'none'
+          ? undefined
+          : quotation.about_photo || this.assets.aboutPhotoDataUri,
+    };
+  }
+
   async renderQuotationPdf(quotation: Quotation): Promise<Buffer> {
-    const html = buildQuotationPdfHtml(quotation, this.assets);
+    const resolvedAssets = this.resolveAssetsForQuotation(quotation);
+    const html = buildQuotationPdfHtml(quotation, resolvedAssets);
     const browser = await this.getBrowser();
     const context = await browser.newContext({
       javaScriptEnabled: false,
@@ -127,6 +145,52 @@ export class QuotationPdfService implements OnModuleDestroy {
         },
       });
       return Buffer.from(pdfBytes);
+    } finally {
+      await context.close();
+    }
+  }
+
+  /**
+   * Renders the full-bleed Cover Page and About/Services Page to high-DPI PNGs
+   * so Word (.docx) exports match the PDF cover & about pages pixel-for-pixel.
+   */
+  async renderQuotationPageImages(
+    quotation: Quotation,
+  ): Promise<{ coverPng: Buffer; aboutPng?: Buffer }> {
+    const resolvedAssets = this.resolveAssetsForQuotation(quotation);
+    const html = buildQuotationPdfHtml(quotation, resolvedAssets);
+    const browser = await this.getBrowser();
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      offline: true,
+      viewport: { width: 794, height: 1123 },
+      deviceScaleFactor: 2,
+    });
+
+    try {
+      const page = await context.newPage();
+      await page.route('**/*', (route) => {
+        const url = route.request().url();
+        if (url.startsWith('data:') || url === 'about:blank') {
+          return route.continue();
+        }
+        this.logger.warn(`Blocked external quotation image resource request: ${url}`);
+        return route.abort();
+      });
+
+      await page.setContent(html, { waitUntil: 'load' });
+
+      const coverPng = Buffer.from(
+        await page.locator('.q-cover-page').screenshot({ type: 'png' }),
+      );
+
+      let aboutPng: Buffer | undefined;
+      const aboutLocator = page.locator('.q-about-page');
+      if ((await aboutLocator.count()) > 0) {
+        aboutPng = Buffer.from(await aboutLocator.screenshot({ type: 'png' }));
+      }
+
+      return { coverPng, aboutPng };
     } finally {
       await context.close();
     }

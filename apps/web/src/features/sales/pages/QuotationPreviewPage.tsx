@@ -3,6 +3,8 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Download, Loader2, AlertCircle } from 'lucide-react';
 import logoImg from '@/assets/logo.png';
 import {
+  downloadQuotationDocxDirect,
+  downloadQuotationPdfDirect,
   useQuotation,
   type QuotationOwner,
 } from '../hooks/useQuotations';
@@ -122,6 +124,61 @@ const PRINT_STYLES = `
   line-height: 1.45;
   color: #111827;
   word-break: break-word;
+}
+
+.q-rich-block p {
+  margin: 0 0 6px 0;
+}
+
+.q-rich-block p:last-child {
+  margin-bottom: 0;
+}
+
+.q-rich-block h1 {
+  font-size: 15pt;
+  font-weight: 700;
+  margin: 8px 0 4px 0;
+  line-height: 1.25;
+}
+
+.q-rich-block h2 {
+  font-size: 13pt;
+  font-weight: 700;
+  margin: 7px 0 4px 0;
+  line-height: 1.25;
+}
+
+.q-rich-block h3 {
+  font-size: 11.5pt;
+  font-weight: 700;
+  margin: 6px 0 3px 0;
+  line-height: 1.3;
+}
+
+.q-rich-block h4 {
+  font-size: 10.8pt;
+  font-weight: 700;
+  margin: 5px 0 3px 0;
+}
+
+.q-rich-block ul {
+  list-style-type: disc;
+  padding-left: 18px;
+  margin: 4px 0 6px 0;
+}
+
+.q-rich-block ol {
+  list-style-type: decimal;
+  padding-left: 18px;
+  margin: 4px 0 6px 0;
+}
+
+.q-rich-block li {
+  margin-bottom: 2px;
+}
+
+.q-rich-block li p {
+  margin: 0;
 }
 
 @media print {
@@ -318,6 +375,7 @@ export const QuotationPreviewPage: React.FC = () => {
   const hasItems = q.items.length > 0;
   const hasTerms = Boolean(q.terms_and_conditions?.trim());
   const hasSignature = Boolean(q.signature_block?.trim());
+  const resolvedLogoSrc = q.logo_photo === 'none' ? null : q.logo_photo || logoImg;
 
   return (
     <div className="q-preview-outer pb-12">
@@ -342,11 +400,33 @@ export const QuotationPreviewPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={async () => {
+              if (!quotationId) return;
+              try {
+                await downloadQuotationDocxDirect(owner, quotationId);
+              } catch (err) {
+                alert(parseApiError(err).message || 'Could not download Word document.');
+              }
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 shadow-xs transition hover:bg-blue-100 cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+            Download as Word
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              if (!quotationId) return;
+              try {
+                await downloadQuotationPdfDirect(owner, quotationId);
+              } catch {
+                window.print();
+              }
+            }}
             className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 cursor-pointer"
           >
             <Download className="h-4 w-4" />
-            Download / Print PDF
+            Download as PDF
           </button>
         </div>
       </div>
@@ -355,22 +435,26 @@ export const QuotationPreviewPage: React.FC = () => {
       <div className="q-preview-root">
         <div className="q-sheet">
           {/* Faint centered watermark for inner pages (masked by cover page background) */}
-          <div className="q-watermark" aria-hidden="true">
-            <img
-              src={logoImg}
-              alt=""
-              style={{ width: '110mm', height: 'auto', objectFit: 'contain' }}
-            />
-          </div>
+          {resolvedLogoSrc && (
+            <div className="q-watermark" aria-hidden="true">
+              <img
+                src={resolvedLogoSrc}
+                alt=""
+                style={{ width: '110mm', height: 'auto', objectFit: 'contain' }}
+              />
+            </div>
+          )}
 
           {/* 1. COVER PAGE */}
           <section className="q-cover-page">
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <img
-                src={logoImg}
-                alt="Vernoxy Media"
-                style={{ height: '48px', width: 'auto', objectFit: 'contain' }}
-              />
+              {resolvedLogoSrc && (
+                <img
+                  src={resolvedLogoSrc}
+                  alt="Vernoxy Media"
+                  style={{ height: '48px', width: 'auto', objectFit: 'contain' }}
+                />
+              )}
               <div>
                 <div
                   style={{

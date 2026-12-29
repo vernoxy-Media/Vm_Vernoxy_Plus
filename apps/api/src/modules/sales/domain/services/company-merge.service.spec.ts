@@ -133,4 +133,52 @@ describe('company-merge.service', () => {
     expect(planAddNew.contactsToAdd).toEqual([]);
     expect(planAddNew.contactUpdates).toEqual([]);
   });
+
+  it('applies keep_saved / use_new choices per contact line via choice_key', () => {
+    const base = saved();
+    base.contacts = [
+      { company_person_id: 10, person_id: 100, name: 'Ramesh Patel', designation: 'Manager', mobile: '9824012345', email: 'ramesh@acme.com', is_primary: true },
+      { company_person_id: 20, person_id: 200, name: 'Suresh Shah', designation: 'Director', mobile: '9824054321', email: 'suresh@acme.com', is_primary: false },
+    ];
+    const incoming = {
+      fields: {},
+      explicitKeys: new Set<string>(),
+      contact: { name: 'Ramesh K. Patel', designation: 'VP Sales', mobile: '9824012345', email: 'ramesh@acme.com' },
+      extraContacts: [
+        { name: 'Suresh M. Shah', designation: 'MD', mobile: '9824054321', email: 'suresh@acme.com' },
+      ],
+    };
+
+    const diffs = computeCompanyDiff(base, incoming);
+    const nameDiffs = diffs.filter((d) => d.field === 'contact_name');
+    expect(nameDiffs).toHaveLength(2);
+    expect(nameDiffs[0].choice_key).toBe('contact:10:contact_name');
+    expect(nameDiffs[1].choice_key).toBe('contact:20:contact_name');
+
+    // Choose use_new only on the first contact's name and second contact's designation
+    const plan = planCompanyMerge(base, incoming, 'add_new_only', {
+      'contact:10:contact_name': 'use_new',
+      'contact:20:contact_name': 'keep_saved',
+      'contact:20:designation': 'use_new',
+    });
+
+    expect(plan.contactUpdates).toEqual([
+      {
+        company_person_id: 10,
+        person_id: 100,
+        personSet: { name: 'Ramesh K. Patel' },
+        personPrev: { name: 'Ramesh Patel' },
+        designationSet: undefined,
+        designationPrev: undefined,
+      },
+      {
+        company_person_id: 20,
+        person_id: 200,
+        personSet: {},
+        personPrev: {},
+        designationSet: 'MD',
+        designationPrev: 'Director',
+      },
+    ]);
+  });
 });

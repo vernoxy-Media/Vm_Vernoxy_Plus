@@ -8,6 +8,7 @@ import {
   DEFAULT_ABOUT_US,
   DEFAULT_MAJOR_SERVICES,
   DEFAULT_SIGNATURE_BLOCK,
+  DEFAULT_TERMS_AND_CONDITIONS,
   QuotationTemplate,
   QuotationTemplateSummary,
 } from '../../domain/entities/quotation-template';
@@ -53,6 +54,7 @@ export class QuotationTemplateUseCases {
     return {
       about_us: DEFAULT_ABOUT_US,
       major_services: DEFAULT_MAJOR_SERVICES,
+      terms_and_conditions: DEFAULT_TERMS_AND_CONDITIONS,
       signature_block: DEFAULT_SIGNATURE_BLOCK,
     };
   }
@@ -118,6 +120,14 @@ export class QuotationTemplateUseCases {
     const aboutUs = typeof raw.about_us === 'string' && raw.about_us.trim() !== '' ? raw.about_us : DEFAULT_ABOUT_US;
     const majorServices =
       typeof raw.major_services === 'string' && raw.major_services.trim() !== '' ? raw.major_services : DEFAULT_MAJOR_SERVICES;
+    const termsAndConditions =
+      typeof raw.terms_and_conditions === 'string' && raw.terms_and_conditions.trim() !== ''
+        ? raw.terms_and_conditions
+        : DEFAULT_TERMS_AND_CONDITIONS;
+    const signatureBlock =
+      typeof raw.signature_block === 'string' && raw.signature_block.trim() !== ''
+        ? raw.signature_block
+        : DEFAULT_SIGNATURE_BLOCK;
 
     if (!name) errors.push({ field: 'name', message: 'Template name is required.' });
     else if (name.length > 200) errors.push({ field: 'name', message: 'Keep template name under 200 characters.' });
@@ -173,8 +183,8 @@ export class QuotationTemplateUseCases {
       system_overview: textOrNull(raw.system_overview),
       key_highlights: textOrNull(raw.key_highlights),
       objective: textOrNull(raw.objective),
-      terms_and_conditions: textOrNull(raw.terms_and_conditions),
-      signature_block: textOrNull(raw.signature_block),
+      terms_and_conditions: termsAndConditions,
+      signature_block: signatureBlock,
       is_active: raw.is_active === undefined ? true : Boolean(raw.is_active),
       items,
     };

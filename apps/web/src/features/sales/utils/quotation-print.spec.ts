@@ -29,9 +29,13 @@ describe('quotation-print utilities', () => {
     assert.equal(stripPlaceholders('Vernoxy Media'), 'Vernoxy Media');
   });
 
-  it('sanitizes dangerous HTML while preserving bold markers and line breaks', () => {
-    const dirty = 'Hello <script>alert(1)</script><b onclick="evil()">World</b><iframe src="x"></iframe>';
-    assert.equal(sanitizeQuotationHtml(dirty), 'Hello <b>World</b>');
+  it('sanitizes dangerous HTML while preserving headings, alignment, bold markers, and line breaks', () => {
+    const dirty =
+      'Hello <script>alert(1)</script><b onclick="evil()">World</b><h2 style="text-align: center; color: red">Heading</h2><iframe src="x"></iframe>';
+    assert.equal(
+      sanitizeQuotationHtml(dirty),
+      'Hello <b>World</b><h2 style="text-align: center">Heading</h2>',
+    );
     assert.equal(
       renderRichQuotationHtml('Line 1\n**Bold** & <img src=x onerror=alert(1)>'),
       'Line 1<br /><strong>Bold</strong> &amp; ',

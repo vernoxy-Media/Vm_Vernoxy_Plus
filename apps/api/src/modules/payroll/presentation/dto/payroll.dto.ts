@@ -181,11 +181,10 @@ export class UpdatePayrollSettingsDto {
 }
 
 export class GenerateSalarySlipsDto {
-  @ApiPropertyOptional({ description: 'Template ID from Template Master (salary_slip category)' })
-  @IsOptional()
+  @ApiProperty({ description: 'Template ID from Template Master (salary_slip category)' })
   @IsInt()
   @Min(1)
-  template_id?: number;
+  template_id!: number;
 
   @ApiPropertyOptional({ description: 'Optional list of emp_ids for selective bulk generation', type: [Number] })
   @IsOptional()

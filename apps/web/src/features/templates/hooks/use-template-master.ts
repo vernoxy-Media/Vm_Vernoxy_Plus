@@ -163,5 +163,24 @@ export function useTemplateMasterMutations() {
     },
   });
 
-  return { create, update, activate, deactivate, toggleQuotationStatus };
+  const remove = useMutation({
+    mutationFn: (id: number) =>
+      customFetch(`/api/v1/admin/templates/${id}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: invalidate,
+  });
+
+  const removeQuotationTemplate = useMutation({
+    mutationFn: (id: number) =>
+      customFetch(`/api/v1/sales/quotation-templates/${id}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ['sales', 'quotation-templates'] });
+    },
+  });
+
+  return { create, update, activate, deactivate, toggleQuotationStatus, remove, removeQuotationTemplate };
 }

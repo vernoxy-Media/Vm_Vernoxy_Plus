@@ -193,6 +193,7 @@ export interface SalesMastersResponse {
 
 export interface CompanyDiffItem {
   field: string;
+  choice_key?: string;
   label: string;
   saved: string | null;
   incoming: string;

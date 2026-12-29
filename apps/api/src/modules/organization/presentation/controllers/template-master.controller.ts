@@ -51,7 +51,7 @@ async function run<T>(fn: () => Promise<T>): Promise<T> {
 @UseGuards(JwtAuthGuard, OrganizationAdminGuard)
 @Controller('admin/templates')
 export class TemplateMasterController {
-  constructor(private readonly templateMaster: TemplateMasterUseCases) {}
+  constructor(private readonly templateMaster: TemplateMasterUseCases) { }
 
   @Get('categories')
   @ApiOperation({ summary: 'List predefined template categories and supported placeholders' })

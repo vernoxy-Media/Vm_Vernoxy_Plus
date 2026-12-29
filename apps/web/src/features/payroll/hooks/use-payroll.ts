@@ -398,6 +398,7 @@ export interface SalarySlipPayload {
     pay_period: string;
     payroll_year: number;
     payroll_month: number;
+    disbursement_date?: string | null;
     generated_at: string;
     released_at: string | null;
     template_id?: number | null;
@@ -446,6 +447,7 @@ export interface SalarySlipTemplateOption {
   name: string;
   purpose: string;
   description: string | null;
+  sample_preview_html: string;
 }
 
 export function useSalarySlipTemplatesQuery(enabled = true) {
@@ -467,7 +469,7 @@ export function useGenerateSalarySlipsMutation() {
     }: {
       year: number;
       month: number;
-      template_id?: number;
+      template_id: number;
       emp_ids?: number[];
     }) =>
       customFetch<any>(`/api/v1/payroll/${year}/${month}/slips/generate`, {

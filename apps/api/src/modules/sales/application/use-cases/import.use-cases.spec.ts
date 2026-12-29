@@ -214,6 +214,35 @@ describe('ImportUseCases: multi-sheet file', () => {
     const undone = await uc.undo(up.job_id, actor);
     expect(undone).toMatchObject({ companies_removed: 1, conversations: 1, follow_ups: 2, notes: 1, clients: 1 });
   });
+
+  it('imports Communications and Follow-ups for a Companies-sheet contact (including Alt contacts) when Contacts sheet is empty', async () => {
+    const { uc, committed, history } = build();
+    const buf = await workbook((s) => {
+      // Remove all rows from Contacts sheet
+      s.contacts.spliceRows(2, s.contacts.rowCount);
+      // Add Contact Person + comma-separated mobiles columns in Companies sheet
+      const nextCol = s.companies.columnCount + 1;
+      s.companies.getRow(1).getCell(nextCol).value = 'Contact Person';
+      s.companies.getRow(1).getCell(nextCol + 1).value = 'Mobile';
+      s.companies.getRow(2).getCell(nextCol).value = 'Ramesh Patel';
+      s.companies.getRow(2).getCell(nextCol + 1).value = '9824012345, 9824012346';
+      // Reference both main contact (different case/spaces) and (Alt 1) contact
+      s.interactions.getRow(2).getCell(2).value = '  ramesh   PATEL ';
+      s.followups.getRow(2).getCell(2).value = 'Ramesh Patel (Alt 1)';
+    });
+
+    const up = await uc.upload(buf, 'sales.xlsx', actor);
+    expect(up.can_import).toBe(true);
+    expect(up.summary.with_errors).toBe(0);
+
+    const res = await uc.confirm(up.job_id, actor);
+    expect(res.companies_created).toBe(1);
+    expect(committed[0][0].contact.name).toBe('Ramesh Patel');
+    expect(history).toHaveLength(1);
+    expect(history[0].plan.interactions).toHaveLength(1);
+    expect(history[0].plan.follow_ups).toHaveLength(2);
+    expect(history[0].plan.contacts.map((c) => c.name)).toEqual(['Ramesh Patel (Alt 1)']);
+  });
 });
 
 describe('ImportUseCases: preview and template', () => {

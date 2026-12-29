@@ -32,6 +32,7 @@ import {
   useQuotationProjects,
   fetchQuotationPdfLink,
   downloadQuotationPdfDirect,
+  downloadQuotationDocxDirect,
   openPdfTabPlaceholder,
   showPdfTabError,
   type QuotationItemDto,
@@ -46,12 +47,16 @@ import {
   useServiceOptions,
 } from '../hooks/useQuotationTemplates';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
+import { QuotationPhotoManager } from '../components/quotations/QuotationPhotoManager';
+import {
+  QuotationRichTextField,
+  QuotationRichTextProvider,
+  QuotationStickyToolbar,
+} from '../components/quotations/QuotationRichText';
 import { parseApiError } from '../utils/error';
 
 const INPUT =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:outline-hidden focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-50 disabled:text-slate-600';
-const TEXTAREA =
-  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:outline-hidden focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-50 disabled:text-slate-600';
 
 const STATUS_BADGE: Record<QuotationStatus, string> = {
   draft: 'bg-slate-100 text-slate-700',
@@ -181,6 +186,9 @@ export const QuotationFormPage: React.FC = () => {
   const [objective, setObjective] = useState('');
   const [termsAndConditions, setTermsAndConditions] = useState('');
   const [signatureBlock, setSignatureBlock] = useState('');
+  const [coverPhoto, setCoverPhoto] = useState<string | null>(null);
+  const [aboutPhoto, setAboutPhoto] = useState<string | null>(null);
+  const [logoPhoto, setLogoPhoto] = useState<string | null>(null);
   const [gstPercentInput, setGstPercentInput] = useState('0');
   const [items, setItems] = useState<QuotationItemDto[]>([]);
 
@@ -205,7 +213,10 @@ export const QuotationFormPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-  const [pdfBusy, setPdfBusy] = useState<'preview' | 'download' | null>(null);
+  const [pendingSaveAction, setPendingSaveAction] = useState<
+    'preview' | 'docx' | 'download' | 'mark_sent' | null
+  >(null);
+  const [pdfBusy, setPdfBusy] = useState<'preview' | 'download' | 'docx' | null>(null);
 
   const readOnly = Boolean(existing && existing.status !== 'draft');
 
@@ -327,6 +338,7 @@ export const QuotationFormPage: React.FC = () => {
     if (isNew && !selectedTemplateId && templateDefaults) {
       setAboutUs((prev) => prev || templateDefaults.about_us);
       setMajorServices((prev) => prev || templateDefaults.major_services);
+      setTermsAndConditions((prev) => prev || templateDefaults.terms_and_conditions);
       setSignatureBlock((prev) => prev || templateDefaults.signature_block);
     }
   }, [isNew, selectedTemplateId, templateDefaults]);
@@ -358,6 +370,9 @@ export const QuotationFormPage: React.FC = () => {
       setObjective(existing.objective ?? '');
       setTermsAndConditions(existing.terms_and_conditions ?? '');
       setSignatureBlock(existing.signature_block ?? '');
+      setCoverPhoto(existing.cover_photo ?? null);
+      setAboutPhoto(existing.about_photo ?? null);
+      setLogoPhoto(existing.logo_photo ?? null);
       setGstPercentInput(String(existing.gst_percent ?? 0));
       setItems(
         existing.items.map((it, idx) => ({
@@ -556,6 +571,9 @@ export const QuotationFormPage: React.FC = () => {
     objective: objective || null,
     terms_and_conditions: termsAndConditions || null,
     signature_block: signatureBlock || null,
+    cover_photo: coverPhoto,
+    about_photo: aboutPhoto,
+    logo_photo: logoPhoto,
     gst_percent: parsedGstPercent,
     items: items.map((it, idx) => ({
       sr_no: idx + 1,
@@ -635,7 +653,7 @@ export const QuotationFormPage: React.FC = () => {
     return null;
   };
 
-  const handlePreviewPdf = async () => {
+  const executePreviewPdf = async () => {
     setFormError(null);
     const win = openPdfTabPlaceholder();
     setPdfBusy('preview');
@@ -659,7 +677,7 @@ export const QuotationFormPage: React.FC = () => {
     }
   };
 
-  const handleDownloadPdf = async () => {
+  const executeDownloadPdf = async () => {
     setFormError(null);
     setPdfBusy('download');
     try {
@@ -676,7 +694,24 @@ export const QuotationFormPage: React.FC = () => {
     }
   };
 
-  const handleMarkSent = async () => {
+  const executeDownloadDocx = async () => {
+    setFormError(null);
+    setPdfBusy('docx');
+    try {
+      const targetId = await ensureSavedQuotationId();
+      if (!targetId) {
+        throw new Error('Could not determine quotation ID.');
+      }
+      await downloadQuotationDocxDirect(owner, targetId);
+    } catch (err) {
+      const msg = parseApiError(err).message || (err instanceof Error ? err.message : 'Could not download Word document.');
+      setFormError(msg);
+    } finally {
+      setPdfBusy(null);
+    }
+  };
+
+  const executeMarkSent = async () => {
     setFormError(null);
     const errMsg = validateClient();
     if (errMsg) {
@@ -687,9 +722,11 @@ export const QuotationFormPage: React.FC = () => {
       let targetId = quotationId;
       if (isNew) {
         const created = await create.mutateAsync(buildPayload());
+        setIsDirty(false);
         targetId = created.quotation_id;
-      } else if (targetId) {
+      } else if (targetId && isDirty) {
         await updateDraft.mutateAsync({ id: targetId, payload: buildPayload() });
+        setIsDirty(false);
       }
       if (targetId) {
         await setStatus.mutateAsync({ id: targetId, status: 'sent' });
@@ -698,6 +735,29 @@ export const QuotationFormPage: React.FC = () => {
     } catch (err) {
       setFormError(parseApiError(err).message);
     }
+  };
+
+  const triggerActionWithUnsavedCheck = (
+    action: 'preview' | 'docx' | 'download' | 'mark_sent',
+  ) => {
+    if (!readOnly && (isDirty || isNew)) {
+      setPendingSaveAction(action);
+      return;
+    }
+    if (action === 'preview') void executePreviewPdf();
+    else if (action === 'docx') void executeDownloadDocx();
+    else if (action === 'download') void executeDownloadPdf();
+    else if (action === 'mark_sent') void executeMarkSent();
+  };
+
+  const handleConfirmPendingSaveAction = async () => {
+    const action = pendingSaveAction;
+    setPendingSaveAction(null);
+    if (!action) return;
+    if (action === 'preview') await executePreviewPdf();
+    else if (action === 'docx') await executeDownloadDocx();
+    else if (action === 'download') await executeDownloadPdf();
+    else if (action === 'mark_sent') await executeMarkSent();
   };
 
   const handleStatusChange = async (status: QuotationStatus) => {
@@ -768,6 +828,7 @@ export const QuotationFormPage: React.FC = () => {
   };
 
   return (
+    <QuotationRichTextProvider>
     <form
       onSubmit={handleSave}
       onChange={() => {
@@ -775,90 +836,124 @@ export const QuotationFormPage: React.FC = () => {
       }}
       className="mx-auto max-w-5xl space-y-6 pb-16"
     >
-      {/* Header Bar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleBackClick}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold text-slate-900">
-                {isNew ? 'Create Quotation' : readOnly ? 'View Quotation' : 'Edit Draft Quotation'}
-              </h1>
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                Rev {currentRev}
-              </span>
-              {existing && (
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_BADGE[existing.status]}`}
-                >
-                  {existing.status}
+      {/* ONE Sticky Action Bar + Rich Text Toolbar */}
+      <div className="sticky top-[68px] lg:top-[84px] z-20 space-y-2.5 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 shadow-sm backdrop-blur-md">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={handleBackClick}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back
+            </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-bold text-slate-900 truncate">
+                  {isNew ? 'Create Quotation' : readOnly ? 'View Quotation' : 'Edit Draft Quotation'}
+                </h1>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                  Rev {currentRev}
                 </span>
-              )}
+                {existing && (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_BADGE[existing.status]}`}
+                  >
+                    {existing.status}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 truncate font-mono text-[11px] text-blue-700">{offerPreview}</p>
             </div>
-            <p className="mt-0.5 font-mono text-xs text-blue-700">{offerPreview}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!readOnly && (
+              <button
+                type="submit"
+                disabled={saving || pdfBusy !== null}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save as Draft
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={saving || pdfBusy !== null}
+              onClick={() => triggerActionWithUnsavedCheck('preview')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+            >
+              {pdfBusy === 'preview' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
+              Preview
+            </button>
+            <button
+              type="button"
+              disabled={saving || pdfBusy !== null}
+              onClick={() => triggerActionWithUnsavedCheck('docx')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 shadow-xs hover:bg-blue-100 disabled:opacity-60 cursor-pointer"
+            >
+              {pdfBusy === 'docx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              Download as Word
+            </button>
+            <button
+              type="button"
+              disabled={saving || pdfBusy !== null}
+              onClick={() => triggerActionWithUnsavedCheck('download')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 shadow-xs hover:bg-emerald-100 disabled:opacity-60 cursor-pointer"
+            >
+              {pdfBusy === 'download' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              Download as PDF
+            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={saving || pdfBusy !== null}
+                onClick={() => triggerActionWithUnsavedCheck('mark_sent')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Mark as Sent
+              </button>
+            )}
+            {existing && existing.status === 'sent' && (
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleStatusChange('accepted')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Accepted
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleStatusChange('rejected')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  Rejected
+                </button>
+              </>
+            )}
+            {readOnly && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleRevise}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60"
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+                Revise
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={saving || pdfBusy !== null}
-            onClick={handlePreviewPdf}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
-          >
-            {pdfBusy === 'preview' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
-            Preview
-          </button>
-          <button
-            type="button"
-            disabled={saving || pdfBusy !== null}
-            onClick={handleDownloadPdf}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-700 shadow-xs hover:bg-emerald-100 disabled:opacity-60 cursor-pointer"
-          >
-            {pdfBusy === 'download' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            Download PDF
-          </button>
-          {existing && existing.status === 'sent' && (
-            <>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => handleStatusChange('accepted')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                Accepted
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => handleStatusChange('rejected')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
-              >
-                <XCircle className="h-4 w-4" />
-                Rejected
-              </button>
-            </>
-          )}
-
-          {readOnly && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleRevise}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60"
-            >
-              <GitBranch className="h-4 w-4" />
-              Revise
-            </button>
-          )}
-        </div>
+        {!readOnly && <QuotationStickyToolbar readOnly={readOnly} />}
       </div>
 
       {readOnly && (
@@ -883,11 +978,10 @@ export const QuotationFormPage: React.FC = () => {
                     ? `${baseOwnerPath}/quotations/${rev.quotation_id}/edit`
                     : `${baseOwnerPath}/quotations/${rev.quotation_id}`
                 }
-                className={`rounded-lg px-2.5 py-1 font-semibold transition ${
-                  active
+                className={`rounded-lg px-2.5 py-1 font-semibold transition ${active
                     ? 'bg-blue-600 text-white'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
+                  }`}
               >
                 Rev {String(rev.revision).padStart(2, '0')} ({rev.status})
               </Link>
@@ -959,8 +1053,8 @@ export const QuotationFormPage: React.FC = () => {
                 {!serviceType.trim()
                   ? 'Select a service first...'
                   : filteredTemplates.length === 0
-                  ? 'No active templates for this service'
-                  : 'Select a template...'}
+                    ? 'No active templates for this service'
+                    : 'Select a template...'}
               </option>
               {templateId &&
                 selectedTemplate &&
@@ -1127,6 +1221,27 @@ export const QuotationFormPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        <div className="border-t border-slate-100 pt-4">
+          <QuotationPhotoManager
+            coverPhoto={coverPhoto}
+            aboutPhoto={aboutPhoto}
+            logoPhoto={logoPhoto}
+            onChangeCoverPhoto={(val) => {
+              setCoverPhoto(val);
+              if (!readOnly) setIsDirty(true);
+            }}
+            onChangeAboutPhoto={(val) => {
+              setAboutPhoto(val);
+              if (!readOnly) setIsDirty(true);
+            }}
+            onChangeLogoPhoto={(val) => {
+              setLogoPhoto(val);
+              if (!readOnly) setIsDirty(true);
+            }}
+            readOnly={readOnly}
+          />
+        </div>
       </section>
 
       {/* 2. About Us & Our Major Services */}
@@ -1134,7 +1249,7 @@ export const QuotationFormPage: React.FC = () => {
         <div>
           <h2 className="text-base font-bold text-slate-900">2. About Us &amp; Our Major Services</h2>
           <p className="text-xs text-slate-500">
-            Pre-filled verbatim from the template. Line breaks, bold markers (**text**), and bullets are preserved.
+            Pre-filled from the template. Use the sticky toolbar above to format text.
           </p>
         </div>
 
@@ -1142,12 +1257,15 @@ export const QuotationFormPage: React.FC = () => {
           <label className="mb-1.5 block text-xs font-semibold text-slate-700">
             About Us <span className="text-rose-500">*</span>
           </label>
-          <textarea
-            rows={4}
+          <QuotationRichTextField
+            label="About Us"
             disabled={readOnly}
             value={aboutUs}
-            onChange={(e) => setAboutUs(e.target.value)}
-            className={TEXTAREA}
+            onChange={(html) => {
+              setAboutUs(html);
+              if (!readOnly) setIsDirty(true);
+            }}
+            minHeightClass="min-h-[110px]"
           />
         </div>
 
@@ -1155,12 +1273,15 @@ export const QuotationFormPage: React.FC = () => {
           <label className="mb-1.5 block text-xs font-semibold text-slate-700">
             Our Major Services <span className="text-rose-500">*</span>
           </label>
-          <textarea
-            rows={12}
+          <QuotationRichTextField
+            label="Our Major Services"
             disabled={readOnly}
             value={majorServices}
-            onChange={(e) => setMajorServices(e.target.value)}
-            className={TEXTAREA}
+            onChange={(html) => {
+              setMajorServices(html);
+              if (!readOnly) setIsDirty(true);
+            }}
+            minHeightClass="min-h-[220px]"
           />
         </div>
       </section>
@@ -1188,8 +1309,8 @@ export const QuotationFormPage: React.FC = () => {
                     {selectedProjectObj
                       ? `${selectedProjectObj.project_no} · ${selectedProjectObj.project_name}`
                       : projectId
-                      ? `Project #${projectId}`
-                      : 'Select project (optional)'}
+                        ? `Project #${projectId}`
+                        : 'Select project (optional)'}
                   </span>
                 </span>
                 <span className="text-[11px] text-slate-400">▼</span>
@@ -1251,43 +1372,46 @@ export const QuotationFormPage: React.FC = () => {
 
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-700">System Overview</label>
-          <textarea
-            rows={6}
+          <QuotationRichTextField
+            label="System Overview"
             disabled={readOnly}
             value={systemOverview}
-            onChange={(e) => {
-              setSystemOverview(e.target.value);
+            onChange={(html) => {
+              setSystemOverview(html);
               setOverviewEditedByUser(true);
+              if (!readOnly) setIsDirty(true);
             }}
-            className={TEXTAREA}
+            minHeightClass="min-h-[130px]"
           />
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">Key Highlights</label>
-            <textarea
-              rows={6}
+            <QuotationRichTextField
+              label="Key Highlights"
               disabled={readOnly}
               value={keyHighlights}
-              onChange={(e) => {
-                setKeyHighlights(e.target.value);
+              onChange={(html) => {
+                setKeyHighlights(html);
                 setOverviewEditedByUser(true);
+                if (!readOnly) setIsDirty(true);
               }}
-              className={TEXTAREA}
+              minHeightClass="min-h-[130px]"
             />
           </div>
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">Objective</label>
-            <textarea
-              rows={6}
+            <QuotationRichTextField
+              label="Objective"
               disabled={readOnly}
               value={objective}
-              onChange={(e) => {
-                setObjective(e.target.value);
+              onChange={(html) => {
+                setObjective(html);
                 setOverviewEditedByUser(true);
+                if (!readOnly) setIsDirty(true);
               }}
-              className={TEXTAREA}
+              minHeightClass="min-h-[130px]"
             />
           </div>
         </div>
@@ -1417,12 +1541,15 @@ export const QuotationFormPage: React.FC = () => {
 
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-slate-700">Description</label>
-                    <textarea
-                      rows={3}
+                    <QuotationRichTextField
+                      label={`Item #${idx + 1} Description`}
                       disabled={readOnly}
                       value={item.description ?? ''}
-                      onChange={(e) => patchItem(idx, { description: e.target.value })}
-                      className={TEXTAREA}
+                      onChange={(html) => {
+                        patchItem(idx, { description: html });
+                        if (!readOnly) setIsDirty(true);
+                      }}
+                      minHeightClass="min-h-[85px]"
                     />
                   </div>
 
@@ -1430,12 +1557,15 @@ export const QuotationFormPage: React.FC = () => {
                     <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                       Key Features (bullets / line breaks)
                     </label>
-                    <textarea
-                      rows={6}
+                    <QuotationRichTextField
+                      label={`Item #${idx + 1} Key Features`}
                       disabled={readOnly}
                       value={item.key_features ?? ''}
-                      onChange={(e) => patchItem(idx, { key_features: e.target.value })}
-                      className={TEXTAREA}
+                      onChange={(html) => {
+                        patchItem(idx, { key_features: html });
+                        if (!readOnly) setIsDirty(true);
+                      }}
+                      minHeightClass="min-h-[130px]"
                     />
                   </div>
                 </div>
@@ -1455,13 +1585,17 @@ export const QuotationFormPage: React.FC = () => {
               </label>
               <input
                 id="quotation-gst-percent"
-                type="number"
-                min="0"
-                max="100"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 disabled={readOnly}
                 value={gstPercentInput}
-                onChange={(e) => setGstPercentInput(e.target.value)}
+                onWheel={(e) => e.currentTarget.blur()}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '' || /^\d{0,3}(\.\d{0,2})?$/.test(val)) {
+                    setGstPercentInput(val);
+                  }
+                }}
                 placeholder="0"
                 className="w-28 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-hidden focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-100 disabled:text-slate-600"
               />
@@ -1496,23 +1630,29 @@ export const QuotationFormPage: React.FC = () => {
           <label className="mb-1.5 block text-xs font-semibold text-slate-700">
             Commercial Terms &amp; Conditions
           </label>
-          <textarea
-            rows={12}
+          <QuotationRichTextField
+            label="Commercial Terms & Conditions"
             disabled={readOnly}
             value={termsAndConditions}
-            onChange={(e) => setTermsAndConditions(e.target.value)}
-            className={TEXTAREA}
+            onChange={(html) => {
+              setTermsAndConditions(html);
+              if (!readOnly) setIsDirty(true);
+            }}
+            minHeightClass="min-h-[220px]"
           />
         </div>
 
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-700">Signature Block</label>
-          <textarea
-            rows={4}
+          <QuotationRichTextField
+            label="Signature Block"
             disabled={readOnly}
             value={signatureBlock}
-            onChange={(e) => setSignatureBlock(e.target.value)}
-            className={TEXTAREA}
+            onChange={(html) => {
+              setSignatureBlock(html);
+              if (!readOnly) setIsDirty(true);
+            }}
+            minHeightClass="min-h-[110px]"
           />
         </div>
       </section>
@@ -1524,55 +1664,22 @@ export const QuotationFormPage: React.FC = () => {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs sm:px-6">
-        <button
-          type="button"
-          onClick={handleBackClick}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back
-        </button>
-        {!readOnly && (
-          <>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save as Draft
-            </button>
-            <button
-              type="button"
-              disabled={saving || pdfBusy !== null}
-              onClick={handlePreviewPdf}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
-            >
-              {pdfBusy === 'preview' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
-              Proceed with Quotation
-            </button>
-            <button
-              type="button"
-              disabled={saving || pdfBusy !== null}
-              onClick={handleDownloadPdf}
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 shadow-xs transition hover:bg-emerald-100 disabled:opacity-60 cursor-pointer"
-            >
-              {pdfBusy === 'download' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              Download PDF
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleMarkSent}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
-            >
-              <Send className="h-4 w-4" />
-              Mark as Sent
-            </button>
-          </>
-        )}
-      </div>
+      <ConfirmDialog
+        isOpen={Boolean(pendingSaveAction)}
+        onClose={() => setPendingSaveAction(null)}
+        onConfirm={() => {
+          void handleConfirmPendingSaveAction();
+        }}
+        title="Save Unsaved Changes?"
+        message={
+          pendingSaveAction === 'mark_sent'
+            ? 'You have unsaved changes. Save this quotation before marking it as Sent?'
+            : 'You have unsaved changes on this quotation. Save them before continuing?'
+        }
+        confirmLabel="Save & Continue"
+        cancelLabel="Cancel"
+        variant="primary"
+      />
 
       <ConfirmDialog
         isOpen={leaveConfirmOpen}
@@ -1605,5 +1712,6 @@ export const QuotationFormPage: React.FC = () => {
         variant="warning"
       />
     </form>
+    </QuotationRichTextProvider>
   );
 };

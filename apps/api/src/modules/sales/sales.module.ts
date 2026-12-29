@@ -118,6 +118,7 @@ import { QuotationUseCases } from './application/use-cases/quotation.use-cases';
 import { QuotationController, LeadQuotationController, QuotationPdfController } from './presentation/controllers/quotation.controller';
 import { QuotationPdfTokenService } from './infrastructure/pdf/quotation-pdf-token.service';
 import { QuotationPdfService } from './infrastructure/pdf/quotation-pdf.service';
+import { QuotationDocxService } from './infrastructure/docx/quotation-docx.service';
 
 const useCase = <T>(cls: new (repo: SalesCompanyRepositoryPort) => T) => ({
   provide: cls,
@@ -339,6 +340,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     { provide: QUOTATION_REPOSITORY_PORT_TOKEN, useClass: PrismaQuotationRepository },
     QuotationPdfTokenService,
     QuotationPdfService,
+    QuotationDocxService,
     {
       provide: QuotationUseCases,
       inject: [

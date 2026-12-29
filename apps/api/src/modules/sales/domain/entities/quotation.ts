@@ -65,6 +65,9 @@ export interface Quotation extends QuotationSummary {
   objective: string | null;
   terms_and_conditions: string | null;
   signature_block: string | null;
+  cover_photo?: string | null;
+  about_photo?: string | null;
+  logo_photo?: string | null;
   items: QuotationItem[];
   revisions: QuotationRevisionSummary[];
 }

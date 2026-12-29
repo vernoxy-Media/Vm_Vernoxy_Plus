@@ -45,6 +45,9 @@ export class EmployeeDocumentItemDto {
   template_id?: number | null;
 
   @ApiPropertyOptional()
+  template_name?: string | null;
+
+  @ApiPropertyOptional()
   issued_at?: string | null;
 
   @ApiProperty()
@@ -133,6 +136,51 @@ export class GenerateDocumentDraftDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  college_name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  course?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  roll_number?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  working_days?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  office_hours?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  start_date?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  end_date?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  duration_months?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  ref_no?: string;
 }
 
 export class FinalizeDocumentDraftDto {
@@ -148,8 +196,58 @@ export class FinalizeDocumentDraftDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsNumber()
+  template_id?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  college_name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  course?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  roll_number?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  working_days?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  office_hours?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  start_date?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  end_date?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  duration_months?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  ref_no?: string;
 }
 
 export class EmployeeActivationStatusDto {

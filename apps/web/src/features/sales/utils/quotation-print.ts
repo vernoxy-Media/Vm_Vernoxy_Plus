@@ -48,6 +48,10 @@ const ALLOWED_TAGS = new Set([
   'u',
   'br',
   'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
   'ul',
   'ol',
   'li',
@@ -55,26 +59,40 @@ const ALLOWED_TAGS = new Set([
   'div',
 ]);
 
+const ALIGNABLE_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'div', 'li']);
+const ALLOWED_ALIGNMENTS = new Set(['left', 'center', 'right', 'justify']);
+
 /**
  * Sanitizes any saved HTML by stripping dangerous tags (`script`, `style`, `iframe`, etc.),
- * removing `on*` event attributes and `javascript:` URIs, and escaping disallowed tags.
+ * removing `on*` event attributes and `javascript:` URIs, keeping only safe formatting tags
+ * and safe `text-align` styles on block elements.
  */
 export function sanitizeQuotationHtml(raw: string): string {
   if (!raw) return '';
   // Remove dangerous block tags and their contents completely
   let cleaned = raw
     .replace(/<\s*(script|style|iframe|object|embed|svg|math|form|input|button|textarea|select)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-    .replace(/<\s*(script|style|iframe|object|embed|svg|math|meta|link|base)[^>]*\/?>/gi, '');
+    .replace(/<\s*(script|style|iframe|object|embed|svg|math|meta|link|base|img)[^>]*\/?>/gi, '');
 
-  // Filter remaining tags against allow-list without attributes
-  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)(?:\s[^>]*)?>/g, (full, tagName: string) => {
+  // Filter remaining tags against allow-list, keeping only safe text-align on block tags
+  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)((?:\s+[^>]*)?)>/g, (full, tagName: string, attrStr: string) => {
     const lower = tagName.toLowerCase();
     if (!ALLOWED_TAGS.has(lower)) {
       return '';
     }
     const isClosing = full.startsWith('</');
     if (lower === 'br') return '<br />';
-    return isClosing ? `</${lower}>` : `<${lower}>`;
+    if (isClosing) return `</${lower}>`;
+
+    if (ALIGNABLE_TAGS.has(lower) && attrStr) {
+      const styleMatch = attrStr.match(/style\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const styleVal = styleMatch?.[1] ?? styleMatch?.[2] ?? '';
+      const alignMatch = styleVal.match(/text-align\s*:\s*(left|center|right|justify)\b/i);
+      if (alignMatch && ALLOWED_ALIGNMENTS.has(alignMatch[1].toLowerCase())) {
+        return `<${lower} style="text-align: ${alignMatch[1].toLowerCase()}">`;
+      }
+    }
+    return `<${lower}>`;
   });
 
   // Escape bare ampersands that are not already HTML entities
@@ -99,8 +117,13 @@ export function escapeHtml(text: string): string {
 export function renderRichQuotationHtml(raw: string | null | undefined): string {
   if (!raw) return '';
   const hasHtmlTags = /<\/?[a-z][\s\S]*>/i.test(raw);
-  const safeBase = hasHtmlTags ? sanitizeQuotationHtml(raw) : escapeHtml(raw);
-  return safeBase
+  if (hasHtmlTags) {
+    return sanitizeQuotationHtml(raw)
+      .replace(/>\r?\n+</g, '><')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\r?\n/g, '<br />');
+  }
+  return escapeHtml(raw)
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\r?\n/g, '<br />');
 }

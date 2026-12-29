@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Download,
@@ -43,7 +43,13 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
   const queryClient = useQueryClient();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDownloadingErrors, setIsDownloadingErrors] = useState(false);
-  const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(false);
+  const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(
+    () => !missingCompanyName && (checkData.existing?.length ?? 0) > 0,
+  );
+
+  useEffect(() => {
+    setDuplicatesModalOpen(!missingCompanyName && (checkData.existing?.length ?? 0) > 0);
+  }, [checkData.job_id, checkData.existing?.length, missingCompanyName]);
 
   const checkMutation = useSalesImportExportControllerCheck();
   const confirmMutation = useSalesImportExportControllerConfirm();
@@ -366,6 +372,7 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
         existing={checkData.existing ?? []}
         newCount={s.ready}
         exactDuplicatesCount={exactDuplicatesCount}
+        errorCount={s.with_errors}
         canEdit={checkData.can_edit ?? true}
         isSubmitting={confirmMutation.isPending || checkMutation.isPending}
         onConfirm={(actions, fieldChoices) => runConfirm(actions, fieldChoices)}

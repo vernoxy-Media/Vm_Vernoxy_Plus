@@ -104,12 +104,15 @@ export class TemplateMasterUseCases {
       );
     }
 
+    const ts = Date.now().toString(36);
+    const catShort = cmd.category.slice(0, 12);
+    const maxSlugLen = Math.max(4, 50 - 4 - catShort.length - 1 - 1 - ts.length);
     const slug = name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '')
-      .slice(0, 32);
-    const code = `tpl_${cmd.category}_${slug || 'custom'}_${Date.now().toString(36)}`;
+      .slice(0, maxSlugLen);
+    const code = `tpl_${catShort}_${slug || 'tpl'}_${ts}`.slice(0, 50);
 
     return this.repo.create({
       code,

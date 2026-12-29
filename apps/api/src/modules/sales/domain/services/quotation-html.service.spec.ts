@@ -2,6 +2,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import {
   buildPdfFileName,
   buildQuotationPdfHtml,
+  extractMajorServiceTitles,
   renderRichQuotationHtml,
   sanitizeQuotationHtml,
 } from './quotation-html.service';
@@ -19,17 +20,30 @@ describe('quotation-html.service', () => {
     ).toBe('Quotation_Shiv_-_Pumps-_Pvt-_Ltd-_Custom_Software_-_ERP_Rev02');
   });
 
-  it('sanitizes dangerous HTML tags and event handlers while keeping safe formatting', () => {
+  it('sanitizes dangerous HTML tags and event handlers while keeping safe formatting and text-align', () => {
     const dirty =
-      '<p onclick="alert(1)">Hello <strong>World</strong></p><script>steal()</script><img src="https://evil.com/x.png" onerror="x()"><iframe src="https://evil.com"></iframe>';
+      '<h2 style="text-align: center; color: red" onclick="alert(1)">Title</h2><p onclick="alert(1)" style="text-align: right">Hello <strong>World</strong> <u>underlined</u></p><script>steal()</script><img src="https://evil.com/x.png" onerror="x()"><iframe src="https://evil.com"></iframe>';
     const clean = sanitizeQuotationHtml(dirty);
-    expect(clean).toBe('<p>Hello <strong>World</strong></p>');
+    expect(clean).toBe(
+      '<h2 style="text-align: center">Title</h2><p style="text-align: right">Hello <strong>World</strong> <u>underlined</u></p>',
+    );
     expect(clean).not.toContain('script');
     expect(clean).not.toContain('onclick');
     expect(clean).not.toContain('evil.com');
+    expect(clean).not.toContain('color: red');
   });
 
-  it('renders rich text with bold markers and line breaks inside full PDF HTML', () => {
+  it('extracts major service titles from both legacy bullets and rich HTML lists', () => {
+    expect(
+      extractMajorServiceTitles('● Web Apps\n● Mobile Apps\n● Cloud Ops'),
+    ).toEqual(['Web Apps', 'Mobile Apps', 'Cloud Ops']);
+
+    expect(
+      extractMajorServiceTitles('<ul><li><p>Web Apps</p></li><li><p>Mobile Apps</p></li><li><p>Cloud Ops</p></li></ul>'),
+    ).toEqual(['Web Apps', 'Mobile Apps', 'Cloud Ops']);
+  });
+
+  it('renders rich text with bold markers and line breaks inside full PDF HTML and respects per-quotation photos', () => {
     expect(renderRichQuotationHtml('**Vernoxy Media**\nLine 2')).toBe(
       '<strong>Vernoxy Media</strong><br />Line 2',
     );
@@ -89,12 +103,27 @@ describe('quotation-html.service', () => {
       revisions: [],
     };
 
-    const html = buildQuotationPdfHtml(sample, 'data:image/png;base64,AAA');
+    const html = buildQuotationPdfHtml(sample, {
+      logoDataUri: 'data:image/png;base64,LOGO',
+      coverPhotoDataUri: 'data:image/jpeg;base64,COVER',
+      aboutPhotoDataUri: 'data:image/jpeg;base64,ABOUT',
+    });
     expect(html).toContain('Quotation_Acme_Corp_ERP_Rev00.pdf');
     expect(html).toContain('VERNOXY');
     expect(html).toContain('About Vernoxy Media');
     expect(html).toContain('Total (GST extra)');
-    expect(html).toContain('data:image/png;base64,AAA');
+    expect(html).toContain('data:image/png;base64,LOGO');
+    expect(html).toContain('data:image/jpeg;base64,COVER');
+    expect(html).toContain('data:image/jpeg;base64,ABOUT');
+
+    const htmlRemoved = buildQuotationPdfHtml(sample, {
+      logoDataUri: '',
+      coverPhotoDataUri: undefined,
+      aboutPhotoDataUri: undefined,
+    });
+    expect(htmlRemoved).not.toContain('<div class="q-watermark"');
+    expect(htmlRemoved).not.toContain('<div class="q-cover-photo-wrap"');
+    expect(htmlRemoved).not.toContain('<div class="q-about-photo-circle"');
   });
 });
 

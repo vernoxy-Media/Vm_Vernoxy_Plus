@@ -26,6 +26,8 @@ import {
 import { SalesImportTemplatePort } from '../ports/sales-import-template.port';
 import { SalesImportHistoryRepositoryPort } from '../ports/sales-import-history.repository.port';
 import {
+  CompanyKeyContactSeed,
+  CompanyKeySeed,
   CompanyPlan,
   HISTORY_SHEETS,
   HistoryIssue,
@@ -481,16 +483,43 @@ export class ImportUseCases {
         const merged = mergeRows.length > 0
           ? await this.repo.mergeCompanies({ batch_id: batchId, actor_emp_id: actor.emp_id, rows: mergeRows })
           : [];
-        updated = merged.filter((m) => m.changed_fields.length > 0).length;
         for (const o of toMerge) {
           const m = merged.find((x) => x.row_number === o.row_number);
-          results.push({
-            row: o.row_number,
-            company: o.company_name,
-            status: m && m.changed_fields.length > 0 ? 'updated' : 'skipped',
-            company_code: o.existing?.company_code ?? null,
-            message: m && m.changed_fields.length > 0 ? `Updated: ${m.changed_fields.join(', ')}` : 'Nothing to update; saved record already matches.',
-          });
+          if (m?.error) {
+            failed++;
+            results.push({
+              row: o.row_number,
+              company: o.company_name,
+              status: 'failed',
+              company_code: o.existing?.company_code ?? null,
+              message: m.error,
+            });
+            continue;
+          }
+          if (m && m.changed_fields.length > 0) {
+            updated++;
+            if (m.added_counts) {
+              totals.contacts += m.added_counts.contacts;
+              totals.addresses += m.added_counts.addresses;
+              totals.interactions += m.added_counts.communications;
+              totals.follow_ups += m.added_counts.follow_ups;
+            }
+            results.push({
+              row: o.row_number,
+              company: o.company_name,
+              status: 'updated',
+              company_code: o.existing?.company_code ?? null,
+              message: `Updated: ${m.changed_fields.join(', ')}`,
+            });
+          } else {
+            results.push({
+              row: o.row_number,
+              company: o.company_name,
+              status: 'skipped',
+              company_code: o.existing?.company_code ?? null,
+              message: 'Nothing to update; saved record already matches.',
+            });
+          }
         }
       } else {
         const filled: UpdatedRow[] = await this.repo.updateEmptyFields({
@@ -994,6 +1023,29 @@ export class ImportUseCases {
       contact: o.converted.contact.name || o.converted.contact.mobile || o.converted.contact.email ? o.converted.contact : null,
       extraContacts: [...extraContacts, ...(o.combined_contacts ?? []), ...sheetContacts],
       extraAddresses,
+      interactions: (o.plan?.interactions ?? []).map((i) => ({
+        contact_name: i.contact_name,
+        type: i.type,
+        at: i.at,
+        what_discussed: i.what_discussed,
+        outcome: i.outcome,
+        call_status: i.call_status,
+        not_received_reason: i.not_received_reason,
+        call_duration_seconds: i.call_duration_seconds,
+        done_by_id: i.done_by_id,
+      })),
+      follow_ups: (o.plan?.follow_ups ?? []).map((f) => ({
+        contact_name: f.contact_name,
+        follow_up_on: f.follow_up_on,
+        type: f.type,
+        purpose: f.purpose,
+        assigned_to_id: f.assigned_to_id,
+        status: f.status,
+        done_on: f.done_on,
+        outcome: f.outcome,
+        what_happened: f.what_happened,
+        reason: f.reason,
+      })),
     };
   }
 
@@ -1018,21 +1070,58 @@ export class ImportUseCases {
 
     // Multi-sheet files & Company Key tracking across all files:
     const hasExtra = Object.values(extra).some((list) => list && list.length > 0);
-    const keyed = new Map<string, { row: number; name: string }>();
+    const keyed = new Map<string, CompanyKeySeed & { name: string }>();
     const keyOfRow = new Map<number, string>();
     const dupKeyErrors = new Map<number, string>();
+    const extractSeedContacts = (r: RawRow, values: Record<string, string>, rowName: string): CompanyKeyContactSeed[] => {
+      const converted = convertRow(r.rowNumber, values);
+      const out: CompanyKeyContactSeed[] = [];
+      if (converted.contact.name) {
+        out.push({
+          row: r.rowNumber,
+          name: converted.contact.name,
+          designation: converted.contact.designation,
+          mobile: converted.contact.mobile,
+          email: converted.contact.email,
+          is_primary: true,
+        });
+      }
+      if (converted.extra_mobiles.length > 0) {
+        const baseName = converted.contact.name ?? (rowName || converted.company.name);
+        converted.extra_mobiles.forEach((mob, idx) => {
+          out.push({
+            row: r.rowNumber,
+            name: `${baseName} (Alt ${idx + 1})`,
+            designation: converted.contact.designation,
+            mobile: mob,
+            email: null,
+            is_primary: false,
+          });
+        });
+      }
+      return out;
+    };
     for (const r of corrected) {
       if (excluded.has(r.rowNumber)) continue;
       const key = cellReader(r.cells)('Company Key', 'Company ID');
       if (!key) continue;
-      const rowName = cleanText(pickValues(r.cells, mapping).name) ?? '';
+      const values = pickValues(r.cells, mapping);
+      const rowName = cleanText(values.name) ?? '';
+      const seedContacts = extractSeedContacts(r, values, rowName);
       if (keyed.has(key)) {
         const first = keyed.get(key)!;
         if (nameKey(rowName) !== nameKey(first.name)) {
           dupKeyErrors.set(r.rowNumber, `The Company Key "${key}" is already used in row ${first.row} for a different company ("${first.name}").`);
+        } else {
+          first.contacts ??= [];
+          for (const sc of seedContacts) {
+            if (!first.contacts.some((c) => nameKey(c.name) === nameKey(sc.name))) {
+              first.contacts.push({ ...sc, is_primary: false });
+            }
+          }
         }
       } else {
-        keyed.set(key, { row: r.rowNumber, name: rowName });
+        keyed.set(key, { row: r.rowNumber, name: rowName, contacts: seedContacts });
       }
       keyOfRow.set(r.rowNumber, key);
     }
@@ -1056,9 +1145,15 @@ export class ImportUseCases {
           email: null,
           is_primary: false,
         }));
-        plan = plan
-          ? { ...plan, contacts: [...plan.contacts, ...extraContacts] }
-          : { key: key ?? `ROW-${r.rowNumber}`, contacts: extraContacts, addresses: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null };
+        if (plan) {
+          const existingNames = new Set(plan.contacts.map((c) => nameKey(c.name)));
+          const newExtras = extraContacts.filter((c) => !existingNames.has(nameKey(c.name)));
+          if (newExtras.length > 0) {
+            plan = { ...plan, contacts: [...plan.contacts, ...newExtras] };
+          }
+        } else {
+          plan = { key: key ?? `ROW-${r.rowNumber}`, contacts: extraContacts, addresses: [], lead: null, interactions: [], follow_ups: [], notes: [], won: null };
+        }
       }
       o.company_key = key;
       o.plan = plan;
@@ -1154,7 +1249,9 @@ export class ImportUseCases {
         o.status = 'existing';
         o.existing = hit;
         o.commit = null;
-        if (o.plan) o.warnings.push('The company is already in the database, so its contacts, conversations, follow-ups and notes from the other sheets are not imported.');
+        if (o.plan && (o.plan.notes.length > 0 || o.plan.lead || o.plan.won)) {
+          o.warnings.push('This company is already in the database: only company fields, contacts, addresses, communications and follow-ups can be updated (leads, notes and won status are not changed).');
+        }
       }
     });
     const existingRows = live.filter((o) => o.status === 'existing' && o.existing);
@@ -1354,8 +1451,8 @@ export class ImportUseCases {
     if (plan) {
       const primary = plan.contacts.find((c) => c.is_primary) ?? (!values.contact_name ? plan.contacts[0] : undefined);
       if (primary) {
-        if (values.contact_name && values.contact_name.trim().toLowerCase() !== primary.name.trim().toLowerCase()) {
-          const alreadyListed = plan.contacts.some((c) => c.name.trim().toLowerCase() === values.contact_name.trim().toLowerCase());
+        if (values.contact_name && nameKey(values.contact_name) !== nameKey(primary.name)) {
+          const alreadyListed = plan.contacts.some((c) => nameKey(c.name) === nameKey(values.contact_name));
           if (!alreadyListed) {
             plan.contacts.push({
               row: r.rowNumber,

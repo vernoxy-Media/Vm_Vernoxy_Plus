@@ -66,6 +66,9 @@ export interface QuotationDto extends QuotationSummaryDto {
   objective: string | null;
   terms_and_conditions: string | null;
   signature_block: string | null;
+  cover_photo?: string | null;
+  about_photo?: string | null;
+  logo_photo?: string | null;
   items: QuotationItemDto[];
   revisions: QuotationRevisionSummaryDto[];
 }
@@ -94,6 +97,9 @@ export interface QuotationPayload {
   objective?: string | null;
   terms_and_conditions?: string | null;
   signature_block?: string | null;
+  cover_photo?: string | null;
+  about_photo?: string | null;
+  logo_photo?: string | null;
   gst_percent?: number;
   items: QuotationItemDto[];
 }
@@ -310,24 +316,27 @@ export function showPdfTabError(win: Window | null, message: string): void {
 export async function fetchQuotationPdfLink(
   ownerInput: number | QuotationOwner,
   quotationId: number,
+  format?: 'pdf' | 'docx',
 ): Promise<QuotationPdfLinkDto> {
   const owner = normalizeOwner(ownerInput);
+  const qs = format === 'docx' ? '?format=docx' : '';
   return unwrap<QuotationPdfLinkDto>(
-    await customFetch(`${baseUrl(owner)}/${quotationId}/pdf-link`, {
+    await customFetch(`${baseUrl(owner)}/${quotationId}/pdf-link${qs}`, {
       method: 'POST',
     }),
   );
 }
 
-export async function downloadQuotationPdfDirect(
+async function downloadQuotationFileDirect(
   ownerInput: number | QuotationOwner,
   quotationId: number,
+  format: 'pdf' | 'docx',
 ): Promise<void> {
-  const link = await fetchQuotationPdfLink(ownerInput, quotationId);
+  const link = await fetchQuotationPdfLink(ownerInput, quotationId, format);
   const sep = link.url.includes('?') ? '&' : '?';
   const res = await fetch(`${link.url}${sep}download=1`, { credentials: 'include' });
   if (!res.ok) {
-    let errMsg = `Failed to download PDF (${res.status})`;
+    let errMsg = `Failed to download ${format.toUpperCase()} (${res.status})`;
     try {
       const body = await res.json();
       if (body?.detail) errMsg = String(body.detail);
@@ -350,4 +359,18 @@ export async function downloadQuotationPdfDirect(
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
+}
+
+export async function downloadQuotationPdfDirect(
+  ownerInput: number | QuotationOwner,
+  quotationId: number,
+): Promise<void> {
+  return downloadQuotationFileDirect(ownerInput, quotationId, 'pdf');
+}
+
+export async function downloadQuotationDocxDirect(
+  ownerInput: number | QuotationOwner,
+  quotationId: number,
+): Promise<void> {
+  return downloadQuotationFileDirect(ownerInput, quotationId, 'docx');
 }

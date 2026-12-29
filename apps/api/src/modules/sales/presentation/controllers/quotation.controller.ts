@@ -25,9 +25,10 @@ import {
   SalesActor,
 } from '../../application/ports/sales-access-policy.port';
 import { QuotationUseCases } from '../../application/use-cases/quotation.use-cases';
-import { buildPdfFileName } from '../../domain/services/quotation-html.service';
+import { buildQuotationFileName } from '../../domain/services/quotation-html.service';
 import { QuotationPdfTokenService } from '../../infrastructure/pdf/quotation-pdf-token.service';
 import { QuotationPdfService } from '../../infrastructure/pdf/quotation-pdf.service';
+import { QuotationDocxService } from '../../infrastructure/docx/quotation-docx.service';
 import {
   ListQuotationProjectsQueryDto,
   ListQuotationsQueryDto,
@@ -150,19 +151,20 @@ export class QuotationController {
 
   @Post(':id/pdf-link')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Issue a short-lived signed URL for viewing or downloading the quotation PDF' })
+  @ApiOperation({ summary: 'Issue a short-lived signed URL for viewing or downloading the quotation PDF or Word (.docx)' })
   createPdfLink(
     @Param('clientId', ParseIntPipe) clientId: number,
     @Param('id', ParseIntPipe) id: number,
+    @Query('format') format: string | undefined,
     @CurrentSalesActor() actor: SalesActor,
   ) {
     return run(async () => {
       const q = await this.quotations.get(clientId, id, actor);
-      const filename = `${buildPdfFileName({
-        company: q.kind_attn_company_name,
-        service: q.service_type,
-        revision: q.revision,
-      })}.pdf`;
+      const ext = format === 'docx' ? 'docx' : 'pdf';
+      const filename = `${buildQuotationFileName({
+        offerNumber: q.offer_number,
+        clientName: q.kind_attn_company_name || q.kind_attn_client_name || 'Client',
+      })}.${ext}`;
       const token = this.pdfTokens.sign({
         ownerType: 'client',
         ownerId: clientId,
@@ -170,7 +172,7 @@ export class QuotationController {
         empId: actor.emp_id,
       });
       return {
-        url: `/api/v1/sales/quotations/pdf/${encodeURIComponent(filename)}?token=${encodeURIComponent(token)}`,
+        url: `/api/v1/sales/quotations/pdf/${encodeURIComponent(filename)}?token=${encodeURIComponent(token)}${ext === 'docx' ? '&format=docx' : ''}`,
         filename,
       };
     });
@@ -292,19 +294,20 @@ export class LeadQuotationController {
 
   @Post(':id/pdf-link')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Issue a short-lived signed URL for viewing or downloading a lead quotation PDF' })
+  @ApiOperation({ summary: 'Issue a short-lived signed URL for viewing or downloading a lead quotation PDF or Word (.docx)' })
   createPdfLink(
     @Param('leadId', ParseIntPipe) leadId: number,
     @Param('id', ParseIntPipe) id: number,
+    @Query('format') format: string | undefined,
     @CurrentSalesActor() actor: SalesActor,
   ) {
     return run(async () => {
       const q = await this.quotations.getForLead(leadId, id, actor);
-      const filename = `${buildPdfFileName({
-        company: q.kind_attn_company_name,
-        service: q.service_type,
-        revision: q.revision,
-      })}.pdf`;
+      const ext = format === 'docx' ? 'docx' : 'pdf';
+      const filename = `${buildQuotationFileName({
+        offerNumber: q.offer_number,
+        clientName: q.kind_attn_company_name || q.kind_attn_client_name || 'Client',
+      })}.${ext}`;
       const token = this.pdfTokens.sign({
         ownerType: 'lead',
         ownerId: leadId,
@@ -312,7 +315,7 @@ export class LeadQuotationController {
         empId: actor.emp_id,
       });
       return {
-        url: `/api/v1/sales/quotations/pdf/${encodeURIComponent(filename)}?token=${encodeURIComponent(token)}`,
+        url: `/api/v1/sales/quotations/pdf/${encodeURIComponent(filename)}?token=${encodeURIComponent(token)}${ext === 'docx' ? '&format=docx' : ''}`,
         filename,
       };
     });
@@ -337,16 +340,18 @@ export class QuotationPdfController {
     private readonly quotations: QuotationUseCases,
     private readonly pdfTokens: QuotationPdfTokenService,
     private readonly pdfService: QuotationPdfService,
+    private readonly docxService: QuotationDocxService,
     @Inject(SALES_ACCESS_POLICY_PORT_TOKEN)
     private readonly accessPolicy: SalesAccessPolicyPort,
   ) {}
 
   @Get(':filename')
-  @ApiOperation({ summary: 'Stream a quotation PDF using a short-lived signed token' })
+  @ApiOperation({ summary: 'Stream a quotation PDF or Word (.docx) using a short-lived signed token' })
   async streamPdf(
     @Param('filename') _filename: string,
     @Query('token') token: string,
     @Query('download') download: string | undefined,
+    @Query('format') format: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
     const payload = this.pdfTokens.verify(token);
@@ -361,17 +366,22 @@ export class QuotationPdfController {
         : this.quotations.get(payload.ownerId, payload.quotationId, actor),
     );
 
-    const filename = `${buildPdfFileName({
-      company: q.kind_attn_company_name,
-      service: q.service_type,
-      revision: q.revision,
-    })}.pdf`;
+    const isDocx = format === 'docx';
+    const baseName = buildQuotationFileName({
+      offerNumber: q.offer_number,
+      clientName: q.kind_attn_company_name || q.kind_attn_client_name || 'Client',
+    });
+    const filename = `${baseName}.${isDocx ? 'docx' : 'pdf'}`;
 
-    const buffer = await this.pdfService.renderQuotationPdf(q);
-    const disposition = download === '1' ? 'attachment' : 'inline';
+    const buffer = isDocx
+      ? await this.docxService.renderQuotationDocx(q)
+      : await this.pdfService.renderQuotationPdf(q);
+    const disposition = isDocx || download === '1' ? 'attachment' : 'inline';
 
     res.set({
-      'Content-Type': 'application/pdf',
+      'Content-Type': isDocx
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : 'application/pdf',
       'Content-Length': String(buffer.length),
       'Cache-Control': 'private, no-store, max-age=0',
       'X-Content-Type-Options': 'nosniff',

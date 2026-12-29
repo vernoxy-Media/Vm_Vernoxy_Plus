@@ -7,9 +7,11 @@ import {
   Param,
   Query,
   Req,
+  Res,
   ParseIntPipe,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiParam, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/presentation/guards/jwt-auth.guard';
 import { OrganizationAdminGuard } from '../../../organization/presentation/guards/organization-admin.guard';
@@ -31,7 +33,7 @@ import {
 @UseGuards(JwtAuthGuard, OrganizationAdminGuard)
 @Controller('payroll')
 export class PayrollController {
-  constructor(private readonly payrollService: PayrollService) {}
+  constructor(private readonly payrollService: PayrollService) { }
 
   @Get('settings')
   @ApiOperation({ summary: 'Get global payroll settings' })
@@ -211,6 +213,44 @@ export class PayrollController {
     @Param('empId', ParseIntPipe) empId: number,
   ) {
     return this.payrollService.getEmployeeSalarySlip(year, month, empId);
+  }
+
+  @Get(':year/:month/employee/:empId/slip/docx')
+  @ApiOperation({ summary: 'Download salary slip as Word (.docx)' })
+  async downloadEmployeeSalarySlipDocx(
+    @Param('year', ParseIntPipe) year: number,
+    @Param('month', ParseIntPipe) month: number,
+    @Param('empId', ParseIntPipe) empId: number,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, fileName, mimeType } = await this.payrollService.renderSalarySlipDocx(
+      year,
+      month,
+      empId,
+      false,
+    );
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(buffer);
+  }
+
+  @Get(':year/:month/employee/:empId/slip/pdf')
+  @ApiOperation({ summary: 'Download salary slip as PDF (.pdf)' })
+  async downloadEmployeeSalarySlipPdf(
+    @Param('year', ParseIntPipe) year: number,
+    @Param('month', ParseIntPipe) month: number,
+    @Param('empId', ParseIntPipe) empId: number,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { buffer, fileName, mimeType } = await this.payrollService.renderSalarySlipPdf(
+      year,
+      month,
+      empId,
+      false,
+    );
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(buffer);
   }
 }
 

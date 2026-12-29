@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   type QuotationTemplateItemDto,
 } from '../hooks/useQuotationTemplates';
 import { parseApiError } from '../utils/error';
+import { useUnsavedChanges } from '@/shared/hooks/useUnsavedChanges';
 
 const INPUT =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:outline-hidden focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-50 disabled:text-slate-600';
@@ -77,40 +78,111 @@ export const QuotationTemplateFormPage: React.FC = () => {
   const [items, setItems] = useState<QuotationTemplateItemDto[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const formSnapshot = useMemo(
+    () => ({
+      name,
+      serviceType,
+      title,
+      aboutUs,
+      majorServices,
+      systemOverview,
+      keyHighlights,
+      objective,
+      termsAndConditions,
+      signatureBlock,
+      isActive,
+      items,
+    }),
+    [
+      name,
+      serviceType,
+      title,
+      aboutUs,
+      majorServices,
+      systemOverview,
+      keyHighlights,
+      objective,
+      termsAndConditions,
+      signatureBlock,
+      isActive,
+      items,
+    ],
+  );
+
+  const { isDirty, hasBaseline, resetBaseline, confirmLeave } = useUnsavedChanges({
+    value: formSnapshot,
+    enabled: !readOnly,
+  });
+
   useEffect(() => {
     if (isNew && defaults) {
-      setAboutUs((prev) => prev || defaults.about_us);
-      setMajorServices((prev) => prev || defaults.major_services);
-      setSignatureBlock((prev) => prev || defaults.signature_block);
+      const nextAboutUs = aboutUs || defaults.about_us;
+      const nextMajorServices = majorServices || defaults.major_services;
+      const nextTerms = termsAndConditions || defaults.terms_and_conditions;
+      const nextSignature = signatureBlock || defaults.signature_block;
+      setAboutUs(nextAboutUs);
+      setMajorServices(nextMajorServices);
+      setTermsAndConditions(nextTerms);
+      setSignatureBlock(nextSignature);
+      if (!hasBaseline) {
+        resetBaseline({
+          name: '',
+          serviceType: '',
+          title: '',
+          aboutUs: nextAboutUs,
+          majorServices: nextMajorServices,
+          systemOverview: '',
+          keyHighlights: '',
+          objective: '',
+          termsAndConditions: nextTerms,
+          signatureBlock: nextSignature,
+          isActive: true,
+          items: [],
+        });
+      }
     }
-  }, [isNew, defaults]);
+  }, [isNew, defaults, hasBaseline, resetBaseline]);
 
   useEffect(() => {
     if (existing) {
-      setName(existing.name);
-      setServiceType(existing.service_type);
-      setTitle(existing.title);
-      setAboutUs(existing.about_us);
-      setMajorServices(existing.major_services);
-      setSystemOverview(existing.system_overview ?? '');
-      setKeyHighlights(existing.key_highlights ?? '');
-      setObjective(existing.objective ?? '');
-      setTermsAndConditions(existing.terms_and_conditions ?? '');
-      setSignatureBlock(existing.signature_block ?? '');
-      setIsActive(existing.is_active);
-      setItems(
-        existing.items.map((it, idx) => ({
-          ...it,
-          sr_no: idx + 1,
-          sort_order: idx + 1,
-          description: it.description ?? '',
-          key_features: it.key_features ?? '',
-          unit: it.unit ?? '',
-          amount_note: it.amount_note ?? '',
-        })),
-      );
+      const normalizedItems = existing.items.map((it, idx) => ({
+        ...it,
+        sr_no: idx + 1,
+        sort_order: idx + 1,
+        description: it.description ?? '',
+        key_features: it.key_features ?? '',
+        unit: it.unit ?? '',
+        amount_note: it.amount_note ?? '',
+      }));
+      const snapshot = {
+        name: existing.name,
+        serviceType: existing.service_type,
+        title: existing.title,
+        aboutUs: existing.about_us,
+        majorServices: existing.major_services,
+        systemOverview: existing.system_overview ?? '',
+        keyHighlights: existing.key_highlights ?? '',
+        objective: existing.objective ?? '',
+        termsAndConditions: existing.terms_and_conditions ?? '',
+        signatureBlock: existing.signature_block ?? '',
+        isActive: existing.is_active,
+        items: normalizedItems,
+      };
+      setName(snapshot.name);
+      setServiceType(snapshot.serviceType);
+      setTitle(snapshot.title);
+      setAboutUs(snapshot.aboutUs);
+      setMajorServices(snapshot.majorServices);
+      setSystemOverview(snapshot.systemOverview);
+      setKeyHighlights(snapshot.keyHighlights);
+      setObjective(snapshot.objective);
+      setTermsAndConditions(snapshot.termsAndConditions);
+      setSignatureBlock(snapshot.signatureBlock);
+      setIsActive(snapshot.isActive);
+      setItems(snapshot.items);
+      resetBaseline(snapshot);
     }
-  }, [existing]);
+  }, [existing, resetBaseline]);
 
   const patchItem = (idx: number, patch: Partial<QuotationTemplateItemDto>) => {
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
@@ -133,7 +205,7 @@ export const QuotationTemplateFormPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly) return;
+    if (readOnly || (!isNew && (!hasBaseline || !isDirty))) return;
     setFormError(null);
 
     const payload = {
@@ -166,6 +238,7 @@ export const QuotationTemplateFormPage: React.FC = () => {
       } else if (templateId) {
         await update.mutateAsync({ id: templateId, body: payload });
       }
+      resetBaseline(formSnapshot);
       navigate(saveDestination, { replace: true });
     } catch (err) {
       setFormError(parseApiError(err).message || 'Please check the highlighted fields.');
@@ -203,6 +276,7 @@ export const QuotationTemplateFormPage: React.FC = () => {
   }
 
   const saving = create.isPending || update.isPending;
+  const saveDisabled = saving || (!isNew && (!hasBaseline || !isDirty));
 
   return (
     <form onSubmit={handleSubmit} className="mx-auto w-full max-w-5xl space-y-6 pb-20">
@@ -211,6 +285,9 @@ export const QuotationTemplateFormPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <Link
             to={backDestination}
+            onClick={(e) => {
+              if (!confirmLeave()) e.preventDefault();
+            }}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs hover:bg-slate-50 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -518,6 +595,9 @@ export const QuotationTemplateFormPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs sm:px-6">
         <Link
           to={backDestination}
+          onClick={(e) => {
+            if (!confirmLeave()) e.preventDefault();
+          }}
           className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -526,8 +606,8 @@ export const QuotationTemplateFormPage: React.FC = () => {
         {!readOnly && (
           <button
             type="submit"
-            disabled={saving}
-            className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+            disabled={saveDisabled}
+            className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {isNew ? 'Create Template' : 'Save Changes'}

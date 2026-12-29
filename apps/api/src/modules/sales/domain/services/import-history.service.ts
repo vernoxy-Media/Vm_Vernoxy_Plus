@@ -371,9 +371,23 @@ export const userFinder = (users: UserRef[]): UserFinder => {
   return (v) => (v === null ? undefined : (byName.get(v.toLowerCase()) ?? null));
 };
 
+export interface CompanyKeyContactSeed {
+  row?: number;
+  name: string;
+  designation?: string | null;
+  mobile?: string | null;
+  email?: string | null;
+  is_primary?: boolean;
+}
+
+export interface CompanyKeySeed {
+  row: number;
+  contacts?: CompanyKeyContactSeed[];
+}
+
 export function buildHistory(
   sheets: RawSheets,
-  companyKeys: Map<string, { row: number }>,
+  companyKeys: Map<string, CompanyKeySeed>,
   users: UserRef[],
   now: Date = new Date(),
 ): HistoryBuild {
@@ -414,6 +428,7 @@ export function buildHistory(
   };
 
   // ---- Contacts ----------------------------------------------------------
+  const contactsSheetNames = new Map<string, Set<string>>();
   for (const r of sheets.contacts ?? []) {
     const get = cellReader(r.cells);
     const key = keyOf('contacts', r, get);
@@ -429,14 +444,37 @@ export function buildHistory(
     const primary = parseYesNo(get('Is Primary', 'Primary'));
     if (primary === null) report('contacts', r.rowNumber, key, 'Is Primary', 'Please enter Yes or No.');
     const plan = planOf(key);
-    if (name && plan.contacts.some((x) => nameKey(x.name) === nameKey(name))) {
+    let seenNames = contactsSheetNames.get(key);
+    if (!seenNames) contactsSheetNames.set(key, (seenNames = new Set()));
+    if (name && seenNames.has(nameKey(name))) {
       report('contacts', r.rowNumber, key, 'Contact Name', `"${name}" is already listed for this company; contact names must be unique inside a company.`);
     }
-    if (name) plan.contacts.push({ row: r.rowNumber, name, designation: c.designation, mobile: c.mobile, email: c.email, is_primary: primary === true });
+    if (name) {
+      seenNames.add(nameKey(name));
+      plan.contacts.push({ row: r.rowNumber, name, designation: c.designation, mobile: c.mobile, email: c.email, is_primary: primary === true });
+    }
   }
   for (const plan of plans.values()) {
     const primaries = plan.contacts.filter((c) => c.is_primary);
     if (primaries.length > 1) report('contacts', primaries[1].row, plan.key, 'Is Primary', 'Only one contact per company can be primary.');
+  }
+
+  // If the same contact appears in both the Companies sheet and the Contacts sheet,
+  // enrich the Contacts-sheet entry with any missing fields from Companies without duplicating.
+  for (const [key, seed] of companyKeys.entries()) {
+    if (!seed.contacts || seed.contacts.length === 0) continue;
+    const plan = plans.get(key);
+    if (!plan) continue;
+    for (const sc of seed.contacts) {
+      const cleanName = cleanText(sc.name);
+      if (!cleanName) continue;
+      const existing = plan.contacts.find((c) => nameKey(c.name) === nameKey(cleanName));
+      if (existing) {
+        if (!existing.designation && sc.designation) existing.designation = cleanText(sc.designation);
+        if (!existing.mobile && sc.mobile) existing.mobile = normalizeMobile(sc.mobile);
+        if (!existing.email && sc.email) existing.email = normalizeEmail(sc.email);
+      }
+    }
   }
 
   // ---- Addresses ---------------------------------------------------------
@@ -488,14 +526,16 @@ export function buildHistory(
   }
 
   // ---- Contact lookup for interactions and follow-ups ---------------------
-  const contactNamed = (key: string, name: string): PlannedContact | undefined => planOf(key).contacts.find((c) => nameKey(c.name) === nameKey(name));
+  const contactNamed = (key: string, name: string): boolean =>
+    planOf(key).contacts.some((c) => nameKey(c.name) === nameKey(name)) ||
+    (companyKeys.get(key)?.contacts ?? []).some((c) => nameKey(c.name) === nameKey(name));
   const needContact = (sheet: HistorySheet, r: RawSheetRow, key: string, name: string | null): string | null => {
     if (!name) {
       report(sheet, r.rowNumber, key, 'Contact Name', 'Please fill this field.');
       return null;
     }
     if (!contactNamed(key, name)) {
-      report(sheet, r.rowNumber, key, 'Contact Name', `"${name}" is not in the Contacts sheet for ${key}.`);
+      report(sheet, r.rowNumber, key, 'Contact Name', `"${name}" was not found in the Companies or Contacts sheet for ${key}.`);
       return null;
     }
     return name;

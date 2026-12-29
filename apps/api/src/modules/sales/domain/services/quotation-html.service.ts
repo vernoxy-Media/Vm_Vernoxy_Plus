@@ -29,11 +29,33 @@ export function stripPlaceholders(text: string | null | undefined): string {
     .trim();
 }
 
+export function buildQuotationFileName(params: {
+  offerNumber: string;
+  clientName: string;
+}): string {
+  const clean = (s: string, fallback: string) => {
+    const cleaned = (s || fallback)
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, '-')
+      .replace(/[^A-Za-z0-9._-]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return cleaned || fallback;
+  };
+  return `Quotation_${clean(params.offerNumber, 'Quote')}_${clean(params.clientName, 'Client')}`;
+}
+
 export function buildPdfFileName(params: {
   company: string;
   service: string;
   revision: number;
+  offerNumber?: string;
 }): string {
+  if (params.offerNumber) {
+    return buildQuotationFileName({
+      offerNumber: params.offerNumber,
+      clientName: params.company,
+    });
+  }
   const clean = (s: string, fallback: string) => {
     const cleaned = (s || fallback)
       .trim()
@@ -54,6 +76,10 @@ const ALLOWED_TAGS = new Set([
   'u',
   'br',
   'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
   'ul',
   'ol',
   'li',
@@ -61,9 +87,12 @@ const ALLOWED_TAGS = new Set([
   'div',
 ]);
 
+const ALIGNABLE_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'div', 'li']);
+const ALLOWED_ALIGNMENTS = new Set(['left', 'center', 'right', 'justify']);
+
 /**
  * Sanitizes saved HTML by stripping dangerous tags (`script`, `style`, `iframe`, `svg`, etc.),
- * removing all attributes (`on*` handlers, `href`, `src`, `style`), and keeping only safe formatting tags.
+ * removing all attributes except safe `text-align` on block tags, and keeping only safe formatting tags.
  */
 export function sanitizeQuotationHtml(raw: string): string {
   if (!raw) return '';
@@ -77,14 +106,24 @@ export function sanitizeQuotationHtml(raw: string): string {
       '',
     );
 
-  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)(?:\s[^>]*)?>/g, (full, tagName: string) => {
+  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)((?:\s+[^>]*)?)>/g, (full, tagName: string, attrStr: string) => {
     const lower = tagName.toLowerCase();
     if (!ALLOWED_TAGS.has(lower)) {
       return '';
     }
     const isClosing = full.startsWith('</');
     if (lower === 'br') return '<br />';
-    return isClosing ? `</${lower}>` : `<${lower}>`;
+    if (isClosing) return `</${lower}>`;
+
+    if (ALIGNABLE_TAGS.has(lower) && attrStr) {
+      const styleMatch = attrStr.match(/style\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const styleVal = styleMatch?.[1] ?? styleMatch?.[2] ?? '';
+      const alignMatch = styleVal.match(/text-align\s*:\s*(left|center|right|justify)\b/i);
+      if (alignMatch && ALLOWED_ALIGNMENTS.has(alignMatch[1].toLowerCase())) {
+        return `<${lower} style="text-align: ${alignMatch[1].toLowerCase()}">`;
+      }
+    }
+    return `<${lower}>`;
   });
 
   cleaned = cleaned.replace(/&(?![a-zA-Z0-9#]+;)/g, '&amp;');
@@ -103,17 +142,29 @@ export function escapeHtml(text: string): string {
 export function renderRichQuotationHtml(raw: string | null | undefined): string {
   if (!raw) return '';
   const hasHtmlTags = /<\/?[a-z][\s\S]*>/i.test(raw);
-  const safeBase = hasHtmlTags ? sanitizeQuotationHtml(raw) : escapeHtml(raw);
-  return safeBase
+  if (hasHtmlTags) {
+    return sanitizeQuotationHtml(raw)
+      .replace(/>\r?\n+</g, '><')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\r?\n/g, '<br />');
+  }
+  return escapeHtml(raw)
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\r?\n/g, '<br />');
 }
 
-function extractMajorServiceTitles(raw: string): string[] {
-  const plain = raw
+export function extractMajorServiceTitles(raw: string): string[] {
+  const withBulletLi = raw.replace(/<li(?:\s[^>]*)?>/gi, '\n• ');
+  const plain = withBulletLi
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li)>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
     .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
     .replace(/\*\*/g, '');
   const matches = plain
     .split(/\r?\n/)
@@ -690,6 +741,71 @@ html, body {
   line-height: 1.45;
   color: #111827;
   word-break: break-word;
+}
+
+.q-rich-block p,
+.q-about-body p {
+  margin: 0 0 6px 0;
+}
+
+.q-rich-block p:last-child,
+.q-about-body p:last-child {
+  margin-bottom: 0;
+}
+
+.q-rich-block h1,
+.q-about-body h1 {
+  font-size: 15pt;
+  font-weight: 700;
+  margin: 8px 0 4px 0;
+  line-height: 1.25;
+}
+
+.q-rich-block h2,
+.q-about-body h2 {
+  font-size: 13pt;
+  font-weight: 700;
+  margin: 7px 0 4px 0;
+  line-height: 1.25;
+}
+
+.q-rich-block h3,
+.q-about-body h3 {
+  font-size: 11.5pt;
+  font-weight: 700;
+  margin: 6px 0 3px 0;
+  line-height: 1.3;
+}
+
+.q-rich-block h4,
+.q-about-body h4 {
+  font-size: 10.5pt;
+  font-weight: 700;
+  margin: 5px 0 3px 0;
+}
+
+.q-rich-block ul,
+.q-about-body ul {
+  list-style-type: disc;
+  padding-left: 18px;
+  margin: 4px 0 6px 0;
+}
+
+.q-rich-block ol,
+.q-about-body ol {
+  list-style-type: decimal;
+  padding-left: 18px;
+  margin: 4px 0 6px 0;
+}
+
+.q-rich-block li,
+.q-about-body li {
+  margin-bottom: 2px;
+}
+
+.q-rich-block li p,
+.q-about-body li p {
+  margin: 0;
 }
 `;
 

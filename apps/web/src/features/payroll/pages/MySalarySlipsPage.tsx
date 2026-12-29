@@ -53,6 +53,7 @@ export const MySalarySlipsPage: React.FC = () => {
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3">Pay Period</th>
                   <th className="px-4 py-3">Slip Number</th>
+                  <th className="px-4 py-3">Template</th>
                   <th className="px-4 py-3">Paid Days</th>
                   <th className="px-4 py-3 text-right">Net Salary</th>
                   <th className="px-4 py-3">Released Date</th>
@@ -64,6 +65,9 @@ export const MySalarySlipsPage: React.FC = () => {
                   <tr key={s.payroll_slip_id} className="hover:bg-slate-50/60">
                     <td className="px-4 py-3.5 font-semibold text-slate-900">{s.pay_period}</td>
                     <td className="px-4 py-3.5 font-mono text-xs text-slate-600">{s.slip_number}</td>
+                    <td className="px-4 py-3.5 text-xs text-slate-600">
+                      {s.template_name || 'Standard Format'}
+                    </td>
                     <td className="px-4 py-3.5 text-slate-600">
                       {s.paid_days} / {s.total_working_days}
                     </td>

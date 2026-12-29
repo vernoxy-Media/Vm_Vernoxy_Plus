@@ -21,6 +21,22 @@ const HR_LETTER_PLACEHOLDERS: PlaceholderDefinition[] = [
     sample_value: '26 Dec 2026',
   },
   {
+    key: 'issue_date',
+    token: '{{issue_date}}',
+    label: 'Issue Date',
+    data_source: 'system.today',
+    format: 'date',
+    sample_value: '23 December 2026',
+  },
+  {
+    key: 'full_name',
+    token: '{{full_name}}',
+    label: 'Full Name',
+    data_source: 'employees.name',
+    format: 'text',
+    sample_value: 'Riya Shah',
+  },
+  {
     key: 'employee_name',
     token: '{{employee_name}}',
     label: 'Employee Name',
@@ -136,12 +152,36 @@ const HR_LETTER_PLACEHOLDERS: PlaceholderDefinition[] = [
 
 const INTERNSHIP_PLACEHOLDERS: PlaceholderDefinition[] = [
   {
+    key: 'ref_no',
+    token: '{{ref_no}}',
+    label: 'Reference Number',
+    data_source: 'system.ref_no',
+    format: 'text',
+    sample_value: 'VM/HR/2026/008',
+  },
+  {
     key: 'current_date',
     token: '{{current_date}}',
     label: 'Current Date',
     data_source: 'system.today',
     format: 'date',
-    sample_value: '26 Dec 2026',
+    sample_value: '23 December 2026',
+  },
+  {
+    key: 'issue_date',
+    token: '{{issue_date}}',
+    label: 'Issue Date',
+    data_source: 'system.today',
+    format: 'date',
+    sample_value: '23 December 2026',
+  },
+  {
+    key: 'full_name',
+    token: '{{full_name}}',
+    label: 'Full Name',
+    data_source: 'employees.name',
+    format: 'text',
+    sample_value: 'Riya Shah',
   },
   {
     key: 'employee_name',
@@ -231,6 +271,54 @@ const INTERNSHIP_PLACEHOLDERS: PlaceholderDefinition[] = [
     format: 'text',
     sample_value: 'Surat, Gujarat',
   },
+  {
+    key: 'college_name',
+    token: '{{college_name}}',
+    label: 'College / University',
+    data_source: 'candidates.college_name',
+    format: 'text',
+    sample_value: 'Veer Narmad South Gujarat University',
+  },
+  {
+    key: 'course',
+    token: '{{course}}',
+    label: 'Course',
+    data_source: 'candidates.course',
+    format: 'text',
+    sample_value: 'B.Tech Computer Engineering',
+  },
+  {
+    key: 'roll_number',
+    token: '{{roll_number}}',
+    label: 'Roll Number',
+    data_source: 'candidates.roll_number',
+    format: 'text',
+    sample_value: '24bce508',
+  },
+  {
+    key: 'working_days',
+    token: '{{working_days}}',
+    label: 'Working Days',
+    data_source: 'draft.working_days',
+    format: 'text',
+    sample_value: 'Monday to Friday',
+  },
+  {
+    key: 'office_hours',
+    token: '{{office_hours}}',
+    label: 'Office Hours',
+    data_source: 'draft.office_hours',
+    format: 'text',
+    sample_value: '10:00 AM – 06:00 PM',
+  },
+  {
+    key: 'duration_months',
+    token: '{{duration_months}}',
+    label: 'Duration (Months)',
+    data_source: 'draft.duration_months',
+    format: 'text',
+    sample_value: 'three',
+  },
 ];
 
 const SALARY_SLIP_PLACEHOLDERS: PlaceholderDefinition[] = [
@@ -281,6 +369,22 @@ const SALARY_SLIP_PLACEHOLDERS: PlaceholderDefinition[] = [
     data_source: 'payroll_salary_slips.slip_number',
     format: 'text',
     sample_value: 'SLIP-202612-0042',
+  },
+  {
+    key: 'issue_date',
+    token: '{{issue_date}}',
+    label: 'Issue Date',
+    data_source: 'system.today',
+    format: 'date',
+    sample_value: '23 December 2026',
+  },
+  {
+    key: 'full_name',
+    token: '{{full_name}}',
+    label: 'Full Name',
+    data_source: 'employees.name',
+    format: 'text',
+    sample_value: 'Riya Shah',
   },
   {
     key: 'employee_name',
@@ -355,6 +459,14 @@ const SALARY_SLIP_PLACEHOLDERS: PlaceholderDefinition[] = [
     sample_value: '1',
   },
   {
+    key: 'pay_date',
+    token: '{{pay_date}}',
+    label: 'Pay Date',
+    data_source: 'payroll_runs.payment_date',
+    format: 'date',
+    sample_value: '31/12/2026',
+  },
+  {
     key: 'basic_salary',
     token: '{{basic_salary}}',
     label: 'Basic Salary',
@@ -385,7 +497,7 @@ const SALARY_SLIP_PLACEHOLDERS: PlaceholderDefinition[] = [
     data_source: 'payroll_employees + payroll_adjustments (ADDITION)',
     format: 'html_rows',
     sample_value:
-      '<tr><td style="padding: 6px 8px; border-bottom: 1px solid #f1f5f9;">Basic Salary</td><td style="padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: right; font-weight: 600;">₹25,000.00</td></tr><tr><td style="padding: 6px 8px; border-bottom: 1px solid #f1f5f9;">Overtime Pay (4 hrs)</td><td style="padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: right; font-weight: 600;">₹2,500.00</td></tr>',
+      '<tr style="background: rgba(255,255,255,0.45);"><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; font-size: 12pt; color: #2A3038;">Basic Salary</td><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; text-align: right; font-size: 12pt; color: #2A3038; white-space: nowrap;">₹25,000.00</td></tr><tr style="background: rgba(243,247,251,0.72);"><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; font-size: 12pt; color: #2A3038;">Overtime Pay (4 hrs)</td><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; text-align: right; font-size: 12pt; color: #2A3038; white-space: nowrap;">₹2,500.00</td></tr>',
     raw_html: true,
   },
   {
@@ -411,7 +523,7 @@ const SALARY_SLIP_PLACEHOLDERS: PlaceholderDefinition[] = [
     data_source: 'payroll_employees.employee_pf + payroll_adjustments (DEDUCTION)',
     format: 'html_rows',
     sample_value:
-      '<tr><td style="padding: 6px 8px; border-bottom: 1px solid #f1f5f9;">Provident Fund (Employee)</td><td style="padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: right; font-weight: 600;">₹1,800.00</td></tr><tr><td style="padding: 6px 8px; border-bottom: 1px solid #f1f5f9;">Professional Tax</td><td style="padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: right; font-weight: 600;">₹200.00</td></tr>',
+      '<tr style="background: rgba(255,255,255,0.45);"><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; font-size: 12pt; color: #2A3038;">Provident Fund (Employee)</td><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; text-align: right; font-size: 12pt; color: #2A3038; white-space: nowrap;">₹1,800.00</td></tr><tr style="background: rgba(243,247,251,0.72);"><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; font-size: 12pt; color: #2A3038;">Professional Tax</td><td style="padding: 7px 10px; border-bottom: 1px solid #CBD5DF; text-align: right; font-size: 12pt; color: #2A3038; white-space: nowrap;">₹200.00</td></tr>',
     raw_html: true,
   },
   {

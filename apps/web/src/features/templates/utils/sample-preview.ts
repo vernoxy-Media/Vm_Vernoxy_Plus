@@ -12,23 +12,7 @@ function escapeHtml(raw: string): string {
 export const TEMPLATE_SAMPLE_PREVIEW_CSS = `
   .tpl-sample-preview .tpl-sample-placeholder,
   .tpl-sample-preview .tpl-sample-placeholder * {
-    color: #475569 !important;
-    border-bottom: 1px dashed #94A3B8;
-    opacity: 1 !important;
-    font-family: inherit;
-    font-size: inherit;
-    font-weight: inherit;
-  }
-  .tpl-sample-preview [style*="background: #0f172a"] .tpl-sample-placeholder,
-  .tpl-sample-preview [style*="background: #0f172a"] .tpl-sample-placeholder *,
-  .tpl-sample-preview [style*="background:#0f172a"] .tpl-sample-placeholder,
-  .tpl-sample-preview [style*="background:#0f172a"] .tpl-sample-placeholder *,
-  .tpl-sample-preview [style*="background-color: #0f172a"] .tpl-sample-placeholder,
-  .tpl-sample-preview [style*="background-color: #0f172a"] .tpl-sample-placeholder *,
-  .tpl-sample-preview [style*="background: rgb(15, 23, 42)"] .tpl-sample-placeholder,
-  .tpl-sample-preview [style*="background: rgb(15, 23, 42)"] .tpl-sample-placeholder * {
-    color: #E2E8F0 !important;
-    border-bottom: 1px dashed #94A3B8;
+    color: inherit;
     opacity: 1 !important;
     font-family: inherit;
     font-size: inherit;

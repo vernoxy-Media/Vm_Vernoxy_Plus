@@ -19,6 +19,7 @@ import {
   useQuotationMutations,
   fetchQuotationPdfLink,
   downloadQuotationPdfDirect,
+  downloadQuotationDocxDirect,
   openPdfTabPlaceholder,
   showPdfTabError,
   type QuotationOwner,
@@ -107,6 +108,18 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
       await downloadQuotationPdfDirect(owner, q.quotation_id);
     } catch (err) {
       setActionError(parseApiError(err).message || 'Could not download PDF.');
+    } finally {
+      setPdfBusyKey(null);
+    }
+  };
+
+  const handleDownloadDocx = async (q: QuotationSummaryDto) => {
+    setActionError(null);
+    setPdfBusyKey(`docx-${q.quotation_id}`);
+    try {
+      await downloadQuotationDocxDirect(owner, q.quotation_id);
+    } catch (err) {
+      setActionError(parseApiError(err).message || 'Could not download Word document.');
     } finally {
       setPdfBusyKey(null);
     }
@@ -205,11 +218,10 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
               key={tab}
               type="button"
               onClick={() => setStatusFilter(tab)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
-                statusFilter === tab
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${statusFilter === tab
                   ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               {tab}
             </button>
@@ -339,6 +351,19 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
                   )}
                   <button
                     type="button"
+                    disabled={pdfBusyKey === `docx-${q.quotation_id}`}
+                    onClick={() => handleDownloadDocx(q)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    {pdfBusyKey === `docx-${q.quotation_id}` ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    Download as Word
+                  </button>
+                  <button
+                    type="button"
                     disabled={pdfBusyKey === `download-${q.quotation_id}`}
                     onClick={() => handleDownloadPdf(q)}
                     className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
@@ -348,7 +373,7 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
                     ) : (
                       <Download className="h-3.5 w-3.5" />
                     )}
-                    Download PDF
+                    Download as PDF
                   </button>
                   {isDraft && (
                     <button

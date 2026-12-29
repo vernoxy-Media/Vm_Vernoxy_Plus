@@ -194,3 +194,93 @@ describe('import history: problems are reported and block only that company', ()
     expect(errors(build(s)).some((e) => e.sheet === 'Notes')).toBe(true);
   });
 });
+
+describe('import history: Companies sheet contacts and cross-sheet matching', () => {
+  it('accepts Communications and Follow-ups for a contact entered only in the Companies sheet (ignoring case and extra spaces)', () => {
+    const s = sample();
+    delete s.contacts;
+    s.interactions![0].cells.contact_name = '  ramesh   PATEL ';
+    s['follow-ups']![0].cells.contact_name = 'RAMESH patel';
+    const companyKeys = new Map([
+      ['CMP001', { row: 2, contacts: [{ row: 2, name: 'Ramesh Patel', designation: 'Director', mobile: '9824012345', email: 'ramesh@shreeramind.com', is_primary: true }] }],
+    ]);
+    const b = buildHistory(s, companyKeys, users, NOW);
+    expect(errors(b)).toEqual([]);
+    const p = b.plans.get('CMP001')!;
+    expect(p.contacts).toHaveLength(0);
+    expect(p.interactions).toHaveLength(1);
+    expect(p.follow_ups).toHaveLength(2);
+  });
+
+  it('merges the same contact present in both Companies and Contacts sheets without duplicating or having two primaries', () => {
+    const s = sample();
+    s.contacts = [
+      row(2, { company_key: 'CMP001', contact_name: 'ramesh  patel', email: 'ramesh@shreeramind.com', is_primary: 'Yes' }),
+    ];
+    const companyKeys = new Map([
+      ['CMP001', { row: 2, contacts: [{ row: 2, name: 'Ramesh Patel', designation: 'Director', mobile: '9824012345', is_primary: true }] }],
+    ]);
+    const b = buildHistory(s, companyKeys, users, NOW);
+    expect(errors(b)).toEqual([]);
+    const p = b.plans.get('CMP001')!;
+    expect(p.contacts).toHaveLength(1);
+    expect(p.contacts[0]).toMatchObject({
+      designation: 'Director',
+      mobile: '9824012345',
+      email: 'ramesh@shreeramind.com',
+      is_primary: true,
+    });
+    expect(p.contacts.filter((c) => c.is_primary)).toHaveLength(1);
+  });
+
+  it('still works with several contacts in the Contacts sheet and keeps a single primary', () => {
+    const s = sample();
+    s.contacts = [
+      row(2, { company_key: 'CMP001', contact_name: 'Ramesh Patel', mobile: '9824012345', is_primary: 'Yes' }),
+      row(3, { company_key: 'CMP001', contact_name: 'Suresh Shah', mobile: '9824054321', is_primary: 'No' }),
+    ];
+    s.interactions![0].cells.contact_name = 'Suresh Shah';
+    const companyKeys = new Map([
+      ['CMP001', { row: 2, contacts: [{ row: 2, name: 'Amit Mehta', mobile: '9824099999', is_primary: true }] }],
+    ]);
+    const b = buildHistory(s, companyKeys, users, NOW);
+    expect(errors(b)).toEqual([]);
+    const p = b.plans.get('CMP001')!;
+    expect(p.contacts).toHaveLength(2);
+    expect(p.contacts.filter((c) => c.is_primary)).toHaveLength(1);
+    expect(p.contacts.find((c) => c.is_primary)?.name).toBe('Ramesh Patel');
+  });
+
+  it('reports an error when the contact name is in neither Companies nor Contacts sheet', () => {
+    const s = sample();
+    delete s.contacts;
+    s.interactions![0].cells.contact_name = 'Unknown Person';
+    const companyKeys = new Map([
+      ['CMP001', { row: 2, contacts: [{ row: 2, name: 'Ramesh Patel', mobile: '9824012345', is_primary: true }] }],
+    ]);
+    const b = buildHistory(s, companyKeys, users, NOW);
+    const err = errors(b).find((e) => e.sheet === 'Communications' && e.field === 'Contact Name');
+    expect(err?.message).toBe('"Unknown Person" was not found in the Companies or Contacts sheet for CMP001.');
+  });
+
+  it('does not match the same contact name under another Company Key', () => {
+    const s = sample();
+    delete s.contacts;
+    s.interactions = [
+      row(2, { company_key: 'CMP002', contact_name: 'Ramesh Patel', date: '2026-11-10', time: '11:15', type: 'Call', what_discussed: 'Intro', outcome: 'Interested', call_status: 'Received' }),
+    ];
+    s['follow-ups'] = [];
+    delete s.leads;
+    delete s.won;
+    delete s.notes;
+    const companyKeys = new Map([
+      ['CMP001', { row: 2, contacts: [{ row: 2, name: 'Ramesh Patel', mobile: '9824012345', is_primary: true }] }],
+      ['CMP002', { row: 3, contacts: [{ row: 3, name: 'Suresh Shah', mobile: '9824054321', is_primary: true }] }],
+    ]);
+    const b = buildHistory(s, companyKeys, users, NOW);
+    const err = errors(b).find((e) => e.sheet === 'Communications' && e.field === 'Contact Name');
+    expect(err?.message).toBe('"Ramesh Patel" was not found in the Companies or Contacts sheet for CMP002.');
+    expect(b.blocked.has('CMP002')).toBe(true);
+    expect(b.blocked.has('CMP001')).toBe(false);
+  });
+});

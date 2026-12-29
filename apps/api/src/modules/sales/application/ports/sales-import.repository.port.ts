@@ -73,6 +73,13 @@ export interface MergedImportRow {
   row_number: number;
   company_id: number;
   changed_fields: string[];
+  error?: string;
+  added_counts?: {
+    contacts: number;
+    addresses: number;
+    communications: number;
+    follow_ups: number;
+  };
 }
 
 export interface ImportBatch {

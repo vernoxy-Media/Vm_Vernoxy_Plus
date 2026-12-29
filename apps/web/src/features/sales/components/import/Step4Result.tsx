@@ -155,7 +155,10 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
         </div>
       </div>
 
-      {((confirmData.history?.contacts ?? 0) > 0 || (confirmData.history?.addresses ?? 0) > 0) && (
+      {((confirmData.history?.contacts ?? 0) > 0 ||
+        (confirmData.history?.addresses ?? 0) > 0 ||
+        (confirmData.history?.interactions ?? 0) > 0 ||
+        (confirmData.history?.follow_ups ?? 0) > 0) && (
         <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs text-emerald-900 flex flex-wrap items-center gap-4">
           {(confirmData.history?.contacts ?? 0) > 0 && (
             <span>
@@ -165,6 +168,16 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
           {(confirmData.history?.addresses ?? 0) > 0 && (
             <span>
               <strong>{confirmData.history?.addresses}</strong> extra address{confirmData.history?.addresses === 1 ? '' : 'es'} saved
+            </span>
+          )}
+          {(confirmData.history?.interactions ?? 0) > 0 && (
+            <span>
+              <strong>{confirmData.history?.interactions}</strong> communication{confirmData.history?.interactions === 1 ? '' : 's'} saved
+            </span>
+          )}
+          {(confirmData.history?.follow_ups ?? 0) > 0 && (
+            <span>
+              <strong>{confirmData.history?.follow_ups}</strong> follow-up{confirmData.history?.follow_ups === 1 ? '' : 's'} saved
             </span>
           )}
         </div>

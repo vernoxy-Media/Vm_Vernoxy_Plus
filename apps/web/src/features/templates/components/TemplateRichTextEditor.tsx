@@ -9,7 +9,6 @@ import {
   AlignRight,
   Bold,
   ChevronDown,
-  Code2,
   Eye,
   Heading1,
   Heading2,
@@ -34,20 +33,24 @@ import {
 interface TemplateRichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
-  mode: 'rich' | 'html' | 'sample';
-  onModeChange: (mode: 'rich' | 'html' | 'sample') => void;
+  /** Called when TipTap normalizes externally loaded HTML (on create or external value sync) without user input. */
+  onContentNormalized?: (normalizedHtml: string) => void;
+  mode: 'rich' | 'sample';
+  onModeChange: (mode: 'rich' | 'sample') => void;
   placeholders?: TemplatePlaceholderDef[];
 }
 
 export const TemplateRichTextEditor: React.FC<TemplateRichTextEditorProps> = ({
   value,
   onChange,
+  onContentNormalized,
   mode,
   onModeChange,
   placeholders = [],
 }) => {
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastExternalValue = useRef<string>(value);
+  const onNormalizedRef = useRef(onContentNormalized);
+  onNormalizedRef.current = onContentNormalized;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState('');
 
@@ -66,6 +69,11 @@ export const TemplateRichTextEditor: React.FC<TemplateRichTextEditorProps> = ({
           'min-h-[360px] max-h-[540px] overflow-y-auto p-5 focus:outline-hidden text-sm text-slate-800 leading-relaxed [&_h1]:text-xl [&_h1]:font-bold [&_h1]:mb-2 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mb-1.5 [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2 [&_table]:w-full [&_table]:border-collapse [&_table]:my-3 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-100 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_td]:border [&_td]:border-slate-300 [&_td]:px-3 [&_td]:py-2',
       },
     },
+    onCreate: ({ editor: ed }) => {
+      const normalized = ed.getHTML();
+      lastExternalValue.current = normalized;
+      onNormalizedRef.current?.(normalized);
+    },
     onUpdate: ({ editor: ed }) => {
       const html = ed.getHTML();
       lastExternalValue.current = html;
@@ -76,8 +84,10 @@ export const TemplateRichTextEditor: React.FC<TemplateRichTextEditorProps> = ({
   useEffect(() => {
     if (!editor) return;
     if (value !== lastExternalValue.current) {
-      lastExternalValue.current = value;
       editor.commands.setContent(value || '', { emitUpdate: false });
+      const normalized = editor.getHTML();
+      lastExternalValue.current = normalized;
+      onNormalizedRef.current?.(normalized);
     }
   }, [value, editor]);
 
@@ -102,23 +112,11 @@ export const TemplateRichTextEditor: React.FC<TemplateRichTextEditorProps> = ({
     if (mode === 'sample') {
       onModeChange('rich');
     }
-    if (mode === 'rich' && editor) {
+    if (editor) {
       editor.chain().focus().insertContent(token).run();
       return;
     }
-    const el = textareaRef.current;
-    if (!el) {
-      onChange(`${value}${token}`);
-      return;
-    }
-    const start = el.selectionStart ?? value.length;
-    const end = el.selectionEnd ?? value.length;
-    const next = `${value.slice(0, start)}${token}${value.slice(end)}`;
-    onChange(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + token.length, start + token.length);
-    });
+    onChange(`${value}${token}`);
   };
 
   const btnCls = (active = false) =>
@@ -135,7 +133,7 @@ export const TemplateRichTextEditor: React.FC<TemplateRichTextEditorProps> = ({
         <div>
           <h2 className="text-sm font-bold text-slate-900">Template Format *</h2>
           <p className="text-xs text-slate-500">
-            Edit visually with the Rich Text Editor or switch to HTML Source. HTML is sanitized on save.
+            Edit visually with the Rich Text Editor and preview with sample data. HTML is sanitized on save.
           </p>
         </div>
         <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl self-start">
@@ -148,16 +146,6 @@ export const TemplateRichTextEditor: React.FC<TemplateRichTextEditorProps> = ({
           >
             <Eye className="w-3.5 h-3.5" />
             <span>Rich Text</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onModeChange('html')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-              mode === 'html' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
-            }`}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            <span>HTML Source</span>
           </button>
           <button
             type="button"
@@ -392,15 +380,6 @@ export const TemplateRichTextEditor: React.FC<TemplateRichTextEditorProps> = ({
           )}
           <EditorContent editor={editor} />
         </div>
-      ) : mode === 'html' ? (
-        <textarea
-          ref={textareaRef}
-          rows={18}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="<div>...</div>"
-          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 font-mono text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-hidden"
-        />
       ) : (
         <div className="rounded-xl border border-blue-200 bg-blue-50/20 p-5">
           <style>{TEMPLATE_SAMPLE_PREVIEW_CSS}</style>
@@ -408,7 +387,7 @@ export const TemplateRichTextEditor: React.FC<TemplateRichTextEditorProps> = ({
             Sample Data Preview
           </p>
           <div
-            className="tpl-sample-preview rounded-xl border border-slate-200 bg-white p-6"
+            className="tpl-sample-preview rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-800 leading-relaxed [&_h1]:text-xl [&_h1]:font-bold [&_h1]:mb-2 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mb-1.5 [&_p]:mb-2 [&_p:empty]:min-h-[1em] [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2 [&_table]:w-full [&_table]:border-collapse [&_table]:my-3 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-100 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_td]:border [&_td]:border-slate-300 [&_td]:px-3 [&_td]:py-2 [&_td_p]:mb-0 [&_th_p]:mb-0"
             dangerouslySetInnerHTML={{
               __html:
                 samplePreviewHtml ||

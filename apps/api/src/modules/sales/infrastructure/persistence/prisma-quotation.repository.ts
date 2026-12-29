@@ -64,6 +64,9 @@ type PrismaQuotationRow = {
   objective: string | null;
   terms_and_conditions: string | null;
   signature_block: string | null;
+  cover_photo: string | null;
+  about_photo: string | null;
+  logo_photo: string | null;
   gst_percent: Prisma.Decimal;
   created_at: Date;
   updated_at: Date | null;
@@ -136,6 +139,9 @@ function mapQuotation(row: PrismaQuotationRow, revisions: QuotationRevisionSumma
     objective: row.objective,
     terms_and_conditions: row.terms_and_conditions,
     signature_block: row.signature_block,
+    cover_photo: row.cover_photo,
+    about_photo: row.about_photo,
+    logo_photo: row.logo_photo,
     items: row.quotation_items.map(mapItem),
     revisions,
   };
@@ -281,6 +287,9 @@ export class PrismaQuotationRepository implements QuotationRepositoryPort {
           objective: input.objective ?? null,
           terms_and_conditions: input.terms_and_conditions ?? null,
           signature_block: input.signature_block ?? null,
+          cover_photo: input.cover_photo ?? null,
+          about_photo: input.about_photo ?? null,
+          logo_photo: input.logo_photo ?? null,
           gst_percent: new Prisma.Decimal(input.gst_percent ?? 0),
           created_by: actorEmpId,
         },
@@ -357,6 +366,9 @@ export class PrismaQuotationRepository implements QuotationRepositoryPort {
           objective: input.objective ?? null,
           terms_and_conditions: input.terms_and_conditions ?? null,
           signature_block: input.signature_block ?? null,
+          cover_photo: input.cover_photo ?? null,
+          about_photo: input.about_photo ?? null,
+          logo_photo: input.logo_photo ?? null,
           gst_percent: new Prisma.Decimal(input.gst_percent ?? 0),
           updated_at: new Date(),
           updated_by: actorEmpId,
@@ -458,6 +470,9 @@ export class PrismaQuotationRepository implements QuotationRepositoryPort {
           objective: source.objective,
           terms_and_conditions: source.terms_and_conditions,
           signature_block: source.signature_block,
+          cover_photo: source.cover_photo,
+          about_photo: source.about_photo,
+          logo_photo: source.logo_photo,
           gst_percent: source.gst_percent,
           created_by: actorEmpId,
         },

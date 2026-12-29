@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Save, Loader2, AlertCircle, ExternalLink } from 'lucide-react';
 import {
@@ -8,6 +8,8 @@ import {
   useTemplateMasterMutations,
 } from '../hooks/use-template-master';
 import { TemplateRichTextEditor } from '../components/TemplateRichTextEditor';
+import { parseApiError } from '@/shared/utils/api-error';
+import { useUnsavedChanges } from '@/shared/hooks/useUnsavedChanges';
 
 export const TemplateMasterFormPage: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
@@ -34,24 +36,80 @@ export const TemplateMasterFormPage: React.FC = () => {
   const [purpose, setPurpose] = useState('');
   const [contentHtml, setContentHtml] = useState('');
   const [isActive, setIsActive] = useState(true);
-  const [editorMode, setEditorMode] = useState<'rich' | 'html' | 'sample'>('rich');
+  const [editorMode, setEditorMode] = useState<'rich' | 'sample'>('rich');
   const [error, setError] = useState<string | null>(null);
+
+  const formSnapshot = useMemo(
+    () => ({
+      name,
+      category,
+      purpose,
+      contentHtml,
+      isActive,
+    }),
+    [name, category, purpose, contentHtml, isActive],
+  );
+
+  const { isDirty, hasBaseline, resetBaseline, patchBaseline, confirmLeave } =
+    useUnsavedChanges({
+      value: formSnapshot,
+      enabled: !isQuotationMode(category),
+    });
+
+  function isQuotationMode(cat: TemplateCategoryKey) {
+    return cat === 'quotation';
+  }
+
+  useEffect(() => {
+    if (isNew) {
+      resetBaseline({
+        name: '',
+        category: initialCategory,
+        purpose: '',
+        contentHtml: '',
+        isActive: true,
+      });
+    }
+  }, [isNew, initialCategory, resetBaseline]);
 
   useEffect(() => {
     if (existing) {
-      setName(existing.name);
-      setCategory(existing.category);
-      setPurpose(existing.purpose);
-      setContentHtml(existing.content_html);
-      setIsActive(existing.is_active);
+      const snapshot = {
+        name: existing.name,
+        category: existing.category,
+        purpose: existing.purpose,
+        contentHtml: existing.content_html,
+        isActive: existing.is_active,
+      };
+      setName(snapshot.name);
+      setCategory(snapshot.category);
+      setPurpose(snapshot.purpose);
+      setContentHtml(snapshot.contentHtml);
+      setIsActive(snapshot.isActive);
+      resetBaseline(snapshot);
     }
-  }, [existing]);
+  }, [existing, resetBaseline]);
+
+  const handleContentNormalized = useCallback(
+    (normalizedHtml: string) => {
+      setContentHtml(normalizedHtml);
+      if (!isDirty) {
+        patchBaseline({ contentHtml: normalizedHtml });
+      }
+    },
+    [isDirty, patchBaseline],
+  );
 
   const activeCategoryMeta = categories.find((c) => c.key === category);
   const isQuotation = category === 'quotation';
+  const saving = create.isPending || update.isPending;
+  const saveDisabled = saving || (!isNew && (!hasBaseline || !isDirty));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isNew && (!hasBaseline || !isDirty)) {
+      return;
+    }
     if (isQuotation) {
       navigate('/sales/quotation-master/new');
       return;
@@ -91,9 +149,10 @@ export const TemplateMasterFormPage: React.FC = () => {
           },
         });
       }
+      resetBaseline(formSnapshot);
       navigate('/admin/templates');
-    } catch (err: any) {
-      setError(err?.message || 'Failed to save template.');
+    } catch (err: unknown) {
+      setError(parseApiError(err).message || 'Failed to save template.');
     }
   };
 
@@ -112,6 +171,9 @@ export const TemplateMasterFormPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <Link
             to="/admin/templates"
+            onClick={(e) => {
+              if (!confirmLeave()) e.preventDefault();
+            }}
             className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -238,6 +300,7 @@ export const TemplateMasterFormPage: React.FC = () => {
             <TemplateRichTextEditor
               value={contentHtml}
               onChange={setContentHtml}
+              onContentNormalized={handleContentNormalized}
               mode={editorMode}
               onModeChange={setEditorMode}
               placeholders={activeCategoryMeta?.placeholders ?? []}
@@ -248,16 +311,19 @@ export const TemplateMasterFormPage: React.FC = () => {
           <div className="flex items-center justify-end gap-3">
             <Link
               to="/admin/templates"
+              onClick={(e) => {
+                if (!confirmLeave()) e.preventDefault();
+              }}
               className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
             >
               Cancel
             </Link>
             <button
               type="submit"
-              disabled={create.isPending || update.isPending}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 transition"
+              disabled={saveDisabled}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
             >
-              {(create.isPending || update.isPending) ? (
+              {saving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Save className="w-4 h-4" />
