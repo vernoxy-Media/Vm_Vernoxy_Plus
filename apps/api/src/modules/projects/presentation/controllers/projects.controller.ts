@@ -103,6 +103,7 @@ import {
   CreateProjectLabelDto,
   CreateProjectLabelUseCase,
   CreateTaskUseCase,
+  TaskTimerUseCase,
   DeleteProjectLabelUseCase,
   ListProjectLabelsUseCase,
   TaskLabelDto,
@@ -190,6 +191,7 @@ export class ProjectsController {
     private readonly startSprintUseCase?: StartSprintUseCase,
     private readonly getSprintReportUseCase?: GetSprintReportUseCase,
     private readonly getVelocityReportUseCase?: GetVelocityReportUseCase,
+    private readonly taskTimers?: TaskTimerUseCase,
   ) {}
 
   private readonly logger = new Logger(ProjectsController.name);
@@ -1197,7 +1199,9 @@ export class ProjectsController {
           : 'This bug is closed and its status cannot be changed.',
       );
     }
-    const updated = await this.projectRepo.updateBugStatus(bugId, user.emp_id, dto.status, dto.note);
+    const updated = await this.projectRepo.updateBugStatus(bugId, user.emp_id, current, dto.status, dto.note);
+    // Starting work on this bug stops whatever else the person was timing (one timer per person)
+    const others = updated.is_timer_running ? await this.taskTimers?.pauseOthersForBug(user.emp_id, bugId) : undefined;
     this.eventsService.emitToProject(id, 'bug:status_changed', { bugId, status: dto.status, updated });
     // Section 3.7: the developer hears when a bug is ready to fix, the reporter when it is ready to test
     if (dto.status === 'ready_for_dev') {
@@ -1215,7 +1219,7 @@ export class ProjectsController {
         bugId,
       });
     }
-    return updated;
+    return { ...updated, ...others };
   }
 
   @Post(':id/bugs/:bugId/comments')

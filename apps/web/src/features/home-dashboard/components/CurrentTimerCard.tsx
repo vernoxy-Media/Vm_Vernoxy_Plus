@@ -6,6 +6,7 @@ import {
   elapsedSeconds,
   formatTimerClock,
   pausedReasonText,
+  timerLink,
 } from '@/features/tasks/utils/my-timer';
 import { CARD } from './dashboard-ui';
 
@@ -65,7 +66,7 @@ export const CurrentTimerCard: React.FC = () => {
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             {timer ? (timer.as_tester ? 'Current timer · QA testing' : 'Current timer') : 'Timer paused'}
           </p>
-          <Link to={`/my-tasks?task=${item.task_id}`} className="block truncate text-[15px] font-semibold text-slate-900 hover:text-blue-700">
+          <Link to={timerLink(item)} className="block truncate text-[15px] font-semibold text-slate-900 hover:text-blue-700">
             <span className="font-mono text-slate-500">{code}</span> {item.title}
           </Link>
           {!timer && resumable && (
@@ -86,7 +87,7 @@ export const CurrentTimerCard: React.FC = () => {
             <button
               type="button"
               disabled={busy}
-              onClick={() => act(() => pause(timer.task_id))}
+              onClick={() => act(() => pause(timer))}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-sm font-bold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
             >
               <Pause className="h-4 w-4 fill-current" /> Pause
@@ -97,7 +98,7 @@ export const CurrentTimerCard: React.FC = () => {
             <button
               type="button"
               disabled={busy}
-              onClick={() => act(() => resume(resumable!.task_id))}
+              onClick={() => act(() => resume(resumable!))}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
             >
               <Play className="h-4 w-4 fill-current" /> Resume {code}
@@ -105,7 +106,7 @@ export const CurrentTimerCard: React.FC = () => {
             <button
               type="button"
               disabled={busy}
-              onClick={() => act(() => dismiss(resumable!.task_id))}
+              onClick={() => act(() => dismiss(resumable!))}
               className="inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
               title="Don't resume"
             >

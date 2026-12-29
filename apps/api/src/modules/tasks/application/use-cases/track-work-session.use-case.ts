@@ -11,6 +11,7 @@ import { CreateNotificationUseCase } from '../../../notifications/public-api';
 import { TaskAudienceService } from '../services/task-audience.service';
 import { notifyParentAdvance } from './notify-parent-advance';
 import type { TaskWorkLogRepositoryPort } from '../../domain/ports/task-work-log.repository.port';
+import type { BugWorkRepositoryPort } from '../../domain/ports/bug-work.repository.port';
 import { notifyOverrun } from './manage-task-work-logs.use-case';
 
 export interface TrackWorkSessionCommand {
@@ -30,6 +31,7 @@ export class TrackWorkSessionUseCase {
     private readonly watcherRepo?: TaskWatcherRepositoryPort,
     private readonly taskAudience?: TaskAudienceService,
     private readonly workLogRepo?: TaskWorkLogRepositoryPort,
+    private readonly bugWork?: BugWorkRepositoryPort,
   ) {}
 
   async execute(command: TrackWorkSessionCommand): Promise<TaskEntity> {
@@ -58,6 +60,12 @@ export class TrackWorkSessionUseCase {
       actor_name: command.actorName,
       note: command.note,
     });
+
+    if (command.action === 'start' && this.bugWork) {
+      // One timer per person: a bug they were working on is paused too
+      const bugs = await this.bugWork.pauseAllForEmployee(command.actorEmpId, new Date(), 'switched').catch(() => []);
+      if (bugs.length) updated.paused_other_bugs = bugs;
+    }
 
     if (command.action === 'start' && this.workLogRepo && updated.paused_other_tasks?.length) {
       // Starting this task paused the person's other timer: that session may push it over its estimate

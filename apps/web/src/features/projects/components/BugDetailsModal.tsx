@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useBugMeta } from '../bug-meta';
-import { Bug, CalendarDays, CheckCircle2, Loader2, Play, RotateCcw, X } from 'lucide-react';
-import type { BugStatus, ProjectBugItem } from '../types';
+import { Bug, CalendarDays, CheckCircle2, Loader2, Pause, Play, RotateCcw, TriangleAlert, X } from 'lucide-react';
+import type { BugStatus, BugWorkLogPayload, ProjectBugItem } from '../types';
+import { announceTimerChange, onTimerChanged } from '@/features/tasks/hooks/use-my-timer';
+import { BugHoldForm, BugWorkBadge, BugWorkLog } from './BugWork';
+import { bugEventText, bugWorkState, pauseReasonText } from '../utils/bug-work';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
-import { fetchProjectBugDetail, updateProjectBugStatus, addProjectBugComment, updateBugDates } from '../api/projects.api';
+import { fetchProjectBugDetail, updateProjectBugStatus, addProjectBugComment, updateBugDates, setBugTimer, putBugOnHold, takeBugOffHold, saveBugWorkLog, deleteBugWorkLog } from '../api/projects.api';
 import { IssueAttachmentsSection } from '@/features/tasks/components/IssueAttachmentsSection';
 
 interface BugDetailsModalProps {
@@ -93,13 +96,15 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
   }, [timeRunning]);
   const [isLoading, setIsLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'comments' | 'history'>('comments');
+  const [tab, setTab] = useState<'comments' | 'history' | 'work'>('comments');
   const [comment, setComment] = useState('');
   const [posting, setPosting] = useState(false);
   const [start, setStart] = useState('');
   const [due, setDue] = useState('');
   const [dateBusy, setDateBusy] = useState(false);
   const [dateErr, setDateErr] = useState<string | null>(null);
+  const [holding, setHolding] = useState(false);
+  const [workErr, setWorkErr] = useState<string | null>(null);
   const { user } = useAuth();
 
   const loadBug = async () => {
@@ -119,11 +124,21 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
       loadBug();
       setTab('comments');
       setComment('');
+      setHolding(false);
+      setWorkErr(null);
     } else {
       setBug(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, bugId]);
+
+  // The top bar, another task or a break can stop this bug's timer while it is open here
+  useEffect(() => {
+    if (!isOpen || !bugId) return;
+    return onTimerChanged(() => {
+      fetchProjectBugDetail(projectId, bugId).then(setBug).catch(() => undefined);
+    });
+  }, [isOpen, bugId, projectId]);
 
   useEffect(() => {
     setStart((bug?.start_date ?? '').slice(0, 10));
@@ -154,14 +169,44 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
     if (!canMove || !bugId) return;
     try {
       setBusy(true);
-      setBug(await updateProjectBugStatus(projectId, bugId, status, note));
+      setWorkErr(null);
+      const updated = await updateProjectBugStatus(projectId, bugId, status, note);
+      setBug(updated);
+      announceTimerChange(updated);
       onBugUpdated?.();
     } catch (err) {
       const e = err as { detail?: string; message?: string } | null;
-      alert(e?.detail || e?.message || 'Failed to update bug status');
+      setWorkErr(e?.detail || e?.message || 'Failed to update bug status');
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Pause, resume, hold: the answer is the bug as it is now. */
+  const act = async (fn: () => Promise<ProjectBugItem>) => {
+    try {
+      setBusy(true);
+      setWorkErr(null);
+      const updated = await fn();
+      setBug(updated);
+      setHolding(false);
+      announceTimerChange(updated);
+      onBugUpdated?.();
+    } catch (err) {
+      const e = err as { detail?: string; message?: string } | null;
+      setWorkErr(e?.detail || e?.message || 'Could not update the bug');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveWork = async (p: BugWorkLogPayload, workLogId?: number) => {
+    setBug(await saveBugWorkLog(projectId, bugId, p, workLogId));
+    onBugUpdated?.();
+  };
+  const deleteWork = async (workLogId: number) => {
+    setBug(await deleteBugWorkLog(projectId, bugId, workLogId));
+    onBugUpdated?.();
   };
 
   const post = async (e: React.FormEvent) => {
@@ -206,6 +251,8 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
   const sinceSeconds = (iso?: string | null) => (iso ? Math.max(0, Math.floor((nowMs - new Date(iso).getTime()) / 1000)) : 0);
   const devSeconds = (bug?.dev_closed_seconds ?? 0) + sinceSeconds(bug?.dev_running_since);
   const qaSeconds = (bug?.qa_closed_seconds ?? 0) + sinceSeconds(bug?.qa_running_since);
+  const loggedSeconds = (bug?.logged_minutes ?? 0) * 60;
+  const workState = bug ? bugWorkState(bug) : null;
   const pr = priorityMeta(bug?.priority ?? 'medium');
   const PIcon = pr.icon;
   const overdue = Boolean(bug && !closed && bug.due_date && bug.due_date.slice(0, 10) < new Date().toISOString().slice(0, 10));
@@ -241,7 +288,8 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                 <section className="space-y-3 rounded-[3px] border border-[#DFE1E6] p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`rounded-[3px] px-2 py-1 text-[12px] font-bold uppercase ${STATUS_LOZENGE[bug.status] ?? STATUS_LOZENGE.new}`}>{statusName(bug.status)}</span>
-                    {!closed && (canMove ? <span className="text-[13px] text-[#5E6C84]">Move it on:</span> : <span className="text-[13px] text-[#5E6C84]">Waiting for {stageOwner?.label ?? 'someone else'}</span>)}
+                    <BugWorkBadge bug={bug} />
+                    {!closed && !bug.on_hold_at && (canMove ? <span className="text-[13px] text-[#5E6C84]">Move it on:</span> : <span className="text-[13px] text-[#5E6C84]">Waiting for {stageOwner?.label ?? 'someone else'}</span>)}
                     {closed && <span className="text-[13px] text-[#5E6C84]">This bug is closed.</span>}
                   </div>
 
@@ -256,7 +304,30 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                     </ol>
                   )}
 
-                  {!closed && (
+                  {bug.on_hold_at && !closed && (
+                    <div className="rounded-[3px] bg-[#FFFAE6] p-3 text-[14px] text-[#172B4D] shadow-[inset_3px_0_0_#FF991F]">
+                      <p className="flex items-start gap-2">
+                        <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FF991F]" />
+                        <span className="min-w-0 whitespace-pre-wrap break-words">
+                          <b className="font-semibold">On hold:</b> {bug.on_hold_reason}
+                        </span>
+                      </p>
+                      <p className="mt-1 pl-6 text-[12px] text-[#5E6C84]">
+                        {bug.on_hold_by_name ?? 'Somebody'}, {when(bug.on_hold_at)}
+                      </p>
+                      {canMove && (
+                        <button type="button" disabled={busy} onClick={() => act(() => takeBugOffHold(projectId, bug.bug_id))} className={`${PRIMARY} ml-6 mt-2`}>
+                          Take off hold
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {workState === 'paused' && (
+                    <p className="text-[13px] text-[#5E6C84]">{pauseReasonText(bug.timer_paused_reason)}. No time is counted until somebody resumes.</p>
+                  )}
+
+                  {!closed && !bug.on_hold_at && (
                     <div className={`flex flex-wrap items-center gap-2 ${canMove ? '' : 'pointer-events-none opacity-40'}`} aria-disabled={!canMove}>
                       {bug.status === 'new' && (
                         <button type="button" disabled={busy} onClick={() => move('open')} className={PRIMARY}>
@@ -276,6 +347,16 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                       {bug.status === 'ready_for_dev' && (
                         <button type="button" disabled={busy} onClick={() => move('dev_in_progress')} className={PRIMARY}>
                           <Play className="h-3.5 w-3.5 fill-current" /> Start development
+                        </button>
+                      )}
+                      {workState === 'running' && (
+                        <button type="button" disabled={busy} onClick={() => act(() => setBugTimer(projectId, bug.bug_id, 'pause'))} className={`${BTN} bg-[#FFF0B3] text-[#172B4D] hover:bg-[#FFE380]`}>
+                          <Pause className="h-3.5 w-3.5 fill-current" /> Pause
+                        </button>
+                      )}
+                      {workState === 'paused' && (
+                        <button type="button" disabled={busy} onClick={() => act(() => setBugTimer(projectId, bug.bug_id, 'resume'))} className={`${BTN} bg-[#36B37E] text-white hover:bg-[#2D9B6C]`}>
+                          <Play className="h-3.5 w-3.5 fill-current" /> Resume
                         </button>
                       )}
                       {bug.status === 'dev_in_progress' && (
@@ -298,8 +379,19 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                           </button>
                         </>
                       )}
+                      {!holding && (
+                        <button type="button" disabled={busy} onClick={() => setHolding(true)} className={SUBTLE}>
+                          On hold
+                        </button>
+                      )}
                       {busy && <Loader2 className="h-4 w-4 animate-spin text-[#5E6C84]" />}
                     </div>
+                  )}
+                  {holding && !closed && !bug.on_hold_at && canMove && <BugHoldForm busy={busy} onCancel={() => setHolding(false)} onSubmit={(reason) => act(() => putBugOnHold(projectId, bug.bug_id, reason))} />}
+                  {workErr && (
+                    <p role="alert" className="text-[13px] text-[#BF2600]">
+                      {workErr}
+                    </p>
                   )}
                 </section>
 
@@ -336,6 +428,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                       [
                         ['comments', 'Comments', bug.comments?.length ?? 0],
                         ['history', 'History', bug.history?.length ?? 0],
+                        ['work', 'Work log', bug.work_logs?.length ?? 0],
                       ] as const
                     ).map(([id, label, n]) => (
                       <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] px-3 text-[14px] font-medium ${tab === id ? 'bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-main,#0052CC)]' : 'text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]'}`}>
@@ -388,6 +481,17 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                     </div>
                   )}
 
+                  {tab === 'work' && (
+                    <BugWorkLog
+                      logs={bug.work_logs ?? []}
+                      currentEmpId={user?.emp_id}
+                      canModerate={Boolean(canEditDates)}
+                      defaultCategory={bug.reported_by === user?.emp_id && bug.assigned_to !== user?.emp_id ? 'qa' : 'development'}
+                      onSave={saveWork}
+                      onDelete={deleteWork}
+                    />
+                  )}
+
                   {tab === 'history' &&
                     ((bug.history ?? []).length === 0 ? (
                       <p className="py-4 text-center text-[14px] text-[#7A869A]">No history yet.</p>
@@ -398,14 +502,14 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                             <JiraAvatar name={h.actor_name} id={(h.actor_name ?? "").length} size={32} />
                             <div className="min-w-0 flex-1 text-[14px]">
                               <p>
-                                <b className="font-semibold text-[#172B4D]">{h.actor_name}</b> <span className="text-[#5E6C84]">changed the status</span>
+                                <b className="font-semibold text-[#172B4D]">{h.actor_name}</b> <span className="text-[#5E6C84]">{bugEventText(h.to_status) ?? 'changed the status'}</span>
                                 <span className="ml-2 text-[12px] text-[#5E6C84]">{when(h.created_at)}</span>
                               </p>
-                              <p className="mt-1 flex flex-wrap items-center gap-1.5">
+                              {!bugEventText(h.to_status) && <p className="mt-1 flex flex-wrap items-center gap-1.5">
                                 {h.from_status && <span className={`rounded-[3px] px-1.5 py-px text-[11px] font-bold uppercase ${STATUS_LOZENGE[h.from_status] ?? STATUS_LOZENGE.new}`}>{statusName(h.from_status)}</span>}
                                 {h.from_status && <span className="text-[#5E6C84]">→</span>}
                                 <span className={`rounded-[3px] px-1.5 py-px text-[11px] font-bold uppercase ${STATUS_LOZENGE[h.to_status] ?? STATUS_LOZENGE.new}`}>{statusName(h.to_status)}</span>
-                              </p>
+                              </p>}
                               {h.note && <p className="mt-1 text-[13px] italic text-[#5E6C84]">“{h.note}”</p>}
                             </div>
                           </li>
@@ -475,7 +579,9 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                         <span className="text-[13px]">
                           <b className="text-[14px] tabular-nums text-[#172B4D]">{formatSpan(devSeconds)}</b>
                           <br />
-                          {devRunning ? (
+                          {workState === 'paused' && bug.status === 'dev_in_progress' ? (
+                            <span className="font-semibold text-[#974F0C]">Paused</span>
+                          ) : devRunning ? (
                             <span className="font-semibold text-[color:var(--ac-main,#0052CC)]">● In progress</span>
                           ) : (
                             <span className="text-[#5E6C84]">Started {when(bug.dev_started_at)}</span>
@@ -490,7 +596,9 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                         <span className="text-[13px]">
                           <b className="text-[14px] tabular-nums text-[#172B4D]">{formatSpan(qaSeconds)}</b>
                           <br />
-                          {qaRunning ? (
+                          {workState === 'paused' && bug.status === 'qa_in_progress' ? (
+                            <span className="font-semibold text-[#974F0C]">Paused</span>
+                          ) : qaRunning ? (
                             <span className="font-semibold text-[#6554C0]">● In progress</span>
                           ) : (
                             <span className="text-[#5E6C84]">Started {when(bug.qa_started_at)}</span>
@@ -500,10 +608,15 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                         <span className="text-[#7A869A]">Not started</span>
                       )}
                     </Row>
+                    {loggedSeconds > 0 && (
+                      <Row label="Logged by hand">
+                        <b className="tabular-nums">{formatSpan(loggedSeconds)}</b>
+                      </Row>
+                    )}
                     <Row label="Total">
-                      {devSeconds + qaSeconds > 0 ? (
+                      {devSeconds + qaSeconds + loggedSeconds > 0 ? (
                         <b className="tabular-nums">
-                          {formatSpan(devSeconds + qaSeconds)}
+                          {formatSpan(devSeconds + qaSeconds + loggedSeconds)}
                           {(devRunning || qaRunning) && <span className="ml-1.5 text-[11px] font-medium text-[#5E6C84]">and counting</span>}
                         </b>
                       ) : (

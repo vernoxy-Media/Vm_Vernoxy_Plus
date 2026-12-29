@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useBugMeta } from '../bug-meta';
 import { Bug, Clock, Inbox, Search } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
+import { BugWorkBadge } from './BugWork';
 import type { BugStatus, ProjectBugItem } from '../types';
 
 const STATUS: Record<BugStatus, { label: string; cls: string }> = {
@@ -106,6 +107,7 @@ export const ProjectBugsView: React.FC<ProjectBugsViewProps> = ({ bugs, onOpenBu
                     </span>
                   )}
                   <PIcon className={`h-4 w-4 ${p.color}`} strokeWidth={3} aria-label={`${p.label} priority`} />
+                  <BugWorkBadge bug={b} />
                   <span className={`rounded-[3px] px-1.5 py-px text-[11px] font-bold uppercase tracking-[0.01em] ${st.cls}`}>{st.label}</span>
                   {b.assigned_to_name ? (
                     <JiraAvatar name={b.assigned_to_name} id={b.assigned_to} src={b.assigned_to_avatar} size={24} />

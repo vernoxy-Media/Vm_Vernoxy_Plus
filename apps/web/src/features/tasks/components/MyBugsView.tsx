@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bug, CalendarDays, ChevronLeft, ChevronRight, Inbox, Loader2, Search, X } from 'lucide-react';
 import { fetchMyBugs, type MyBugItem } from '@/features/projects/api/projects.api';
 import { useAuth } from '@/features/auth/context/AuthContext';
+import { BugWorkBadge } from '@/features/projects/components/BugWork';
 import { EmployeeFilter, type FilterPerson } from '@/features/projects/components/EmployeeFilter';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { TaskPageHeader, TaskStatStrip } from './TaskPageChrome';
@@ -226,6 +227,9 @@ export const MyBugsView: React.FC<{ isAdmin?: boolean; people?: FilterPerson[]; 
                         </td>
                         <td className="px-3 py-2.5">
                           <span className={`inline-block whitespace-nowrap rounded-[3px] px-1.5 py-px text-[11px] font-bold uppercase ${st.cls}`}>{st.label}</span>
+                          <span className="mt-1 block empty:hidden">
+                            <BugWorkBadge bug={b} />
+                          </span>
                         </td>
                         <td className="px-3 py-2.5">
                           <span className="inline-flex items-center gap-1.5">

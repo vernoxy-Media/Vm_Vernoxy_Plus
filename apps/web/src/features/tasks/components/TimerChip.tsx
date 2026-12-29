@@ -2,9 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Pause, Play, X, Timer } from 'lucide-react';
 import { onTimerChanged, useMyTimer } from '../hooks/use-my-timer';
-import { elapsedSeconds, formatTimerClock, pausedOthersMessage, pausedReasonText } from '../utils/my-timer';
-
-const taskLink = (taskId: number) => `/my-tasks?task=${taskId}`;
+import { elapsedSeconds, formatTimerClock, pausedOthersMessage, pausedReasonText, timerLink } from '../utils/my-timer';
 
 /**
  * The running task timer in the top bar, on every page (Jira/Tempo style): one timer per person, ticking live,
@@ -81,7 +79,7 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
         >
           <button
             type="button"
-            onClick={() => navigate(taskLink(timer.task_id))}
+            onClick={() => navigate(timerLink(timer))}
             className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg py-1 pr-1 text-left hover:opacity-80"
             aria-label={`Open ${code}`}
           >
@@ -100,7 +98,7 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
           <button
             type="button"
             disabled={busy}
-            onClick={() => act(() => pause(timer.task_id))}
+            onClick={() => act(() => pause(timer))}
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
             title={`Pause ${code}`}
             aria-label={`Pause ${code}`}
@@ -130,7 +128,7 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
           <button
             type="button"
             disabled={busy}
-            onClick={() => act(() => resume(resumable.task_id))}
+            onClick={() => act(() => resume(resumable))}
             className="ml-1 inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-amber-500 px-2 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50"
           >
             <Play className="h-3 w-3 fill-current" /> Resume
@@ -138,7 +136,7 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
           <button
             type="button"
             disabled={busy}
-            onClick={() => act(() => dismiss(resumable.task_id))}
+            onClick={() => act(() => dismiss(resumable))}
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100 disabled:opacity-50"
             title="Don't resume"
             aria-label="Don't resume"

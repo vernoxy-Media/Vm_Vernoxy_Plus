@@ -441,9 +441,29 @@ export interface BugHistoryItem {
   actor_emp_id: number;
   actor_name: string;
   from_status?: string | null;
-  to_status: BugStatus;
+  /** The status moved to, or timer_paused, timer_resumed, on_hold, hold_removed */
+  to_status: BugStatus | string;
   note?: string | null;
   created_at: string;
+}
+
+/** A timed stretch (no id) or work logged by hand. */
+export interface BugWorkLogItem {
+  work_log_id: number | null;
+  source: 'timer' | 'manual';
+  employee_id: number | null;
+  employee_name: string;
+  category: 'development' | 'qa';
+  started_at: string;
+  duration_seconds: number;
+  description: string | null;
+}
+
+export interface BugWorkLogPayload {
+  time_spent: string;
+  started_at?: string;
+  category: 'development' | 'qa';
+  description?: string;
 }
 
 export interface ProjectBugItem {
@@ -480,6 +500,17 @@ export interface ProjectBugItem {
   /** When the open development / QA stretch began; null when that stage is not running */
   dev_running_since?: string | null;
   qa_running_since?: string | null;
+  /** The bug's clock is running; false while it is paused */
+  is_timer_running?: boolean;
+  timer_started_by?: number | null;
+  on_hold_reason?: string | null;
+  on_hold_at?: string | null;
+  timer_started_by_name?: string | null;
+  timer_paused_reason?: string | null;
+  on_hold_by_name?: string | null;
+  /** Minutes logged by hand, on top of the timed work */
+  logged_minutes?: number;
+  work_logs?: BugWorkLogItem[];
   created_at: string;
   comments?: BugCommentItem[];
   history?: BugHistoryItem[];

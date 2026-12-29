@@ -13,6 +13,7 @@ export const TASK_TOKENS = {
   TimeTrackingSettings: Symbol('TimeTrackingSettingsPort'),
   TimesheetRepository: Symbol('TimesheetRepositoryPort'),
   TaskTimerRepository: Symbol('TaskTimerRepositoryPort'),
+  BugWorkRepository: Symbol('BugWorkRepositoryPort'),
   IssueSearchRepository: Symbol('IssueSearchRepositoryPort'),
   SavedFilterRepository: Symbol('SavedFilterRepositoryPort'),
   ProjectVersionRepository: Symbol('ProjectVersionRepositoryPort'),

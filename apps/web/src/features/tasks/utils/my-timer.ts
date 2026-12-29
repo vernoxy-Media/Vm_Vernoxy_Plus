@@ -1,5 +1,7 @@
 /** What GET /api/v1/my-timer returns: the person's running timer (one at a time, Jira/Tempo style). */
 export interface MyRunningTimer {
+  /** What is being timed; `task_id` and `task_code` hold the bug's own when it is a bug. */
+  kind: 'task' | 'bug';
   task_id: number;
   task_code: string | null;
   title: string;
@@ -11,6 +13,8 @@ export interface MyRunningTimer {
 
 /** A timer the person may resume with one click after a break. */
 export interface MyResumableTimer {
+  kind: 'task' | 'bug';
+  project_id?: number | null;
   task_id: number;
   task_code: string | null;
   title: string;
@@ -22,6 +26,38 @@ export interface MyTimerState {
   running: MyRunningTimer[];
   resumable: MyResumableTimer | null;
   server_time: string;
+}
+
+interface BugTimer {
+  bug_id: number;
+  bug_code: string;
+  title: string;
+  project_id: number;
+}
+
+/** The answer of GET /my-timer: tasks and bugs come separately. */
+export interface MyTimerResponse {
+  running?: Array<Omit<MyRunningTimer, 'kind'>>;
+  resumable?: Omit<MyResumableTimer, 'kind'> | null;
+  running_bugs?: Array<BugTimer & { status: string; timer_started_at: string }>;
+  resumable_bug?: (BugTimer & { paused_at: string; reason: string }) | null;
+  server_time?: string;
+}
+
+/** One list for the top bar, whatever is being timed. */
+export function mergeTimers(res: MyTimerResponse | undefined): Pick<MyTimerState, 'running' | 'resumable'> {
+  const asTask = ({ bug_id, bug_code, title, project_id }: BugTimer) => ({ kind: 'bug' as const, task_id: bug_id, task_code: bug_code, title, project_id });
+  const bugs = (res?.running_bugs ?? []).map((b) => ({ ...asTask(b), stage: b.status, timer_started_at: b.timer_started_at, as_tester: b.status === 'qa_in_progress' }));
+  const bug = res?.resumable_bug;
+  return {
+    running: [...(res?.running ?? []).map((t) => ({ ...t, kind: 'task' as const })), ...bugs],
+    resumable: res?.resumable ? { ...res.resumable, kind: 'task' } : bug ? { ...asTask(bug), paused_at: bug.paused_at, reason: bug.reason } : null,
+  };
+}
+
+/** Where the task or bug opens. */
+export function timerLink(t: { kind: 'task' | 'bug'; task_id: number; project_id?: number | null }): string {
+  return t.kind === 'bug' ? `/projects/${t.project_id}?bug=${t.task_id}` : `/my-tasks?task=${t.task_id}`;
 }
 
 export interface PausedOtherTask {

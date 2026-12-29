@@ -1,15 +1,18 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
-import { computeBugTimes, totalBugSeconds, type BugStatusMove } from '../../domain/services/bug-time';
 import {
   computeStoryPointsSummary,
   generateBalancedRanks,
+  isBugWorkStatus,
   ISSUE_CREATE_TX,
+  loadBugTimes,
   nextProjectIssueKeyTx,
   rankBetween,
   recordActiveSprintScopeEventTx,
+  refreshBugTotal,
   resolveDerivedIssueType,
   TASK_TOKENS,
+  totalBugSeconds,
 } from '../../../tasks/public-api';
 import type { AutomationDispatchPort, AutomationEventQueuePort } from '../../../tasks/public-api';
 import { firstFreeProjectKey, normalizeProjectKey, projectKeyError, suggestProjectKey } from '../../domain/services/project-key';
@@ -2063,6 +2066,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       title: b.title,
       priority: b.priority,
       status: b.status,
+      is_timer_running: b.is_timer_running,
+      timer_started_by: b.timer_started_by,
+      on_hold_reason: b.on_hold_at ? b.on_hold_reason : null,
+      on_hold_at: b.on_hold_at?.toISOString() ?? null,
       assigned_to: b.assigned_to,
       assigned_to_name: b.employees_project_bugs_assigned_toToemployees?.name ?? 'Unassigned',
       reported_by: b.reported_by,
@@ -2103,6 +2110,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       reported_by_name: b.employees_project_bugs_reported_byToemployees?.name ?? 'Unknown',
       priority: b.priority,
       status: b.status,
+      is_timer_running: b.is_timer_running,
+      timer_started_by: b.timer_started_by,
+      on_hold_reason: b.on_hold_at ? b.on_hold_reason : null,
+      on_hold_at: b.on_hold_at?.toISOString() ?? null,
       bug_type: b.bug_type,
       other_bug_type: b.other_bug_type,
       attachment_url: b.attachment_url,
@@ -2144,7 +2155,22 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       throw new NotFoundException('Bug not found.');
     }
 
-    const bugTimes = computeBugTimes(await this.bugStatusMoves(bugId));
+    const [bugTimes, workLogs] = await Promise.all([
+      loadBugTimes(this.prisma, bugId),
+      this.prisma.bug_work_logs.findMany({
+        where: { bug_id: bugId, deleted_at: null },
+        include: { employees_bug_work_logs_employee_idToemployees: { select: { name: true } } },
+      }),
+    ]);
+    const sessionPeople = new Map(
+      (
+        await this.prisma.employees.findMany({
+          where: { emp_id: { in: [...new Set([...bugTimes.sessions.map((x) => x.by), bug.on_hold_by, bug.timer_started_by].filter((x): x is number => x !== null))] } },
+          select: { emp_id: true, name: true },
+        })
+      ).map((e) => [e.emp_id, e.name]),
+    );
+    const loggedMinutes = workLogs.reduce((sum, w) => sum + w.duration_minutes, 0);
 
     return {
       bug_id: bug.bug_id,
@@ -2173,7 +2199,38 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       qa_ended_at: bug.qa_ended_at?.toISOString() ?? null,
       start_date: bug.start_date ? bug.start_date.toISOString().slice(0, 10) : null,
       due_date: bug.due_date ? bug.due_date.toISOString().slice(0, 10) : null,
-      total_time_minutes: Math.round(totalBugSeconds(bugTimes, new Date()) / 60),
+      total_time_minutes: Math.round(totalBugSeconds(bugTimes, new Date()) / 60) + loggedMinutes,
+      logged_minutes: loggedMinutes,
+      is_timer_running: bug.is_timer_running,
+      timer_started_by: bug.timer_started_by,
+      timer_started_by_name: bug.timer_started_by ? (sessionPeople.get(bug.timer_started_by) ?? null) : null,
+      timer_paused_reason: bug.timer_paused_reason,
+      on_hold_reason: bug.on_hold_at ? bug.on_hold_reason : null,
+      on_hold_at: bug.on_hold_at?.toISOString() ?? null,
+      on_hold_by_name: bug.on_hold_by ? (sessionPeople.get(bug.on_hold_by) ?? null) : null,
+      // Timed stretches and work logged by hand, newest first
+      work_logs: [
+        ...bugTimes.sessions.map((x) => ({
+          work_log_id: null as number | null,
+          source: 'timer',
+          employee_id: x.by,
+          employee_name: (x.by && sessionPeople.get(x.by)) || 'User',
+          category: x.kind as string,
+          started_at: x.from.toISOString(),
+          duration_seconds: x.seconds,
+          description: null as string | null,
+        })),
+        ...workLogs.map((w) => ({
+          work_log_id: w.bug_work_log_id as number | null,
+          source: 'manual',
+          employee_id: w.employee_id as number | null,
+          employee_name: w.employees_bug_work_logs_employee_idToemployees.name,
+          category: w.category,
+          started_at: w.started_at.toISOString(),
+          duration_seconds: w.duration_minutes * 60,
+          description: w.description,
+        })),
+      ].sort((a, b) => b.started_at.localeCompare(a.started_at)),
       dev_closed_seconds: bugTimes.dev_closed_seconds,
       qa_closed_seconds: bugTimes.qa_closed_seconds,
       dev_running_since: bugTimes.dev_running_since?.toISOString() ?? null,
@@ -2209,19 +2266,6 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         });
       })(),
     };
-  }
-
-  /** Every status the bug has been in, with the time it moved there (oldest first). */
-  private async bugStatusMoves(bugId: number): Promise<BugStatusMove[]> {
-    const rows = await this.prisma.activity_logs.findMany({
-      where: { entity_type: 'BUG', entity_id: bugId },
-      select: { event: true, details: true, performed_at: true },
-      orderBy: { performed_at: 'asc' },
-    });
-    const KNOWN = new Set(['new', 'open', 'ready_for_dev', 'dev_in_progress', 'ready_for_qa', 'qa_in_progress', 'done', 'not_a_bug']);
-    return rows
-      .map((r: any) => ({ at: r.performed_at as Date, to: String((r.details as any)?.to_status ?? r.event) }))
-      .filter((m) => KNOWN.has(m.to));
   }
 
   async activeLookupCodes(lookupType: string): Promise<string[]> {
@@ -2355,93 +2399,64 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
   async updateBugStatus(
     bugId: number,
     actorEmpId: number,
+    fromStatus: string,
     newStatus: string,
     note?: string,
   ): Promise<any> {
-    const bug = await this.prisma.project_bugs.findUnique({
-      where: { bug_id: bugId },
-    });
-    if (!bug || bug.deleted_at) {
-      throw new NotFoundException('Bug not found.');
-    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT bug_id FROM project_bugs WHERE bug_id = ${bugId} FOR UPDATE`;
+      const bug = await tx.project_bugs.findUnique({ where: { bug_id: bugId } });
+      if (!bug || bug.deleted_at) throw new NotFoundException('Bug not found.');
+      if (bug.status !== fromStatus) throw new ConflictException('Somebody else has just moved this bug. Please open it again.');
+      if (bug.on_hold_at) throw new ConflictException('This bug is on hold. Take it off hold first.');
 
-    const now = new Date();
-    const updateData: any = {
-      status: newStatus as any,
-      updated_by: actorEmpId,
-      updated_at: now,
-    };
-
-    let devStart = bug.dev_started_at;
-    let devEnd = bug.dev_ended_at;
-    let qaStart = bug.qa_started_at;
-    let qaEnd = bug.qa_ended_at;
-
-    // Time tracking transitions (Section 3.7)
-    if (newStatus === 'dev_in_progress') {
-      if (!devStart) {
-        devStart = now;
-        updateData.dev_started_at = devStart;
-      }
-      // Back in development after a failed QA: the stretch is open again
-      updateData.dev_ended_at = null;
-    } else if (bug.status === 'dev_in_progress' && newStatus !== 'dev_in_progress') {
-      devEnd = now;
-      updateData.dev_ended_at = devEnd;
-    }
-
-    if (newStatus === 'qa_in_progress') {
-      if (!qaStart) {
-        qaStart = now;
-        updateData.qa_started_at = qaStart;
-      }
-      updateData.qa_ended_at = null;
-    } else if (bug.status === 'qa_in_progress' && newStatus !== 'qa_in_progress') {
-      qaEnd = now;
-      updateData.qa_ended_at = qaEnd;
-    }
-
-    // Total time = every development / QA stretch from the status history, including this move
-    const priorMoves = await this.bugStatusMoves(bugId);
-    updateData.total_time_minutes = Math.round(
-      totalBugSeconds(computeBugTimes([...priorMoves, { at: now, to: newStatus }]), now) / 60,
-    );
-
-    const updated = await this.prisma.project_bugs.update({
-      where: { bug_id: bugId },
-      data: updateData,
-    });
-
-    // Record transition history (Section 3.7)
-    await this.prisma.activity_logs.create({
-      data: {
-        entity_type: 'BUG',
-        entity_id: bugId,
-        event: newStatus,
-        summary: note || `Status changed to ${newStatus}`,
-        details: {
-          from_status: bug.status,
-          to_status: newStatus,
-          note: note || null,
+      const now = new Date();
+      const working = isBugWorkStatus(newStatus);
+      await tx.project_bugs.update({
+        where: { bug_id: bugId },
+        data: {
+          status: newStatus as any,
+          updated_by: actorEmpId,
+          updated_at: now,
+          // Back in development / QA after another round: the first start stays, the stage is open again
+          ...(newStatus === 'dev_in_progress' ? { dev_started_at: bug.dev_started_at ?? now, dev_ended_at: null } : bug.status === 'dev_in_progress' ? { dev_ended_at: now } : {}),
+          ...(newStatus === 'qa_in_progress' ? { qa_started_at: bug.qa_started_at ?? now, qa_ended_at: null } : bug.status === 'qa_in_progress' ? { qa_ended_at: now } : {}),
+          // The clock runs for whoever starts the work and stops when the bug moves on
+          is_timer_running: working,
+          timer_started_at: working ? now : null,
+          timer_started_by: working ? actorEmpId : null,
+          timer_paused_reason: null,
+          timer_paused_at: null,
+          timer_paused_by: null,
         },
-        performed_by: actorEmpId,
-        performed_at: now,
-      },
-    });
+      });
 
-    // Notifications (Section 3.7) are sent by the controller through the notifications module,
-    // so they also arrive live in the app and as a browser notification.
+      // The transition history (Section 3.7); the time spent is worked out from it
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'BUG',
+          entity_id: bugId,
+          event: newStatus,
+          summary: note || `Status changed to ${newStatus}`,
+          details: { from_status: bug.status, to_status: newStatus, note: note || null },
+          performed_by: actorEmpId,
+          performed_at: now,
+        },
+      });
+      await refreshBugTotal(tx, bugId, now);
 
-    // Log in activity_logs
-    await this.prisma.activity_logs.create({
-      data: {
-        entity_type: 'PROJECT',
-        entity_id: bug.project_id,
-        event: 'bug_status_updated',
-        summary: `Bug "${bug.title}" (${bug.bug_code}) moved to ${newStatus.replace(/_/g, ' ')}.`,
-        performed_by: actorEmpId,
-      },
-    });
+      // Notifications (Section 3.7) are sent by the controller through the notifications module,
+      // so they also arrive live in the app and as a browser notification.
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'PROJECT',
+          entity_id: bug.project_id,
+          event: 'bug_status_updated',
+          summary: `Bug "${bug.title}" (${bug.bug_code}) moved to ${newStatus.replace(/_/g, ' ')}.`,
+          performed_by: actorEmpId,
+        },
+      });
+    }, { timeout: 15_000, maxWait: 10_000 });
 
     return this.getBugDetail(bugId);
   }

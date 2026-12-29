@@ -2,6 +2,7 @@ import { TasksModule } from '../tasks/public-api';
 import { ProjectAccessService } from './application/services/project-access.service';
 import { ProjectFinancialsService } from './application/services/project-financials.service';
 import { Module } from '@nestjs/common';
+import { BugWorkController } from './presentation/controllers/bug-work.controller';
 import { PrismaModule } from '../../core/prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
 import {
@@ -46,7 +47,7 @@ import { BugAttachmentsController } from './presentation/controllers/bug-attachm
 
 @Module({
   imports: [PrismaModule, AuthModule, NotificationsModule, TasksModule, AttachmentsModule],
-  controllers: [ProjectsController, BoardSettingsController, BugAttachmentsController],
+  controllers: [ProjectsController, BoardSettingsController, BugAttachmentsController, BugWorkController],
   providers: [
     ProjectAccessService,
     ProjectFinancialsService,

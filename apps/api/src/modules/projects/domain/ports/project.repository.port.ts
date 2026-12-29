@@ -238,6 +238,6 @@ export interface ProjectRepositoryPort {
   activeLookupCodes(lookupType: string): Promise<string[]>;
   /** Changes the start / due date of a bug; a date left undefined stays, null clears it. */
   updateBugDates(projectId: number, bugId: number, dates: { start_date?: string | null; due_date?: string | null }, actorId: number): Promise<any>;
-  updateBugStatus(bugId: number, actorEmpId: number, newStatus: string, note?: string): Promise<any>;
+  updateBugStatus(bugId: number, actorEmpId: number, fromStatus: string, newStatus: string, note?: string): Promise<any>;
   addBugComment(bugId: number, empId: number, comment: string): Promise<any>;
 }

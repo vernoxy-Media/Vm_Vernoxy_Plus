@@ -7,6 +7,7 @@ import type {
   CreateSprintPayload,
   DeliveryReadiness,
   ProjectActivityLogItem,
+  BugWorkLogPayload,
   ProjectBugItem,
   CreateProjectBugPayload,
   ProjectDiscussionItem,
@@ -128,6 +129,11 @@ export interface MyBugItem {
   title: string;
   priority: string;
   status: string;
+  /** The bug's clock is running; false while it is paused */
+  is_timer_running?: boolean;
+  timer_started_by?: number | null;
+  on_hold_reason?: string | null;
+  on_hold_at?: string | null;
   assigned_to: number | null;
   assigned_to_name: string;
   reported_by: number | null;
@@ -331,6 +337,20 @@ export async function updateProjectBugStatus(
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+const bugAction = (projectId: number, bugId: number, path: string, method: string, body?: unknown) =>
+  customFetch<ProjectBugItem>(`${BASE_URL}/${projectId}/bugs/${bugId}/${path}`, {
+    method,
+    ...(body ? { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } } : {}),
+  });
+
+export const setBugTimer = (projectId: number, bugId: number, action: 'pause' | 'resume') => bugAction(projectId, bugId, 'timer', 'PATCH', { action });
+export const putBugOnHold = (projectId: number, bugId: number, reason: string) => bugAction(projectId, bugId, 'hold', 'POST', { reason });
+export const takeBugOffHold = (projectId: number, bugId: number) => bugAction(projectId, bugId, 'hold', 'DELETE');
+/** Adds work logged by hand, or changes it when its id is given. */
+export const saveBugWorkLog = (projectId: number, bugId: number, payload: BugWorkLogPayload, workLogId?: number) =>
+  bugAction(projectId, bugId, workLogId ? `work-logs/${workLogId}` : 'work-logs', workLogId ? 'PATCH' : 'POST', payload);
+export const deleteBugWorkLog = (projectId: number, bugId: number, workLogId: number) => bugAction(projectId, bugId, `work-logs/${workLogId}`, 'DELETE');
 
 export async function addProjectBugComment(
   projectId: number,

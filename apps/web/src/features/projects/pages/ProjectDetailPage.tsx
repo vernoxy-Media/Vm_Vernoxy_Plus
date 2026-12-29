@@ -316,6 +316,7 @@ export const ProjectDetailPage: React.FC = () => {
     socket.on('task:updated', handleTaskChange);
     socket.on('bug:created', handleBugChange);
     socket.on('bug:status_changed', handleBugChange);
+    socket.on('bug:updated', handleBugChange);
     socket.on('bug:comment_added', handleBugChange);
     socket.on('sprint:created', handleSprintChange);
     socket.on('sprint:updated', handleSprintChange);
@@ -328,6 +329,7 @@ export const ProjectDetailPage: React.FC = () => {
       socket.off('task:updated', handleTaskChange);
       socket.off('bug:created', handleBugChange);
       socket.off('bug:status_changed', handleBugChange);
+      socket.off('bug:updated', handleBugChange);
       socket.off('bug:comment_added', handleBugChange);
       socket.off('sprint:created', handleSprintChange);
       socket.off('sprint:updated', handleSprintChange);

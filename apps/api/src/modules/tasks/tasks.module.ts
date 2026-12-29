@@ -105,6 +105,8 @@ import { TimesheetController } from './presentation/controllers/timesheet.contro
 import { MyTimerController } from './presentation/controllers/my-timer.controller';
 import { TaskTimerUseCase } from './application/use-cases/task-timer.use-case';
 import { PrismaTaskTimerRepository } from './infrastructure/repositories/prisma-task-timer.repository';
+import { PrismaBugWorkRepository } from './infrastructure/repositories/prisma-bug-work.repository';
+import type { BugWorkRepositoryPort } from './domain/ports/bug-work.repository.port';
 import { ForgottenTimerJob } from './infrastructure/jobs/forgotten-timer.job';
 import type { TaskTimerRepositoryPort } from './domain/ports/task-timer.repository.port';
 import { GetTimesheetUseCase } from './application/use-cases/get-timesheet.use-case';
@@ -305,6 +307,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
     },
     { provide: TASK_TOKENS.TimesheetRepository, useClass: PrismaTimesheetRepository },
     { provide: TASK_TOKENS.TaskTimerRepository, useClass: PrismaTaskTimerRepository },
+    { provide: TASK_TOKENS.BugWorkRepository, useClass: PrismaBugWorkRepository },
     { provide: TASK_TOKENS.IssueSearchRepository, useClass: PrismaIssueSearchRepository },
     { provide: TASK_TOKENS.SavedFilterRepository, useClass: PrismaSavedFilterRepository },
     { provide: TASK_TOKENS.ProjectVersionRepository, useClass: PrismaProjectVersionRepository },
@@ -379,13 +382,15 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         notif: CreateNotificationUseCase,
         workLogRepo: TaskWorkLogRepositoryPort,
         settings: TimeTrackingSettingsPort,
-      ) => new TaskTimerUseCase(timers, repo, notif, workLogRepo, settings),
+        bugs: BugWorkRepositoryPort,
+      ) => new TaskTimerUseCase(timers, repo, notif, workLogRepo, settings, bugs),
       inject: [
         TASK_TOKENS.TaskTimerRepository,
         TASK_TOKENS.TaskRepository,
         CreateNotificationUseCase,
         TASK_TOKENS.TaskWorkLogRepository,
         TASK_TOKENS.TimeTrackingSettings,
+        TASK_TOKENS.BugWorkRepository,
       ],
     },
     ForgottenTimerJob,
@@ -535,7 +540,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         watcherRepo: TaskWatcherRepositoryPort,
         audience: TaskAudienceService,
         workLogRepo: TaskWorkLogRepositoryPort,
-      ) => new TrackWorkSessionUseCase(repo, resolver, notif, watcherRepo, audience, workLogRepo),
+        bugs: BugWorkRepositoryPort,
+      ) => new TrackWorkSessionUseCase(repo, resolver, notif, watcherRepo, audience, workLogRepo, bugs),
       inject: [
         TASK_TOKENS.TaskRepository,
         TASK_TOKENS.ApproverResolver,
@@ -543,6 +549,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
         TASK_TOKENS.TaskWatcherRepository,
         TaskAudienceService,
         TASK_TOKENS.TaskWorkLogRepository,
+        TASK_TOKENS.BugWorkRepository,
       ],
     },
     {
@@ -1272,6 +1279,7 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
   ],
   exports: [
     TaskTimerUseCase,
+    TASK_TOKENS.BugWorkRepository,
     TASK_TOKENS.TaskRepository,
     TASK_TOKENS.TaskCommentRepository,
     TASK_TOKENS.TaskLabelRepository,

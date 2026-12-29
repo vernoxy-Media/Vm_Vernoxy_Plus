@@ -4,7 +4,8 @@ import { customFetch } from '@vernoxy-pulse/api-client';
 import {
   serverOffset,
   unwrap,
-  type MyTimerState,
+  mergeTimers,
+  type MyTimerResponse,
   type PausedOtherTask,
 } from '../utils/my-timer';
 
@@ -21,8 +22,13 @@ export interface TimerChangedDetail {
  */
 export function announceTimerChange(response?: unknown): void {
   if (typeof window === 'undefined') return;
-  const body = unwrap<{ paused_other_tasks?: PausedOtherTask[] } | undefined>(response);
-  const paused = Array.isArray(body?.paused_other_tasks) ? body!.paused_other_tasks! : [];
+  const body = unwrap<
+    { paused_other_tasks?: PausedOtherTask[]; paused_other_bugs?: Array<{ bug_id: number; bug_code: string; title: string; logged_minutes: number }> } | undefined
+  >(response);
+  const paused = [
+    ...(Array.isArray(body?.paused_other_tasks) ? body.paused_other_tasks : []),
+    ...(Array.isArray(body?.paused_other_bugs) ? body.paused_other_bugs : []).map((b) => ({ task_id: b.bug_id, task_code: b.bug_code, title: b.title, logged_minutes: b.logged_minutes })),
+  ];
   window.dispatchEvent(new CustomEvent<TimerChangedDetail>(TIMER_CHANGED_EVENT, { detail: { paused } }));
 }
 
@@ -32,7 +38,22 @@ export function onTimerChanged(handler: (detail: TimerChangedDetail) => void): (
   return () => window.removeEventListener(TIMER_CHANGED_EVENT, listener);
 }
 
-async function postSession(taskId: number, action: 'start' | 'pause'): Promise<unknown> {
+/** A running or paused timer, as the top bar knows it. */
+export interface TimerRef {
+  kind: 'task' | 'bug';
+  task_id: number;
+  project_id?: number | null;
+}
+
+async function postSession(timer: TimerRef, action: 'start' | 'pause'): Promise<unknown> {
+  const taskId = timer.task_id;
+  if (timer.kind === 'bug') {
+    return customFetch(`/api/v1/projects/${timer.project_id}/bugs/${taskId}/timer`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action: action === 'start' ? 'resume' : 'pause' }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
   const init = {
     method: 'POST',
     body: JSON.stringify({ action }),
@@ -56,10 +77,9 @@ export function useMyTimer(enabled = true) {
     enabled,
     queryFn: async () => {
       const fetchedAt = Date.now();
-      const state = unwrap<MyTimerState>(await customFetch('/api/v1/my-timer'));
+      const state = unwrap<MyTimerResponse>(await customFetch('/api/v1/my-timer'));
       return {
-        running: state?.running ?? [],
-        resumable: state?.resumable ?? null,
+        ...mergeTimers(state),
         offsetMs: serverOffset(state?.server_time, fetchedAt),
       };
     },
@@ -84,13 +104,13 @@ export function useMyTimer(enabled = true) {
     [queryClient],
   );
 
-  const pause = useCallback(async (taskId: number) => afterChange(await postSession(taskId, 'pause')), [afterChange]);
-  const resume = useCallback(async (taskId: number) => afterChange(await postSession(taskId, 'start')), [afterChange]);
+  const pause = useCallback(async (timer: TimerRef) => afterChange(await postSession(timer, 'pause')), [afterChange]);
+  const resume = useCallback(async (timer: TimerRef) => afterChange(await postSession(timer, 'start')), [afterChange]);
   const dismiss = useCallback(
-    async (taskId: number) => {
+    async (timer: TimerRef) => {
       await customFetch('/api/v1/my-timer/dismiss-resume', {
         method: 'POST',
-        body: JSON.stringify({ task_id: taskId }),
+        body: JSON.stringify(timer.kind === 'bug' ? { bug_id: timer.task_id } : { task_id: timer.task_id }),
         headers: { 'Content-Type': 'application/json' },
       });
       await queryClient.invalidateQueries({ queryKey: MY_TIMER_QUERY_KEY });

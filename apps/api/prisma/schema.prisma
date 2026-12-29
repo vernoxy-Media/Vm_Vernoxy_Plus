@@ -493,6 +493,12 @@ model employees {
   pipeline_stages_pipeline_stages_deleted_byToemployees                                      pipeline_stages[]                 @relation("pipeline_stages_deleted_byToemployees")
   pipeline_stages_pipeline_stages_updated_byToemployees                                      pipeline_stages[]                 @relation("pipeline_stages_updated_byToemployees")
   project_bugs_project_bugs_assigned_toToemployees                                           project_bugs[]                    @relation("project_bugs_assigned_toToemployees")
+  bug_work_logs_bug_work_logs_deleted_byToemployees                                          bug_work_logs[]                   @relation("bug_work_logs_deleted_byToemployees")
+  bug_work_logs_bug_work_logs_employee_idToemployees                                         bug_work_logs[]                   @relation("bug_work_logs_employee_idToemployees")
+  bug_work_logs_bug_work_logs_updated_byToemployees                                          bug_work_logs[]                   @relation("bug_work_logs_updated_byToemployees")
+  project_bugs_project_bugs_on_hold_byToemployees                                            project_bugs[]                    @relation("project_bugs_on_hold_byToemployees")
+  project_bugs_project_bugs_timer_paused_byToemployees                                       project_bugs[]                    @relation("project_bugs_timer_paused_byToemployees")
+  project_bugs_project_bugs_timer_started_byToemployees                                      project_bugs[]                    @relation("project_bugs_timer_started_byToemployees")
   project_bugs_project_bugs_created_byToemployees                                            project_bugs[]                    @relation("project_bugs_created_byToemployees")
   project_bugs_project_bugs_deleted_byToemployees                                            project_bugs[]                    @relation("project_bugs_deleted_byToemployees")
   project_bugs_project_bugs_reported_byToemployees                                           project_bugs[]                    @relation("project_bugs_reported_byToemployees")
@@ -1381,44 +1387,76 @@ model bug_comments {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model project_bugs {
-  bug_id                                        Int            @id(map: "pk_project_bugs") @default(autoincrement())
-  bug_code                                      String         @db.VarChar(30)
-  project_id                                    Int
-  task_id                                       Int?
-  title                                         String         @db.VarChar(200)
-  description                                   String
-  steps_to_reproduce                            String
-  expected_result                               String
-  actual_result                                 String
-  assigned_to                                   Int
-  reported_by                                   Int
-  priority                                      String       @db.VarChar(50) @default("low")
-  status                                        bug_status     @default(new)
-  bug_type                                      String   @db.VarChar(50)
-  other_bug_type                                String?        @db.VarChar(100)
-  attachment_url                                String?        @db.VarChar(500)
-  dev_started_at                                DateTime?      @db.Timestamptz(6)
-  dev_ended_at                                  DateTime?      @db.Timestamptz(6)
-  qa_started_at                                 DateTime?      @db.Timestamptz(6)
-  qa_ended_at                                   DateTime?      @db.Timestamptz(6)
-  start_date                                    DateTime?      @db.Date
-  due_date                                      DateTime?      @db.Date
-  total_time_minutes                            Int            @default(0)
-  row_version                                   Int            @default(1)
-  created_at                                    DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
-  created_by                                    Int?
-  updated_at                                    DateTime?      @db.Timestamptz(6)
-  updated_by                                    Int?
-  deleted_at                                    DateTime?      @db.Timestamptz(6)
-  deleted_by                                    Int?
-  bug_comments                                  bug_comments[]
-  employees_project_bugs_assigned_toToemployees employees      @relation("project_bugs_assigned_toToemployees", fields: [assigned_to], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_assigned_to")
-  employees_project_bugs_created_byToemployees  employees?     @relation("project_bugs_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_created_by")
-  employees_project_bugs_deleted_byToemployees  employees?     @relation("project_bugs_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_deleted_by")
-  projects                                      projects       @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_bugs_project_id")
-  employees_project_bugs_reported_byToemployees employees      @relation("project_bugs_reported_byToemployees", fields: [reported_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_reported_by")
-  tasks                                         tasks?         @relation(fields: [task_id], references: [task_id], onUpdate: NoAction, map: "fk_project_bugs_task_id")
-  employees_project_bugs_updated_byToemployees  employees?     @relation("project_bugs_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_updated_by")
+  bug_id                                             Int             @id(map: "pk_project_bugs") @default(autoincrement())
+  bug_code                                           String          @db.VarChar(30)
+  project_id                                         Int
+  task_id                                            Int?
+  title                                              String          @db.VarChar(200)
+  description                                        String
+  steps_to_reproduce                                 String
+  expected_result                                    String
+  actual_result                                      String
+  assigned_to                                        Int
+  reported_by                                        Int
+  priority                                           String          @default("low") @db.VarChar(50)
+  status                                             bug_status      @default(new)
+  bug_type                                           String          @db.VarChar(50)
+  other_bug_type                                     String?         @db.VarChar(100)
+  attachment_url                                     String?         @db.VarChar(500)
+  dev_started_at                                     DateTime?       @db.Timestamptz(6)
+  dev_ended_at                                       DateTime?       @db.Timestamptz(6)
+  qa_started_at                                      DateTime?       @db.Timestamptz(6)
+  qa_ended_at                                        DateTime?       @db.Timestamptz(6)
+  total_time_minutes                                 Int             @default(0)
+  row_version                                        Int             @default(1)
+  created_at                                         DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by                                         Int?
+  updated_at                                         DateTime?       @db.Timestamptz(6)
+  updated_by                                         Int?
+  deleted_at                                         DateTime?       @db.Timestamptz(6)
+  deleted_by                                         Int?
+  start_date                                         DateTime?       @db.Date
+  due_date                                           DateTime?       @db.Date
+  is_timer_running                                   Boolean         @default(false)
+  timer_started_at                                   DateTime?       @db.Timestamptz(6)
+  timer_started_by                                   Int?
+  timer_paused_reason                                String?         @db.VarChar(20)
+  timer_paused_at                                    DateTime?       @db.Timestamptz(6)
+  timer_paused_by                                    Int?
+  on_hold_reason                                     String?         @db.VarChar(500)
+  on_hold_at                                         DateTime?       @db.Timestamptz(6)
+  on_hold_by                                         Int?
+  bug_comments                                       bug_comments[]
+  bug_work_logs                                      bug_work_logs[]
+  employees_project_bugs_assigned_toToemployees      employees       @relation("project_bugs_assigned_toToemployees", fields: [assigned_to], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_assigned_to")
+  employees_project_bugs_created_byToemployees       employees?      @relation("project_bugs_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_created_by")
+  employees_project_bugs_deleted_byToemployees       employees?      @relation("project_bugs_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_deleted_by")
+  employees_project_bugs_on_hold_byToemployees       employees?      @relation("project_bugs_on_hold_byToemployees", fields: [on_hold_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_on_hold_by")
+  projects                                           projects        @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_bugs_project_id")
+  employees_project_bugs_reported_byToemployees      employees       @relation("project_bugs_reported_byToemployees", fields: [reported_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_reported_by")
+  tasks                                              tasks?          @relation(fields: [task_id], references: [task_id], onUpdate: NoAction, map: "fk_project_bugs_task_id")
+  employees_project_bugs_timer_paused_byToemployees  employees?      @relation("project_bugs_timer_paused_byToemployees", fields: [timer_paused_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_timer_paused_by")
+  employees_project_bugs_timer_started_byToemployees employees?      @relation("project_bugs_timer_started_byToemployees", fields: [timer_started_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_timer_started_by")
+  employees_project_bugs_updated_byToemployees       employees?      @relation("project_bugs_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_updated_by")
+}
+
+model bug_work_logs {
+  bug_work_log_id                                Int          @id(map: "pk_bug_work_logs") @default(autoincrement())
+  bug_id                                         Int
+  employee_id                                    Int
+  category                                       String       @db.VarChar(20)
+  started_at                                     DateTime     @db.Timestamptz(6)
+  duration_minutes                               Int
+  description                                    String?
+  created_at                                     DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at                                     DateTime?    @db.Timestamptz(6)
+  updated_by                                     Int?
+  deleted_at                                     DateTime?    @db.Timestamptz(6)
+  deleted_by                                     Int?
+  project_bugs                                   project_bugs @relation(fields: [bug_id], references: [bug_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_bug_work_logs_bug_id")
+  employees_bug_work_logs_deleted_byToemployees  employees?   @relation("bug_work_logs_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_bug_work_logs_deleted_by")
+  employees_bug_work_logs_employee_idToemployees employees    @relation("bug_work_logs_employee_idToemployees", fields: [employee_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_bug_work_logs_employee_id")
+  employees_bug_work_logs_updated_byToemployees  employees?   @relation("bug_work_logs_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_bug_work_logs_updated_by")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
