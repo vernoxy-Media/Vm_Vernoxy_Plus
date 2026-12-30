@@ -16,13 +16,53 @@ import {
   Search,
   UploadCloud,
   DownloadCloud,
+  Megaphone,
   Users,
   Info,
   Shield,
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
-import { Spinner } from '@/shared/ui/Loader';
+
+type Right = 'can_import' | 'can_export' | 'can_manage_campaigns';
+
+const RIGHTS: { field: Right; column: string; name: string; hint: string; icon: typeof Users }[] = [
+  { field: 'can_import', column: 'Can Import', name: 'import', hint: 'Add companies from an Excel file', icon: UploadCloud },
+  { field: 'can_export', column: 'Can Export', name: 'export', hint: 'Download companies and reports', icon: DownloadCloud },
+  { field: 'can_manage_campaigns', column: 'Can Manage Campaigns', name: 'campaign', hint: 'Create campaigns, assign companies and see the team report', icon: Megaphone },
+];
+
+const RoleBadge: React.FC<{ user: SalesUserRightsItem }> = ({ user }) =>
+  user.is_admin ? (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-indigo-200/70 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+      <Shield className="h-3 w-3 text-indigo-600" />
+      Admin
+    </span>
+  ) : (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-slate-200/60 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+      {user.is_project_manager ? 'Project Manager' : user.is_sales ? 'Sales Rep' : 'Other department'}
+    </span>
+  );
+
+/** The switch of one right, "Always Enabled" for an Admin, and nothing to switch where the right cannot apply. */
+const RightCell: React.FC<{ user: SalesUserRightsItem; right: (typeof RIGHTS)[number]; busy: boolean; onToggle: () => void }> = ({ user, right, busy, onToggle }) => {
+  if (user.is_admin) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-500" title="Admins always have this right">
+        <ShieldCheck className="h-3.5 w-3.5 text-indigo-500" />
+        Always Enabled
+      </span>
+    );
+  }
+  // Import and Export work on the Company Database, which only the Sales team can open
+  if (!user.is_sales && right.field !== 'can_manage_campaigns') return <span className="text-xs text-slate-500">Sales team only</span>;
+  return (
+    <label className="relative inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center" aria-label={`Toggle ${right.name} rights for ${user.name}`}>
+      <input type="checkbox" checked={user[right.field]} disabled={busy} onChange={onToggle} className="peer sr-only" />
+      <div className="peer h-6 w-11 rounded-full bg-slate-200 after:absolute after:left-[4px] after:top-[14px] after:h-5 after:w-5 after:rounded-full after:border after:border-slate-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-blue-600 peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-disabled:opacity-50" />
+    </label>
+  );
+};
 
 export const RightsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -78,23 +118,20 @@ export const RightsPage: React.FC = () => {
     const total = parsedUsers.length;
     const canImportCount = parsedUsers.filter((u) => u.is_admin || u.can_import).length;
     const canExportCount = parsedUsers.filter((u) => u.is_admin || u.can_export).length;
-    const adminCount = parsedUsers.filter((u) => u.is_admin).length;
-    return { total, canImportCount, canExportCount, adminCount };
+    const campaignCount = parsedUsers.filter((u) => u.is_admin || u.can_manage_campaigns).length;
+    return { total, canImportCount, canExportCount, campaignCount };
   }, [parsedUsers]);
 
   const handleToggle = async (
     user: SalesUserRightsItem,
-    field: 'can_import' | 'can_export',
-    currentVal: boolean,
+    field: Right,
   ) => {
     if (user.is_admin) return; // Admins cannot have their rights revoked
 
     const empId = user.emp_id;
-    const nextVal = !currentVal;
-    const updatePayload = {
-      can_import: field === 'can_import' ? nextVal : user.can_import,
-      can_export: field === 'can_export' ? nextVal : user.can_export,
-    };
+    const nextVal = !user[field];
+    // Only what was switched; the server keeps the other rights
+    const updatePayload = { [field]: nextVal };
 
     setActiveMutations((prev) => ({ ...prev, [empId]: true }));
     setFeedbackMessage(null);
@@ -164,7 +201,7 @@ export const RightsPage: React.FC = () => {
                 Sales Permissions
               </h1>
               <p className="text-xs sm:text-sm text-slate-500">
-                Manage Import and Export capabilities for Sales representatives and team members
+                Who may import, export and manage campaigns
               </p>
             </div>
           </div>
@@ -178,7 +215,7 @@ export const RightsPage: React.FC = () => {
             <Users className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-slate-500 truncate">Total Sales Users</div>
+            <div className="text-xs font-medium text-slate-500 truncate">Total People</div>
             <div className="text-lg sm:text-2xl font-bold text-slate-900">{stats.total}</div>
           </div>
         </div>
@@ -205,11 +242,11 @@ export const RightsPage: React.FC = () => {
 
         <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-xs flex items-center gap-3.5">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-            <Shield className="h-5 w-5" />
+            <Megaphone className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-slate-500 truncate">Administrators</div>
-            <div className="text-lg sm:text-2xl font-bold text-slate-900">{stats.adminCount}</div>
+            <div className="text-xs font-medium text-slate-500 truncate">Can Manage Campaigns</div>
+            <div className="text-lg sm:text-2xl font-bold text-slate-900">{stats.campaignCount}</div>
           </div>
         </div>
       </div>
@@ -220,8 +257,8 @@ export const RightsPage: React.FC = () => {
         <div className="space-y-1">
           <p className="font-semibold text-blue-900">Permissions Policy Notice</p>
           <p className="text-blue-800 leading-relaxed">
-            Administrators inherently hold full Import and Export privileges by system role. Toggling
-            rights for Sales users applies instantaneously with zero downtime.
+            Admins always have every right. "Can Manage Campaigns" can also be given to a Project Manager
+            outside Sales: they then open Campaign Management only, and see just the campaigns they manage.
           </p>
         </div>
       </div>
@@ -264,7 +301,7 @@ export const RightsPage: React.FC = () => {
               setSearchQuery(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by sales representative name or employee ID..."
+            placeholder="Search by name or employee ID..."
             className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
           />
         </div>
@@ -308,10 +345,11 @@ export const RightsPage: React.FC = () => {
             <table className="w-full text-left text-sm border-collapse">
               <thead>
                 <tr className="bg-slate-50/75 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-3.5 px-6">Sales Representative</th>
+                  <th className="py-3.5 px-6">Name</th>
                   <th className="py-3.5 px-6">Role</th>
-                  <th className="py-3.5 px-6 text-center">Can Import Companies</th>
-                  <th className="py-3.5 px-6 text-center">Can Export Data</th>
+                  {RIGHTS.map((r) => (
+                    <th key={r.field} className="px-4 py-3.5 text-center" title={r.hint}>{r.column}</th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -344,87 +382,12 @@ export const RightsPage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Role */}
-                      <td className="py-4 px-6">
-                        {user.is_admin ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
-                            <Shield className="h-3 w-3 text-indigo-600" />
-                            Admin
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200/60">
-                            Sales Rep
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Can Import Switch */}
-                      <td className="py-4 px-6 text-center">
-                        <div className="flex items-center justify-center">
-                          {user.is_admin ? (
-                            <span
-                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 cursor-not-allowed"
-                              title="Admins inherently possess Import permissions"
-                            >
-                              <ShieldCheck className="h-3.5 w-3.5 text-indigo-500" />
-                              Always Enabled
-                            </span>
-                          ) : (
-                            <div className="flex items-center gap-2">
-                              <label
-                                className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer"
-                                aria-label={`Toggle import rights for ${user.name}`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={user.can_import}
-                                  disabled={isMutating}
-                                  onChange={() => handleToggle(user, 'can_import', user.can_import)}
-                                  className="sr-only peer"
-                                />
-                                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[14px] after:left-[4px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 peer-disabled:opacity-50"></div>
-                              </label>
-                              {isMutating && (
-                                <Spinner className="h-3.5 w-3.5 text-blue-600" />
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Can Export Switch */}
-                      <td className="py-4 px-6 text-center">
-                        <div className="flex items-center justify-center">
-                          {user.is_admin ? (
-                            <span
-                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 cursor-not-allowed"
-                              title="Admins inherently possess Export permissions"
-                            >
-                              <ShieldCheck className="h-3.5 w-3.5 text-indigo-500" />
-                              Always Enabled
-                            </span>
-                          ) : (
-                            <div className="flex items-center gap-2">
-                              <label
-                                className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer"
-                                aria-label={`Toggle export rights for ${user.name}`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={user.can_export}
-                                  disabled={isMutating}
-                                  onChange={() => handleToggle(user, 'can_export', user.can_export)}
-                                  className="sr-only peer"
-                                />
-                                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[14px] after:left-[4px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 peer-disabled:opacity-50"></div>
-                              </label>
-                              {isMutating && (
-                                <Spinner className="h-3.5 w-3.5 text-blue-600" />
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </td>
+                      <td className="py-4 px-6"><RoleBadge user={user} /></td>
+                      {RIGHTS.map((r) => (
+                        <td key={r.field} className="px-4 py-4 text-center">
+                          <RightCell user={user} right={r} busy={isMutating} onToggle={() => handleToggle(user, r.field)} />
+                        </td>
+                      ))}
                     </tr>
                   );
                 })}
@@ -454,73 +417,19 @@ export const RightsPage: React.FC = () => {
                         <div className="text-xs text-slate-400 font-mono">EMP-{user.emp_id}</div>
                       </div>
                     </div>
-                    {user.is_admin ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
-                        <Shield className="h-3 w-3 text-indigo-600" />
-                        Admin
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
-                        Sales Rep
-                      </span>
-                    )}
+                    <RoleBadge user={user} />
                   </div>
 
                   {/* Mobile Switches */}
                   <div className="space-y-2 pt-2 border-t border-slate-100">
-                    {/* Can Import */}
-                    <div className="flex items-center justify-between min-h-[44px]">
-                      <div className="flex items-center gap-2">
-                        <UploadCloud className="h-4 w-4 text-slate-400" />
-                        <span className="text-xs font-medium text-slate-700">Can Import</span>
-                      </div>
-                      {user.is_admin ? (
-                        <span className="text-xs font-medium text-slate-400 bg-slate-100 px-2.5 py-1 rounded-md">
-                          Always Enabled
+                    {RIGHTS.map((r) => (
+                      <div key={r.field} className="flex min-h-[44px] items-center justify-between gap-3">
+                        <span className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                          <r.icon className="h-4 w-4 text-slate-400" /> {r.column}
                         </span>
-                      ) : (
-                        <label
-                          className="relative inline-flex items-center min-h-[44px] min-w-[44px] cursor-pointer"
-                          aria-label={`Toggle import rights for ${user.name}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={user.can_import}
-                            disabled={isMutating}
-                            onChange={() => handleToggle(user, 'can_import', user.can_import)}
-                            className="sr-only peer"
-                          />
-                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[14px] after:left-[4px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 peer-disabled:opacity-50"></div>
-                        </label>
-                      )}
-                    </div>
-
-                    {/* Can Export */}
-                    <div className="flex items-center justify-between min-h-[44px]">
-                      <div className="flex items-center gap-2">
-                        <DownloadCloud className="h-4 w-4 text-slate-400" />
-                        <span className="text-xs font-medium text-slate-700">Can Export</span>
+                        <RightCell user={user} right={r} busy={isMutating} onToggle={() => handleToggle(user, r.field)} />
                       </div>
-                      {user.is_admin ? (
-                        <span className="text-xs font-medium text-slate-400 bg-slate-100 px-2.5 py-1 rounded-md">
-                          Always Enabled
-                        </span>
-                      ) : (
-                        <label
-                          className="relative inline-flex items-center min-h-[44px] min-w-[44px] cursor-pointer"
-                          aria-label={`Toggle export rights for ${user.name}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={user.can_export}
-                            disabled={isMutating}
-                            onChange={() => handleToggle(user, 'can_export', user.can_export)}
-                            className="sr-only peer"
-                          />
-                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[14px] after:left-[4px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 peer-disabled:opacity-50"></div>
-                        </label>
-                      )}
-                    </div>
+                    ))}
                   </div>
                 </div>
               );

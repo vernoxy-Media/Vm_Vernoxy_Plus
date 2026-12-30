@@ -18,6 +18,7 @@ import { AppLayout } from '@/shared/layouts/AppLayout';
 
 // Sales CRM Feature imports
 import { SalesRoute } from '@/features/sales/components/common/SalesRoute';
+import { CampaignRoute } from '@/features/sales/components/campaigns/CampaignRoute';
 import { PageLoader } from '@/shared/ui/Loader';
 
 /* Each page is its own download: the app opens after the shell and the page you asked for, not after all 50 pages. */
@@ -854,41 +855,41 @@ export const App: React.FC = () => {
               <Route
                 path="/sales/campaigns"
                 element={
-                  <SalesRoute>
+                  <CampaignRoute>
                     <AppLayout fluid>
                       <CampaignsPage />
                     </AppLayout>
-                  </SalesRoute>
+                  </CampaignRoute>
                 }
               />
               <Route
                 path="/sales/campaigns/new"
                 element={
-                  <SalesRoute requireAdmin>
+                  <CampaignRoute manage>
                     <AppLayout fluid>
                       <CampaignFormPage />
                     </AppLayout>
-                  </SalesRoute>
+                  </CampaignRoute>
                 }
               />
               <Route
                 path="/sales/campaigns/:id/edit"
                 element={
-                  <SalesRoute requireAdmin>
+                  <CampaignRoute manage>
                     <AppLayout fluid>
                       <CampaignFormPage />
                     </AppLayout>
-                  </SalesRoute>
+                  </CampaignRoute>
                 }
               />
               <Route
                 path="/sales/campaigns/:id"
                 element={
-                  <SalesRoute>
+                  <CampaignRoute>
                     <AppLayout fluid>
                       <CampaignDetailPage />
                     </AppLayout>
-                  </SalesRoute>
+                  </CampaignRoute>
                 }
               />
               <Route

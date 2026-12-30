@@ -10,6 +10,7 @@ import {
   CampaignInput,
   CallingFilter,
   splitEqually,
+  normalizeCampaignType,
   validateCampaign,
   validateCampaignCall,
 } from '../../domain/services/campaign.service';
@@ -18,12 +19,14 @@ import {
   CampaignCompanyFilter,
   CampaignListFilter,
   CampaignSummary,
+  CampaignTargetInput,
   CampaignWrite,
   CompanySearchFilter,
   EmployeeCampaignStats,
   SalesCampaignRepositoryPort,
   UserPerformanceScope,
 } from '../ports/sales-campaign.repository.port';
+import { canManageCampaign, canManageCampaigns } from './campaign-access';
 
 export interface ListCampaignsInput extends CampaignListFilter {
   page?: number;
@@ -50,6 +53,14 @@ export interface LogCallInput {
   next_follow_up_on?: Date;
 }
 
+export interface PerformanceQuery {
+  from?: string;
+  to?: string;
+  emp_id?: number;
+  /** A manager who also calls: only their own work. */
+  mine?: boolean;
+}
+
 export interface WorkloadRow {
   emp_id: number;
   name: string;
@@ -64,7 +75,11 @@ export interface WorkloadRow {
   meetings_scheduled: number;
   meetings_completed: number;
   daily_target: number;
+  daily_email_target: number;
+  daily_whatsapp_target: number;
+  daily_meeting_target: number;
   calls_today: number;
+  meetings_today: number;
 }
 
 const clampPage = (page?: number) => Math.max(1, page ?? 1);
@@ -72,14 +87,34 @@ const clampLimit = (limit?: number, fallback = 10) => Math.min(100, Math.max(1, 
 
 const nullIfBlank = (v: string | null | undefined) => (v === undefined || v === null || v.trim() === '' ? null : v.trim());
 
-/** Campaign Management (calling). The Admin builds and assigns campaigns; every Sales user works the companies given to them. */
+/**
+ * Campaign Management. The Admin runs every campaign, a Campaign Manager (the "Can manage campaigns" right) runs their own,
+ * and a Sales user works the companies given to them.
+ */
 export class CampaignUseCases {
   constructor(private readonly repo: SalesCampaignRepositoryPort) {}
 
   // ------------------------------------------------------------ guards ----
 
-  private requireAdmin(actor: SalesActor) {
-    if (!actor.is_admin) throw new ForbiddenSalesError('Only the Admin can manage campaigns.');
+  private requireManager(actor: SalesActor) {
+    if (!canManageCampaigns(actor)) throw new ForbiddenSalesError('Only the Admin or a Campaign Manager can manage campaigns.');
+  }
+
+  /** The campaign, when this person may manage it. */
+  private async mustManage(id: number, actor: SalesActor): Promise<CampaignSummary> {
+    this.requireManager(actor);
+    const c = await this.mustFind(id);
+    if (!canManageCampaign(actor, c.manager_emp_id)) throw new ForbiddenSalesError('This campaign is managed by someone else.');
+    return c;
+  }
+
+  /** Only the Admin hands a campaign to another manager; a Campaign Manager always creates their own. */
+  private async managerOf(body: CampaignBody, actor: SalesActor): Promise<number | undefined> {
+    if (!actor.is_admin || body.manager_id === undefined || body.manager_id === null) return undefined;
+    if (!(await this.repo.isEligibleManager(body.manager_id))) {
+      throw new FieldValidationError([{ field: 'manager_id', message: 'Choose an Admin or a person with the "Can manage campaigns" right.' }]);
+    }
+    return body.manager_id;
   }
 
   private async mustFind(id: number): Promise<CampaignSummary> {
@@ -94,7 +129,7 @@ export class CampaignUseCases {
     const page = clampPage(q.page);
     const limit = clampLimit(q.limit);
     const { page: _p, limit: _l, ...filter } = q;
-    const { items, total } = await this.repo.listCampaigns(filter, page, limit, actor.is_admin ? null : actor.emp_id);
+    const { items, total } = await this.repo.listCampaigns(filter, page, limit, actor.is_admin ? null : { emp_id: actor.emp_id, manages: canManageCampaigns(actor) });
     return { items, total, page, limit };
   }
 
@@ -102,21 +137,21 @@ export class CampaignUseCases {
     const masters = await this.repo.getMasters();
     return {
       ...masters,
-      can_manage: actor.is_admin,
+      managers: actor.is_admin ? masters.managers : [],
+      can_manage: canManageCampaigns(actor),
     };
   }
 
   async create(body: CampaignBody, actor: SalesActor) {
-    this.requireAdmin(actor);
+    this.requireManager(actor);
     const errors = validateCampaign(body, { partial: false });
     if (errors.length) throw new FieldValidationError(errors);
-    const id = await this.repo.createCampaign(this.toWrite(body), actor.emp_id);
+    const id = await this.repo.createCampaign({ ...this.toWrite(body), manager_id: await this.managerOf(body, actor) }, actor.emp_id);
     return this.mustFind(id);
   }
 
   async update(id: number, body: CampaignBody, actor: SalesActor) {
-    this.requireAdmin(actor);
-    const current = await this.mustFind(id);
+    const current = await this.mustManage(id, actor);
     const errors = validateCampaign(body, { partial: true });
     // The date order depends on both dates, so check it against what is stored when only one of them is sent.
     const start = body.start_date ?? current.start_date;
@@ -125,29 +160,30 @@ export class CampaignUseCases {
       errors.push({ field: 'end_date', message: 'The end date cannot be before the start date.' });
     }
     if (errors.length) throw new FieldValidationError(errors);
-    await this.repo.updateCampaign(id, this.toPartialWrite(body), actor.emp_id);
+    await this.repo.updateCampaign(id, { ...this.toPartialWrite(body), manager_id: await this.managerOf(body, actor) }, actor.emp_id);
     return this.mustFind(id);
   }
 
-  /** One campaign. The Admin also gets every employee's workload; a Sales user gets their own numbers. */
+  /** One campaign. Whoever manages it also gets every employee's workload; a Sales user gets their own numbers. */
   async get(id: number, actor: SalesActor) {
     const campaign = await this.mustFind(id);
-    if (actor.is_admin) {
-      return { campaign, ...(await this.workloadRows(id)), unassigned_companies: await this.repo.unassignedCount(id) };
+    if (canManageCampaign(actor, campaign.manager_emp_id)) {
+      return { campaign, can_manage: true, ...(await this.workloadRows(id)), unassigned_companies: await this.repo.unassignedCount(id) };
     }
     const mine = await this.repo.employeeStats({ campaign_id: id, emp_id: actor.emp_id });
     if (campaign.status === 'Draft' || mine.length === 0) {
       throw new NotFoundSalesError('This campaign was not found.', 'CAMPAIGN_NOT_FOUND');
     }
-    return { campaign, mine: mine[0] };
+    return { campaign, can_manage: false, mine: mine[0] };
   }
 
   private toWrite(b: CampaignBody): CampaignWrite {
     return {
       name: b.name!.trim(),
-      campaign_type: b.campaign_type ?? 'Calling',
+      campaign_type: normalizeCampaignType(b.campaign_type)!,
       target_cities: (b.target_cities ?? []).map((c) => c.trim()).filter(Boolean),
       target_state: nullIfBlank(b.target_state),
+      target_country: nullIfBlank(b.target_country),
       industry_id: b.industry_id ?? null,
       start_date: b.start_date!,
       end_date: b.end_date!,
@@ -160,9 +196,10 @@ export class CampaignUseCases {
   private toPartialWrite(b: CampaignBody): Partial<CampaignWrite> {
     const w: Partial<CampaignWrite> = {};
     if (b.name !== undefined) w.name = (b.name ?? '').trim();
-    if (b.campaign_type !== undefined && b.campaign_type !== null) w.campaign_type = b.campaign_type;
+    if (b.campaign_type !== undefined && b.campaign_type !== null) w.campaign_type = normalizeCampaignType(b.campaign_type)!;
     if (b.target_cities !== undefined) w.target_cities = (b.target_cities ?? []).map((c) => c.trim()).filter(Boolean);
     if (b.target_state !== undefined) w.target_state = nullIfBlank(b.target_state);
+    if (b.target_country !== undefined) w.target_country = nullIfBlank(b.target_country);
     if (b.industry_id !== undefined) w.industry_id = b.industry_id;
     if (b.start_date !== undefined && b.start_date !== null) w.start_date = b.start_date;
     if (b.end_date !== undefined && b.end_date !== null) w.end_date = b.end_date;
@@ -175,7 +212,8 @@ export class CampaignUseCases {
   // --------------------------------------------- choosing the companies ----
 
   async searchCompanies(filter: CompanySearchFilter, campaignId: number | null, page: number | undefined, limit: number | undefined, actor: SalesActor) {
-    this.requireAdmin(actor);
+    if (campaignId === null) this.requireManager(actor);
+    else await this.mustManage(campaignId, actor);
     const p = clampPage(page);
     const l = clampLimit(limit, 20);
     const { items, total } = await this.repo.searchCompanies(filter, campaignId, p, l);
@@ -183,8 +221,7 @@ export class CampaignUseCases {
   }
 
   async addCompanies(campaignId: number, body: AddCompaniesInput, actor: SalesActor) {
-    this.requireAdmin(actor);
-    const campaign = await this.mustFind(campaignId);
+    const campaign = await this.mustManage(campaignId, actor);
     if (campaign.status === 'Completed') throw new ConflictSalesError('This campaign is completed. Companies can no longer be added.', 'CAMPAIGN_COMPLETED');
 
     const ids = body.company_ids ?? [];
@@ -196,8 +233,7 @@ export class CampaignUseCases {
   }
 
   async removeCompanies(campaignId: number, campaignCompanyIds: number[], actor: SalesActor) {
-    this.requireAdmin(actor);
-    await this.mustFind(campaignId);
+    await this.mustManage(campaignId, actor);
     if (campaignCompanyIds.length === 0) throw new FieldValidationError([{ field: 'campaign_company_ids', message: 'Choose at least one company.' }]);
     return this.repo.removeCompanies(campaignId, campaignCompanyIds, actor.emp_id);
   }
@@ -219,7 +255,7 @@ export class CampaignUseCases {
       filter.calling = q.calling as CallingFilter;
     }
 
-    if (actor.is_admin) {
+    if (canManageCampaign(actor, campaign.manager_emp_id)) {
       filter.assigned_to = q.assigned_to === 'me' ? actor.emp_id : q.assigned_to;
     } else {
       // A Sales user only ever sees the companies given to them, and not before the campaign has started.
@@ -234,8 +270,7 @@ export class CampaignUseCases {
   }
 
   async assign(campaignId: number, body: AssignInput, actor: SalesActor) {
-    this.requireAdmin(actor);
-    const campaign = await this.mustFind(campaignId);
+    const campaign = await this.mustManage(campaignId, actor);
     if (campaign.status === 'Completed') throw new ConflictSalesError('This campaign is completed. Companies can no longer be assigned.', 'CAMPAIGN_COMPLETED');
 
     if (body.mode === 'manual') {
@@ -256,14 +291,15 @@ export class CampaignUseCases {
     return { assigned: changed };
   }
 
-  async setTargets(campaignId: number, targets: { emp_id: number; daily_target: number }[], actor: SalesActor) {
-    this.requireAdmin(actor);
-    await this.mustFind(campaignId);
+  async setTargets(campaignId: number, targets: CampaignTargetInput[], actor: SalesActor) {
+    await this.mustManage(campaignId, actor);
     const errors: FieldError[] = [];
     for (const t of targets) {
-      if (!Number.isInteger(t.daily_target) || t.daily_target < 0 || t.daily_target > 1000) {
-        errors.push({ field: 'daily_target', message: 'Enter a daily target between 0 and 1000.' });
-        break;
+      for (const field of ['daily_target', 'daily_email_target', 'daily_whatsapp_target', 'daily_meeting_target'] as const) {
+        const v = t[field];
+        if (v !== undefined && (!Number.isInteger(v) || v < 0 || v > 1000) && !errors.some((e) => e.field === field)) {
+          errors.push({ field, message: 'Enter a daily target between 0 and 1000.' });
+        }
       }
     }
     if (errors.length) throw new FieldValidationError(errors);
@@ -273,8 +309,7 @@ export class CampaignUseCases {
   }
 
   async workload(campaignId: number, actor: SalesActor) {
-    this.requireAdmin(actor);
-    await this.mustFind(campaignId);
+    await this.mustManage(campaignId, actor);
     return { ...(await this.workloadRows(campaignId)), unassigned_companies: await this.repo.unassignedCount(campaignId) };
   }
 
@@ -296,7 +331,7 @@ export class CampaignUseCases {
       this.repo.listTargets(campaignId),
     ]);
     const byEmp = new Map<number, EmployeeCampaignStats>(stats.map((s) => [s.emp_id, s]));
-    const target = new Map(targets.map((t) => [t.emp_id, t.daily_target]));
+    const target = new Map(targets.map((t) => [t.emp_id, t]));
     const names = new Map(masters.employees.map((e) => [e.emp_id, e.name]));
     const other_assigned = stats.filter((s) => !names.has(s.emp_id)).reduce((n, s) => n + s.assigned, 0);
 
@@ -316,8 +351,12 @@ export class CampaignUseCases {
           follow_ups_due: s?.follow_ups_due ?? 0,
           meetings_scheduled: s?.meetings_scheduled ?? 0,
           meetings_completed: s?.meetings_completed ?? 0,
-          daily_target: target.get(emp_id) ?? s?.daily_target ?? 0,
+          daily_target: target.get(emp_id)?.daily_target ?? 0,
+          daily_email_target: target.get(emp_id)?.daily_email_target ?? 0,
+          daily_whatsapp_target: target.get(emp_id)?.daily_whatsapp_target ?? 0,
+          daily_meeting_target: target.get(emp_id)?.daily_meeting_target ?? 0,
           calls_today: s?.calls_today ?? 0,
+          meetings_today: s?.meetings_today ?? 0,
         };
       })
       .sort((a, b) => b.assigned - a.assigned || a.name.localeCompare(b.name));
@@ -330,7 +369,7 @@ export class CampaignUseCases {
   async logCall(campaignId: number, campaignCompanyId: number, body: LogCallInput, actor: SalesActor) {
     const ctx = await this.repo.getCampaignCompany(campaignId, campaignCompanyId);
     if (!ctx) throw new NotFoundSalesError('This company is not in the campaign.', 'CAMPAIGN_COMPANY_NOT_FOUND');
-    if (!actor.is_admin && ctx.assigned_to !== actor.emp_id) {
+    if (!canManageCampaign(actor, ctx.manager_emp_id) && ctx.assigned_to !== actor.emp_id) {
       throw new ForbiddenSalesError('This company is assigned to someone else.');
     }
     if (ctx.campaign_status !== 'Active') {
@@ -373,7 +412,7 @@ export class CampaignUseCases {
   async calls(campaignId: number, campaignCompanyId: number, actor: SalesActor) {
     const ctx = await this.repo.getCampaignCompany(campaignId, campaignCompanyId);
     if (!ctx) throw new NotFoundSalesError('This company is not in the campaign.', 'CAMPAIGN_COMPANY_NOT_FOUND');
-    if (!actor.is_admin && ctx.assigned_to !== actor.emp_id) throw new ForbiddenSalesError('This company is assigned to someone else.');
+    if (!canManageCampaign(actor, ctx.manager_emp_id) && ctx.assigned_to !== actor.emp_id) throw new ForbiddenSalesError('This company is assigned to someone else.');
     return { items: await this.repo.listCalls(campaignCompanyId) };
   }
 
@@ -399,6 +438,8 @@ export class CampaignUseCases {
         meetings_completed: sum((s) => s.meetings_completed),
         calls_today: sum((s) => s.calls_today),
         daily_target: sum((s) => s.daily_target),
+        meetings_today: sum((s) => s.meetings_today),
+        daily_meeting_target: sum((s) => s.daily_meeting_target),
       },
       campaigns: stats.map((s) => ({
         campaign_id: s.campaign_id,
@@ -416,8 +457,9 @@ export class CampaignUseCases {
 
   /** Overall campaign performance and the employee-wise table (BFD 6.1 and 7.2). */
   async adminOverview(actor: SalesActor) {
-    this.requireAdmin(actor);
-    const [kpis, rows] = await Promise.all([this.repo.adminOverview(), this.repo.employeeStats({})]);
+    this.requireManager(actor);
+    const manager = actor.is_admin ? undefined : actor.emp_id;
+    const [kpis, rows] = await Promise.all([this.repo.adminOverview(manager), this.repo.employeeStats({ manager_emp_id: manager })]);
     return {
       kpis,
       employees: rows.map((s) => ({
@@ -437,33 +479,35 @@ export class CampaignUseCases {
 
   // ------------------------------------------------ campaign performance ----
 
-  /** Admin: every user. A Sales user: only their own row (whatever emp_id is sent). */
-  private performanceScope(q: { from?: string; to?: string; emp_id?: number }, actor: SalesActor): UserPerformanceScope {
+  /** Admin: every user. A Campaign Manager: every user, in their own campaigns. A Sales user, or `mine`: only their own row (whatever emp_id is sent). */
+  private performanceScope(q: PerformanceQuery, actor: SalesActor): UserPerformanceScope {
     if (q.from && q.to && q.to < q.from) {
       throw new FieldValidationError([{ field: 'to', message: 'The To date cannot be before the From date.' }]);
     }
+    const manages = canManageCampaigns(actor) && !q.mine;
     return {
       from: q.from || undefined,
       to: q.to || undefined,
-      emp_id: actor.is_admin ? q.emp_id : actor.emp_id,
-      exclude_draft: !actor.is_admin,
+      emp_id: manages ? q.emp_id : actor.emp_id,
+      manager_emp_id: manages && !actor.is_admin ? actor.emp_id : undefined,
+      exclude_draft: !manages,
     };
   }
 
-  async userPerformance(q: { from?: string; to?: string; emp_id?: number }, actor: SalesActor) {
+  async userPerformance(q: PerformanceQuery, actor: SalesActor) {
     const scope = this.performanceScope(q, actor);
     const items = await this.repo.userPerformance(scope);
     return { from: scope.from ?? null, to: scope.to ?? null, items };
   }
 
-  async userCalls(q: { from?: string; to?: string; emp_id?: number }, actor: SalesActor) {
+  async userCalls(q: PerformanceQuery, actor: SalesActor) {
     const scope = this.performanceScope(q, actor);
     if (scope.emp_id === undefined) throw new FieldValidationError([{ field: 'emp_id', message: 'Choose a user.' }]);
     const items = await this.repo.userCalls({ ...scope, emp_id: scope.emp_id });
     return { items };
   }
 
-  async positiveLeads(q: { from?: string; to?: string; emp_id?: number }, actor: SalesActor) {
+  async positiveLeads(q: PerformanceQuery, actor: SalesActor) {
     const scope = this.performanceScope(q, actor);
     if (scope.emp_id === undefined) throw new FieldValidationError([{ field: 'emp_id', message: 'Choose a user.' }]);
     const items = await this.repo.positiveLeads({ ...scope, emp_id: scope.emp_id });

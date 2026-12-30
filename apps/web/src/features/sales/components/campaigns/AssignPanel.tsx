@@ -1,48 +1,67 @@
 import React, { useEffect, useState } from 'react';
 import { Save, Users } from 'lucide-react';
+import { SectionLoader } from '@/shared/ui/Loader';
 import { useAssignCompanies, useCampaignWorkload, useSetTargets } from '../../hooks/useCampaigns';
 import { parseApiError } from '../../utils/error';
-import { cardCls, inputCls, primaryBtn, secondaryBtn } from './campaign-ui';
-import { LoadingText } from '@/shared/ui/Loader';
+import { splitChannels, type CampaignChannel, type CampaignTargetValues, type WorkloadRow } from '../../types/campaign.types';
+import { CHANNEL_ICON, LoadError, Notice, cardCls, inputCls, linkCls, primaryBtn, secondaryBtn } from './campaign-ui';
 
 interface Props {
   campaignId: number;
+  /** Targets are asked only for the channels the campaign uses. */
+  campaignType: string;
   disabled?: boolean;
   onShowUnassigned: () => void;
 }
 
-export const AssignPanel: React.FC<Props> = ({ campaignId, disabled, onShowUnassigned }) => {
-  const { data, isLoading, isError, error } = useCampaignWorkload(campaignId);
+type TargetField = Exclude<keyof CampaignTargetValues, 'emp_id'>;
+const TARGET: Record<CampaignChannel, { field: TargetField; label: string }> = {
+  Calling: { field: 'daily_target', label: 'Calls' },
+  Meeting: { field: 'daily_meeting_target', label: 'Meetings' },
+  Email: { field: 'daily_email_target', label: 'Emails' },
+  WhatsApp: { field: 'daily_whatsapp_target', label: 'WhatsApp' },
+};
+
+const key = (empId: number, field: TargetField) => `${empId}:${field}`;
+const isValid = (v: string) => /^\d+$/.test(v) && Number(v) <= 1000;
+
+export const AssignPanel: React.FC<Props> = ({ campaignId, campaignType, disabled, onShowUnassigned }) => {
+  const { data, isLoading, isError, error, refetch } = useCampaignWorkload(campaignId);
   const setTargets = useSetTargets(campaignId);
   const assign = useAssignCompanies(campaignId);
-  const [targets, setTargetState] = useState<Record<number, string>>({});
+  /** Only what was typed and not saved yet; everything else shows the saved number. */
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<number[]>([]);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
-  const rows = data?.workload ?? [];
-  const unassigned = data?.unassigned_companies ?? 0;
+  useEffect(() => setTyped({}), [campaignId]);
 
-  // Start the inputs from what is saved, and again whenever the saved numbers change.
-  useEffect(() => {
-    setTargetState(Object.fromEntries(rows.map((r) => [r.emp_id, String(r.daily_target)])));
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (isLoading) return <SectionLoader />;
+  if (isError || !data) return <LoadError error={error} onRetry={() => refetch()} />;
 
-  const changed = rows.filter((r) => {
-    const v = targets[r.emp_id];
-    return v !== undefined && v !== '' && Number(v) !== r.daily_target;
-  });
-  const invalid = Object.values(targets).some((v) => v !== '' && (!/^\d+$/.test(v) || Number(v) > 1000));
-  const totalTarget = rows.reduce((n, r) => n + (Number(targets[r.emp_id] ?? r.daily_target) || 0), 0);
+  const rows = data.workload;
+  const unassigned = data.unassigned_companies;
+  const columns = splitChannels(campaignType).map((c) => ({ ...TARGET[c], icon: CHANNEL_ICON[c] }));
+  const shown = (r: WorkloadRow, f: TargetField) => typed[key(r.emp_id, f)] ?? String(r[f]);
+  const changed = rows
+    .map((r) => {
+      const fields = columns.map((c) => c.field).filter((f) => shown(r, f) !== '' && Number(shown(r, f)) !== r[f]);
+      return { row: r, fields };
+    })
+    .filter((x) => x.fields.length > 0);
+  const invalid = Object.values(typed).some((v) => v !== '' && !isValid(v));
+  const fail = (e: unknown) => setMessage({ tone: 'error', text: parseApiError(e).message });
 
-  const saveTargets = () => {
+  const save = () => {
     setMessage(null);
-    setTargets.mutate(
-      changed.map((r) => ({ emp_id: r.emp_id, daily_target: Number(targets[r.emp_id]) })),
-      {
-        onSuccess: () => setMessage({ tone: 'ok', text: 'Daily targets saved.' }),
-        onError: (e) => setMessage({ tone: 'error', text: parseApiError(e).message }),
+    const targets = changed.map(({ row, fields }) => ({ emp_id: row.emp_id, ...Object.fromEntries(fields.map((f) => [f, Number(shown(row, f))])) }));
+    setTargets.mutate(targets, {
+      onSuccess: () => {
+        setTyped({});
+        setMessage({ tone: 'ok', text: 'Daily targets saved.' });
       },
-    );
+      onError: fail,
+    });
   };
 
   const share = () => {
@@ -54,109 +73,86 @@ export const AssignPanel: React.FC<Props> = ({ campaignId, disabled, onShowUnass
           setMessage({ tone: 'ok', text: `${r.assigned} ${r.assigned === 1 ? 'company' : 'companies'} shared equally.` });
           setPicked([]);
         },
-        onError: (e) => setMessage({ tone: 'error', text: parseApiError(e).message }),
+        onError: fail,
       },
     );
   };
 
   const togglePick = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
-  if (isLoading) return <p className="py-8 text-center text-sm text-gray-500"><LoadingText>Loading…</LoadingText></p>;
-  if (isError) return <p role="alert" className="py-8 text-center text-sm text-rose-600">{parseApiError(error).message}</p>;
-
   return (
     <div className="space-y-4">
-      {message && (
-        <div
-          role={message.tone === 'error' ? 'alert' : 'status'}
-          className={`rounded-xl border px-3 py-2 text-sm ${message.tone === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}
-        >
-          {message.text}
-        </div>
-      )}
+      {message && <Notice tone={message.tone}>{message.text}</Notice>}
 
-      <div className={`${cardCls} p-4`}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-gray-900">Share companies equally</h3>
-            <p className="text-sm text-gray-500">
-              {unassigned > 0 ? (
-                <>
-                  <span className="font-semibold text-amber-700">{unassigned.toLocaleString('en-IN')}</span> {unassigned === 1 ? 'company is' : 'companies are'} not assigned.{' '}
-                  <button type="button" className="text-blue-600 underline" onClick={onShowUnassigned}>
-                    View them
-                  </button>
-                </>
-              ) : (
-                'Every company is assigned.'
-              )}
-            </p>
-          </div>
-          <button type="button" className={primaryBtn} onClick={share} disabled={disabled || picked.length === 0 || unassigned === 0 || assign.isPending}>
-            <Users className="h-4 w-4" />
-            {picked.length > 0 && unassigned > 0 ? `Share ${unassigned} between ${picked.length}` : 'Share equally'}
-          </button>
-        </div>
-        <p className="mt-2 text-xs text-gray-400">Tick the employees in the table below, then share. To pick companies by hand, select them in the Companies tab and use "Assign to".</p>
-      </div>
-
-      <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-        <table className="min-w-full text-left text-sm">
-          <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-            <tr>
-              <th className="w-10 px-3 py-3"><span className="sr-only">Share with</span></th>
-              <th className="px-3 py-3">Employee</th>
-              <th className="px-3 py-3">Assigned companies</th>
-              <th className="px-3 py-3">Calls per day</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-3 py-8 text-center text-gray-500">No Sales employees found.</td>
-              </tr>
+      <div className={`${cardCls} flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4`}>
+        <div>
+          <h2 className="text-sm font-semibold text-[#172B4D]">Share companies equally</h2>
+          <p className="text-sm text-[#5E6C84]">
+            {unassigned > 0 ? (
+              <>
+                <span className="font-semibold text-[#974F0C]">{unassigned.toLocaleString('en-IN')}</span> {unassigned === 1 ? 'company is' : 'companies are'} not assigned.{' '}
+                <button type="button" className={`${linkCls} cursor-pointer`} onClick={onShowUnassigned}>
+                  View them
+                </button>
+                . Tick employees below, then share.
+              </>
             ) : (
-              rows.map((r) => (
-                <tr key={r.emp_id}>
-                  <td className="px-3 py-3">
-                    <input type="checkbox" className="h-4 w-4 rounded border-gray-300" aria-label={`Share with ${r.name}`} checked={picked.includes(r.emp_id)} onChange={() => togglePick(r.emp_id)} disabled={disabled} />
-                  </td>
-                  <td className="px-3 py-3 font-semibold text-gray-900">{r.name}</td>
-                  <td className="px-3 py-3 text-gray-700">{r.assigned}</td>
-                  <td className="px-3 py-3">
-                    <input
-                      type="number"
-                      min={0}
-                      max={1000}
-                      className={`${inputCls} !h-9 w-24`}
-                      aria-label={`Daily call target of ${r.name}`}
-                      value={targets[r.emp_id] ?? ''}
-                      onChange={(e) => setTargetState((t) => ({ ...t, [r.emp_id]: e.target.value }))}
-                    />
-                  </td>
-                </tr>
-              ))
+              'Every company is assigned.'
             )}
-          </tbody>
-          {rows.length > 0 && (
-            <tfoot className="bg-gray-50 text-sm font-semibold text-gray-800">
-              <tr>
-                <td className="px-3 py-3" />
-                <td className="px-3 py-3">Total</td>
-                <td className="px-3 py-3">{rows.reduce((n, r) => n + r.assigned, 0)}</td>
-                <td className="px-3 py-3">{totalTarget}</td>
-              </tr>
-            </tfoot>
-          )}
-        </table>
-      </div>
-
-      <div className="flex items-center justify-end gap-3">
-        {invalid && <span className="text-sm text-rose-600">Enter whole numbers from 0 to 1000.</span>}
-        <button type="button" className={secondaryBtn} onClick={saveTargets} disabled={changed.length === 0 || invalid || setTargets.isPending}>
-          <Save className="h-4 w-4" /> Save targets{changed.length > 0 ? ` (${changed.length})` : ''}
+          </p>
+        </div>
+        <button type="button" className={primaryBtn} onClick={share} disabled={disabled || picked.length === 0 || unassigned === 0 || assign.isPending}>
+          <Users className="h-4 w-4" />
+          {picked.length > 0 && unassigned > 0 ? `Share ${unassigned} between ${picked.length}` : 'Share equally'}
         </button>
       </div>
+
+      <section aria-label="Employees and daily targets" className={cardCls}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE1E6] px-3 py-2.5">
+          <h2 className="text-sm font-semibold text-[#172B4D]">Daily targets per employee</h2>
+          {invalid && <span role="alert" className="text-sm text-[#BF2600]">Enter whole numbers from 0 to 1000.</span>}
+          <button type="button" className={secondaryBtn} onClick={save} disabled={changed.length === 0 || invalid || setTargets.isPending}>
+            <Save className="h-4 w-4" /> Save targets{changed.length > 0 ? ` (${changed.length})` : ''}
+          </button>
+        </div>
+        {rows.length === 0 ? (
+          <p className="px-3 py-8 text-center text-sm text-[#5E6C84]">No Sales employees found.</p>
+        ) : (
+          <ul className="divide-y divide-[#EBECF0]">
+            {rows.map((r) => (
+              <li key={r.emp_id} className="flex flex-col gap-2 px-3 py-2.5 md:flex-row md:items-center md:justify-between">
+                <label className="flex min-w-0 cursor-pointer items-center gap-3 max-md:min-h-11">
+                  <input type="checkbox" className="h-4 w-4 shrink-0" aria-label={`Share with ${r.name}`} checked={picked.includes(r.emp_id)} onChange={() => togglePick(r.emp_id)} disabled={disabled} />
+                  <span className="min-w-0">
+                    <span className="block break-words text-sm font-semibold text-[#172B4D]">{r.name}</span>
+                    <span className="block text-xs text-[#5E6C84]">{r.assigned} assigned · {r.pending} pending</span>
+                  </span>
+                </label>
+                <div className={`grid gap-2 sm:grid-cols-4 md:flex ${columns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                  {columns.map((c) => {
+                    const v = shown(r, c.field);
+                    return (
+                      <label key={c.field} className="block md:w-24">
+                        <span className="mb-0.5 flex items-center gap-1 text-xs text-[#5E6C84]"><c.icon className="h-3 w-3" aria-hidden="true" /> {c.label}</span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={1000}
+                          className={`${inputCls} ${v !== '' && !isValid(v) ? '!border-[#DE350B]' : ''}`}
+                          aria-label={`Daily ${c.label} target of ${r.name}`}
+                          value={v}
+                          onChange={(e) => setTyped((t) => ({ ...t, [key(r.emp_id, c.field)]: e.target.value }))}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 };

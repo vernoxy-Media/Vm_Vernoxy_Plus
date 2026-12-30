@@ -1,23 +1,31 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, ParseIntPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/public-api';
-import { SalesAccessGuard } from '../guards/sales-access.guard';
+import type { Request } from 'express';
+import { CampaignAccessGuard } from '../guards/campaign-access.guard';
 import { CurrentSalesActor } from '../guards/sales-actor.decorator';
 import { mapSalesErrorToHttpException } from '../sales-error.mapper';
 import { FieldValidationError } from '../../domain/errors/sales.errors';
-import { SalesActor } from '../../application/ports/sales-access-policy.port';
+import { SALES_ACCESS_POLICY_PORT_TOKEN, SalesAccessPolicyPort, SalesActor } from '../../application/ports/sales-access-policy.port';
+import { canManageCampaigns, canOpenCampaigns } from '../../application/use-cases/campaign-access';
+import { CampaignWorkUseCases } from '../../application/use-cases/campaign-work.use-cases';
 import { AssignInput, CampaignUseCases } from '../../application/use-cases/campaign.use-cases';
 import {
   AddCompaniesBodyDto,
   AssignBodyDto,
+  CampaignActivityQueryDto,
   CampaignBodyDto,
+  CampaignFollowUpBodyDto,
+  CampaignMeetingsQueryDto,
   CampaignPerformanceQueryDto,
   CompanySearchQueryDto,
   ListCampaignCompaniesQueryDto,
   ListCampaignsQueryDto,
   LogCampaignCallBodyDto,
   RemoveCompaniesBodyDto,
+  ScheduleMeetingBodyDto,
   TargetsBodyDto,
+  UpdateMeetingBodyDto,
 } from '../dto/sales-campaign.dto';
 
 async function run<T>(fn: () => Promise<T>): Promise<T> {
@@ -28,13 +36,32 @@ async function run<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Campaign Management: the Admin builds and assigns campaigns, every Sales user works the companies given to them. */
+/** What the signed-in person may do in Campaign Management. Open to every employee, so the menu can ask before showing the link. */
 @ApiTags('Sales - Campaigns')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, SalesAccessGuard)
+@UseGuards(JwtAuthGuard)
+@Controller('sales/campaign-access')
+export class SalesCampaignAccessController {
+  constructor(@Inject(SALES_ACCESS_POLICY_PORT_TOKEN) private readonly policy: SalesAccessPolicyPort) {}
+
+  @Get()
+  @ApiOperation({ summary: 'May I open the campaign screens, and may I create and manage campaigns?' })
+  async mine(@Req() req: Request) {
+    const actor = req.user?.emp_id ? await this.policy.getActor(req.user.emp_id) : null;
+    return { can_open: actor !== null && canOpenCampaigns(actor), can_manage: actor !== null && canManageCampaigns(actor) };
+  }
+}
+
+/** Campaign Management: the Admin and Campaign Managers build and assign campaigns, every Sales user works the companies given to them. */
+@ApiTags('Sales - Campaigns')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, CampaignAccessGuard)
 @Controller('sales/campaigns')
 export class SalesCampaignController {
-  constructor(private readonly campaigns: CampaignUseCases) {}
+  constructor(
+    private readonly campaigns: CampaignUseCases,
+    private readonly work: CampaignWorkUseCases,
+  ) {}
 
   // The fixed paths come before ':id' so that "masters" and "my" are not read as a campaign id.
 
@@ -48,6 +75,12 @@ export class SalesCampaignController {
   @ApiOperation({ summary: 'The signed-in Sales user: KPI cards and the My Campaigns table (Active campaigns are counted, Draft ones are hidden)' })
   myDashboard(@CurrentSalesActor() actor: SalesActor) {
     return run(() => this.campaigns.myDashboard(actor));
+  }
+
+  @Get('my/work')
+  @ApiOperation({ summary: 'What I have to do now: follow-ups that are due today or earlier, and my open meetings' })
+  myWork(@CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.work.myWork(actor));
   }
 
   @Get('dashboard/overview')
@@ -143,6 +176,58 @@ export class SalesCampaignController {
   @ApiOperation({ summary: 'Admin: set the daily call target of each employee in this campaign' })
   targets(@Param('id', ParseIntPipe) id: number, @Body() body: TargetsBodyDto, @CurrentSalesActor() actor: SalesActor) {
     return run(() => this.campaigns.setTargets(id, body.targets, actor));
+  }
+
+  @Get(':id/activity')
+  @ApiOperation({ summary: 'Activity history of a campaign, newest first. A Sales user sees the companies assigned to them.' })
+  activity(@Param('id', ParseIntPipe) id: number, @Query() q: CampaignActivityQueryDto, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.work.activity(id, q, actor));
+  }
+
+  @Get(':id/meetings')
+  @ApiOperation({ summary: 'The meetings of a campaign. A Sales user sees their own.' })
+  meetings(@Param('id', ParseIntPipe) id: number, @Query() q: CampaignMeetingsQueryDto, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.work.meetings(id, q, actor));
+  }
+
+  @Patch(':id/meetings/:meetingId')
+  @ApiOperation({ summary: 'Reschedule, complete or cancel a meeting, or mark it as No Show' })
+  updateMeeting(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('meetingId', ParseIntPipe) meetingId: number,
+    @Body() body: UpdateMeetingBodyDto,
+    @CurrentSalesActor() actor: SalesActor,
+  ) {
+    return run(() => this.work.updateMeeting(id, meetingId, body, actor));
+  }
+
+  @Get(':id/companies/:campaignCompanyId')
+  @ApiOperation({ summary: 'One company of a campaign: details, contacts, its activity history here, and earlier interactions outside this campaign' })
+  company(@Param('id', ParseIntPipe) id: number, @Param('campaignCompanyId', ParseIntPipe) campaignCompanyId: number, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.work.company(id, campaignCompanyId, actor));
+  }
+
+  @Post(':id/companies/:campaignCompanyId/meetings')
+  @ApiOperation({ summary: 'Schedule a meeting with a company of the campaign' })
+  scheduleMeeting(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('campaignCompanyId', ParseIntPipe) campaignCompanyId: number,
+    @Body() body: ScheduleMeetingBodyDto,
+    @CurrentSalesActor() actor: SalesActor,
+  ) {
+    return run(() => this.work.scheduleMeeting(id, campaignCompanyId, body, actor));
+  }
+
+  @Post(':id/companies/:campaignCompanyId/follow-up')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Set the next follow-up of a company, or mark it as done' })
+  followUp(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('campaignCompanyId', ParseIntPipe) campaignCompanyId: number,
+    @Body() body: CampaignFollowUpBodyDto,
+    @CurrentSalesActor() actor: SalesActor,
+  ) {
+    return run(() => this.work.followUp(id, campaignCompanyId, body, actor));
   }
 
   @Get(':id/companies/:campaignCompanyId/calls')

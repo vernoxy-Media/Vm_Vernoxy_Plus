@@ -120,8 +120,8 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
       expect(t.body.code).toBe('RIGHT_REQUIRED');
       await upload(await workbook([{ 'Company Name': co('NoRight') }]), dhruv).expect(403);
       await api().post(`${U}/exports/companies`).set(as(dhruv)).send({ format: 'xlsx' }).expect(403);
-      expect((await api().get(`${U}/rights/me`).set(as(dhruv)).expect(200)).body).toEqual({ can_import: false, can_export: false });
-      expect((await api().get(`${U}/rights/me`).set(as(boss)).expect(200)).body).toEqual({ can_import: true, can_export: true });
+      expect((await api().get(`${U}/rights/me`).set(as(dhruv)).expect(200)).body).toEqual({ can_import: false, can_export: false, can_manage_campaigns: false });
+      expect((await api().get(`${U}/rights/me`).set(as(boss)).expect(200)).body).toEqual({ can_import: true, can_export: true, can_manage_campaigns: true });
       await api().get(`${U}/imports/template`).set(as(boss)).expect(200);
     });
 

@@ -7,7 +7,7 @@ export class SalesRightsUseCases {
   constructor(private readonly repo: SalesRightsRepositoryPort) {}
 
   async me(actor: SalesActor): Promise<SalesRights> {
-    if (actor.is_admin) return { can_import: true, can_export: true };
+    if (actor.is_admin) return { can_import: true, can_export: true, can_manage_campaigns: true };
     return this.repo.get(actor.emp_id);
   }
 
@@ -17,17 +17,17 @@ export class SalesRightsUseCases {
   }
 
   async list(actor: SalesActor): Promise<SalesUserRights[]> {
-    if (!actor.is_admin) throw new ForbiddenSalesError('Only the Admin can see or change Import / Export rights.');
+    if (!actor.is_admin) throw new ForbiddenSalesError('Only the Admin can see or change Sales rights.');
     return this.repo.listUsers();
   }
 
   async set(actor: SalesActor, empId: number, rights: Partial<SalesRights>): Promise<SalesUserRights> {
-    if (!actor.is_admin) throw new ForbiddenSalesError('Only the Admin can see or change Import / Export rights.');
-    if (rights.can_import === undefined && rights.can_export === undefined) {
-      throw new FieldValidationError([{ field: 'can_import', message: 'Send can_import and / or can_export.' }]);
+    if (!actor.is_admin) throw new ForbiddenSalesError('Only the Admin can see or change Sales rights.');
+    if (rights.can_import === undefined && rights.can_export === undefined && rights.can_manage_campaigns === undefined) {
+      throw new FieldValidationError([{ field: 'can_import', message: 'Send at least one right.' }]);
     }
     const saved = await this.repo.set(empId, rights, actor.emp_id);
-    if (!saved) throw new NotFoundSalesError('Only an active Sales user can be given these rights.', 'SALES_USER_NOT_FOUND', 'emp_id');
+    if (!saved) throw new NotFoundSalesError('Only an active Sales user or Project Manager can be given these rights.', 'SALES_USER_NOT_FOUND', 'emp_id');
     return saved;
   }
 }

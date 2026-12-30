@@ -1,7 +1,8 @@
 import { FieldError } from '../errors/sales.errors';
 import { CALL_STATUSES, OUTCOMES, WHAT_DISCUSSED_MAX } from './activity-validator.service';
 
-export const CAMPAIGN_TYPES = ['Calling', 'Meeting', 'Email', 'Calling + Meeting'] as const;
+/** The ways a campaign reaches a company. A campaign uses one or more; campaign_type stores them as "Calling + Email". */
+export const CAMPAIGN_CHANNELS = ['Calling', 'Meeting', 'Email', 'WhatsApp'] as const;
 export const CAMPAIGN_STATUSES = ['Draft', 'Active', 'Paused', 'Completed'] as const;
 
 /** The filters of the employee's calling list (BFD 4.2). "Pending" and "Not Called" are the same thing: no call yet. */
@@ -15,6 +16,13 @@ export const CALLING_STATUS_LABELS = ['Pending', 'Connected', 'Not Received', 'I
 export type CallingStatusLabel = (typeof CALLING_STATUS_LABELS)[number];
 
 const REQUIRED = 'Please fill this field.';
+
+/** "email+calling" -> "Calling + Email": known channels, no repeats, always in the same order. Null when a channel is unknown or none is given. */
+export function normalizeCampaignType(type: string | null | undefined): string | null {
+  const asked = (type ?? '').split('+').map((c) => c.trim().toLowerCase()).filter(Boolean);
+  if (asked.length === 0 || asked.some((a) => !CAMPAIGN_CHANNELS.some((c) => c.toLowerCase() === a))) return null;
+  return CAMPAIGN_CHANNELS.filter((c) => asked.includes(c.toLowerCase())).join(' + ');
+}
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const FUTURE_TOLERANCE_MS = 2 * 60 * 1000;
 
@@ -23,6 +31,8 @@ export interface CampaignInput {
   campaign_type?: string | null;
   target_cities?: string[] | null;
   target_state?: string | null;
+  target_country?: string | null;
+  manager_id?: number | null;
   industry_id?: number | null;
   start_date?: string | null;
   end_date?: string | null;
@@ -51,8 +61,8 @@ export function validateCampaign(i: CampaignInput, opts: { partial: boolean }): 
     if (!name) errors.push({ field: 'name', message: REQUIRED });
     else if (name.length > 200) errors.push({ field: 'name', message: 'Please keep the name under 200 characters.' });
   }
-  if (has('campaign_type') && !(CAMPAIGN_TYPES as readonly string[]).includes(i.campaign_type ?? '')) {
-    errors.push({ field: 'campaign_type', message: `Choose one of: ${CAMPAIGN_TYPES.join(', ')}.` });
+  if (has('campaign_type') && normalizeCampaignType(i.campaign_type) === null) {
+    errors.push({ field: 'campaign_type', message: `Choose one or more of: ${CAMPAIGN_CHANNELS.join(', ')}.` });
   }
   if (i.target_cities !== undefined && i.target_cities !== null) {
     if (i.target_cities.length > 50 || i.target_cities.some((c) => !c.trim() || c.length > 100)) {
@@ -60,6 +70,7 @@ export function validateCampaign(i: CampaignInput, opts: { partial: boolean }): 
     }
   }
   if (i.target_state && i.target_state.length > 100) errors.push({ field: 'target_state', message: 'Please keep the state under 100 characters.' });
+  if (i.target_country && i.target_country.length > 100) errors.push({ field: 'target_country', message: 'Please keep the country under 100 characters.' });
   if (i.industry_id !== undefined && i.industry_id !== null && !Number.isInteger(i.industry_id)) {
     errors.push({ field: 'industry_id', message: 'Choose an industry from the list.' });
   }

@@ -103,7 +103,11 @@ import { PrismaSalesDashboardRepository } from './infrastructure/persistence/pri
 import { SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SalesCampaignRepositoryPort } from './application/ports/sales-campaign.repository.port';
 import { PrismaSalesCampaignRepository } from './infrastructure/persistence/prisma-sales-campaign.repository';
 import { CampaignUseCases } from './application/use-cases/campaign.use-cases';
-import { SalesCampaignController } from './presentation/controllers/sales-campaign.controller';
+import { SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SalesCampaignWorkRepositoryPort } from './application/ports/sales-campaign-work.repository.port';
+import { PrismaSalesCampaignWorkRepository } from './infrastructure/persistence/prisma-sales-campaign-work.repository';
+import { CampaignWorkUseCases } from './application/use-cases/campaign-work.use-cases';
+import { CampaignAccessGuard } from './presentation/guards/campaign-access.guard';
+import { SalesCampaignAccessController, SalesCampaignController } from './presentation/controllers/sales-campaign.controller';
 import {
   QUOTATION_TEMPLATE_REPOSITORY_PORT_TOKEN,
   QuotationTemplateRepositoryPort,
@@ -148,6 +152,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     SalesReportController,
     SalesImportExportController,
     SalesDashboardController,
+    SalesCampaignAccessController,
     SalesCampaignController,
     QuotationTemplateController,
     QuotationController,
@@ -164,6 +169,12 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
       useFactory: (repo: SalesCampaignRepositoryPort) => new CampaignUseCases(repo),
     },
     { provide: SALES_COMPANY_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesCompanyRepository },
+    { provide: SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesCampaignWorkRepository },
+    {
+      provide: CampaignWorkUseCases,
+      inject: [SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SALES_CALENDAR_PORT_TOKEN],
+      useFactory: (campaigns: SalesCampaignRepositoryPort, work: SalesCampaignWorkRepositoryPort, calendar: SalesCalendarPort) => new CampaignWorkUseCases(campaigns, work, calendar),
+    },
     { provide: SALES_ACCESS_POLICY_PORT_TOKEN, useClass: PrismaSalesAccessPolicyAdapter },
     { provide: SALES_LEAD_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesLeadRepository },
     { provide: SALES_REPORT_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesReportRepository },
@@ -189,6 +200,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     { provide: SALES_RIGHTS_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesRightsRepository },
     { provide: SALES_IMPORT_TEMPLATE_PORT_TOKEN, useClass: ExcelJsSalesImportTemplateAdapter },
     SalesAccessGuard,
+    CampaignAccessGuard,
     CronSecretGuard,
     useCase(CreateSalesCompanyUseCase),
     useCase(UpdateSalesCompanyUseCase),

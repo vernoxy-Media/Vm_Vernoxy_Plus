@@ -4,7 +4,7 @@ import { Modal } from '../common/Modal';
 import { useLogCampaignCall } from '../../hooks/useCampaigns';
 import { parseApiError } from '../../utils/error';
 import { CALL_OUTCOMES, type CampaignCompany, type LogCallValues } from '../../types/campaign.types';
-import { FieldError, inputCls, labelCls, primaryBtn, secondaryBtn, textareaCls } from './campaign-ui';
+import { FieldError, inputCls, labelCls, localToIso, primaryBtn, secondaryBtn, textareaCls, tomorrowMorning } from './campaign-ui';
 
 interface Props {
   isOpen: boolean;
@@ -16,22 +16,6 @@ interface Props {
 }
 
 type Result = 'Received' | 'Not received';
-
-/** Local "datetime-local" value to an ISO string; empty stays undefined. */
-function toIso(local: string): string | undefined {
-  if (!local) return undefined;
-  const d = new Date(local);
-  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
-}
-
-/** The default follow-up: tomorrow 10:00 in the user's time. */
-function tomorrowMorning(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(10, 0, 0, 0);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 export const LogCallModal: React.FC<Props> = ({ isOpen, onClose, campaignId, company, reasons, onLogged }) => {
   const log = useLogCampaignCall(campaignId);
@@ -95,7 +79,7 @@ export const LogCallModal: React.FC<Props> = ({ isOpen, onClose, campaignId, com
     } else {
       values.not_received_reason = reason;
     }
-    const nextAt = toIso(followUp);
+    const nextAt = localToIso(followUp);
     if (nextAt) values.next_follow_up_on = nextAt;
 
     setFormError(null);
@@ -141,7 +125,7 @@ export const LogCallModal: React.FC<Props> = ({ isOpen, onClose, campaignId, com
     >
       <div className="space-y-4">
         {formError && Object.values(errors).every((m) => !m) && (
-          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          <div role="alert" className="rounded-[3px] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
             {formError}
           </div>
         )}
@@ -163,14 +147,14 @@ export const LogCallModal: React.FC<Props> = ({ isOpen, onClose, campaignId, com
                   setErrors({});
                 }}
                 aria-pressed={result === o.v}
-                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition ${
-                  result === o.v ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/20' : 'border-gray-200 hover:bg-gray-50'
+                className={`flex items-center gap-2 rounded-[3px] border px-3 py-2.5 text-left text-sm transition ${
+                  result === o.v ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/20' : 'border-[#DFE1E6] hover:bg-[#F4F5F7]'
                 }`}
               >
-                <o.icon className={`h-4 w-4 ${result === o.v ? 'text-blue-600' : 'text-gray-400'}`} />
+                <o.icon className={`h-4 w-4 ${result === o.v ? 'text-[color:var(--ac-main,#0052CC)]' : 'text-[#6B778C]'}`} />
                 <span>
-                  <span className="block font-semibold text-gray-900">{o.label}</span>
-                  <span className="block text-[11px] text-gray-500">{o.hint}</span>
+                  <span className="block font-semibold text-[#172B4D]">{o.label}</span>
+                  <span className="block text-[11px] text-[#5E6C84]">{o.hint}</span>
                 </span>
               </button>
             ))}
@@ -271,7 +255,7 @@ export const LogCallModal: React.FC<Props> = ({ isOpen, onClose, campaignId, com
 
         <div>
           <label className={labelCls} htmlFor="call-next">
-            Next follow-up {outcome === 'Call back later' && result === 'Received' ? <span className="text-rose-500">*</span> : <span className="font-normal text-gray-400">(optional)</span>}
+            Next follow-up {outcome === 'Call back later' && result === 'Received' ? <span className="text-rose-500">*</span> : <span className="font-normal text-[#6B778C]">(optional)</span>}
           </label>
           <input
             id="call-next"

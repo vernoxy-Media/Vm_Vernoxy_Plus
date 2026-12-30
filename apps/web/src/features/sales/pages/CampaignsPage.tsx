@@ -1,357 +1,288 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Megaphone, Plus, Search } from 'lucide-react';
-import { useSalesRights } from '../hooks/useSalesRights';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ListFilter, Megaphone, Plus, Search } from 'lucide-react';
+import { SectionLoader } from '@/shared/ui/Loader';
 import { useDebounce } from '../hooks/useDebounce';
-import { useAdminCampaignOverview, useCampaignList, useCampaignMasters, useMyCampaignDashboard } from '../hooks/useCampaigns';
+import { useAdminCampaignOverview, useCampaignList, useCampaignMasters } from '../hooks/useCampaigns';
+import { useCampaignAccess } from '../hooks/useCampaignAccess';
 import { Pagination } from '../components/common/Pagination';
 import { EmptyState } from '../components/common/EmptyState';
-import { TableSkeleton } from '../components/common/SkeletonLoader';
-import { parseApiError } from '../utils/error';
-import { CAMPAIGN_STATUSES } from '../types/campaign.types';
+import { CAMPAIGN_CHANNELS, CAMPAIGN_STATUSES, type Campaign } from '../types/campaign.types';
+import { MyWork } from '../components/campaigns/MyWork';
 import { UserPerformanceReport } from '../components/campaigns/UserPerformanceReport';
-import { CampaignStatusPill, KpiCard, ProgressBar, cardCls, inputCls, primaryBtn, secondaryBtn } from '../components/campaigns/campaign-ui';
-import { LoadingText } from '@/shared/ui/Loader';
+import {
+  CampaignStatusPill, ChannelIcons, LoadError, ProgressBar, StatStrip, Tabs, cardCls, fmtDay, inputCls, labelCls, linkCls, primaryBtn, secondaryBtn, tdCls, thCls,
+} from '../components/campaigns/campaign-ui';
 
 const PAGE_SIZE = 10;
 
+type Tab = 'campaigns' | 'my-work' | 'report';
+
 export const CampaignsPage: React.FC = () => {
-  const { isAdmin } = useSalesRights();
+  const { isAdmin, isSales, canManage } = useCampaignAccess();
+  const [params, setParams] = useSearchParams();
+
+  const tabs: { id: Tab; label: string }[] = canManage
+    ? [{ id: 'campaigns', label: 'Campaigns' }, ...(isSales ? [{ id: 'my-work' as const, label: 'My work' }] : []), { id: 'report', label: 'Report' }]
+    : [{ id: 'my-work', label: 'My work' }, { id: 'report', label: 'My report' }];
+  const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0].id;
+
   return (
-    <div className="space-y-5 pb-12">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">Campaign Management</h1>
-          <p className="mt-0.5 text-sm text-gray-500">
-            {isAdmin ? 'City-wise and industry-wise calling campaigns: who calls which company, and how it is going.' : 'The companies assigned to you for calling, and your progress.'}
+    <div className="space-y-4 pb-12">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold text-[#172B4D] sm:text-2xl">Campaign Management</h1>
+          <p className="mt-0.5 text-sm text-[#5E6C84]">
+            {isAdmin ? 'Every campaign, who works on it and how it is going.' : canManage ? 'The campaigns you manage, and how your team is doing.' : 'The companies assigned to you, and what to do next.'}
           </p>
         </div>
-        {isAdmin && (
+        {canManage && (
           <Link to="/sales/campaigns/new" className={primaryBtn}>
-            <Plus className="h-4 w-4" /> New Campaign
+            <Plus className="h-4 w-4" /> New campaign
           </Link>
         )}
       </div>
-      {isAdmin ? <AdminView /> : <EmployeeView />}
+      <Tabs label="Campaign sections" tabs={tabs} value={tab} onChange={(id) => setParams(id === tabs[0].id ? {} : { tab: id }, { replace: true })} />
+      {tab === 'campaigns' && <CampaignList />}
+      {tab === 'my-work' && <MyWork />}
+      {tab === 'report' && (canManage ? <TeamReport /> : <UserPerformanceReport title="" mine />)}
     </div>
   );
 };
 
-// ------------------------------------------------------------------ admin ----
+// -------------------------------------------------------------- campaigns ----
 
-const AdminView: React.FC = () => {
+const NO_FILTERS = { type: '', status: '', emp: '', city: '', country: '', industry: '', from: '', to: '' };
+
+const CampaignList: React.FC = () => {
   const navigate = useNavigate();
   const { data: masters } = useCampaignMasters();
   const { data: overview, isLoading: overviewLoading } = useAdminCampaignOverview();
-
   const [search, setSearch] = useState('');
-  const [type, setType] = useState('');
-  const [city, setCity] = useState('');
-  const [emp, setEmp] = useState('');
-  const [status, setStatus] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [f, setF] = useState(NO_FILTERS);
+  const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [tab, setTab] = useState<'campaigns' | 'performance'>('campaigns');
-  const [perfView, setPerfView] = useState<'user' | 'assignment'>('user');
   const q = useDebounce(search.trim(), 300);
-  const cityQ = useDebounce(city.trim(), 300);
+  const city = useDebounce(f.city.trim(), 300);
 
   const { data, isLoading, isError, error, refetch } = useCampaignList({
     q: q || undefined,
-    type: type || undefined,
-    city: cityQ || undefined,
-    emp_id: emp ? Number(emp) : undefined,
-    status: status || undefined,
-    start_from: from || undefined,
-    end_to: to || undefined,
+    type: f.type || undefined,
+    status: f.status || undefined,
+    emp_id: f.emp ? Number(f.emp) : undefined,
+    city: city || undefined,
+    country: f.country || undefined,
+    industry_id: f.industry ? Number(f.industry) : undefined,
+    start_from: f.from || undefined,
+    end_to: f.to || undefined,
     page,
     limit: PAGE_SIZE,
   });
-
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
-  const filtered = Boolean(q || type || cityQ || emp || status || from || to);
+  const used = Object.values(f).filter(Boolean).length;
+  const filtered = Boolean(q) || used > 0;
   const k = overview?.kpis;
-
-  const change = (fn: () => void) => {
-    fn();
+  const set = (patch: Partial<typeof NO_FILTERS>) => {
+    setF((x) => ({ ...x, ...patch }));
     setPage(1);
   };
-  const clear = () =>
-    change(() => {
-      setSearch('');
-      setType('');
-      setCity('');
-      setEmp('');
-      setStatus('');
-      setFrom('');
-      setTo('');
-    });
+  const select = (id: keyof typeof NO_FILTERS, label: string, all: string, options: { value: string | number; label: string }[]) => (
+    <div>
+      <label className={labelCls} htmlFor={`cl-${id}`}>{label}</label>
+      <select id={`cl-${id}`} className={inputCls} value={f[id]} onChange={(e) => set({ [id]: e.target.value })}>
+        <option value="">{all}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </div>
+  );
+  const plain = (list: readonly string[]) => list.map((v) => ({ value: v, label: v }));
 
   return (
-    <>
-      <section aria-label="Campaign performance" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <KpiCard label="Total campaigns" value={overviewLoading ? '…' : k?.total_campaigns ?? 0} />
-        <KpiCard label="Active campaigns" value={overviewLoading ? '…' : k?.active_campaigns ?? 0} tone="good" />
-        <KpiCard label="Companies in campaigns" value={overviewLoading ? '…' : k?.total_companies ?? 0} />
-        <KpiCard label="Assigned companies" value={overviewLoading ? '…' : k?.assigned_companies ?? 0} />
-        <KpiCard label="Pending calls" value={overviewLoading ? '…' : k?.pending_calls ?? 0} tone="warn" hint="Not called yet" />
-        <KpiCard label="Call attempts" value={overviewLoading ? '…' : k?.total_call_attempts ?? 0} />
-        <KpiCard label="Connected calls" value={overviewLoading ? '…' : k?.connected_calls ?? 0} />
-        <KpiCard label="Meetings scheduled" value={overviewLoading ? '…' : k?.meetings_scheduled ?? 0} />
-        <KpiCard label="Meetings completed" value={overviewLoading ? '…' : k?.meetings_completed ?? 0} />
-        <KpiCard label="Interested companies" value={overviewLoading ? '…' : k?.interested_companies ?? 0} tone="good" />
-      </section>
+    <div className="space-y-4">
+      <StatStrip
+        label="Campaign performance"
+        loading={overviewLoading}
+        cols="grid-cols-2 sm:grid-cols-5"
+        items={[
+          { label: 'Campaigns', value: k?.total_campaigns ?? 0 },
+          { label: 'Active', value: k?.active_campaigns ?? 0, tone: 'good' },
+          { label: 'Companies', value: k?.total_companies ?? 0 },
+          { label: 'Assigned', value: k?.assigned_companies ?? 0 },
+          { label: 'Pending calls', value: k?.pending_calls ?? 0, tone: 'warn', hint: 'Not called yet' },
+          { label: 'Call attempts', value: k?.total_call_attempts ?? 0 },
+          { label: 'Connected calls', value: k?.connected_calls ?? 0 },
+          { label: 'Meetings scheduled', value: k?.meetings_scheduled ?? 0 },
+          { label: 'Meetings completed', value: k?.meetings_completed ?? 0 },
+          { label: 'Interested companies', value: k?.interested_companies ?? 0, tone: 'good' },
+        ]}
+      />
 
-      <div className="flex gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1" role="tablist" aria-label="Campaign sections">
-        {(
-          [
-            { id: 'campaigns', label: 'Campaigns' },
-            { id: 'performance', label: 'Report' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`h-9 shrink-0 rounded-lg px-4 text-sm font-semibold transition ${tab === t.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'campaigns' && (
       <section className="space-y-3" aria-label="Campaigns">
-        <div className={`${cardCls} grid grid-cols-1 gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8`}>
-          <div className="relative sm:col-span-2 lg:col-span-2 xl:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-            <input className={`${inputCls} pl-9`} placeholder="Campaign name" aria-label="Campaign name" value={search} onChange={(e) => change(() => setSearch(e.target.value))} />
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5E6C84]" />
+            <input className={`${inputCls} !pl-8`} placeholder="Search campaigns" aria-label="Campaign name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
           </div>
-          <select className={inputCls} aria-label="Campaign type" value={type} onChange={(e) => change(() => setType(e.target.value))}>
-            <option value="">All types</option>
-            {['Calling', 'Meeting', 'Email'].map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
-          <input className={inputCls} list="campaign-city-list" placeholder="City" aria-label="City" value={city} onChange={(e) => change(() => setCity(e.target.value))} />
-          <datalist id="campaign-city-list">
-            {(masters?.cities ?? []).map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-          <select className={inputCls} aria-label="Employee" value={emp} onChange={(e) => change(() => setEmp(e.target.value))}>
-            <option value="">All employees</option>
-            {(masters?.employees ?? []).map((e) => (
-              <option key={e.emp_id} value={e.emp_id}>{e.name}</option>
-            ))}
-          </select>
-          <select className={inputCls} aria-label="Status" value={status} onChange={(e) => change(() => setStatus(e.target.value))}>
-            <option value="">All statuses</option>
-            {CAMPAIGN_STATUSES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-          <div className="flex items-center gap-3 text-xs text-gray-500 sm:col-span-2 lg:col-span-2 xl:col-span-2">
-            <span className="shrink-0">From</span>
-            <input type="date" className={`${inputCls} min-w-0 flex-1`} aria-label="Starts on or after" value={from} onChange={(e) => change(() => setFrom(e.target.value))} />
-            <span className="shrink-0 font-medium">To</span>
-            <input type="date" className={`${inputCls} min-w-0 flex-1`} aria-label="Ends on or before" value={to} onChange={(e) => change(() => setTo(e.target.value))} />
-          </div>
+          <button type="button" className={secondaryBtn} aria-expanded={open} aria-controls="campaign-filters" onClick={() => setOpen((o) => !o)}>
+            <ListFilter className="h-4 w-4" /> Filters
+            {used > 0 && <span className="rounded-full bg-[color:var(--ac-main,#0052CC)] px-1.5 text-xs font-semibold leading-5 text-white">{used}</span>}
+          </button>
           {filtered && (
-            <button type="button" className="text-left text-sm text-gray-500 underline sm:col-span-2" onClick={clear}>
-              Clear filters
+            <button type="button" className={`${linkCls} shrink-0 cursor-pointer text-sm max-sm:py-3`} onClick={() => { setSearch(''); set(NO_FILTERS); }}>
+              Clear<span className="max-sm:sr-only"> filters</span>
             </button>
           )}
         </div>
+        {open && (
+          <div id="campaign-filters" className={`${cardCls} grid grid-cols-2 gap-3 p-3 lg:grid-cols-4`}>
+            {select('status', 'Status', 'All statuses', plain(CAMPAIGN_STATUSES))}
+            {select('type', 'Channel', 'All channels', plain(CAMPAIGN_CHANNELS))}
+            {select('emp', 'Employee', 'All employees', (masters?.employees ?? []).map((e) => ({ value: e.emp_id, label: e.name })))}
+            {select('industry', 'Industry', 'All industries', (masters?.industries ?? []).map((i) => ({ value: i.industry_id, label: i.name })))}
+            <div>
+              <label className={labelCls} htmlFor="cl-city">City</label>
+              <input id="cl-city" className={inputCls} list="campaign-city-list" placeholder="Any city" value={f.city} onChange={(e) => set({ city: e.target.value })} />
+              <datalist id="campaign-city-list">
+                {(masters?.cities ?? []).map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
+            {select('country', 'Country', 'All countries', plain(masters?.countries ?? []))}
+            <div>
+              <label className={labelCls} htmlFor="cl-from">Starts on or after</label>
+              <input id="cl-from" type="date" className={inputCls} value={f.from} onChange={(e) => set({ from: e.target.value })} />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="cl-to">Ends on or before</label>
+              <input id="cl-to" type="date" className={inputCls} value={f.to} onChange={(e) => set({ to: e.target.value })} />
+            </div>
+          </div>
+        )}
 
         {isLoading ? (
-          <TableSkeleton rows={5} columns={7} />
+          <SectionLoader />
         ) : isError ? (
-          <div className="rounded-xl border border-rose-200 bg-white p-6 text-center">
-            <p className="text-sm text-gray-700">{parseApiError(error).message}</p>
-            <button type="button" className={`${secondaryBtn} mt-3`} onClick={() => refetch()}>Try again</button>
-          </div>
+          <LoadError error={error} onRetry={() => refetch()} />
         ) : items.length === 0 ? (
           <EmptyState
             icon={Megaphone}
             title={filtered ? 'No campaigns match' : 'No campaigns yet'}
-            description={filtered ? 'Try changing or clearing the filters.' : 'Create a campaign, choose the companies to call and share them between your Sales team.'}
-            actionLabel={filtered ? undefined : 'New Campaign'}
+            description={filtered ? 'Try changing or clearing the filters.' : 'Create a campaign, choose the companies and share them between your Sales team.'}
+            actionLabel={filtered ? undefined : 'New campaign'}
             onAction={filtered ? undefined : () => navigate('/sales/campaigns/new')}
           />
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-            <div className="overflow-x-auto">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-                <tr>
-                  <th className="px-4 py-3">Campaign</th>
-                  <th className="px-4 py-3">City</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3">Companies</th>
-                  <th className="px-4 py-3" title="Companies that have been called at least once">Completed</th>
-                  <th className="px-4 py-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {items.map((c) => (
-                  <tr key={c.campaign_id} className="hover:bg-gray-50/60">
-                    <td className="px-4 py-3">
-                      <Link to={`/sales/campaigns/${c.campaign_id}`} className="font-semibold text-gray-900 hover:text-blue-600">{c.name}</Link>
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">{c.target_cities.length ? c.target_cities.join(', ') : '-'}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.campaign_type}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.total_companies}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.called_companies}</td>
-                    <td className="px-4 py-3"><CampaignStatusPill status={c.status} /></td>
+          <div className={cardCls}>
+            <ul className="divide-y divide-[#EBECF0] md:hidden">
+              {items.map((c) => (
+                <li key={c.campaign_id}>
+                  <Link to={`/sales/campaigns/${c.campaign_id}`} className="block space-y-2 p-3 active:bg-[#F4F5F7]">
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="min-w-0 break-words text-sm font-semibold text-[#172B4D]">{c.name}</span>
+                      <span className="shrink-0"><CampaignStatusPill status={c.status} /></span>
+                    </span>
+                    <span className="block text-xs text-[#5E6C84]">{place(c)} · {fmtDay(c.start_date)} – {fmtDay(c.end_date)}</span>
+                    <span className="flex items-center justify-between gap-2 text-xs text-[#5E6C84]"><ChannelIcons type={c.campaign_type} /><span className="truncate">{c.manager_name}</span></span>
+                    <Progress c={c} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th className={thCls}>Campaign</th>
+                    <th className={thCls}>Channels</th>
+                    <th className={`${thCls} hidden lg:table-cell`}>Manager</th>
+                    <th className={`${thCls} hidden xl:table-cell`}>Dates</th>
+                    <th className={thCls}>Progress</th>
+                    <th className={thCls}>Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#EBECF0]">
+                  {items.map((c) => (
+                    <tr key={c.campaign_id} className="cursor-pointer hover:bg-[#F4F5F7]" onClick={() => navigate(`/sales/campaigns/${c.campaign_id}`)}>
+                      <td className={tdCls}>
+                        <Link to={`/sales/campaigns/${c.campaign_id}`} onClick={(e) => e.stopPropagation()} className={linkCls}>{c.name}</Link>
+                        <p className="text-xs text-[#5E6C84]">{place(c)}</p>
+                      </td>
+                      <td className={tdCls}><ChannelIcons type={c.campaign_type} /></td>
+                      <td className={`${tdCls} hidden lg:table-cell`}>{c.manager_name ?? '-'}</td>
+                      <td className={`${tdCls} hidden whitespace-nowrap xl:table-cell`}>{fmtDay(c.start_date)} – {fmtDay(c.end_date)}</td>
+                      <td className={`${tdCls} w-56`}><Progress c={c} /></td>
+                      <td className={tdCls}><CampaignStatusPill status={c.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
             <Pagination currentPage={page} totalPages={Math.max(1, Math.ceil(total / PAGE_SIZE))} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
           </div>
         )}
       </section>
-      )}
-
-      {tab === 'performance' && (
-      <section className="space-y-4" aria-label="Report">
-        <div className="flex gap-2 border-b border-gray-200" role="tablist" aria-label="Performance views">
-          {(
-            [
-              { id: 'user', label: 'Campaign performance - user wise' },
-              { id: 'assignment', label: 'Campaign-wise assignment' },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={perfView === t.id}
-              onClick={() => setPerfView(t.id)}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold transition ${perfView === t.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        {perfView === 'user' && <UserPerformanceReport title="" />}
-        {perfView === 'assignment' && (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-              <tr>
-                <th className="px-4 py-3">Employee</th>
-                <th className="px-4 py-3">Campaign</th>
-                <th className="px-4 py-3">Assigned</th>
-                <th className="px-4 py-3">Calls</th>
-                <th className="px-4 py-3">Meetings</th>
-                <th className="px-4 py-3">Pending</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {overviewLoading ? (
-                <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500"><LoadingText>Loading…</LoadingText></td></tr>
-              ) : !overview || overview.employees.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">Nothing is assigned yet.</td></tr>
-              ) : (
-                overview.employees.map((e) => (
-                  <tr key={`${e.campaign_id}-${e.emp_id}`}>
-                    <td className="px-4 py-3 font-semibold text-gray-900">{e.employee}</td>
-                    <td className="px-4 py-3"><Link to={`/sales/campaigns/${e.campaign_id}`} className="text-gray-700 hover:text-blue-600">{e.campaign}</Link></td>
-                    <td className="px-4 py-3 text-gray-700">{e.assigned}</td>
-                    <td className="px-4 py-3 text-gray-700">{e.calls}</td>
-                    <td className="px-4 py-3 text-gray-700">{e.meetings}</td>
-                    <td className="px-4 py-3 text-gray-700">{e.pending}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        )}
-      </section>
-      )}
-    </>
+    </div>
   );
 };
 
-// --------------------------------------------------------------- employee ----
+const place = (c: Campaign) => [c.target_cities.join(', '), c.target_state, c.target_country].filter(Boolean).join(' · ') || 'Any place';
 
-const EmployeeView: React.FC = () => {
-  const { data, isLoading, isError, error, refetch } = useMyCampaignDashboard();
-  const k = data?.kpis;
-  const v = (n: number | undefined) => (isLoading ? '…' : n ?? 0);
+const Progress: React.FC<{ c: Campaign }> = ({ c }) => (
+  <span className="block">
+    <span className="mb-1 flex justify-between gap-2 text-xs text-[#5E6C84]">
+      <span>{c.called_companies} of {c.total_companies} called</span>
+      {c.assigned_companies < c.total_companies && <span className="text-[#974F0C]">{c.total_companies - c.assigned_companies} not assigned</span>}
+    </span>
+    <ProgressBar label={`Progress of ${c.name}`} done={c.called_companies} total={c.total_companies} />
+  </span>
+);
 
+// ----------------------------------------------------------------- report ----
+
+const TeamReport: React.FC = () => {
+  const [view, setView] = useState<'user' | 'assignment'>('user');
   return (
-    <>
-      <section aria-label="My calling dashboard" className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <KpiCard label="Active campaigns" value={v(k?.active_campaigns)} tone="good" />
-        <KpiCard label="Total assigned companies" value={v(k?.total_assigned)} />
-        <KpiCard label="Pending calls" value={v(k?.pending_calls)} tone="warn" hint="Not called yet" />
-        <KpiCard label="Calls completed" value={v(k?.calls_completed)} hint="Companies called" />
-        <KpiCard label="Calls attempted" value={v(k?.calls_attempted)} />
-        <KpiCard label="Connected calls" value={v(k?.connected_calls)} />
-        <KpiCard label="Not received" value={v(k?.not_received)} />
-        <KpiCard label="Interested" value={v(k?.interested)} tone="good" />
-        <KpiCard label="Follow-ups due" value={v(k?.follow_ups_due)} tone="warn" hint="Today or earlier" />
-        <KpiCard label="Meetings scheduled" value={v(k?.meetings_scheduled)} />
-        <KpiCard label="Meetings completed" value={v(k?.meetings_completed)} />
-        <div className={`${cardCls} p-4`}>
-          <p className="text-xs font-medium text-gray-500">Calls today</p>
-          <p className="mt-1 text-2xl font-bold tracking-tight text-gray-900">
-            {isLoading ? '…' : k?.calls_today ?? 0}
-            <span className="text-base font-medium text-gray-400"> / {k?.daily_target ?? 0}</span>
-          </p>
-          <ProgressBar done={k?.calls_today ?? 0} total={k?.daily_target ?? 0} className="mt-2" />
-        </div>
-      </section>
+    <div className="space-y-4">
+      <div className="inline-flex rounded-[3px] bg-[#F4F5F7] p-0.5" role="group" aria-label="Report view">
+        {(['user', 'assignment'] as const).map((v) => (
+          <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`h-10 cursor-pointer rounded-[3px] px-3 text-sm font-medium sm:h-8 ${view === v ? 'bg-white text-[#172B4D] shadow-sm' : 'text-[#5E6C84] hover:text-[#172B4D]'}`}>
+            {v === 'user' ? 'By employee' : 'By campaign'}
+          </button>
+        ))}
+      </div>
+      {view === 'user' ? <UserPerformanceReport title="" /> : <AssignmentReport />}
+    </div>
+  );
+};
 
-      <section className="space-y-3" aria-label="My campaigns">
-        <h2 className="text-base font-semibold text-gray-900">My campaigns</h2>
-        {isLoading ? (
-          <TableSkeleton rows={4} columns={6} />
-        ) : isError ? (
-          <div className="rounded-xl border border-rose-200 bg-white p-6 text-center">
-            <p className="text-sm text-gray-700">{parseApiError(error).message}</p>
-            <button type="button" className={`${secondaryBtn} mt-3`} onClick={() => refetch()}>Try again</button>
-          </div>
-        ) : !data || data.campaigns.length === 0 ? (
-          <EmptyState icon={Megaphone} title="No campaigns for you yet" description="When the Admin assigns you companies in a campaign, they appear here." />
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-                <tr>
-                  <th className="px-4 py-3">Campaign</th>
-                  <th className="px-4 py-3">Assigned</th>
-                  <th className="px-4 py-3">Called</th>
-                  <th className="px-4 py-3">Pending</th>
-                  <th className="px-4 py-3">Meetings</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {data.campaigns.map((c) => (
-                  <tr key={c.campaign_id} className="hover:bg-gray-50/60">
-                    <td className="px-4 py-3"><Link to={`/sales/campaigns/${c.campaign_id}`} className="font-semibold text-gray-900 hover:text-blue-600">{c.name}</Link></td>
-                    <td className="px-4 py-3 text-gray-700">{c.assigned}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.called}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.pending}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.meetings}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <UserPerformanceReport title="My calling performance" />
-    </>
+const AssignmentReport: React.FC = () => {
+  const { data, isLoading, isError, error, refetch } = useAdminCampaignOverview();
+  if (isLoading) return <SectionLoader />;
+  if (isError || !data) return <LoadError error={error} onRetry={() => refetch()} />;
+  if (data.employees.length === 0) return <p className={`${cardCls} p-8 text-center text-sm text-[#5E6C84]`}>Nothing is assigned yet.</p>;
+  return (
+    <div className={`${cardCls} overflow-x-auto`}>
+      <table className="w-full">
+        <thead>
+          <tr>{['Employee', 'Campaign', 'Assigned', 'Calls', 'Meetings', 'Pending'].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-[#EBECF0]">
+          {data.employees.map((e) => (
+            <tr key={`${e.campaign_id}-${e.emp_id}`} className="hover:bg-[#F4F5F7]">
+              <td className={`${tdCls} font-semibold !text-[#172B4D]`}>{e.employee}</td>
+              <td className={tdCls}><Link to={`/sales/campaigns/${e.campaign_id}`} className={linkCls}>{e.campaign}</Link></td>
+              <td className={tdCls}>{e.assigned}</td>
+              <td className={tdCls}>{e.calls}</td>
+              <td className={tdCls}>{e.meetings}</td>
+              <td className={tdCls}>{e.pending}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 };

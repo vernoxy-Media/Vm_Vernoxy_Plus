@@ -69,6 +69,7 @@ export class ExportBodyDto {
 export class SetRightsBodyDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() can_import?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() can_export?: boolean;
+  @ApiPropertyOptional({ description: 'May create campaigns and manage their own; can also be given to a Project Manager outside Sales' }) @IsOptional() @IsBoolean() can_manage_campaigns?: boolean;
 }
 
 export class HistoryQueryDto {

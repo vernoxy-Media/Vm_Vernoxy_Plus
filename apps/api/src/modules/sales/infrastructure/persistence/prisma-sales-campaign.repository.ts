@@ -9,7 +9,10 @@ import {
   CampaignCompanyRow,
   CampaignListFilter,
   CampaignMasters,
+  CampaignScope,
   CampaignSummary,
+  CampaignTargetInput,
+  CampaignTargetRow,
   CampaignWrite,
   CompanySearchFilter,
   CompanySearchRow,
@@ -37,31 +40,51 @@ const LEAD_STAGE = sql`COALESCE((SELECT l.lead_stage FROM leads l WHERE l.compan
 /** A person who can be given companies to call: an active employee of the Sales department. An Admin who is not in Sales is not on the list. */
 const ELIGIBLE_EMPLOYEE = sql`e.status = 'Active' AND e.deleted_at IS NULL AND lower(d.name) LIKE 'sales%'`;
 
+/** An Admin, or a person the Admin gave the "Can manage campaigns" right. */
+const ELIGIBLE_MANAGER = sql`e.status = 'Active' AND e.deleted_at IS NULL AND (r.is_admin OR sr.can_manage_campaigns)`;
+
+/** Who manages the campaign: the chosen manager, or the person who created it. */
+const MANAGER = sql`COALESCE(c.manager_id, c.created_by)`;
+
 const MAX_ADD = 5000;
 
 const like = (s: string) => `%${s.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const and = (conds: Prisma.Sql[]) => Prisma.join(conds, ' AND ');
 
 const CAMPAIGN_SELECT = sql`
-  SELECT c.campaign_id, c.name, c.campaign_type, c.target_cities, c.target_state, c.industry_id, i.name AS industry_name,
+  SELECT c.campaign_id, c.name, c.campaign_type, c.target_cities, c.target_state, c.target_country, c.industry_id, i.name AS industry_name,
          to_char(c.start_date, 'YYYY-MM-DD') AS start_date, to_char(c.end_date, 'YYYY-MM-DD') AS end_date,
-         c.objective, c.description, c.status, c.created_at,
+         c.objective, c.description, c.status, c.created_at, COALESCE(c.manager_id, c.created_by) AS manager_emp_id, me.name AS manager_name,
          COALESCE(k.total, 0)::int AS total_companies, COALESCE(k.assigned, 0)::int AS assigned_companies, COALESCE(k.called, 0)::int AS called_companies
     FROM crm_campaigns c
     LEFT JOIN industries i ON i.industry_id = c.industry_id
+    LEFT JOIN employees me ON me.emp_id = COALESCE(c.manager_id, c.created_by)
     LEFT JOIN LATERAL (
       SELECT count(*) AS total, count(x.assigned_to) AS assigned, count(*) FILTER (WHERE x.call_attempts > 0) AS called
         FROM crm_campaign_companies x
        WHERE x.campaign_id = c.campaign_id AND x.deleted_at IS NULL
     ) k ON true`;
 
-/** Meetings are the follow-ups of type Meeting that the assigned employee made on the company since the campaign began. */
+/**
+ * Meetings of a company in a campaign: the ones scheduled in the campaign, and the Meeting follow-ups the assigned employee
+ * made on the Follow-ups page since the campaign began. A follow-up does not say which campaign it is for, so when the same
+ * person has the company in several campaigns it counts for the one that started last, never for two.
+ */
 const MEETING_LATERAL = sql`
   LEFT JOIN LATERAL (
-    SELECT count(*) FILTER (WHERE f.status <> 'Cancelled') AS scheduled_n, count(*) FILTER (WHERE f.status = 'Completed') AS completed_n
-      FROM crm_follow_ups f
-     WHERE f.company_id = cc.company_id AND f.type = 'Meeting' AND f.deleted_at IS NULL
-       AND f.assigned_to = cc.assigned_to AND f.created_at >= c.start_date
+    SELECT count(*) FILTER (WHERE x.status <> 'Cancelled') AS scheduled_n, count(*) FILTER (WHERE x.status = 'Completed') AS completed_n
+      FROM (
+        SELECT g.status FROM crm_campaign_meetings g WHERE g.campaign_company_id = cc.campaign_company_id AND g.deleted_at IS NULL
+        UNION ALL
+        SELECT f.status
+          FROM crm_follow_ups f
+         WHERE f.company_id = cc.company_id AND f.type = 'Meeting' AND f.deleted_at IS NULL
+           AND f.assigned_to = cc.assigned_to AND f.created_at >= c.start_date
+           AND NOT EXISTS (
+             SELECT 1 FROM crm_campaign_companies oc JOIN crm_campaigns o ON o.campaign_id = oc.campaign_id AND o.deleted_at IS NULL
+              WHERE oc.company_id = cc.company_id AND oc.assigned_to = cc.assigned_to AND oc.deleted_at IS NULL
+                AND f.created_at >= o.start_date AND (o.start_date, o.campaign_id) > (c.start_date, c.campaign_id))
+      ) x
   ) m ON true`;
 
 type CompanyRowRaw = Omit<CampaignCompanyRow, 'calling_status'>;
@@ -72,20 +95,22 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
 
   // ---------------------------------------------------------- campaigns ----
 
-  async listCampaigns(filter: CampaignListFilter, page: number, limit: number, scopeEmpId: number | null) {
+  async listCampaigns(filter: CampaignListFilter, page: number, limit: number, scope: CampaignScope | null) {
     const conds: Prisma.Sql[] = [sql`c.deleted_at IS NULL`];
     if (filter.q?.trim()) conds.push(sql`c.name ILIKE ${like(filter.q)}`);
     if (filter.type) conds.push(sql`strpos(c.campaign_type, ${filter.type}) > 0`);
     if (filter.city?.trim()) conds.push(sql`EXISTS (SELECT 1 FROM unnest(c.target_cities) t WHERE lower(btrim(t)) = lower(btrim(${filter.city})))`);
+    if (filter.country?.trim()) conds.push(sql`lower(btrim(c.target_country)) = lower(btrim(${filter.country}))`);
+    if (filter.industry_id) conds.push(sql`c.industry_id = ${filter.industry_id}`);
     if (filter.emp_id) {
       conds.push(sql`EXISTS (SELECT 1 FROM crm_campaign_companies x WHERE x.campaign_id = c.campaign_id AND x.assigned_to = ${filter.emp_id} AND x.deleted_at IS NULL)`);
     }
     if (filter.start_from) conds.push(sql`c.start_date >= ${filter.start_from}::date`);
     if (filter.end_to) conds.push(sql`c.end_date <= ${filter.end_to}::date`);
     if (filter.status) conds.push(sql`c.status = ${filter.status}`);
-    if (scopeEmpId !== null) {
-      conds.push(sql`c.status <> 'Draft'`);
-      conds.push(sql`EXISTS (SELECT 1 FROM crm_campaign_companies x WHERE x.campaign_id = c.campaign_id AND x.assigned_to = ${scopeEmpId} AND x.deleted_at IS NULL)`);
+    if (scope !== null) {
+      const assigned = sql`(c.status <> 'Draft' AND EXISTS (SELECT 1 FROM crm_campaign_companies x WHERE x.campaign_id = c.campaign_id AND x.assigned_to = ${scope.emp_id} AND x.deleted_at IS NULL))`;
+      conds.push(scope.manages ? sql`(${MANAGER} = ${scope.emp_id} OR ${assigned})` : assigned);
     }
     const where = and(conds);
 
@@ -110,8 +135,8 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
   async createCampaign(d: CampaignWrite, actorEmpId: number) {
     await this.assertIndustry(d.industry_id);
     const rows = await this.prisma.$queryRaw<{ campaign_id: number }[]>(sql`
-      INSERT INTO crm_campaigns (name, campaign_type, target_cities, target_state, industry_id, start_date, end_date, objective, description, status, created_by)
-      VALUES (${d.name}, ${d.campaign_type}, ${d.target_cities}::text[], ${d.target_state}, ${d.industry_id}::int, ${d.start_date}::date, ${d.end_date}::date,
+      INSERT INTO crm_campaigns (name, campaign_type, target_cities, target_state, target_country, manager_id, industry_id, start_date, end_date, objective, description, status, created_by)
+      VALUES (${d.name}, ${d.campaign_type}, ${d.target_cities}::text[], ${d.target_state}, ${d.target_country}, ${d.manager_id ?? actorEmpId}::int, ${d.industry_id}::int, ${d.start_date}::date, ${d.end_date}::date,
               ${d.objective}, ${d.description}, ${d.status}, ${actorEmpId})
       RETURNING campaign_id`);
     return rows[0].campaign_id;
@@ -124,6 +149,8 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
     if (d.campaign_type !== undefined) sets.push(sql`campaign_type = ${d.campaign_type}`);
     if (d.target_cities !== undefined) sets.push(sql`target_cities = ${d.target_cities}::text[]`);
     if (d.target_state !== undefined) sets.push(sql`target_state = ${d.target_state}`);
+    if (d.target_country !== undefined) sets.push(sql`target_country = ${d.target_country}`);
+    if (d.manager_id !== undefined) sets.push(sql`manager_id = ${d.manager_id}::int`);
     if (d.industry_id !== undefined) sets.push(sql`industry_id = ${d.industry_id}::int`);
     if (d.start_date !== undefined) sets.push(sql`start_date = ${d.start_date}::date`);
     if (d.end_date !== undefined) sets.push(sql`end_date = ${d.end_date}::date`);
@@ -132,13 +159,24 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
     if (d.status !== undefined) sets.push(sql`status = ${d.status}`);
     if (sets.length === 0) return;
     sets.push(sql`updated_by = ${actorEmpId}`);
-    await this.prisma.$executeRaw(sql`UPDATE crm_campaigns SET ${Prisma.join(sets, ', ')} WHERE campaign_id = ${id} AND deleted_at IS NULL`);
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.$queryRaw<{ status: string }[]>(sql`SELECT status FROM crm_campaigns WHERE campaign_id = ${id} AND deleted_at IS NULL FOR UPDATE`);
+      await tx.$executeRaw(sql`UPDATE crm_campaigns SET ${Prisma.join(sets, ', ')} WHERE campaign_id = ${id} AND deleted_at IS NULL`);
+      if (d.status !== undefined && before[0] && before[0].status !== d.status) {
+        await tx.$executeRaw(sql`
+          INSERT INTO crm_campaign_activities (campaign_id, activity_type, description, status, emp_id)
+          VALUES (${id}, 'Status', ${`Campaign status changed from ${before[0].status} to ${d.status}`}, ${d.status}, ${actorEmpId})`);
+      }
+    });
   }
 
   async getMasters(): Promise<CampaignMasters> {
-    const [industries, customer_types, states, cities, employees, reasons] = await Promise.all([
+    const [industries, customer_types, countries, states, cities, employees, managers, reasons] = await Promise.all([
       this.prisma.$queryRaw<CampaignMasters['industries']>(sql`SELECT industry_id, name FROM industries WHERE deleted_at IS NULL AND is_active ORDER BY name`),
       this.prisma.$queryRaw<CampaignMasters['customer_types']>(sql`SELECT customer_type_id, name FROM customer_types WHERE deleted_at IS NULL AND is_active ORDER BY name`),
+      this.prisma.$queryRaw<{ v: string }[]>(sql`
+        SELECT DISTINCT ON (lower(btrim(country))) btrim(country) AS v FROM companies
+         WHERE deleted_at IS NULL AND country IS NOT NULL AND btrim(country) <> '' ORDER BY lower(btrim(country)) LIMIT 300`),
       this.prisma.$queryRaw<{ v: string }[]>(sql`
         SELECT DISTINCT ON (lower(btrim(state))) btrim(state) AS v FROM companies
          WHERE deleted_at IS NULL AND state IS NOT NULL AND btrim(state) <> '' ORDER BY lower(btrim(state)) LIMIT 500`),
@@ -150,6 +188,11 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
           LEFT JOIN roles r ON r.role_id = e.role_id
           LEFT JOIN departments d ON d.dep_id = e.dep_id
          WHERE ${ELIGIBLE_EMPLOYEE} ORDER BY e.name`),
+      this.prisma.$queryRaw<CampaignMasters['managers']>(sql`
+        SELECT e.emp_id, e.name FROM employees e
+          LEFT JOIN roles r ON r.role_id = e.role_id
+          LEFT JOIN sales_user_rights sr ON sr.emp_id = e.emp_id
+         WHERE ${ELIGIBLE_MANAGER} ORDER BY e.name`),
       this.prisma.$queryRaw<{ label: string }[]>(sql`
         SELECT label FROM master_lookup
          WHERE lookup_type = 'call_not_received_reason' AND deleted_at IS NULL AND is_active ORDER BY sort_order, label`),
@@ -157,9 +200,11 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
     return {
       industries,
       customer_types,
+      countries: countries.map((c) => c.v),
       states: states.map((s) => s.v),
       cities: cities.map((c) => c.v),
       employees,
+      managers,
       not_received_reasons: reasons.map((r) => r.label),
     };
   }
@@ -170,6 +215,15 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
         LEFT JOIN roles r ON r.role_id = e.role_id
         LEFT JOIN departments d ON d.dep_id = e.dep_id
        WHERE e.emp_id = ${empId} AND ${ELIGIBLE_EMPLOYEE}`);
+    return (rows[0]?.n ?? 0) > 0;
+  }
+
+  async isEligibleManager(empId: number) {
+    const rows = await this.prisma.$queryRaw<{ n: number }[]>(sql`
+      SELECT count(*)::int AS n FROM employees e
+        LEFT JOIN roles r ON r.role_id = e.role_id
+        LEFT JOIN sales_user_rights sr ON sr.emp_id = e.emp_id
+       WHERE e.emp_id = ${empId} AND ${ELIGIBLE_MANAGER}`);
     return (rows[0]?.n ?? 0) > 0;
   }
 
@@ -248,6 +302,7 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
       const removed = await tx.$queryRaw<{ campaign_company_id: number }[]>(sql`
         UPDATE crm_campaign_companies SET deleted_at = clock_timestamp(), deleted_by = ${actorEmpId}
          WHERE campaign_id = ${campaignId} AND campaign_company_id = ANY(${ids}::int[]) AND deleted_at IS NULL AND call_attempts = 0
+           AND NOT EXISTS (SELECT 1 FROM crm_campaign_meetings g WHERE g.campaign_company_id = crm_campaign_companies.campaign_company_id AND g.deleted_at IS NULL)
         RETURNING campaign_company_id`);
       return { removed: removed.length, kept: (existing[0]?.n ?? 0) - removed.length };
     });
@@ -327,38 +382,61 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
     return this.prisma.$transaction(async (tx) => {
       let changed = 0;
       for (const p of plan) {
+        // One statement: the owner changes and the change is written to the history, or neither.
         changed += await tx.$executeRaw(sql`
-          UPDATE crm_campaign_companies SET assigned_to = ${p.emp_id}::int, updated_by = ${actorEmpId}
-           WHERE campaign_id = ${campaignId} AND campaign_company_id = ANY(${p.campaign_company_ids}::int[]) AND deleted_at IS NULL
-             AND assigned_to IS DISTINCT FROM ${p.emp_id}::int`);
+          WITH old AS (
+            SELECT campaign_company_id, company_id, assigned_to FROM crm_campaign_companies
+             WHERE campaign_id = ${campaignId} AND campaign_company_id = ANY(${p.campaign_company_ids}::int[]) AND deleted_at IS NULL
+               AND assigned_to IS DISTINCT FROM ${p.emp_id}::int
+             FOR UPDATE
+          ), upd AS (
+            UPDATE crm_campaign_companies cc SET assigned_to = ${p.emp_id}::int, updated_by = ${actorEmpId}
+              FROM old WHERE cc.campaign_company_id = old.campaign_company_id
+            RETURNING cc.campaign_company_id
+          )
+          INSERT INTO crm_campaign_activities (campaign_id, campaign_company_id, company_id, activity_type, description, status, from_emp_id, to_emp_id, emp_id)
+          SELECT ${campaignId}, old.campaign_company_id, old.company_id, 'Assignment',
+                 CASE WHEN ${p.emp_id}::int IS NULL THEN 'Taken back from ' || f.name
+                      WHEN old.assigned_to IS NULL THEN 'Assigned to ' || t.name
+                      ELSE 'Reassigned from ' || f.name || ' to ' || t.name END,
+                 CASE WHEN ${p.emp_id}::int IS NULL THEN 'Unassigned' WHEN old.assigned_to IS NULL THEN 'Assigned' ELSE 'Reassigned' END,
+                 old.assigned_to, ${p.emp_id}::int, ${actorEmpId}
+            FROM old JOIN upd ON upd.campaign_company_id = old.campaign_company_id
+            LEFT JOIN employees f ON f.emp_id = old.assigned_to
+            LEFT JOIN employees t ON t.emp_id = ${p.emp_id}::int`);
       }
       return changed;
     });
   }
 
-  async setTargets(campaignId: number, targets: { emp_id: number; daily_target: number }[], actorEmpId: number) {
+  async setTargets(campaignId: number, targets: CampaignTargetInput[], actorEmpId: number) {
     await this.prisma.$transaction(async (tx) => {
       for (const t of targets) {
         await tx.$executeRaw(sql`
-          INSERT INTO crm_campaign_targets (campaign_id, emp_id, daily_target, created_by)
-          VALUES (${campaignId}, ${t.emp_id}, ${t.daily_target}, ${actorEmpId})
+          INSERT INTO crm_campaign_targets AS x (campaign_id, emp_id, daily_target, daily_email_target, daily_whatsapp_target, daily_meeting_target, created_by)
+          VALUES (${campaignId}, ${t.emp_id}, ${t.daily_target ?? 0}, ${t.daily_email_target ?? 0}, ${t.daily_whatsapp_target ?? 0}, ${t.daily_meeting_target ?? 0}, ${actorEmpId})
           ON CONFLICT (campaign_id, emp_id) WHERE deleted_at IS NULL
-          DO UPDATE SET daily_target = EXCLUDED.daily_target, updated_by = EXCLUDED.created_by`);
+          DO UPDATE SET daily_target = COALESCE(${t.daily_target ?? null}::int, x.daily_target),
+                        daily_email_target = COALESCE(${t.daily_email_target ?? null}::int, x.daily_email_target),
+                        daily_whatsapp_target = COALESCE(${t.daily_whatsapp_target ?? null}::int, x.daily_whatsapp_target),
+                        daily_meeting_target = COALESCE(${t.daily_meeting_target ?? null}::int, x.daily_meeting_target),
+                        updated_by = EXCLUDED.created_by`);
       }
     });
   }
 
   async listTargets(campaignId: number) {
-    return this.prisma.$queryRaw<{ emp_id: number; daily_target: number }[]>(sql`
-      SELECT emp_id, daily_target FROM crm_campaign_targets WHERE campaign_id = ${campaignId} AND deleted_at IS NULL`);
+    return this.prisma.$queryRaw<CampaignTargetRow[]>(sql`
+      SELECT emp_id, daily_target, daily_email_target, daily_whatsapp_target, daily_meeting_target FROM crm_campaign_targets WHERE campaign_id = ${campaignId} AND deleted_at IS NULL`);
   }
 
   // ------------------------------------------------------------ numbers ----
 
-  async employeeStats(scope: { campaign_id?: number; emp_id?: number; exclude_draft?: boolean }) {
+  async employeeStats(scope: { campaign_id?: number; emp_id?: number; manager_emp_id?: number; exclude_draft?: boolean }) {
     const conds: Prisma.Sql[] = [sql`cc.deleted_at IS NULL`, sql`cc.assigned_to IS NOT NULL`];
     if (scope.campaign_id !== undefined) conds.push(sql`cc.campaign_id = ${scope.campaign_id}`);
     if (scope.emp_id !== undefined) conds.push(sql`cc.assigned_to = ${scope.emp_id}`);
+    if (scope.manager_emp_id !== undefined) conds.push(sql`${MANAGER} = ${scope.manager_emp_id}`);
     if (scope.exclude_draft) conds.push(sql`c.status <> 'Draft'`);
 
     return this.prisma.$queryRaw<EmployeeCampaignStats[]>(sql`
@@ -367,6 +445,11 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
           FROM crm_campaign_calls k
          WHERE k.deleted_at IS NULL AND k.called_at >= ${DAY_START}
          GROUP BY k.campaign_id, k.emp_id
+      ), meet_today AS (
+        SELECT g.campaign_id, g.created_by AS emp_id, count(*)::int AS n
+          FROM crm_campaign_meetings g
+         WHERE g.deleted_at IS NULL AND g.created_at >= ${DAY_START}
+         GROUP BY g.campaign_id, g.created_by
       )
       SELECT cc.campaign_id, c.name AS campaign_name, c.status AS campaign_status, cc.assigned_to AS emp_id, e.name AS emp_name,
              count(*)::int AS assigned,
@@ -380,22 +463,28 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
              COALESCE(sum(m.scheduled_n), 0)::int AS meetings_scheduled,
              COALESCE(sum(m.completed_n), 0)::int AS meetings_completed,
              COALESCE(t.daily_target, 0)::int AS daily_target,
-             COALESCE(td.n, 0)::int AS calls_today
+             COALESCE(t.daily_email_target, 0)::int AS daily_email_target,
+             COALESCE(t.daily_whatsapp_target, 0)::int AS daily_whatsapp_target,
+             COALESCE(t.daily_meeting_target, 0)::int AS daily_meeting_target,
+             COALESCE(td.n, 0)::int AS calls_today,
+             COALESCE(mt.n, 0)::int AS meetings_today
         FROM crm_campaign_companies cc
         JOIN crm_campaigns c ON c.campaign_id = cc.campaign_id AND c.deleted_at IS NULL
         JOIN employees e ON e.emp_id = cc.assigned_to
         LEFT JOIN crm_campaign_targets t ON t.campaign_id = cc.campaign_id AND t.emp_id = cc.assigned_to AND t.deleted_at IS NULL
         LEFT JOIN today td ON td.campaign_id = cc.campaign_id AND td.emp_id = cc.assigned_to
+        LEFT JOIN meet_today mt ON mt.campaign_id = cc.campaign_id AND mt.emp_id = cc.assigned_to
         ${MEETING_LATERAL}
        WHERE ${and(conds)}
-       GROUP BY cc.campaign_id, c.name, c.status, c.created_at, cc.assigned_to, e.name, t.daily_target, td.n
+       GROUP BY cc.campaign_id, c.name, c.status, c.created_at, cc.assigned_to, e.name, t.daily_target, t.daily_email_target, t.daily_whatsapp_target, t.daily_meeting_target, td.n, mt.n
        ORDER BY c.created_at DESC, e.name`);
   }
 
-  async adminOverview(): Promise<AdminOverviewKpis> {
+  async adminOverview(managerEmpId?: number): Promise<AdminOverviewKpis> {
+    const mine = managerEmpId === undefined ? sql`true` : sql`${MANAGER} = ${managerEmpId}`;
     const rows = await this.prisma.$queryRaw<AdminOverviewKpis[]>(sql`
-      SELECT (SELECT count(*)::int FROM crm_campaigns WHERE deleted_at IS NULL) AS total_campaigns,
-             (SELECT count(*)::int FROM crm_campaigns WHERE deleted_at IS NULL AND status = 'Active') AS active_campaigns,
+      SELECT (SELECT count(*)::int FROM crm_campaigns c WHERE c.deleted_at IS NULL AND ${mine}) AS total_campaigns,
+             (SELECT count(*)::int FROM crm_campaigns c WHERE c.deleted_at IS NULL AND c.status = 'Active' AND ${mine}) AS active_campaigns,
              count(DISTINCT cc.company_id)::int AS total_companies,
              count(*) FILTER (WHERE cc.assigned_to IS NOT NULL)::int AS assigned_companies,
              count(*) FILTER (WHERE cc.call_attempts = 0)::int AS pending_calls,
@@ -407,7 +496,7 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
         FROM crm_campaign_companies cc
         JOIN crm_campaigns c ON c.campaign_id = cc.campaign_id AND c.deleted_at IS NULL
         ${MEETING_LATERAL}
-       WHERE cc.deleted_at IS NULL`);
+       WHERE cc.deleted_at IS NULL AND ${mine}`);
     return rows[0];
   }
 
@@ -428,6 +517,7 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
     if (scope.to) allot.push(sql`c.start_date <= ${scope.to}::date`);
     if (scope.emp_id !== undefined) allot.push(sql`cc.assigned_to = ${scope.emp_id}`);
     if (scope.exclude_draft) allot.push(sql`c.status <> 'Draft'`);
+    if (scope.manager_emp_id !== undefined) allot.push(sql`${MANAGER} = ${scope.manager_emp_id}`);
     // Pending = not called by the end of the range.
     const pendingCond = scope.to
       ? sql`NOT EXISTS (SELECT 1 FROM crm_campaign_calls p WHERE p.campaign_company_id = cc.campaign_company_id AND p.deleted_at IS NULL
@@ -437,6 +527,7 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
     const calls: Prisma.Sql[] = [sql`k.deleted_at IS NULL`, ...this.callWindow(scope, sql`k.called_at`)];
     if (scope.emp_id !== undefined) calls.push(sql`k.emp_id = ${scope.emp_id}`);
     if (scope.exclude_draft) calls.push(sql`c.status <> 'Draft'`);
+    if (scope.manager_emp_id !== undefined) calls.push(sql`${MANAGER} = ${scope.manager_emp_id}`);
 
     return this.prisma.$queryRaw<UserPerformanceRow[]>(sql`
       WITH alloc AS (
@@ -469,6 +560,7 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
   async userCalls(scope: UserPerformanceScope & { emp_id: number }) {
     const conds: Prisma.Sql[] = [sql`k.deleted_at IS NULL`, sql`k.emp_id = ${scope.emp_id}`, ...this.callWindow(scope, sql`k.called_at`)];
     if (scope.exclude_draft) conds.push(sql`c.status <> 'Draft'`);
+    if (scope.manager_emp_id !== undefined) conds.push(sql`${MANAGER} = ${scope.manager_emp_id}`);
     return this.prisma.$queryRaw<UserCallRow[]>(sql`
       SELECT k.call_id, k.campaign_company_id, k.campaign_id, co.name AS company_name, co.contact_person, co.mobile AS contact_number,
              c.name AS campaign_name, k.called_at AS call_date, k.call_status, k.outcome,
@@ -491,6 +583,7 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
       ...this.callWindow(scope, sql`k.called_at`),
     ];
     if (scope.exclude_draft) conds.push(sql`c.status <> 'Draft'`);
+    if (scope.manager_emp_id !== undefined) conds.push(sql`${MANAGER} = ${scope.manager_emp_id}`);
 
     // One row per company, showing its latest positive call in the range.
     return this.prisma.$queryRaw<PositiveLeadRow[]>(sql`
@@ -517,7 +610,7 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
   async getCampaignCompany(campaignId: number, campaignCompanyId: number): Promise<CampaignCompanyContext | null> {
     const rows = await this.prisma.$queryRaw<CampaignCompanyContext[]>(sql`
       SELECT cc.campaign_company_id, cc.campaign_id, c.name AS campaign_name, c.status AS campaign_status,
-             cc.company_id, cc.assigned_to, co.contact_person
+             ${MANAGER} AS manager_emp_id, cc.company_id, co.name AS company_name, cc.assigned_to, co.contact_person
         FROM crm_campaign_companies cc
         JOIN crm_campaigns c ON c.campaign_id = cc.campaign_id AND c.deleted_at IS NULL
         JOIN companies co ON co.company_id = cc.company_id

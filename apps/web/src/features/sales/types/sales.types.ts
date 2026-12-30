@@ -669,8 +669,12 @@ export interface SalesUserRightsItem {
   emp_id: number;
   name: string;
   is_admin: boolean;
+  /** False for a Project Manager of another department: only the campaign right applies to them. */
+  is_sales: boolean;
+  is_project_manager: boolean;
   can_import: boolean;
   can_export: boolean;
+  can_manage_campaigns: boolean;
 }
 
 // ------------------------------------------------------------- Error structure ----

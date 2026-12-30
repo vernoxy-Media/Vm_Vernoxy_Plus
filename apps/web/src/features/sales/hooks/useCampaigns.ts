@@ -4,21 +4,29 @@ import type {
   AdminOverview,
   AssignBody,
   Campaign,
-  CampaignCall,
+  CampaignActivity,
   CampaignCompaniesFilters,
   CampaignCompaniesResponse,
+  CampaignCompany,
+  CampaignCompanyDetail,
   CampaignDetail,
   CampaignFormValues,
   CampaignListFilters,
   CampaignListResponse,
   CampaignPerformanceFilters,
   CampaignMasters,
+  CampaignMeeting,
+  CampaignTargetValues,
   CompanySearchFilters,
   CompanySearchResponse,
   LogCallResponse,
   LogCallValues,
   MyDashboard,
+  MyWork,
+  Paged,
   PositiveLead,
+  ScheduleMeetingValues,
+  UpdateMeetingValues,
   UserCall,
   UserPerformanceResponse,
   WorkloadResponse,
@@ -75,6 +83,14 @@ export function useMyCampaignDashboard(enabled = true) {
   return useQuery<MyDashboard>({
     queryKey: [...KEY, 'my-dashboard'],
     queryFn: () => customFetch<MyDashboard>(`${BASE}/my/dashboard`),
+    enabled,
+  });
+}
+
+export function useMyCampaignWork(enabled = true) {
+  return useQuery<MyWork>({
+    queryKey: [...KEY, 'my-work'],
+    queryFn: () => customFetch<MyWork>(`${BASE}/my/work`),
     enabled,
   });
 }
@@ -138,11 +154,27 @@ export function useCampaignWorkload(id: number | undefined, enabled = true) {
   });
 }
 
-export function useCampaignCalls(id: number | undefined, campaignCompanyId: number | undefined) {
-  return useQuery<{ items: CampaignCall[] }>({
-    queryKey: [...KEY, 'calls', id, campaignCompanyId],
-    queryFn: () => customFetch<{ items: CampaignCall[] }>(`${BASE}/${id}/companies/${campaignCompanyId}/calls`),
-    enabled: id !== undefined && campaignCompanyId !== undefined,
+/** One company of a campaign with its contacts, meetings and history. */
+export function useCampaignCompany(id: number, campaignCompanyId: number) {
+  return useQuery<CampaignCompanyDetail>({
+    queryKey: [...KEY, 'company', id, campaignCompanyId],
+    queryFn: () => customFetch<CampaignCompanyDetail>(`${BASE}/${id}/companies/${campaignCompanyId}`),
+  });
+}
+
+export function useCampaignActivity(id: number, filters: { type?: string; emp_id?: number; q?: string; page: number; limit: number }) {
+  return useQuery<Paged<CampaignActivity>>({
+    queryKey: [...KEY, 'activity', id, filters],
+    queryFn: () => customFetch<Paged<CampaignActivity>>(`${BASE}/${id}/activity${qs(filters)}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCampaignMeetings(id: number, filters: { status?: string; q?: string; page: number; limit: number }) {
+  return useQuery<Paged<CampaignMeeting>>({
+    queryKey: [...KEY, 'meetings', id, filters],
+    queryFn: () => customFetch<Paged<CampaignMeeting>>(`${BASE}/${id}/meetings${qs(filters)}`),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -199,7 +231,7 @@ export function useAssignCompanies(id: number) {
 export function useSetTargets(id: number) {
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: (targets: { emp_id: number; daily_target: number }[]) => send<WorkloadResponse>(`${BASE}/${id}/targets`, 'PUT', { targets }),
+    mutationFn: (targets: CampaignTargetValues[]) => send<WorkloadResponse>(`${BASE}/${id}/targets`, 'PUT', { targets }),
     onSuccess: refresh,
   });
 }
@@ -209,6 +241,32 @@ export function useLogCampaignCall(id: number) {
   return useMutation({
     mutationFn: ({ campaignCompanyId, values }: { campaignCompanyId: number; values: LogCallValues }) =>
       send<LogCallResponse>(`${BASE}/${id}/companies/${campaignCompanyId}/calls`, 'POST', values),
+    onSuccess: refresh,
+  });
+}
+
+export function useScheduleMeeting(id: number, campaignCompanyId: number) {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (values: ScheduleMeetingValues) => send<CampaignMeeting>(`${BASE}/${id}/companies/${campaignCompanyId}/meetings`, 'POST', values),
+    onSuccess: refresh,
+  });
+}
+
+export function useUpdateMeeting() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ meeting, values }: { meeting: Pick<CampaignMeeting, 'campaign_id' | 'meeting_id'>; values: UpdateMeetingValues }) =>
+      send<CampaignMeeting>(`${BASE}/${meeting.campaign_id}/meetings/${meeting.meeting_id}`, 'PATCH', values),
+    onSuccess: refresh,
+  });
+}
+
+export function useCampaignFollowUp(id: number, campaignCompanyId: number) {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (values: { action: 'schedule' | 'complete'; follow_up_on?: string; note?: string }) =>
+      send<{ company: CampaignCompany }>(`${BASE}/${id}/companies/${campaignCompanyId}/follow-up`, 'POST', values),
     onSuccess: refresh,
   });
 }

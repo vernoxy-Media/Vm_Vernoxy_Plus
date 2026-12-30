@@ -2894,6 +2894,7 @@ model sales_user_rights {
   emp_id                                            Int        @id(map: "pk_sales_user_rights")
   can_import                                        Boolean    @default(false)
   can_export                                        Boolean    @default(false)
+  can_manage_campaigns                              Boolean    @default(false)
   created_at                                        DateTime   @default(now()) @db.Timestamptz(6)
   created_by                                        Int?
   updated_at                                        DateTime?  @db.Timestamptz(6)
@@ -4384,7 +4385,11 @@ model crm_campaign_targets {
   target_id                                            Int           @id @default(autoincrement())
   campaign_id                                          Int
   emp_id                                               Int
+  /// Calls per day
   daily_target                                         Int           @default(0)
+  daily_email_target                                   Int           @default(0)
+  daily_whatsapp_target                                Int           @default(0)
+  daily_meeting_target                                 Int           @default(0)
   created_at                                           DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   created_by                                           Int?
   updated_at                                           DateTime?     @db.Timestamptz(6)
@@ -4401,9 +4406,12 @@ model crm_campaign_targets {
 model crm_campaigns {
   campaign_id                                   Int                      @id @default(autoincrement())
   name                                          String                   @db.VarChar(200)
-  campaign_type                                 String                   @default("Calling") @db.VarChar(30)
+  campaign_type                                 String                   @default("Calling") @db.VarChar(60)
   target_cities                                 String[]                 @default([])
   target_state                                  String?                  @db.VarChar(100)
+  target_country                                String?                  @db.VarChar(100)
+  /// The person who manages the campaign; null means its creator.
+  manager_id                                    Int?
   industry_id                                   Int?
   start_date                                    DateTime                 @db.Date
   end_date                                      DateTime                 @db.Date
