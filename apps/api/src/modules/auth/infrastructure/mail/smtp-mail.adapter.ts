@@ -148,8 +148,10 @@ Welcome to Vernoxy Pulse! Your employee account has been created.
 
 Official Work / Login Email: ${params.officeEmail}
 
-To set up your confidential password and access the workspace, please open the following link:
-${setPasswordUrl}
+To set your password:
+1. Open this link: ${setPasswordUrl}
+2. Click "Send Reset Code". A second email with a 6-digit code comes to ${params.officeEmail}. It is valid for 10 minutes.
+3. Enter the code and choose your password.
 
 Note: For security reasons, the administrator does not have access to your password. You will set your own secure password directly through this link.
 
@@ -186,6 +188,12 @@ The Vernoxy Pulse Team`;
             Set Your Password & Access Account
           </a>
         </div>
+
+        <ol style="color: #475569; font-size: 14px; line-height: 1.7; margin: 0 0 20px; padding-left: 20px;">
+          <li>Click the button above, then <strong>Send Reset Code</strong>.</li>
+          <li>A second email with a <strong>6-digit code</strong> comes to this address. It is valid for 10 minutes.</li>
+          <li>Enter the code and choose your password.</li>
+        </ol>
 
         <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-top: 20px;">
           <p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 0;">

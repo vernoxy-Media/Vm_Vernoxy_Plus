@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   Inject,
   Optional,
   Logger,
@@ -1098,6 +1099,8 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     const passwordHash = await argon2.hash(tempPassword, argon2Options);
     const officeEmail = (emp.office_email || emp.email || '').trim().toLowerCase();
 
+    await this.signInWithOfficeEmail(empId, emp.email, officeEmail);
+
     // 1. Update employee status to Active
     await this.prisma.$executeRaw`
       UPDATE employees
@@ -1197,6 +1200,17 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** The email tells the person to sign in with the office email: a login email that was left behind is brought in line. */
+  private async signInWithOfficeEmail(empId: number, loginEmail: string | null, officeEmail: string): Promise<void> {
+    if (!officeEmail || loginEmail?.trim().toLowerCase() === officeEmail) return;
+    const taken = await this.prisma.employees.findFirst({
+      where: { emp_id: { not: empId }, email: { equals: officeEmail, mode: 'insensitive' }, deleted_at: null },
+      select: { name: true },
+    });
+    if (taken) throw new ConflictException(`${officeEmail} is already the login email of ${taken.name}. Correct the Office Email first.`);
+    await this.prisma.employees.update({ where: { emp_id: empId }, data: { email: officeEmail } });
+  }
+
   async resendLogin(empId: number, adminId: number): Promise<ActivateEmployeeResponseDto> {
     const empResult = await this.prisma.$queryRaw<any[]>`
       SELECT emp_id, name, email, office_email, personal_email, status, dep_id, role_id
@@ -1210,6 +1224,8 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     const tempPassword = generateTemporaryPassword();
     const passwordHash = await argon2.hash(tempPassword, argon2Options);
     const officeEmail = (emp.office_email || emp.email || '').trim().toLowerCase();
+
+    await this.signInWithOfficeEmail(empId, emp.email, officeEmail);
 
     // All or nothing: a failure must not leave the employee with a new password that nobody was given
     await this.prisma.$transaction(async (tx) => {

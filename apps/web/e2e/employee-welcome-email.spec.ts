@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'net';
 import { test, expect, type Page } from '@playwright/test';
-import { SLOW, look, seedPeople, type People } from './fixtures/attendance';
+import { SLOW, db, look, seedPeople, type People } from './fixtures/attendance';
 
 /**
  * Start the API with SMTP_HOST=127.0.0.1 SMTP_PORT=2599 and no SMTP_USER: this test is the mail server.
@@ -108,4 +108,48 @@ test('"Resend login" gives a new temporary password that signs the employee in',
   const signIn = await ctx.request.post(`${process.env.PW_API_URL ?? 'http://127.0.0.1:3190'}/api/v1/auth/login`, { data: { email, password } });
   expect(signIn.status()).toBe(200);
   await ctx.close();
+});
+
+test('after the office email changes, the code comes to the new address and sets the password', async ({ page, browser, baseURL }) => {
+  const api = process.env.PW_API_URL ?? 'http://127.0.0.1:3190';
+  const code = async (to: string) => {
+    const mail = await mailServer();
+    try {
+      const ctx = await browser.newContext({ baseURL });
+      const visitor = await ctx.newPage();
+      await visitor.goto(`/forgot-password?email=${encodeURIComponent(to)}`);
+      await visitor.getByRole('button', { name: 'Send Reset Code' }).click();
+      await expect(visitor.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
+      await ctx.close();
+    } finally {
+      await mail.close();
+    }
+    const sent = mail.inbox.find((m) => m.includes('Password Reset Code'));
+    expect(sent, `a code was mailed to ${to}`).toContain(`To: ${to}`);
+    return sent!.replace(/=\r\n/g, '').match(/is: (\d{6})/)![1]!;
+  };
+  await people.login(page, 'admin');
+
+  // Changed in the edit window
+  await page.goto(`/admin/employees/${people.id.emp2}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  const edited = `welui_edited_${ts}@vernoxy.com`;
+  await page.locator('input[name="office_email"]').fill(edited);
+  await page.getByRole('button', { name: 'Next: Organization Details' }).click();
+  const saved = page.waitForResponse((r) => ['PATCH', 'PUT'].includes(r.request().method()) && r.url().includes(`/employees/${people.id.emp2}`));
+  await page.getByRole('button', { name: /Save/ }).last().click();
+  expect((await saved).status()).toBe(200);
+  const first = await code(edited);
+  const reset = await page.request.post(`${api}/api/v1/auth/password/reset`, { data: { email: edited, code: first, new_password: 'Fresh-Start-2027!' } });
+  expect(reset.status()).toBe(204);
+  expect((await page.request.post(`${api}/api/v1/auth/login`, { data: { email: edited, password: 'Fresh-Start-2027!' } })).status()).toBe(200);
+
+  // Left behind by an older version: Resend login brings the login email in line
+  const older = `welui_older_${ts}@vernoxy.com`;
+  await db((c) => c.query(`UPDATE employees SET office_email = $2 WHERE emp_id = $1`, [people.id.emp, older]));
+  await people.login(page, 'admin');
+  await page.goto(`/admin/employees/${people.id.emp}`);
+  await page.getByRole('button', { name: 'Resend login' }).click();
+  await expect(page.getByText('Login Credentials Resent!')).toBeVisible({ timeout: 30_000 });
+  await code(older);
 });

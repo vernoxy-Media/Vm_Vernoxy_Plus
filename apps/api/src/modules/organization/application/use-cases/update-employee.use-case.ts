@@ -112,13 +112,15 @@ export class UpdateEmployeeUseCase {
       }
     }
 
-    if (command.office_email !== undefined && command.office_email) {
+    // People sign in and get their codes with the office email, so the login email always follows it
+    if (command.office_email?.trim()) {
       const normEmail = OrganizationNormalizationService.normalizeEmail(command.office_email);
       const existingEmail = await this.employeeRepo.findByEmail(normEmail);
       if (existingEmail && existingEmail.emp_id !== command.id) {
         const code = existingEmail.employee_code || `EMP-${String(existingEmail.emp_id).padStart(4, '0')}`;
         throw new ConflictDomainError('EMAIL_EXISTS', `This email already belongs to ${code}.`, 'office_email');
       }
+      command = { ...command, email: normEmail, office_email: normEmail };
     }
 
     if (command.salary !== undefined) assertAmount(command.salary, 'salary', 'Salary');
