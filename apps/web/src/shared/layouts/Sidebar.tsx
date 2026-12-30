@@ -151,9 +151,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, isMobile 
     });
   }
 
-  // A project manager who runs campaigns gets only that page of Sales
+  // A project manager who runs campaigns gets only the campaign pages of Sales
   if (canOpenCampaigns && !canAccessSales) {
-    groups.push({ label: 'Sales', entries: [entry('Campaign Management', '/sales/campaigns', salesIcon('sales-campaigns'), starts('/sales/campaigns'), 'sales-campaigns')] });
+    groups.push({
+      label: 'Sales',
+      entries: [
+        entry('Campaign Management', '/sales/campaigns', salesIcon('sales-campaigns'), starts('/sales/campaigns'), 'sales-campaigns'),
+        entry('Document Catalogue', '/sales/documents', salesIcon('sales-documents'), starts('/sales/documents'), 'sales-documents'),
+      ],
+    });
   }
 
   if (showAdmin) {

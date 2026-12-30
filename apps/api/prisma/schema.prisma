@@ -620,6 +620,10 @@ model employees {
   crm_campaign_targets_crm_campaign_targets_deleted_byToemployees                            crm_campaign_targets[]            @relation("crm_campaign_targets_deleted_byToemployees")
   crm_campaign_targets_crm_campaign_targets_emp_idToemployees                                crm_campaign_targets[]            @relation("crm_campaign_targets_emp_idToemployees")
   crm_campaign_targets_crm_campaign_targets_updated_byToemployees                            crm_campaign_targets[]            @relation("crm_campaign_targets_updated_byToemployees")
+  sales_documents_created sales_documents[] @relation("sales_documents_created_byToemployees")
+  sales_documents_updated sales_documents[] @relation("sales_documents_updated_byToemployees")
+  sales_documents_deleted sales_documents[] @relation("sales_documents_deleted_byToemployees")
+  sales_document_versions sales_document_versions[]
   crm_campaigns_crm_campaigns_created_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_created_byToemployees")
   crm_campaigns_crm_campaigns_deleted_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_deleted_byToemployees")
   crm_campaigns_crm_campaigns_updated_byToemployees                                          crm_campaigns[]                   @relation("crm_campaigns_updated_byToemployees")
@@ -788,6 +792,7 @@ model master_lookup {
   task_links                                            task_links[]
   tasks_tasks_task_type_idTomaster_lookup               tasks[]                        @relation("tasks_task_type_idTomaster_lookup")
   tasks_tasks_issue_type_idTomaster_lookup              tasks[]                        @relation("tasks_issue_type_idTomaster_lookup")
+  sales_documents                                       sales_documents[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -4488,4 +4493,50 @@ enum project_category {
   erp
   brochure
   other
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model sales_documents {
+  document_id        Int                       @id @default(autoincrement())
+  name               String                    @db.VarChar(150)
+  category_id        Int
+  description        String?                   @db.VarChar(1000)
+  /// Email, WhatsApp or Both
+  available_for      String                    @default("Both") @db.VarChar(10)
+  is_active          Boolean                   @default(true)
+  /// The file that is shared now
+  current_version_id Int?
+  created_at         DateTime                  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by         Int?
+  updated_at         DateTime?                 @db.Timestamptz(6)
+  updated_by         Int?
+  deleted_at         DateTime?                 @db.Timestamptz(6)
+  deleted_by         Int?
+  category           master_lookup             @relation(fields: [category_id], references: [lookup_id], onDelete: NoAction, onUpdate: NoAction)
+  current_version    sales_document_versions?  @relation("sales_documents_current_version", fields: [current_version_id], references: [version_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_sales_documents_current_version")
+  versions           sales_document_versions[] @relation("sales_document_versions_document")
+  created            employees?                @relation("sales_documents_created_byToemployees", fields: [created_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  updated            employees?                @relation("sales_documents_updated_byToemployees", fields: [updated_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+  deleted            employees?                @relation("sales_documents_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model sales_document_versions {
+  version_id  Int               @id @default(autoincrement())
+  document_id Int
+  version_no  Int
+  file_name   String            @db.VarChar(255)
+  file_url    String
+  thumb_url   String?
+  mime_type   String            @db.VarChar(150)
+  file_type   String            @db.VarChar(10)
+  file_size   Int
+  note        String?           @db.VarChar(300)
+  uploaded_at DateTime          @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  uploaded_by Int?
+  document    sales_documents   @relation("sales_document_versions_document", fields: [document_id], references: [document_id], onDelete: NoAction, onUpdate: NoAction)
+  current_of  sales_documents[] @relation("sales_documents_current_version")
+  employees   employees?        @relation(fields: [uploaded_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([document_id, version_no], map: "uq_sales_document_versions")
 }

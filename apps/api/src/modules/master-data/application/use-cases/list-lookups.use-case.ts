@@ -40,6 +40,7 @@ export const ALLOWED_LOOKUP_TYPES = [
   'service_fit',
   'designation',
   'nature_of_business',
+  'document_category',
   'gidc_name',
   'gidc_phase',
   'city',

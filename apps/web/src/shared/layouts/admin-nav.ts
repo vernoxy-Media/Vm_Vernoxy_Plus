@@ -20,6 +20,7 @@ import {
   Briefcase,
   BadgeCheck,
   FilePlus,
+  Files,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -85,6 +86,7 @@ export function buildAdminNav({ isOrgAdmin, canAccessSales, isAdmin, canImport, 
     child('Lead Pipeline', '/sales/leads', starts('/sales/leads'), 'sales-leads'),
     child('Follow-ups', '/sales/follow-ups', starts('/sales/follow-ups'), 'sales-follow-ups', followUps),
     child('Campaign Management', '/sales/campaigns', starts('/sales/campaigns'), 'sales-campaigns'),
+    child('Document Catalogue', '/sales/documents', starts('/sales/documents'), 'sales-documents'),
     child('Clients', '/sales/clients', starts('/sales/clients'), 'sales-clients'),
     child('Quotation Master', '/sales/quotation-master', starts('/sales/quotation-master'), 'sales-quotation-master'),
     child('Reports', '/sales/reports', starts('/sales/reports'), 'sales-reports'),
@@ -158,6 +160,8 @@ export function salesIcon(idKey: string): LucideIcon {
       return Handshake;
     case 'sales-follow-ups':
       return CalendarClock;
+    case 'sales-documents':
+      return Files;
     case 'sales-campaigns':
       return Megaphone;
     case 'sales-reports':

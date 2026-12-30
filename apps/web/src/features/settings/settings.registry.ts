@@ -34,6 +34,7 @@ import {
   Compass,
   Map as MapIcon,
   PhoneOff,
+  Files,
   Trash2,
   Building,
   Palette,
@@ -186,6 +187,9 @@ const SettingsCountriesSection = React.lazy(() =>
   import('./sections/SettingsCountriesSection').then((m) => ({ default: m.SettingsCountriesSection }))
 );
 
+const SettingsDocumentCategoriesSection = React.lazy(() =>
+  import('./sections/SettingsDocumentCategoriesSection').then((m) => ({ default: m.SettingsDocumentCategoriesSection }))
+);
 const SettingsCallNotReceivedReasonsSection = React.lazy(() =>
   import('./sections/SettingsCallNotReceivedReasonsSection').then((m) => ({ default: m.SettingsCallNotReceivedReasonsSection }))
 );
@@ -361,6 +365,16 @@ export const SETTINGS_SECTIONS: SettingsSectionConfig[] = [
     isVisible: (user) => Boolean(user?.access?.can_manage_organization),
     group: 'Sales',
     subgroup: 'Locations',
+  },
+  {
+    id: 'document-categories',
+    label: 'Document Categories',
+    path: '/admin/settings/document-categories',
+    icon: Files,
+    component: SettingsDocumentCategoriesSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Sales',
+    subgroup: 'Leads & follow-ups',
   },
   {
     id: 'call-not-received-reasons',

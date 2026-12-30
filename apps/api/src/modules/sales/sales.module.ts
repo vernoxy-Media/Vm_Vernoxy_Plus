@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../core/prisma/prisma.module';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AuthModule } from '../auth/auth.module';
+import { AttachmentsModule } from '../attachments/public-api';
 import { NotificationsModule, CreateNotificationUseCase } from '../notifications/public-api';
 import { CalendarModule } from '../calendar/public-api';
 import {
@@ -107,6 +108,11 @@ import { SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SalesCampaignWorkRepositoryP
 import { PrismaSalesCampaignWorkRepository } from './infrastructure/persistence/prisma-sales-campaign-work.repository';
 import { CampaignWorkUseCases } from './application/use-cases/campaign-work.use-cases';
 import { CampaignAccessGuard } from './presentation/guards/campaign-access.guard';
+import { SALES_DOCUMENT_FILE_PORT_TOKEN, SALES_DOCUMENT_REPOSITORY_PORT_TOKEN, SalesDocumentFilePort, SalesDocumentRepositoryPort } from './application/ports/sales-document.repository.port';
+import { DocumentUseCases } from './application/use-cases/document.use-cases';
+import { PrismaSalesDocumentRepository } from './infrastructure/persistence/prisma-sales-document.repository';
+import { AttachmentSalesDocumentFileAdapter } from './infrastructure/adapters/attachment-sales-document-file.adapter';
+import { SalesDocumentController } from './presentation/controllers/sales-document.controller';
 import { SalesCampaignAccessController, SalesCampaignController } from './presentation/controllers/sales-campaign.controller';
 import {
   QUOTATION_TEMPLATE_REPOSITORY_PORT_TOKEN,
@@ -137,7 +143,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
 });
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, CalendarModule, DataTransferModule, StorageModule, ProjectsModule],
+  imports: [PrismaModule, AuthModule, NotificationsModule, CalendarModule, DataTransferModule, StorageModule, ProjectsModule, AttachmentsModule],
   controllers: [
     SalesCompanyController,
     SalesLeadController,
@@ -154,6 +160,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     SalesDashboardController,
     SalesCampaignAccessController,
     SalesCampaignController,
+    SalesDocumentController,
     QuotationTemplateController,
     QuotationController,
     LeadQuotationController,
@@ -174,6 +181,13 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
       provide: CampaignWorkUseCases,
       inject: [SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SALES_CALENDAR_PORT_TOKEN],
       useFactory: (campaigns: SalesCampaignRepositoryPort, work: SalesCampaignWorkRepositoryPort, calendar: SalesCalendarPort) => new CampaignWorkUseCases(campaigns, work, calendar),
+    },
+    { provide: SALES_DOCUMENT_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesDocumentRepository },
+    { provide: SALES_DOCUMENT_FILE_PORT_TOKEN, useClass: AttachmentSalesDocumentFileAdapter },
+    {
+      provide: DocumentUseCases,
+      inject: [SALES_DOCUMENT_REPOSITORY_PORT_TOKEN, SALES_DOCUMENT_FILE_PORT_TOKEN],
+      useFactory: (repo: SalesDocumentRepositoryPort, files: SalesDocumentFilePort) => new DocumentUseCases(repo, files),
     },
     { provide: SALES_ACCESS_POLICY_PORT_TOKEN, useClass: PrismaSalesAccessPolicyAdapter },
     { provide: SALES_LEAD_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesLeadRepository },

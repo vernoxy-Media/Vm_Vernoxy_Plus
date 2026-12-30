@@ -83,6 +83,7 @@ const SalesDashboardPage = lazy(() => import('@/features/sales/pages/SalesDashbo
 const CampaignsPage = lazy(() => import('@/features/sales/pages/CampaignsPage').then((m) => ({ default: m.CampaignsPage })));
 const CampaignFormPage = lazy(() => import('@/features/sales/pages/CampaignFormPage').then((m) => ({ default: m.CampaignFormPage })));
 const CampaignDetailPage = lazy(() => import('@/features/sales/pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
+const DocumentsPage = lazy(() => import('@/features/sales/pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 const QuotationTemplatesListPage = lazy(() => import('@/features/sales/pages/QuotationTemplatesListPage').then((m) => ({ default: m.QuotationTemplatesListPage })));
 const QuotationTemplateFormPage = lazy(() => import('@/features/sales/pages/QuotationTemplateFormPage').then((m) => ({ default: m.QuotationTemplateFormPage })));
 const QuotationFormPage = lazy(() => import('@/features/sales/pages/QuotationFormPage').then((m) => ({ default: m.QuotationFormPage })));
@@ -858,6 +859,16 @@ export const App: React.FC = () => {
                   <CampaignRoute>
                     <AppLayout fluid>
                       <CampaignsPage />
+                    </AppLayout>
+                  </CampaignRoute>
+                }
+              />
+              <Route
+                path="/sales/documents"
+                element={
+                  <CampaignRoute>
+                    <AppLayout fluid>
+                      <DocumentsPage />
                     </AppLayout>
                   </CampaignRoute>
                 }
