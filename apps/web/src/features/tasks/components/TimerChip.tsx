@@ -8,7 +8,7 @@ import { elapsedSeconds, formatTimerClock, pausedOthersMessage, pausedReasonText
  * The running task timer in the top bar, on every page (Jira/Tempo style): one timer per person, ticking live,
  * with Pause. After a break or clock-out paused it, it offers a one-click Resume instead.
  */
-export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+export const TimerChip: React.FC = () => {
   const navigate = useNavigate();
   const { running, resumable, offsetMs, pause, resume, dismiss } = useMyTimer();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -74,7 +74,7 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
     return (
       <div className="relative" data-testid="timer-chip">
         <div
-          className="flex h-10 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 pl-2.5 pr-1 text-emerald-900 shadow-sm"
+          className="flex h-8 items-center gap-1 rounded-[3px] border border-emerald-200 bg-emerald-50 pl-2.5 pr-1 text-emerald-900 shadow-sm"
           title={`${code} · ${timer.title}${timer.as_tester ? ' (testing)' : ''}`}
         >
           <button
@@ -87,9 +87,9 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
-            {!compact && <span className="max-w-[110px] truncate font-mono text-xs font-bold">{code}</span>}
-            {!compact && timer.as_tester && (
-              <span className="rounded bg-violet-100 px-1 text-[10px] font-bold text-violet-700">QA</span>
+            <span className="hidden max-w-[110px] truncate font-mono text-xs font-bold xl:inline">{code}</span>
+            {timer.as_tester && (
+              <span className="hidden rounded bg-violet-100 px-1 text-[10px] font-bold text-violet-700 xl:inline">QA</span>
             )}
             <span className="font-mono text-xs font-semibold tabular-nums" data-testid="timer-chip-clock">
               {clock}
@@ -99,7 +99,7 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
             type="button"
             disabled={busy}
             onClick={() => act(() => pause(timer))}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
             title={`Pause ${code}`}
             aria-label={`Pause ${code}`}
           >
@@ -116,20 +116,18 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
     return (
       <div className="relative" data-testid="timer-chip-resume">
         <div
-          className="flex h-10 items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 pl-2.5 pr-1 text-amber-900 shadow-sm"
+          className="flex h-8 items-center gap-1 rounded-[3px] border border-amber-200 bg-amber-50 pl-2.5 pr-1 text-amber-900 shadow-sm"
           title={`${code} · ${resumable.title} was ${pausedReasonText(resumable.reason)}`}
         >
           <Timer className="h-4 w-4 shrink-0 text-amber-600" />
-          {!compact && (
-            <span className="max-w-[170px] truncate text-xs">
+          <span className="hidden max-w-[170px] truncate text-xs xl:inline">
               <b className="font-mono">{code}</b> paused
             </span>
-          )}
           <button
             type="button"
             disabled={busy}
             onClick={() => act(() => resume(resumable))}
-            className="ml-1 inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-amber-500 px-2 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50"
+            className="ml-1 inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg bg-amber-500 px-2 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50"
           >
             <Play className="h-3 w-3 fill-current" /> Resume
           </button>
@@ -137,7 +135,7 @@ export const TimerChip: React.FC<{ compact?: boolean }> = ({ compact = false }) 
             type="button"
             disabled={busy}
             onClick={() => act(() => dismiss(resumable))}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100 disabled:opacity-50"
+            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100 disabled:opacity-50"
             title="Don't resume"
             aria-label="Don't resume"
           >

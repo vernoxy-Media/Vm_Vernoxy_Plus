@@ -41,6 +41,7 @@ test('the project manager filters the board by the person the work is assigned t
   // The list opens inside the screen on a phone, with the number of issues in view
   await page.setViewportSize({ width: 390, height: 844 });
   const list = (await page.getByRole('listbox', { name: 'Assignee' }).boundingBox())!;
+  expect(list.x).toBeGreaterThanOrEqual(0);
   expect(list.x + list.width).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByLabel('Search people').fill('tara');

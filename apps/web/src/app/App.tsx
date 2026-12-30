@@ -58,6 +58,7 @@ const AttendanceRegisterPage = lazy(() => import('@/features/attendance/pages/At
 const CalendarPage = lazy(() => import('@/features/calendar/pages/CalendarPage').then((m) => ({ default: m.CalendarPage })));
 const MessengerPage = lazy(() => import('@/features/messenger/pages/MessengerPage').then((m) => ({ default: m.MessengerPage })));
 const PerformancePage = lazy(() => import('@/features/performance/pages/PerformancePage').then((m) => ({ default: m.PerformancePage })));
+const ProjectWorkspacePage = lazy(() => import('@/features/projects/pages/ProjectWorkspacePage').then((m) => ({ default: m.ProjectWorkspacePage })));
 const ProjectsPage = lazy(() => import('@/features/projects/pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const MyTasksPage = lazy(() => import('@/features/tasks/pages/MyTasksPage').then((m) => ({ default: m.MyTasksPage })));
 const TimesheetPage = lazy(() => import('@/features/tasks/pages/TimesheetPage').then((m) => ({ default: m.TimesheetPage })));
@@ -409,8 +410,8 @@ export const App: React.FC = () => {
                 path="/projects/:id"
                 element={
                   <ProtectedRoute>
-                    <AppLayout fluid>
-                      <ProjectsPage />
+                    <AppLayout workspace>
+                      <ProjectWorkspacePage />
                     </AppLayout>
                   </ProtectedRoute>
                 }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FolderKanban,
   AlertCircle,
@@ -25,13 +25,11 @@ import { ProjectTableView } from '../components/ProjectTableView';
 import { ProjectKanbanView } from '../components/ProjectKanbanView';
 import { ProjectFilterBar, ViewMode } from '../components/ProjectFilterBar';
 import { CreateProjectModal } from '../components/CreateProjectModal';
-import { ProjectDetailsDrawer } from '../components/ProjectDetailsDrawer';
 import { ProjectDashboardTab } from '../components/dashboard/ProjectDashboardTab';
 import { SectionLoader } from '@/shared/ui/Loader';
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { id } = useParams<{ id?: string }>();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTab = searchParams.get('tab') === 'dashboard' ? 'dashboard' : 'projects';
@@ -58,19 +56,8 @@ export const ProjectsPage: React.FC = () => {
   const [startDateFilter, setStartDateFilter] = useState('');
   const [endDateFilter, setEndDateFilter] = useState('');
 
-  // Modals & Right Side Drawer
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(id ? Number(id) : null);
-  // /projects/:id?task=12 or ?bug=3 opens that issue straight away (links from My tasks and My bugs)
-  const linkedTaskId = searchParams.get('task') ? Number(searchParams.get('task')) : null;
-  const linkedBugId = searchParams.get('bug') ? Number(searchParams.get('bug')) : null;
-
-  useEffect(() => {
-    if (id) {
-      setSelectedProjectId(Number(id));
-    }
-  }, [id]);
+  const openProject = (p: ProjectItem) => navigate(`/projects/${p.project_id}`);
 
   // Only the Admin can create a project (Project BFD 2.8).
   const canCreate = Boolean(user?.access?.can_manage_organization);
@@ -177,9 +164,6 @@ export const ProjectsPage: React.FC = () => {
     setProjects((prev) =>
       prev.map((p) => (p.project_id === projectId ? updated : p))
     );
-    if (selectedProject?.project_id === projectId) {
-      setSelectedProject(updated);
-    }
   };
 
   const hasActiveFilters =
@@ -329,7 +313,7 @@ export const ProjectsPage: React.FC = () => {
             <ProjectCard
               key={project.project_id}
               project={project}
-              onClick={(p) => setSelectedProjectId(p.project_id)}
+              onClick={openProject}
               onStatusChange={(p, s) => handleUpdateStatus(p.project_id, s)}
             />
           ))}
@@ -337,12 +321,12 @@ export const ProjectsPage: React.FC = () => {
       ) : viewMode === 'list' ? (
         <ProjectTableView
           projects={filteredProjects}
-          onSelectProject={(p) => setSelectedProjectId(p.project_id)}
+          onSelectProject={openProject}
         />
       ) : (
         <ProjectKanbanView
           projects={filteredProjects}
-          onSelectProject={(p) => setSelectedProjectId(p.project_id)}
+          onSelectProject={openProject}
           onStatusChange={handleUpdateStatus}
           activeStatus={statusFilter}
         />
@@ -357,21 +341,6 @@ export const ProjectsPage: React.FC = () => {
         onClose={() => setIsCreateOpen(false)}
         onSubmit={handleCreateProject}
         employees={employees}
-      />
-
-      {/* Right Side Project View Drawer (Matching image & attendance regularization) */}
-      <ProjectDetailsDrawer
-        projectId={selectedProjectId}
-        isOpen={selectedProjectId !== null}
-        initialTaskId={linkedTaskId}
-        initialBugId={linkedBugId}
-        onClose={() => {
-          setSelectedProjectId(null);
-          if (window.location.pathname.startsWith('/projects/')) {
-            navigate('/projects');
-          }
-        }}
-        onProjectUpdated={loadData}
       />
     </div>
   );

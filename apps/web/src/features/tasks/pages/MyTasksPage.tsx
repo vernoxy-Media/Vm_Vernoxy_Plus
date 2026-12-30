@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LoadingText } from '@/shared/ui/Loader';
 import { announceTimerChange } from '@/features/tasks/hooks/use-my-timer';
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
@@ -50,6 +50,15 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
     if (initialTaskId !== null) setSelectedTaskId(initialTaskId);
   }, [initialTaskId]);
   const [isQuickTaskOpen, setIsQuickTaskOpen] = useState(false);
+  // "Create" in the top bar comes here with ?create=1
+  const [createParams, setCreateParams] = useSearchParams();
+  useEffect(() => {
+    if (createParams.get('create') !== '1') return;
+    setIsQuickTaskOpen(true);
+    const next = new URLSearchParams(createParams);
+    next.delete('create');
+    setCreateParams(next, { replace: true });
+  }, [createParams, setCreateParams]);
   const { socket } = useSocket();
   const queryClient = useQueryClient();
 

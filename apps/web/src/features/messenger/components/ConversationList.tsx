@@ -94,10 +94,10 @@ export const ConversationList: React.FC<Props> = ({ selectedId, onSelect, onOpen
             <p className="truncate text-[11px] font-medium text-slate-500">Vernoxy Pulse</p>
           </div>
         </div>
-        <button type="button" onClick={() => setStarredView((v) => !v)} aria-label="Starred messages" aria-pressed={starredView} className={`rounded-full p-2.5 text-slate-600 hover:bg-slate-200 ${starredView ? 'bg-slate-200 text-amber-500' : ''}`}><Star className="h-5 w-5" /></button>
-        <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Messenger settings" className="rounded-full p-2.5 text-slate-600 hover:bg-slate-200"><Settings className="h-5 w-5" /></button>
-        <button type="button" onClick={() => onNew('group')} aria-label="New group" className="rounded-full p-2.5 text-slate-600 hover:bg-slate-200"><Users className="h-5 w-5" /></button>
-        <button type="button" onClick={() => onNew('chat')} aria-label="New chat" className="rounded-full bg-[color:var(--ac-main,#4F46E5)] p-2.5 text-white shadow-sm hover:bg-[color:var(--ac-dark,#4338CA)]"><MessageSquarePlus className="h-5 w-5" /></button>
+        <button type="button" onClick={() => setStarredView((v) => !v)} aria-label="Starred messages" aria-pressed={starredView} className={`rounded-full p-2 text-slate-600 hover:bg-slate-200 ${starredView ? 'bg-slate-200 text-amber-500' : ''}`}><Star className="h-5 w-5" /></button>
+        <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Messenger settings" className="rounded-full p-2 text-slate-600 hover:bg-slate-200"><Settings className="h-5 w-5" /></button>
+        <button type="button" onClick={() => onNew('group')} aria-label="New group" className="rounded-full p-2 text-slate-600 hover:bg-slate-200"><Users className="h-5 w-5" /></button>
+        <button type="button" onClick={() => onNew('chat')} aria-label="New chat" className="rounded-full bg-[color:var(--ac-main,#4F46E5)] p-2 text-white shadow-sm hover:bg-[color:var(--ac-dark,#4338CA)]"><MessageSquarePlus className="h-5 w-5" /></button>
       </div>
 
       {notifAsk && (

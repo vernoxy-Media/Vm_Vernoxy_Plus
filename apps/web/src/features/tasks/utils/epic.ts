@@ -36,6 +36,17 @@ export function filterTasksByEpicId<T extends { epic_id?: number | null }>(
   return tasks.filter((t) => t.epic_id === wanted);
 }
 
+/** Text colour that reads on a filled #RRGGBB label: white on dark colours, dark ink on light ones (WCAG contrast). */
+export function readableOn(hex: string): '#FFFFFF' | '#172B4D' {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const light = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  // 0.024 is the luminance of #172B4D
+  return 1.05 / (light + 0.05) >= (light + 0.05) / (0.024 + 0.05) ? '#FFFFFF' : '#172B4D';
+}
+
 /** Converts #RRGGBB into tinted Jira lozenge background & crisp text colors. */
 export function epicBadgeColors(hex?: string | null): {
   bg: string;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { u } from '@/shared/utils/ui-scale';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -48,7 +48,6 @@ import {
   GitBranch,
   GripVertical,
   Inbox,
-  Lock,
   Layers,
   Paperclip,
   Plus,
@@ -58,13 +57,18 @@ import {
   X,
   Zap,
   Package,
+  ChartLine,
+  SlidersHorizontal,
 } from 'lucide-react';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
+import { BoardInsights } from './BoardInsights';
 import { fetchProjectVersions } from '../api/versions.api';
 import { fetchProjectComponents } from '../api/components.api';
 import {
   DEFAULT_BOARD_CARD_FIELDS,
   fetchBoardSettings,
   type BoardCardField,
+  type BoardSwimlane,
 } from '../api/board-settings.api';
 import {
   countByStage,
@@ -128,12 +132,12 @@ const JIRA = {
   subtle: 'text-[#5E6C84]',
   blue: 'text-[color:var(--ac-main,#0052CC)]',
   border: 'border-[#DFE1E6]',
-  column: 'bg-slate-50',
-  card: 'border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.06)]',
+  column: 'bg-[#F7F8F9]',
+  card: 'shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]',
 };
 
 const BTN_PRIMARY = 'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[3px] bg-[color:var(--ac-main,#0052CC)] px-3 text-[14px] font-medium text-white transition hover:bg-[color:var(--ac-hover,#0065FF)] active:bg-[color:var(--ac-dark,#0747A6)] disabled:cursor-not-allowed disabled:opacity-50';
-const BTN_SUBTLE = 'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[3px] bg-[rgba(9,30,66,0.04)] px-3 text-[14px] font-medium text-[#42526E] transition hover:bg-[rgba(9,30,66,0.08)] disabled:cursor-not-allowed disabled:opacity-50';
+const BTN_SUBTLE = 'inline-flex h-8 cursor-pointer whitespace-nowrap items-center justify-center gap-1.5 rounded-[3px] bg-[rgba(9,30,66,0.04)] px-3 text-[14px] font-medium text-[#42526E] transition hover:bg-[rgba(9,30,66,0.08)] disabled:cursor-not-allowed disabled:opacity-50';
 /** Jira quick filter toggle ("Only my issues", "Blocked", "Epics"): same look as the FilterButton dropdowns. */
 const quickFilterClass = (on: boolean) =>
   `h-8 shrink-0 cursor-pointer rounded-[3px] border px-3 text-[14px] font-medium transition-colors ${
@@ -166,6 +170,13 @@ const PRIORITY: Record<string, { label: string; icon: React.ElementType; color: 
   medium: { label: 'Medium', icon: Equal, color: 'text-[#E97F33]' },
   low: { label: 'Low', icon: ChevronDown, color: 'text-[#2D8738]' },
 };
+
+const GROUP_OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'assignee', label: 'Assignee' },
+  { value: 'epic', label: 'Epic' },
+  { value: 'priority', label: 'Priority' },
+];
 
 const SPRINT_STATUS: Record<string, string> = { planned: 'Planned', active: 'Active', completed: 'Completed' };
 
@@ -205,7 +216,7 @@ const DueChip: React.FC<{ task: ProjectTaskItem }> = ({ task }) => {
   const status = dueStatus(task.due_date, task.stage === 'completed');
   const label = new Date(`${task.due_date.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   return (
-    <span title={status ? status.long : 'Due date'} className={`inline-flex items-center gap-1 rounded-md px-1.5 py-px text-[12px] font-medium ${status ? DUE_TONE_CLASS[status.tone] : 'bg-[rgba(9,30,66,0.08)] text-[#42526E]'}`}>
+    <span title={status ? status.long : 'Due date'} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-px text-[12px] font-medium ${status ? DUE_TONE_CLASS[status.tone] : 'bg-[rgba(9,30,66,0.08)] text-[#42526E]'}`}>
       <Clock className="h-3 w-3" />
       {label}
       {status && status.tone !== 'later' && <span className="font-semibold">· {status.short}</span>}
@@ -273,6 +284,9 @@ const BoardCard: React.FC<{
         }
       : {};
 
+  // Said on hover; a locked card looks like any other, as in Jira
+  const blockedHint = !draggable && !overlay && !done ? lockedReason : undefined;
+
   return (
     <div
       ref={setNodeRef}
@@ -280,17 +294,18 @@ const BoardCard: React.FC<{
       {...blocked}
       data-shortcut-task-id={overlay ? undefined : task.task_id}
       aria-selected={overlay ? undefined : selected}
+      title={blockedHint}
       role="button"
       tabIndex={0}
       onClick={() => !overlay && onOpen(task.task_id)}
       onKeyDown={(e) => { if (e.key === 'Enter') onOpen(task.task_id); }}
-      className={`rounded-xl bg-white p-3 outline-none transition focus-visible:ring-2 focus-visible:ring-[color:var(--ac-400,#4C9AFF)] ${JIRA.card} ${
-        selected ? 'ring-2 ring-[#0052CC] bg-[#DEEBFF]/20' : ''
+      className={`rounded-[3px] bg-white p-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color:var(--ac-400,#4C9AFF)] ${JIRA.card} ${
+        selected ? 'ring-2 ring-[#0052CC] !bg-[#F0F6FF]' : ''
       } ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${
-        overlay ? 'rotate-2 shadow-xl' : isDragging ? 'opacity-40' : 'hover:-translate-y-px hover:border-slate-300 hover:shadow-md'
+        overlay ? 'rotate-2 shadow-xl' : isDragging ? 'opacity-40' : 'hover:bg-[#F4F5F7]'
       }`}
     >
-      <p className={`text-[14px] font-medium leading-5 ${JIRA.text}`}>{task.title}</p>
+      <p className={`text-[14px] leading-5 ${JIRA.text}`}>{task.title}</p>
       {( (fieldSet.has('epic') && task.epic_name) || (fieldSet.has('fix_version') && task.fix_version_name) || (fieldSet.has('components') && task.components && task.components.length > 0) || (fieldSet.has('labels') && task.labels && task.labels.length > 0) ) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {fieldSet.has('epic') && task.epic_name && (
@@ -299,6 +314,7 @@ const BoardCard: React.FC<{
               name={task.epic_name}
               color={task.epic_color}
               compact
+              solid
               onClick={task.epic_id != null && onOpenEpic ? () => onOpenEpic(task.epic_id!) : undefined}
             />
           )}
@@ -375,17 +391,17 @@ const BoardCard: React.FC<{
         </div>
       )}
 
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+      <div className="mt-2.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <IssueTypeIcon
             code={task.issue_type_code}
             label={task.issue_type_label}
             parentTaskId={task.parent_task_id}
           />
-          <span className={`truncate text-[12px] font-medium ${done ? 'text-[#5E6C84] line-through' : 'text-[#5E6C84]'}`}>{task.task_code}</span>
+          <span className={`truncate text-[12px] font-semibold ${done ? 'text-[#5E6C84] line-through' : 'text-[#5E6C84]'}`}>{task.task_code}</span>
           {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#36B37E]" />}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {fieldSet.has('story_points') && <StoryPointsBadge points={task.story_points} />}
           {(task.attachment_count ?? 0) > 0 && (
             <span
@@ -397,11 +413,6 @@ const BoardCard: React.FC<{
             </span>
           )}
           <BlockedBadge isBlocked={task.is_blocked} blockedByCodes={task.blocked_by_codes} />
-          {!draggable && !overlay && !done && lockedReason && (
-            <span title={lockedReason} aria-label={lockedReason} className="flex text-[#97A0AF]">
-              <Lock className="h-3.5 w-3.5" />
-            </span>
-          )}
           {fieldSet.has('priority') && <PriorityIcon priority={task.priority} />}
           {fieldSet.has('assignee') && <Avatars people={task.assignees ?? []} max={1} />}
         </div>
@@ -421,8 +432,10 @@ const BoardColumn: React.FC<{
   wipLimit?: number | null;
   collapsed: boolean;
   onToggle: () => void;
+  /** Shows "Create issue" at the foot of the column, for whoever may create one. */
+  onCreate?: () => void;
   children: React.ReactNode;
-}> = ({ col, droppableId, count, wipLimit, collapsed, onToggle, children }) => {
+}> = ({ col, droppableId, count, wipLimit, collapsed, onToggle, onCreate, children }) => {
   const { setNodeRef, isOver } = useDroppable({ id: droppableId ?? `col:${col.stage}` });
   const dot = STAGE_DOT[col.stage] ?? STAGE_DOT.assigned;
   const wipExceeded = isWipExceeded(count, wipLimit);
@@ -432,9 +445,9 @@ const BoardColumn: React.FC<{
       <section
         ref={setNodeRef}
         aria-label={`${col.label} (collapsed)`}
-        className={`flex w-10 shrink-0 snap-start self-stretch flex-col rounded-xl border transition-colors sm:w-11 ${isOver ? 'border-[color:var(--ac-400,#4C9AFF)] bg-[color:var(--ac-50,#DEEBFF)]' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'}`}
+        className={`flex w-10 shrink-0 snap-start self-stretch flex-col rounded-[6px] transition-colors ${isOver ? 'bg-[color:var(--ac-50,#DEEBFF)] ring-2 ring-inset ring-[color:var(--ac-400,#4C9AFF)]' : 'bg-[#F7F8F9] hover:bg-[#EBECF0]'}`}
       >
-        <button type="button" onClick={onToggle} aria-label={`Expand ${col.label}`} className="flex h-full min-h-[240px] w-full cursor-pointer flex-col items-center gap-2 rounded-xl px-1 py-3 text-slate-500 hover:text-slate-800">
+        <button type="button" onClick={onToggle} aria-label={`Expand ${col.label}`} className="flex h-full min-h-[240px] w-full cursor-pointer flex-col items-center gap-2 rounded-[6px] px-1 py-3 text-[#5E6C84] hover:text-[#172B4D]">
           <ChevronRight className="h-4 w-4" />
           <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${dot}`} />
           <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-white px-1 text-[11px] font-semibold text-slate-600 shadow-[inset_0_0_0_1px_rgb(226,232,240)]">{count}</span>
@@ -448,39 +461,31 @@ const BoardColumn: React.FC<{
     <section
       ref={setNodeRef}
       aria-label={col.label}
-      className={`flex max-h-[calc(100dvh-16rem)] min-h-[240px] w-[78vw] max-w-[380px] shrink-0 snap-start flex-col rounded-xl border transition-colors sm:w-auto sm:min-w-[240px] sm:flex-1 sm:basis-0 ${isOver ? 'border-[color:var(--ac-400,#4C9AFF)] bg-[color:var(--ac-50,#DEEBFF)]' : `border-slate-200 ${JIRA.column}`}`}
+      className={`group/col flex h-[calc(100dvh-15rem)] min-h-[320px] w-[78vw] max-w-[380px] shrink-0 snap-start flex-col rounded-[6px] transition-colors sm:w-auto sm:min-w-[232px] sm:flex-1 sm:basis-0 ${isOver ? 'bg-[color:var(--ac-50,#DEEBFF)] ring-2 ring-inset ring-[color:var(--ac-400,#4C9AFF)]' : JIRA.column}`}
     >
       <header
         data-testid={`board-col-header-${col.stage}`}
-        className={`flex shrink-0 items-center gap-2 border-b px-3 py-2.5 transition-colors ${
-          wipExceeded
-            ? 'border-[#FF8F73] bg-[#FFEBE6] rounded-t-xl'
-            : 'border-slate-200/70'
-        }`}
+        className={`flex h-11 shrink-0 items-center gap-2 rounded-t-[6px] px-3 transition-colors ${wipExceeded ? 'bg-[#FFEBE6]' : ''}`}
       >
-        <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
-        <h4 className={`min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-wide ${wipExceeded ? 'text-[#BF2600]' : 'text-slate-600'}`}>{col.label}</h4>
+        <h4 className={`min-w-0 truncate text-[12px] font-semibold uppercase tracking-[0.02em] ${wipExceeded ? 'text-[#BF2600]' : 'text-[#5E6C84]'}`}>{col.label}</h4>
+        {col.stage === 'completed' && <Check aria-hidden className="h-4 w-4 shrink-0 text-[#00875A]" strokeWidth={2.5} />}
         <span
           data-testid={`board-col-count-${col.stage}`}
-          className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold ${
-            wipExceeded
-              ? 'border border-[#FF8F73] bg-white text-[#BF2600]'
-              : 'bg-white text-slate-600 shadow-[inset_0_0_0_1px_rgb(226,232,240)]'
-          }`}
+          className={`shrink-0 text-[12px] font-semibold ${wipExceeded ? 'rounded-full border border-[#FF8F73] bg-white px-1.5 text-[#BF2600]' : 'text-[#5E6C84]'}`}
         >
           {wipLimit != null && wipLimit > 0 ? `${count} / ${wipLimit}` : count}
         </span>
-        {col.stage === 'completed' && <Check className="h-3.5 w-3.5 text-[#36B37E]" strokeWidth={3} />}
-        <button type="button" onClick={onToggle} title={`Collapse ${col.label}`} aria-label={`Collapse ${col.label}`} className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-white hover:text-slate-700">
+        <button type="button" onClick={onToggle} title={`Collapse ${col.label}`} aria-label={`Collapse ${col.label}`} className="ml-auto flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[#5E6C84] transition-opacity hover:bg-[rgba(9,30,66,0.08)] focus-visible:opacity-100 group-hover/col:opacity-100 [@media(pointer:fine)]:opacity-0">
           <ChevronLeft className="h-4 w-4" />
         </button>
       </header>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 [scrollbar-width:thin]">
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 pb-2 pt-px [scrollbar-width:thin]">
         {children}
-        {count === 0 && (
-          <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-slate-300/80 px-3 text-center text-[12px] text-slate-400">
-            {isOver ? 'Drop here' : 'No issues'}
-          </div>
+        {count === 0 && <p className="py-6 text-center text-[12px] text-[#5E6C84]">{isOver ? 'Drop here' : 'No issues'}</p>}
+        {onCreate && (
+          <button type="button" onClick={onCreate} className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.06)]">
+            <Plus className="h-4 w-4" /> Create issue
+          </button>
         )}
       </div>
     </section>
@@ -512,7 +517,7 @@ const SwimlaneCell: React.FC<{ droppableId: string; label: string; empty: boolea
       aria-label={label}
       data-testid={`swimlane-cell-${droppableId}`}
       className={`min-h-[88px] space-y-2 rounded-[3px] p-1.5 transition-colors ${
-        isOver ? 'bg-[color:var(--ac-50,#DEEBFF)] ring-2 ring-inset ring-[color:var(--ac-400,#4C9AFF)]' : 'bg-[#F4F5F7]'
+        isOver ? 'bg-[color:var(--ac-50,#DEEBFF)] ring-2 ring-inset ring-[color:var(--ac-400,#4C9AFF)]' : 'bg-[#F7F8F9]'
       }`}
     >
       {children}
@@ -690,15 +695,16 @@ export interface ProjectSprintBoardProps {
   /** Approvers (the admin, or the project manager) approve or send back work that is In Review, and may pass QA. Defaults to isAdmin. */
   canApprove?: boolean;
   currentEmpId?: number;
-  /** When given, the parent owns Board / Backlog (for example a sidebar) and the board hides its own tabs. */
-  view?: 'board' | 'list';
-  onViewChange?: (view: 'board' | 'list') => void;
+  /** Board or Backlog, picked in the project menu. */
+  view: 'board' | 'list';
   /** 'all' or a sprint id as text. */
   sprintFilter: string;
   onSprintFilter: (value: string) => void;
   /** 'all' or an employee id as text. */
   assigneeFilter: string;
   onAssigneeFilter: (value: string) => void;
+  /** Opens the project's reports from the Insights panel. */
+  onOpenReports?: () => void;
   onOpenTask: (taskId: number) => void;
   /** Opens Create Task; a sprint id pre-selects that sprint, null means the backlog. */
   onAddTask: (sprintId?: number | null, initialTitle?: string) => void;
@@ -723,12 +729,12 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   isAdmin,
   canApprove: canApproveProp,
   currentEmpId,
-  view: controlledView,
-  onViewChange,
+  view,
   sprintFilter,
   onSprintFilter,
   assigneeFilter,
   onAssigneeFilter,
+  onOpenReports,
   onOpenTask,
   onAddTask,
   onAddSprint,
@@ -739,9 +745,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
   onRankTask,
 }) => {
   const queryClient = useQueryClient();
-  const [ownView, setOwnView] = useState<'board' | 'list'>('board');
-  const view = controlledView ?? ownView;
-  const setView = onViewChange ?? setOwnView;
+
   const [search, setSearch] = useState('');
   const [labelFilter, setLabelFilter] = useState<string>('all');
   const [issueTypeFilter, setIssueTypeFilter] = useState<string>('all');
@@ -884,7 +888,18 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     queryFn: () => fetchBoardSettings(projectId!),
     enabled: projectId != null,
   });
-  const activeSwimlane = boardSettings?.swimlane ?? 'none';
+  /** "Group by" picked here is for this visit only; the board's own setting is what everyone starts with. */
+  const [groupBy, setGroupBy] = useState<BoardSwimlane | null>(null);
+  const activeSwimlane = groupBy ?? boardSettings?.swimlane ?? 'none';
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const closeInsights = useCallback(() => setInsightsOpen(false), []);
+  useEffect(() => setGroupBy(null), [boardSettings?.swimlane]);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [phoneFilters, setPhoneFilters] = useState(false);
+  /** A picked quick filter keeps its row open, so nothing narrows the board unseen. */
+  const rowTwoActive =
+    blockedOnly || labelFilter !== 'all' || versionFilter !== 'all' || componentFilter !== 'all' || activeQuickFilterIds.length > 0 || Boolean(currentEmpId && assigneeFilter === String(currentEmpId));
+  const showMore = moreOpen || rowTwoActive;
   const activeCardFields = boardSettings?.card_fields?.length
     ? boardSettings.card_fields
     : DEFAULT_BOARD_CARD_FIELDS;
@@ -1316,7 +1331,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
           ) : (
-            <span className="w-5 shrink-0" />
+            <span className="hidden w-5 shrink-0 sm:block" />
           ))}
         <IssueTypeIcon
           code={task.issue_type_code}
@@ -1333,14 +1348,16 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         </button>
         <button type="button" onClick={() => onOpenTask(task.task_id)} className="min-w-0 flex-1 cursor-pointer text-left">
           <span className={`block truncate text-[14px] hover:text-[color:var(--ac-main,#0052CC)] hover:underline ${JIRA.text}`}>{task.title}</span>
-          <span className="block text-[11px] text-[#5E6C84] sm:hidden">{task.task_code}</span>
+          <span className="block truncate text-[12px] text-[#5E6C84] sm:hidden">{task.task_code}{task.epic_name ? ` · ${task.epic_name}` : ''}</span>
         </button>
         {task.epic_name && (
           <EpicChip
+            className="max-sm:hidden"
             epicKey={task.epic_key}
             name={task.epic_name}
             color={task.epic_color}
             compact
+            solid
             onClick={task.epic_id != null ? () => setDetailEpicId(task.epic_id!) : undefined}
           />
         )}
@@ -1505,133 +1522,39 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
     <div className="space-y-4">
       {notice && <div role="status" className="rounded-[3px] bg-[#FFFAE6] px-3 py-2 text-[13px] text-[#172B4D] shadow-[inset_3px_0_0_#FF991F]">{notice}</div>}
 
-      {/* Sprint header, the way Jira shows it above the board */}
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <h3 className={`text-[22px] font-semibold leading-8 tracking-tight ${JIRA.text}`}>{sprint ? sprint.sprint_name : 'All work'}</h3>
-            {sprint && <span className={`rounded-[3px] px-1 py-px text-[11px] font-bold uppercase ${sprint.status === 'active' ? 'bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]' : sprint.status === 'completed' ? 'bg-[#E3FCEF] text-[#006644]' : 'bg-[#DFE1E6] text-[#42526E]'}`}>{SPRINT_STATUS[sprint.status]}</span>}
-            {sprint && sprintPointsSummary && <StoryPointPills summary={sprintPointsSummary} />}
-            {sprint && sprintInfo && sprint.status !== 'completed' && (
-              <span className={`inline-flex items-center gap-1 rounded-[3px] bg-[rgba(9,30,66,0.08)] px-1.5 py-0.5 text-[12px] font-medium ${sprintInfo.daysLeft < 0 ? 'text-[#BF2600]' : 'text-[#42526E]'}`}>
-                <Clock className="h-3 w-3" />
-                {sprintInfo.daysLeft < 0 ? `${-sprintInfo.daysLeft} day${sprintInfo.daysLeft === -1 ? '' : 's'} overdue` : sprintInfo.daysLeft === 0 ? 'Ends today' : `${sprintInfo.daysLeft} day${sprintInfo.daysLeft === 1 ? '' : 's'} remaining`}
-              </span>
-            )}
-          </div>
-          {sprint ? (
-            <p className="mt-0.5 text-[12px] text-[#5E6C84]">
-              {fmt(sprint.start_date)} – {fmt(sprint.end_date)}
-              {sprintInfo && <> · {sprintInfo.done} of {sprintInfo.total} issues done ({sprintInfo.pct}%)</>}
-              {sprint.sprint_goal && <> · <span className="text-[#42526E]">Goal: {sprint.sprint_goal}</span></>}
-            </p>
-          ) : (
-            <p className="mt-0.5 text-[12px] text-[#5E6C84]">{tasks.length} issue{tasks.length === 1 ? '' : 's'} in this project</p>
-          )}
-          {sprint && sprintInfo && (
-            <div className="mt-2 h-1 w-full max-w-xs overflow-hidden rounded-full bg-[#DFE1E6]">
-              <div className="h-full rounded-full bg-[#36B37E] transition-all" style={{ width: `${sprintInfo.pct}%` }} />
-            </div>
-          )}
-        </div>
-        {canManage && sprint && sprint.status === 'planned' && (
-          <button type="button" disabled={sprintBusy || Boolean(activeSprint)} title={activeSprint ? `Complete "${activeSprint.sprint_name}" before starting another sprint` : 'Start this sprint'} onClick={() => setStartingSprintId(sprint.sprint_id)} className={BTN_PRIMARY}>
-            {sprintBusy && <Spinner className="h-3.5 w-3.5" />} Start sprint
-          </button>
-        )}
-        {canManage && sprint && sprint.status === 'active' && (
-          <button type="button" disabled={sprintBusy} onClick={() => setCompleting(true)} className={BTN_SUBTLE}>Complete sprint</button>
-        )}
-      </div>
-
-      {/* Sprint switcher */}
-      <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:thin]">
-        {[{ id: 'all', name: 'All work' }, ...sprints.map((s) => ({ id: String(s.sprint_id), name: s.sprint_name }))].map((chip) => {
-          const on = sprintFilter === chip.id;
-          return (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => onSprintFilter(chip.id)}
-              className={`h-8 shrink-0 cursor-pointer rounded-full px-3.5 text-[13px] font-medium transition ${on ? 'bg-[color:var(--ac-main,#0052CC)] text-white shadow-sm' : 'border border-slate-200 bg-white text-[#42526E] hover:bg-slate-50'}`}
-            >
-              {chip.name}
-            </button>
-          );
-        })}
-        {canManage && (
-          <button type="button" onClick={onAddSprint} className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[3px] px-2 text-[13px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
-            <Plus className="h-3.5 w-3.5" /> Create sprint
-          </button>
-        )}
-      </div>
-
-      {/* Board / Backlog tabs and filters */}
-      <div className="flex flex-col gap-3 border-b border-slate-200 md:flex-row md:items-end md:justify-between">
-        <div role="tablist" aria-label="Task view" className={`-mb-0.5 flex ${controlledView ? 'hidden' : ''}`}>
-          {([['board', 'Board'], ['list', 'Backlog']] as const).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={view === id}
-              onClick={() => setView(id)}
-              className={`cursor-pointer border-b-2 px-3 pb-2.5 pt-1 text-[14px] font-medium transition ${view === id ? 'border-[color:var(--ac-main,#0052CC)] text-[color:var(--ac-main,#0052CC)]' : 'border-transparent text-[#42526E] hover:bg-[rgba(9,30,66,0.04)]'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 pb-2">
-          <div className="relative">
+      {/* Toolbar: find and narrow on the left, how the board is shown on the right */}
+      <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="relative min-w-32 flex-1 sm:w-44 sm:flex-none">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5E6C84]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search this board"
               aria-label="Search this board"
-              className="h-8 w-44 rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] pl-8 pr-2 text-[14px] text-[#172B4D] placeholder:text-[#7A869A] hover:bg-[#EBECF0] focus:w-56 focus:border-[color:var(--ac-400,#4C9AFF)] focus:bg-white focus:outline-none sm:transition-all"
+              className="h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-white pl-8 pr-2 text-[14px] text-[#172B4D] placeholder:text-[#7A869A] hover:bg-[#EBECF0] focus:border-[color:var(--ac-400,#4C9AFF)] focus:bg-white focus:outline-none"
             />
           </div>
+
 
           {/* Jira's avatar quick filter */}
           {canManage && assigneeOptions.length > 0 && (
             <AssigneeFilter people={assigneeOptions} value={assigneeFilter} onChange={onAssigneeFilter} />
           )}
-
-          {canManage && currentEmpId && (
-            <button
-              type="button"
-              aria-pressed={assigneeFilter === String(currentEmpId)}
-              onClick={() => onAssigneeFilter(assigneeFilter === String(currentEmpId) ? 'all' : String(currentEmpId))}
-              className={quickFilterClass(assigneeFilter === String(currentEmpId))}
-            >
-              Only my issues
-            </button>
-          )}
-          {(projectLabels.length > 0 || labelFilter !== 'all') && (
+          <div className={`flex-wrap items-center gap-2 max-sm:order-last max-sm:w-full sm:flex ${phoneFilters ? 'flex' : 'hidden'}`}>
+          {(projectEpics.length > 0 || epicFilter !== 'all') && (
             <FilterButton
-              label="Label"
-              value={labelFilter === 'all' ? '' : labelFilter}
-              onChange={(v) => setLabelFilter(v || 'all')}
-              options={projectLabels.map((l) => ({ value: String(l.label_id), label: l.name }))}
+              label="Epic"
+              value={epicFilter === 'all' ? '' : epicFilter}
+              onChange={(v) => setEpicFilter(v || 'all')}
+              options={[...projectEpics.map((e) => ({ value: String(e.epic_id), label: e.name })), { value: 'none', label: 'Issues without epic' }]}
             />
           )}
-          {(projectVersions.length > 0 || versionFilter !== 'all') && (
+          {(sprints.length > 0 || sprintFilter !== 'all') && (
             <FilterButton
-              label="Version"
-              value={versionFilter === 'all' ? '' : versionFilter}
-              onChange={(v) => setVersionFilter(v || 'all')}
-              options={projectVersions.map((v) => ({ value: String(v.version_id), label: v.name }))}
-            />
-          )}
-          {(projectComponents.length > 0 || componentFilter !== 'all') && (
-            <FilterButton
-              label="Component"
-              value={componentFilter === 'all' ? '' : componentFilter}
-              onChange={(v) => setComponentFilter(v || 'all')}
-              options={projectComponents.map((c) => ({ value: String(c.component_id), label: c.name }))}
+              label="Sprint"
+              value={sprintFilter === 'all' ? '' : sprintFilter}
+              onChange={(v) => onSprintFilter(v || 'all')}
+              options={sprints.map((s) => ({ value: String(s.sprint_id), label: s.sprint_name }))}
             />
           )}
           <FilterButton
@@ -1647,6 +1570,99 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               value={cfFilters}
               onChange={setCfFilters}
             />
+          )}
+          <button type="button" aria-expanded={showMore} onClick={() => setMoreOpen(!showMore)} disabled={rowTwoActive} className={`inline-flex items-center gap-1.5 ${quickFilterClass(rowTwoActive)}`}>
+            <SlidersHorizontal className="h-3.5 w-3.5" /> Quick filters
+          </button>
+          {projectId != null && view === 'list' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+                  setMobileEpicsOpen(true);
+                } else {
+                  setEpicsPanelOpen((o) => !o);
+                }
+              }}
+              aria-pressed={epicsPanelOpen || mobileEpicsOpen}
+              className={`inline-flex items-center gap-1.5 ${quickFilterClass(epicFilter !== 'all' || (view === 'list' && epicsPanelOpen))}`}
+            >
+              <Zap className="h-3.5 w-3.5 text-[#6554C0]" />
+              Epics
+              {projectEpics.length > 0 && (
+                <span className="rounded-full bg-[#DFE1E6] px-1.5 py-px text-[11px] font-semibold text-[#172B4D]">
+                  {projectEpics.length}
+                </span>
+              )}
+            </button>
+          )}
+          {hasFilters && (
+            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setEpicFilter('all'); setVersionFilter('all'); setComponentFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); setActiveQuickFilterIds([]); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
+              Clear filters
+            </button>
+          )}
+          </div>
+
+        <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-wrap sm:ml-auto">
+          {/* A phone keeps the filters behind one button, so the cards stay in view */}
+          <button type="button" aria-expanded={phoneFilters} onClick={() => setPhoneFilters((v) => !v)} className={`${BTN_SUBTLE} sm:hidden`}>
+            <SlidersHorizontal className="h-4 w-4" /> Filters
+            {hasFilters && <span aria-label="Filters are on" className="h-2 w-2 rounded-full bg-[color:var(--ac-main,#0052CC)]" />}
+          </button>
+          {canManage && view === 'list' && (
+            <button type="button" onClick={onAddSprint} className={BTN_SUBTLE}>
+              <Plus className="h-3.5 w-3.5" /> Create sprint
+            </button>
+          )}
+          {view === 'board' && (
+            <>
+              <span className="hidden text-[11px] font-bold uppercase tracking-[0.04em] text-[#5E6C84] sm:inline">Group by</span>
+              <SearchSelect
+                aria-label="Group by"
+                value={activeSwimlane}
+                onChange={(v) => setGroupBy((v || 'none') as BoardSwimlane)}
+                options={GROUP_OPTIONS}
+                placeholder="None"
+                clearable={false}
+                renderTrigger={(sel) => (
+                  <>
+                    <span className="sm:hidden">Group: </span>
+                    {sel?.label ?? 'None'}
+                  </>
+                )}
+                className="inline-block"
+                buttonClassName="h-8 rounded-[3px] bg-[rgba(9,30,66,0.04)] px-3 text-[14px] font-medium text-[#42526E] transition hover:bg-[rgba(9,30,66,0.08)] focus:outline-none"
+              />
+            </>
+          )}
+          <button type="button" aria-label="Insights" title="Insights" aria-pressed={insightsOpen} onClick={() => setInsightsOpen((v) => !v)} className={insightsOpen ? BTN_SUBTLE.replace('bg-[rgba(9,30,66,0.04)]', 'bg-[color:var(--ac-50,#DEEBFF)]').replace('text-[#42526E]', 'text-[color:var(--ac-main,#0052CC)]') : BTN_SUBTLE}>
+            <ChartLine className="h-4 w-4" /> <span className="max-sm:hidden">Insights</span>
+          </button>
+          {/* Jira keeps board configuration in the board's ⋯ menu (PM/Admin only) */}
+          {canManage && projectId != null && view === 'board' && (
+            <RowActionsMenu
+              id="board-actions-menu"
+              label="Board actions"
+              actions={[
+                { label: 'Configure board', icon: Settings, onClick: () => setBoardSettingsOpen(true) },
+                { label: 'Create sprint', icon: Plus, onClick: onAddSprint },
+              ]}
+            />
+          )}
+        </div>
+      </div>
+
+      {showMore && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick filters">
+          {canManage && currentEmpId && (
+            <button
+              type="button"
+              aria-pressed={assigneeFilter === String(currentEmpId)}
+              onClick={() => onAssigneeFilter(assigneeFilter === String(currentEmpId) ? 'all' : String(currentEmpId))}
+              className={quickFilterClass(assigneeFilter === String(currentEmpId))}
+            >
+              Only my issues
+            </button>
           )}
           <button
             type="button"
@@ -1674,27 +1690,29 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               </button>
             );
           })}
-          {projectId != null && (
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                  setMobileEpicsOpen(true);
-                } else {
-                  setEpicsPanelOpen((o) => !o);
-                }
-              }}
-              aria-pressed={epicsPanelOpen || mobileEpicsOpen}
-              className={`inline-flex items-center gap-1.5 ${quickFilterClass(epicFilter !== 'all' || (view === 'list' && epicsPanelOpen))}`}
-            >
-              <Zap className="h-3.5 w-3.5 text-[#6554C0]" />
-              Epics
-              {projectEpics.length > 0 && (
-                <span className="rounded-full bg-[#DFE1E6] px-1.5 py-px text-[11px] font-semibold text-[#172B4D]">
-                  {projectEpics.length}
-                </span>
-              )}
-            </button>
+          {(projectLabels.length > 0 || labelFilter !== 'all') && (
+            <FilterButton
+              label="Label"
+              value={labelFilter === 'all' ? '' : labelFilter}
+              onChange={(v) => setLabelFilter(v || 'all')}
+              options={projectLabels.map((l) => ({ value: String(l.label_id), label: l.name }))}
+            />
+          )}
+          {(projectVersions.length > 0 || versionFilter !== 'all') && (
+            <FilterButton
+              label="Version"
+              value={versionFilter === 'all' ? '' : versionFilter}
+              onChange={(v) => setVersionFilter(v || 'all')}
+              options={projectVersions.map((v) => ({ value: String(v.version_id), label: v.name }))}
+            />
+          )}
+          {(projectComponents.length > 0 || componentFilter !== 'all') && (
+            <FilterButton
+              label="Component"
+              value={componentFilter === 'all' ? '' : componentFilter}
+              onChange={(v) => setComponentFilter(v || 'all')}
+              options={projectComponents.map((c) => ({ value: String(c.component_id), label: c.name }))}
+            />
           )}
           {(canManageLabels ?? canManage) && projectId != null && (
             <button
@@ -1705,26 +1723,47 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               <Tag className="h-3.5 w-3.5" /> Labels
             </button>
           )}
-          {hasFilters && (
-            <button type="button" onClick={() => { onSprintFilter('all'); onAssigneeFilter('all'); setIssueTypeFilter('all'); setEpicFilter('all'); setVersionFilter('all'); setComponentFilter('all'); setLabelFilter('all'); setBlockedOnly(false); setSearch(''); setActiveQuickFilterIds([]); }} className="h-8 cursor-pointer rounded-[3px] px-2 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">
-              Clear filters
-            </button>
-          )}
-          {canManage && (
-            <button type="button" onClick={() => onAddTask(sprint && sprint.status !== 'completed' ? sprint.sprint_id : undefined)} className={BTN_PRIMARY}>
-              <Plus className="h-4 w-4" strokeWidth={2.5} /> Create
-            </button>
-          )}
-          {/* Jira keeps board configuration in the board's ⋯ menu (PM/Admin only) */}
-          {canManage && projectId != null && view === 'board' && (
-            <RowActionsMenu
-              id="board-actions-menu"
-              label="Board actions"
-              actions={[{ label: 'Configure board', icon: Settings, onClick: () => setBoardSettingsOpen(true) }]}
-            />
+        </div>
+      )}
+
+      {/* Sprint header, the way Jira shows it above the board */}
+      {sprint && (
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-[3px] bg-[#F7F8F9] px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h3 className={`text-[16px] font-semibold leading-6 ${JIRA.text}`}>{sprint.sprint_name}</h3>
+            {sprint && <span className={`rounded-[3px] px-1 py-px text-[11px] font-bold uppercase ${sprint.status === 'active' ? 'bg-[color:var(--ac-50,#DEEBFF)] text-[color:var(--ac-dark,#0747A6)]' : sprint.status === 'completed' ? 'bg-[#E3FCEF] text-[#006644]' : 'bg-[#DFE1E6] text-[#42526E]'}`}>{SPRINT_STATUS[sprint.status]}</span>}
+            {sprint && sprintPointsSummary && <StoryPointPills summary={sprintPointsSummary} />}
+            {sprint && sprintInfo && sprint.status !== 'completed' && (
+              <span className={`inline-flex items-center gap-1 rounded-[3px] bg-[rgba(9,30,66,0.08)] px-1.5 py-0.5 text-[12px] font-medium ${sprintInfo.daysLeft < 0 ? 'text-[#BF2600]' : 'text-[#42526E]'}`}>
+                <Clock className="h-3 w-3" />
+                {sprintInfo.daysLeft < 0 ? `${-sprintInfo.daysLeft} day${sprintInfo.daysLeft === -1 ? '' : 's'} overdue` : sprintInfo.daysLeft === 0 ? 'Ends today' : `${sprintInfo.daysLeft} day${sprintInfo.daysLeft === 1 ? '' : 's'} remaining`}
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-[12px] text-[#5E6C84]">
+            {fmt(sprint.start_date)} – {fmt(sprint.end_date)}
+            {sprintInfo && <> · {sprintInfo.done} of {sprintInfo.total} issues done ({sprintInfo.pct}%)</>}
+            {sprint.sprint_goal && <> · <span className="text-[#42526E]">Goal: {sprint.sprint_goal}</span></>}
+          </p>
+          {sprint && sprintInfo && (
+            <div className="mt-2 h-1 w-full max-w-xs overflow-hidden rounded-full bg-[#DFE1E6]">
+              <div className="h-full rounded-full bg-[#36B37E] transition-all" style={{ width: `${sprintInfo.pct}%` }} />
+            </div>
           )}
         </div>
+        {canManage && sprint && sprint.status === 'planned' && (
+          <button type="button" disabled={sprintBusy || Boolean(activeSprint)} title={activeSprint ? `Complete "${activeSprint.sprint_name}" before starting another sprint` : 'Start this sprint'} onClick={() => setStartingSprintId(sprint.sprint_id)} className={BTN_PRIMARY}>
+            {sprintBusy && <Spinner className="h-3.5 w-3.5" />} Start sprint
+          </button>
+        )}
+        {canManage && sprint && sprint.status === 'active' && (
+          <button type="button" disabled={sprintBusy} onClick={() => setCompleting(true)} className={BTN_SUBTLE}>Complete sprint</button>
+        )}
       </div>
+      )}
+
+      {insightsOpen && <BoardInsights tasks={topLevel} columns={COLUMNS} dots={STAGE_DOT} onClose={closeInsights} onOpenReports={onOpenReports} />}
 
       {/* Content */}
       {topLevel.length === 0 && view === 'board' ? (
@@ -1750,6 +1789,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                     wipLimit={activeWipLimits[col.stage]}
                     collapsed={dragId === null && !(colOpen[col.stage] ?? true)}
                     onToggle={() => setColOpen((cur) => ({ ...cur, [col.stage]: !(cur[col.stage] ?? true) }))}
+                    onCreate={canManage && col.stage === 'assigned' ? () => onAddTask(sprint && sprint.status !== 'completed' ? sprint.sprint_id : undefined) : undefined}
                   >
                     {cards.map((t) => <BoardCard key={t.task_id} task={t} subs={subsOf.get(t.task_id) ?? []} draggable={canDrag(t)} lockedReason={lockReason(t)} selected={selectedTaskId === t.task_id} cardFields={activeCardFields} onBlocked={flash} onOpen={onOpenTask} onOpenEpic={(epId) => setDetailEpicId(epId)} />)}
                   </BoardColumn>
@@ -1776,24 +1816,22 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                           const cnt = totalByStage[col.stage] ?? 0;
                           const wip = activeWipLimits[col.stage];
                           const over = isWipExceeded(cnt, wip);
-                          const dot = STAGE_DOT[col.stage] ?? STAGE_DOT.assigned;
                           return (
                             <div
                               key={`hdr-${col.stage}`}
                               data-testid={`board-col-header-${col.stage}`}
                               title={wip != null && wip > 0 ? `Maximum ${wip} issue(s) in ${col.label}` : undefined}
-                              className={`flex items-center gap-2 rounded-[3px] border px-3 py-2 ${
-                                over ? 'border-[#FF8F73] bg-[#FFEBE6]' : 'border-transparent bg-[#F4F5F7]'
+                              className={`flex items-center gap-2 rounded-[6px] border px-3 py-2 ${
+                                over ? 'border-[#FF8F73] bg-[#FFEBE6]' : 'border-transparent bg-[#F7F8F9]'
                               }`}
                             >
-                              <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
-                              <span className={`min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-wide ${over ? 'text-[#BF2600]' : 'text-[#5E6C84]'}`}>
+                              <span className={`min-w-0 truncate text-[12px] font-semibold uppercase tracking-[0.02em] ${over ? 'text-[#BF2600]' : 'text-[#5E6C84]'}`}>
                                 {col.label}
                               </span>
                               <span
                                 data-testid={`board-col-count-${col.stage}`}
-                                className={`shrink-0 rounded-full px-1.5 text-[12px] font-semibold ${
-                                  over ? 'border border-[#FF8F73] bg-white text-[#BF2600]' : 'bg-white text-[#42526E]'
+                                className={`shrink-0 text-[12px] font-semibold ${
+                                  over ? 'rounded-full border border-[#FF8F73] bg-white px-1.5 text-[#BF2600]' : 'text-[#5E6C84]'
                                 }`}
                               >
                                 {wip != null && wip > 0 ? `${cnt} / ${wip}` : cnt}
@@ -1895,7 +1933,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
       ) : (
         <div className="flex items-start gap-4">
           {projectId != null && epicsPanelOpen && (
-            <div className="hidden w-64 shrink-0 md:block">
+            <div className="hidden w-64 shrink-0 xl:block">
               <EpicsPanel
                 epics={projectEpics}
                 selectedEpicFilter={epicFilter}
@@ -2051,7 +2089,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
 
       {projectId != null && mobileEpicsOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-start bg-[rgba(9,30,66,0.54)] md:hidden"
+          className="fixed inset-0 z-50 flex justify-start bg-[rgba(9,30,66,0.54)] xl:hidden"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setMobileEpicsOpen(false);
           }}

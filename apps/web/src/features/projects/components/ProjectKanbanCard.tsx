@@ -8,7 +8,7 @@ import {
   Users,
   AlertCircle,
 } from 'lucide-react';
-import type { ProjectItem, ProjectStatus } from '../types';
+import type { ProjectItem } from '../types';
 import { useProjectCategories } from '../hooks/use-project-categories';
 
 export interface ProjectKanbanCardProps {
@@ -16,17 +16,6 @@ export interface ProjectKanbanCardProps {
   onSelectProject?: (project: ProjectItem) => void;
   isOverlay?: boolean;
 }
-
-const STAGE_ACCENT_COLORS: Record<ProjectStatus, { border: string; accent: string }> = {
-  new: { border: 'border-slate-300', accent: 'border-l-slate-400' },
-  planning: { border: 'border-purple-300', accent: 'border-l-purple-500' },
-  in_progress: { border: 'border-blue-300', accent: 'border-l-blue-500' },
-  review: { border: 'border-indigo-300', accent: 'border-l-indigo-500' },
-  pending: { border: 'border-cyan-300', accent: 'border-l-cyan-500' },
-  on_hold: { border: 'border-amber-300', accent: 'border-l-amber-500' },
-  delivered: { border: 'border-emerald-300', accent: 'border-l-emerald-500' },
-  cancelled: { border: 'border-rose-300', accent: 'border-l-rose-500' },
-};
 
 export const ProjectKanbanCard: React.FC<ProjectKanbanCardProps> = ({
   project,
@@ -55,7 +44,6 @@ export const ProjectKanbanCard: React.FC<ProjectKanbanCardProps> = ({
     transition: transition ?? undefined,
   };
 
-  const accent = STAGE_ACCENT_COLORS[project.project_status] || STAGE_ACCENT_COLORS.new;
   const { labelOf } = useProjectCategories();
   const categoryTitle = labelOf(project.category, project.other_category);
 
@@ -86,7 +74,7 @@ export const ProjectKanbanCard: React.FC<ProjectKanbanCardProps> = ({
       <div
         ref={setNodeRef}
         style={style}
-        className="rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/40 p-4 min-h-[140px] opacity-40 transition-all duration-150"
+        className="rounded-[3px] border-2 border-dashed border-blue-400 bg-blue-50/40 p-4 min-h-[140px] opacity-40 transition-all duration-150"
       />
     );
   }
@@ -99,10 +87,10 @@ export const ProjectKanbanCard: React.FC<ProjectKanbanCardProps> = ({
       {...(isOverlay ? {} : attributes)}
       {...(isOverlay ? {} : listeners)}
       onClick={() => onSelectProject?.(project)}
-      className={`group relative bg-white rounded-2xl p-4 border border-l-4 ${accent.border} ${accent.accent} transition-all select-none touch-none ${
+      className={`group relative rounded-[3px] bg-white p-3 transition-colors select-none touch-none ${
         isOverlay
           ? 'shadow-2xl ring-4 ring-blue-500/25 rotate-2 scale-[1.03] cursor-grabbing z-50'
-          : 'shadow-xs hover:shadow-md hover:border-blue-300 cursor-grab active:cursor-grabbing'
+          : 'shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)] hover:bg-[#F4F5F7] cursor-grab active:cursor-grabbing'
       }`}
     >
       {/* Top Row: Project Code + Category + Live Link */}
@@ -135,7 +123,7 @@ export const ProjectKanbanCard: React.FC<ProjectKanbanCardProps> = ({
       </div>
 
       {/* Project Title */}
-      <h4 className="text-xs font-bold text-slate-900 line-clamp-2 mb-2.5 group-hover:text-blue-600 transition-colors leading-snug">
+      <h4 className="text-[14px] leading-5 text-[#172B4D] line-clamp-2 mb-2.5">
         {project.project_name}
       </h4>
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 
 const TONES = ['bg-[color:var(--ac-main,#0052CC)]', 'bg-[#6554C0]', 'bg-[#00875A]', 'bg-[#FF8B00]', 'bg-[#DE350B]', 'bg-[#00A3BF]'];
 
@@ -21,7 +22,7 @@ export const JiraAvatar: React.FC<JiraAvatarProps> = ({ name, id = 0, src, size 
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
 
-  const style = { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.4)) };
+  const style = { width: u(size), height: u(size), fontSize: u(Math.max(9, Math.round(size * 0.4))) };
   const base = `shrink-0 rounded-full ${ring ? 'ring-2 ring-white' : ''} ${className}`;
 
   if (src && !failed) {

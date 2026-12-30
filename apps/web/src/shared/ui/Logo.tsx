@@ -1,4 +1,5 @@
 import React from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import logoImg from '@/assets/logo.png';
 
 export interface LogoProps {
@@ -14,7 +15,7 @@ export const Logo: React.FC<LogoProps> = ({ size = 36, className = '' }) => {
       width={size}
       height={size}
       className={`rounded-xl object-contain shrink-0 ${className}`}
-      style={{ width: `${size}px`, height: `${size}px` }}
+      style={{ width: u(size), height: u(size) }}
     />
   );
 };

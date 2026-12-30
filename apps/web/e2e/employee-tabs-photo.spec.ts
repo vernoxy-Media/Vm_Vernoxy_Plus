@@ -343,7 +343,7 @@ test.describe('Admin UI Refactor: Single-Page Employee Form & Settings Master Da
     await expect(page.locator('#nav-settings')).toBeVisible();
     await expect(page.locator('#nav-departments')).not.toBeVisible();
     await expect(page.locator('#nav-roles')).not.toBeVisible();
-    await expect(page.locator('#nav-settings')).toHaveClass(/bg-blue-50/);
+    await expect(page.locator('#nav-settings')).toHaveAttribute('aria-current', 'page');
 
     // Backward-compatibility redirects
     await page.goto('/admin/departments');

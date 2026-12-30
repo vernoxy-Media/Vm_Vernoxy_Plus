@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 
 interface AvatarProps {
   src?: string | null;
@@ -54,7 +55,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   }
 
   const initials = getInitials(name);
-  const inlineStyle = typeof size === 'number' ? { width: size, height: size } : undefined;
+  const inlineStyle = typeof size === 'number' ? { width: u(size), height: u(size) } : undefined;
 
   if (src && !hasError) {
     return (

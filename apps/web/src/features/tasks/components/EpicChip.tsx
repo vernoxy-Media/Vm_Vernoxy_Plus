@@ -1,6 +1,6 @@
 import React from 'react';
 import { Zap } from 'lucide-react';
-import { epicBadgeColors } from '../utils/epic';
+import { epicBadgeColors, readableOn } from '../utils/epic';
 
 export const EpicIcon: React.FC<{ color?: string | null; size?: number; title?: string }> = ({
   color = '#6554C0',
@@ -25,6 +25,8 @@ export interface EpicChipProps {
   name?: string | null;
   color?: string | null;
   compact?: boolean;
+  /** A filled label, the way Jira shows the epic on a board card. */
+  solid?: boolean;
   onClick?: (e: React.MouseEvent) => void;
   className?: string;
 }
@@ -34,12 +36,26 @@ export const EpicChip: React.FC<EpicChipProps> = ({
   name,
   color,
   compact = false,
+  solid = false,
   onClick,
   className = '',
 }) => {
   if (!name && !epicKey) return null;
   const { bg, border, dot } = epicBadgeColors(color);
   const label = compact ? (name || epicKey || '') : epicKey && name ? `${epicKey} · ${name}` : name || epicKey || '';
+
+  if (solid) {
+    const shape = `block max-w-full truncate rounded-[3px] px-1.5 py-px text-left text-[11px] font-bold uppercase leading-4 tracking-[0.02em] ${className}`;
+    const style = { backgroundColor: dot, color: readableOn(dot) };
+    const title = epicKey && name ? `${epicKey} — ${name}` : label;
+    return onClick ? (
+      <button type="button" title={title} style={style} className={`${shape} cursor-pointer hover:opacity-90`} onClick={(e) => { e.stopPropagation(); onClick(e); }}>
+        {label}
+      </button>
+    ) : (
+      <span title={title} style={style} className={shape}>{label}</span>
+    );
+  }
 
   const baseClass = `inline-flex max-w-[165px] items-center gap-1 rounded-[3px] border px-1.5 py-px text-[11px] font-bold uppercase tracking-[0.02em] ${
     onClick ? 'cursor-pointer transition-opacity hover:opacity-85' : ''

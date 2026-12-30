@@ -21,7 +21,9 @@ import { ProjectComponentsView } from './ProjectComponentsView';
 import { ProjectCustomFieldsView } from './ProjectCustomFieldsView';
 import { ProjectRecurringWorkView } from './ProjectRecurringWorkView';
 import { ProjectAutomationView } from './automation/ProjectAutomationView';
-import { ProjectWorkspaceNav, type WorkspaceNavGroup } from './ProjectWorkspaceNav';
+import { ProjectTile, ProjectWorkspaceNav, type WorkspaceNavGroup } from './ProjectWorkspaceNav';
+import { Link, useSearchParams } from 'react-router-dom';
+import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { useSocket } from '@/shared/socket/SocketContext';
 import {
@@ -101,23 +103,25 @@ const STATUS_CONFIGS: Record<ProjectStatus, { label: string; bg: string; text: s
   cancelled: { label: 'Cancelled', bg: 'bg-red-50 text-red-700 border-red-200', text: 'text-red-700', dot: 'bg-red-500' },
 };
 
-export interface ProjectDetailsDrawerProps {
-  projectId: number | null;
-  isOpen: boolean;
+const TASK_VIEWS: Record<string, true> = { board: true, backlog: true, bugs: true };
+const OTHER_VIEWS = ['timeline', 'releases', 'components', 'custom-fields', 'recurring', 'automation', 'reports', 'timelog', 'discussion', 'overview', 'details', 'activity'] as const;
+type WorkspaceTab = 'tasks' | (typeof OTHER_VIEWS)[number];
+/** Managers only: anyone else who opens such a link lands on the board. */
+const MANAGER_VIEWS: readonly string[] = ['timelog', 'components', 'custom-fields', 'recurring', 'automation'];
+
+export interface ProjectWorkspaceProps {
+  projectId: number;
   /** Open this task or bug as soon as the project opens (deep links). */
   initialTaskId?: number | null;
   initialBugId?: number | null;
   onClose: () => void;
-  onProjectUpdated?: () => void;
 }
 
-export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
+export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   projectId,
-  isOpen,
   initialTaskId,
   initialBugId,
   onClose,
-  onProjectUpdated,
 }) => {
   const { user } = useAuth();
   // Admin = role marked is_admin (same rule as the API).
@@ -144,9 +148,14 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Final 4 Tabs: Tasks, Discussion, Overview, Activity Logs
-  const [activeTab, setActiveTab] = useState<'tasks' | 'timeline' | 'releases' | 'components' | 'custom-fields' | 'recurring' | 'automation' | 'reports' | 'timelog' | 'discussion' | 'overview' | 'details' | 'activity'>('tasks');
-  const [tasksSubTab, setTasksSubTab] = useState<'board' | 'bugs'>('board');
+  // The open view is kept in the address, so a reload or a shared link comes back to it
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [startView] = useState(() => {
+    const v = searchParams.get('view') ?? 'board';
+    return v in TASK_VIEWS || (OTHER_VIEWS as readonly string[]).includes(v) ? v : 'board';
+  });
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(startView in TASK_VIEWS ? 'tasks' : (startView as WorkspaceTab));
+  const [tasksSubTab, setTasksSubTab] = useState<'board' | 'bugs'>(startView === 'bugs' ? 'bugs' : 'board');
 
   // Filters
   const [selectedEmpFilter, setSelectedEmpFilter] = useState('all');
@@ -178,7 +187,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     window.addEventListener('vernoxy:shortcut-create', onShortcutCreate);
     return () => window.removeEventListener('vernoxy:shortcut-create', onShortcutCreate);
   }, [projectId, isManagerOrAdmin]);
-  const [boardView, setBoardView] = useState<'board' | 'list'>('board');
+  const [boardView, setBoardView] = useState<'board' | 'list'>(startView === 'backlog' ? 'list' : 'board');
   const [editTask, setEditTask] = useState<TaskDetailDto | null>(null);
   const [childOf, setChildOf] = useState<TaskDetailDto | null>(null);
   const [isBugModalOpen, setIsBugModalOpen] = useState(false);
@@ -251,17 +260,17 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   // within a second would only double every request, so it is skipped.
   const lastOpenLoad = useRef<{ id: number; at: number } | null>(null);
   useEffect(() => {
-    if (isOpen && projectId) {
+    if (projectId) {
       const now = Date.now();
       if (lastOpenLoad.current?.id === projectId && now - lastOpenLoad.current.at < 1000) return;
       lastOpenLoad.current = { id: projectId, at: now };
       loadProjectData();
     }
-  }, [isOpen, projectId, loadProjectData]);
+  }, [projectId, loadProjectData]);
 
   // Real-time WebSocket Listeners
   useEffect(() => {
-    if (!isOpen || !projectId || !socket) return;
+    if (!projectId || !socket) return;
     joinProject(projectId);
 
     const isForThisProject = (payload: any): boolean => {
@@ -269,50 +278,64 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       return pid != null && Number(pid) === projectId;
     };
 
+    // One change on the server arrives as several events. They are answered with one request per list,
+    // so a busy board does not ask for the same tasks again and again.
+    const waiting = new Map<string, number>();
+    const soon = (key: string, run: () => void) => {
+      if (waiting.has(key)) return;
+      waiting.set(
+        key,
+        window.setTimeout(() => {
+          waiting.delete(key);
+          run();
+        }, 250),
+      );
+    };
+
     const handleTaskChange = (payload: any) => {
       if (!isForThisProject(payload)) return;
-      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
-      fetchProjectSprints(projectId).then(setSprints).catch(() => {});
-      fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {});
-      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+      soon('fetchSprintTasks', () => fetchSprintTasks(projectId).then(setTasks).catch(() => {}));
+      soon('fetchProjectSprints', () => fetchProjectSprints(projectId).then(setSprints).catch(() => {}));
+      soon('fetchProjectBacklogSummary', () => fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {}));
+      soon('fetchProjectActivityLogs', () => fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {}));
       // Component issue counts and release progress are derived from tasks: refresh them too.
       queryClient.invalidateQueries({ queryKey: ['project-components', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-versions', projectId] });
     };
     const handleSprintChange = (payload: any) => {
       if (!isForThisProject(payload)) return;
-      fetchProjectSprints(projectId).then(setSprints).catch(() => {});
-      fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {});
-      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+      soon('fetchProjectSprints', () => fetchProjectSprints(projectId).then(setSprints).catch(() => {}));
+      soon('fetchProjectBacklogSummary', () => fetchProjectBacklogSummary(projectId).then(setBacklogSummary).catch(() => {}));
+      soon('fetchProjectActivityLogs', () => fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {}));
     };
     const handleDiscussionAdded = (payload: any) => {
       if (!isForThisProject(payload)) return;
-      fetchProjectDiscussions(projectId).then(setDiscussions).catch(() => {});
+      soon('fetchProjectDiscussions', () => fetchProjectDiscussions(projectId).then(setDiscussions).catch(() => {}));
     };
     const handleBugChange = (payload: any) => {
       if (!isForThisProject(payload)) return;
-      fetchProjectBugs(projectId).then(setBugs).catch(() => {});
-      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+      soon('fetchProjectBugs', () => fetchProjectBugs(projectId).then(setBugs).catch(() => {}));
+      soon('fetchProjectActivityLogs', () => fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {}));
     };
     const handleProjectStatusChanged = (payload: any) => {
       if (!isForThisProject(payload)) return;
-      fetchProjectDetail(projectId).then(setProject).catch(() => {});
-      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+      soon('fetchProjectDetail', () => fetchProjectDetail(projectId).then(setProject).catch(() => {}));
+      soon('fetchProjectActivityLogs', () => fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {}));
     };
     const handleProjectLabelsChanged = (payload: any) => {
       if (!isForThisProject(payload)) return;
-      fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {});
-      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+      soon('fetchProjectLabels', () => fetchProjectLabels(projectId).then(setProjectLabels).catch(() => {}));
+      soon('fetchSprintTasks', () => fetchSprintTasks(projectId).then(setTasks).catch(() => {}));
     };
     const handleVersionsChanged = (payload: any) => {
       if (!isForThisProject(payload)) return;
       queryClient.invalidateQueries({ queryKey: ['project-versions', projectId] });
-      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+      soon('fetchSprintTasks', () => fetchSprintTasks(projectId).then(setTasks).catch(() => {}));
     };
     const handleComponentsChanged = (payload: any) => {
       if (!isForThisProject(payload)) return;
       queryClient.invalidateQueries({ queryKey: ['project-components', projectId] });
-      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
+      soon('fetchSprintTasks', () => fetchSprintTasks(projectId).then(setTasks).catch(() => {}));
     };
     const handleBoardSettingsChanged = (payload: any) => {
       if (!isForThisProject(payload)) return;
@@ -324,8 +347,8 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     };
     const handleTaskLabelsUpdated = (payload: any) => {
       if (!isForThisProject(payload)) return;
-      fetchSprintTasks(projectId).then(setTasks).catch(() => {});
-      fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {});
+      soon('fetchSprintTasks', () => fetchSprintTasks(projectId).then(setTasks).catch(() => {}));
+      soon('fetchProjectActivityLogs', () => fetchProjectActivityLogs(projectId).then(setActivityLogs).catch(() => {}));
     };
 
     socket.on('task:created', handleTaskChange);
@@ -349,16 +372,18 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     socket.on('project:status_changed', handleProjectStatusChanged);
 
     return () => {
+      waiting.forEach((timer) => window.clearTimeout(timer));
       leaveProject(projectId);
       socket.off('task:created', handleTaskChange);
       socket.off('task:updated', handleTaskChange);
+      socket.off('task:ranked', handleTaskChange);
       socket.off('task:stage_changed', handleTaskChange);
       socket.off('task:labels_updated', handleTaskLabelsUpdated);
       socket.off('task:links-changed', handleTaskLabelsUpdated);
       socket.off('project:labels_updated', handleProjectLabelsChanged);
       socket.off('project:versions_updated', handleVersionsChanged);
       socket.off('project:components_updated', handleComponentsChanged);
-    socket.off('project:board_settings_updated', handleBoardSettingsChanged);
+      socket.off('project:board_settings_updated', handleBoardSettingsChanged);
       socket.off('project:custom_fields_updated', handleCustomFieldsChanged);
       socket.off('sprint:created', handleSprintChange);
       socket.off('sprint:updated', handleSprintChange);
@@ -369,35 +394,24 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       socket.off('bug:comment_added', handleBugChange);
       socket.off('project:status_changed', handleProjectStatusChanged);
     };
-  }, [isOpen, projectId, socket, joinProject, leaveProject]);
+  }, [projectId, socket, joinProject, leaveProject]);
 
   // What is still open before delivery (admin and project manager), kept fresh as the work changes
   useEffect(() => {
-    if (!isOpen || !projectId || !isManagerOrAdmin) return;
+    if (!projectId || !isManagerOrAdmin) return;
     let live = true;
     fetchDeliveryReadiness(projectId).then((d) => live && setDelivery(d)).catch(() => live && setDelivery(null));
     return () => {
       live = false;
     };
-  }, [isOpen, projectId, isManagerOrAdmin, tasks, bugs, sprints, project?.project_status]);
-
-  // Every project opens on its board with clean filters (state would otherwise carry over)
-  useEffect(() => {
-    setSelectedSprintFilter('all');
-    setSelectedEmpFilter('all');
-    setActiveTab('tasks');
-    setTasksSubTab('board');
-    setBoardView('board');
-    setSelectedDrawerTaskId(null);
-    setSelectedBugId(null);
-  }, [projectId, isOpen]);
+  }, [projectId, isManagerOrAdmin, tasks, bugs, sprints, project?.project_status]);
 
   // A link to one issue opens it on top of the board
   useEffect(() => {
-    if (!isOpen || !projectId) return;
+    if (!projectId) return;
     if (initialTaskId) setSelectedDrawerTaskId(initialTaskId);
     if (initialBugId) setSelectedBugId(initialBugId);
-  }, [projectId, isOpen, initialTaskId, initialBugId]);
+  }, [projectId, initialTaskId, initialBugId]);
 
   // Load Task Drawer Details
   useEffect(() => {
@@ -493,7 +507,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     if (!projectId) return;
     await updateProjectStatus(projectId, 'delivered', reason, force);
     await loadProjectData();
-    onProjectUpdated?.();
   };
 
   const promptStatusChange = (newStatus: ProjectStatus) => {
@@ -517,7 +530,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       setTargetStatusChange(null);
       setStatusReason('');
       await loadProjectData();
-      onProjectUpdated?.();
     } catch (err: any) {
       console.error(err);
       alert(err?.detail || err?.message || 'Failed to update project status');
@@ -661,12 +673,26 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
   const issueSprintId = drawerTaskDetail ? tasks.find((t) => t.task_id === drawerTaskDetail.task_id)?.sprint_id : null;
   const issueSprintName = sprints.find((x) => x.sprint_id === issueSprintId)?.sprint_name ?? null;
 
-  if (!isOpen || !projectId) return null;
-
-
   // Jira-style navigation: Board and Backlog are two views of the same work
   const navId =
     activeTab === 'tasks' ? (tasksSubTab === 'bugs' ? 'bugs' : boardView === 'list' ? 'backlog' : 'board') : activeTab;
+
+  useEffect(() => {
+    if (project && !isManagerOrAdmin && MANAGER_VIEWS.includes(activeTab)) setActiveTab('tasks');
+  }, [project, isManagerOrAdmin, activeTab]);
+
+  useEffect(() => {
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur);
+        if (navId === 'board') next.delete('view');
+        else next.set('view', navId);
+        return next;
+      },
+      { replace: true },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navId]);
 
   const goNav = (id: string) => {
     setSelectedDrawerTaskId(null);
@@ -743,17 +769,12 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
     return groups;
   })();
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
-        onClick={onClose}
-      />
+  const openIssue = selectedDrawerTaskId !== null && activeTab === 'tasks';
+  const boardTitle = navId === 'board' ? 'Board' : navId === 'backlog' ? 'Backlog' : null;
 
-      {/* Slide-over panel on the right (same as image) */}
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-6 sm:pl-10">
-        <div className="w-screen sm:max-w-3xl xl:max-w-[1200px] bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 border-l border-[#DFE1E6] h-full overflow-hidden">
+  return (
+    <div className="h-full">
+        <div className="flex h-full flex-col overflow-hidden bg-white">
           {isLoading && !project ? (
             <div className="flex-1 flex flex-col items-center justify-center p-12">
               <Spinner className="w-8 h-8 mb-3 text-blue-600" />
@@ -772,55 +793,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
             </div>
           ) : (
             <>
-              {/* Header matching Image */}
-              <div className="px-4 sm:px-6 pt-4 pb-3 border-b border-[#DFE1E6] bg-white shrink-0">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[12px] font-medium text-[#5E6C84]" title={project.project_no}>
-                      {project.project_key ?? project.project_no}
-                    </span>
-
-                    {/* Status: a lozenge, with a menu when the user may change it */}
-                    <ProjectStatusMenu
-                      status={project.project_status}
-                      canChange={isManagerOrAdmin}
-                      onSelect={(st) => promptStatusChange(st)}
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => setIsEditProjectModalOpen(true)}
-                        className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 rounded-lg transition cursor-pointer"
-                        title="Edit Project Details & Team Members"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition cursor-pointer"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-                </div>
-
-                <h2 className="text-[24px] font-medium leading-8 text-[#172B4D] mt-1">
-                  {project.project_name}
-                </h2>
-                <ProjectDateRange project={project} />
-                {!isManagerOrAdmin && (
-                  <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] text-[#42526E]">
-                    <span className="rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1.5 py-px text-[12px] font-semibold text-[color:var(--ac-dark,#0747A6)]">Your view</span>
-                    You see only the work assigned to you in this project.
-                  </p>
-                )}
-              </div>
-
               {/* Jira layout: project sidebar on large screens, tabs on small ones */}
               <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
               <ProjectWorkspaceNav
@@ -833,7 +805,42 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
               />
 
               {/* Page content */}
-              <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+              <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto px-4 pb-6 pt-4 sm:px-6 lg:px-8">
+                <header className="flex items-start justify-between gap-x-3">
+                  <div className="min-w-0">
+                    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-[14px] text-[#5E6C84]">
+                      <Link to="/projects" className="hover:text-[#172B4D] hover:underline">Projects</Link>
+                      <span aria-hidden>/</span>
+                      <span className="flex min-w-0 items-center gap-1.5 lg:hidden">
+                        <ProjectTile name={project.project_name} className="h-5 w-5 text-[11px]" />
+                        <h2 className="truncate font-medium text-[#42526E]">{project.project_name}</h2>
+                      </span>
+                      <button type="button" onClick={() => goNav('board')} className="hidden min-w-0 cursor-pointer truncate hover:text-[#172B4D] hover:underline lg:block">
+                        {project.project_name}
+                      </button>
+                    </nav>
+                    {boardTitle && !openIssue && <h1 className="mt-1 text-[24px] font-medium leading-8 text-[#172B4D]">{boardTitle}</h1>}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <div className="hidden xl:block [&>*]:!mt-0"><ProjectDateRange project={project} /></div>
+                    <ProjectStatusMenu status={project.project_status} canChange={isManagerOrAdmin} onSelect={(st) => promptStatusChange(st)} />
+                    <RowActionsMenu
+                      id="project-actions-menu"
+                      label="Project actions"
+                      actions={[
+                        { label: 'Project summary', icon: FileText, onClick: () => goNav('overview') },
+                        ...(isAdmin ? [{ label: 'Edit project', icon: Edit3, onClick: () => setIsEditProjectModalOpen(true) }] : []),
+                        { label: 'All projects', icon: X, onClick: onClose },
+                      ]}
+                    />
+                  </div>
+                </header>
+                {!isManagerOrAdmin && (
+                  <p className="flex flex-wrap items-center gap-2 text-[13px] text-[#42526E]">
+                    <span className="rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1.5 py-px text-[12px] font-semibold text-[color:var(--ac-dark,#0747A6)]">Your view</span>
+                    You see only the work assigned to you in this project.
+                  </p>
+                )}
                 {isManagerOrAdmin && (project.members?.length ?? 0) > 1 && (activeTab === 'timeline' || activeTab === 'timelog' || activeTab === 'overview' || (activeTab === 'tasks' && tasksSubTab === 'bugs' && selectedDrawerTaskId === null)) && (
                   <EmployeeFilter
                     people={Array.from(new Map((project.members ?? []).map((m) => [m.employee_id, m])).values()).map((m) => ({ id: m.employee_id, name: m.name, avatar: m.profile_picture }))}
@@ -914,11 +921,11 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
                             canApprove={isManagerOrAdmin}
                             currentEmpId={user?.emp_id}
                             view={boardView}
-                            onViewChange={setBoardView}
                             sprintFilter={selectedSprintFilter}
                             onSprintFilter={setSelectedSprintFilter}
                             assigneeFilter={selectedEmpFilter}
                             onAssigneeFilter={setSelectedEmpFilter}
+                            onOpenReports={() => goNav('reports')}
                             onOpenTask={setSelectedDrawerTaskId}
                             onAddTask={(sprintId, initialTitle) => {
                               setTaskModalSprintId(sprintId ?? null);
@@ -1119,7 +1126,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
             </>
           )}
         </div>
-      </div>
 
       {/* Modals */}
       <CreateSprintModal
@@ -1268,7 +1274,6 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
           try {
             await updateProject(projectId, payload);
             await loadProjectData();
-            onProjectUpdated?.();
             setIsEditProjectModalOpen(false);
           } catch (err: any) {
             console.error(err);

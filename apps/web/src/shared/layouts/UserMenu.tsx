@@ -59,7 +59,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ compact = false }) => {
         type="button"
         id="top-nav-user-menu-button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white py-1 pl-1 pr-2.5 text-left shadow-sm transition hover:bg-slate-50 focus:outline-hidden focus:ring-4 focus:ring-blue-500/10"
+        className={`flex cursor-pointer items-center gap-2.5 text-left transition focus:outline-hidden focus-visible:ring-4 focus-visible:ring-blue-500/20 ${compact ? 'ml-1 rounded-full p-0.5 hover:bg-[#EBECF0]' : 'rounded-xl border border-slate-200 bg-white py-1 pl-1 pr-2.5 shadow-sm hover:bg-slate-50'}`}
         aria-expanded={isOpen}
         aria-haspopup="true"
         aria-label="User account menu"
@@ -68,8 +68,8 @@ export const UserMenu: React.FC<UserMenuProps> = ({ compact = false }) => {
           id="top-nav-user-avatar"
           name={user.name}
           src={user.profile_picture_url}
-          size={34}
-          className="shrink-0 rounded-lg"
+          size={compact ? 30 : 34}
+          className={`shrink-0 text-[12px] ${compact ? '' : 'rounded-lg'}`}
         />
         {!compact && (
           <div className="hidden sm:block text-left">
@@ -80,7 +80,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ compact = false }) => {
           </div>
         )}
         <ChevronDown
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${compact ? 'hidden' : ''} ${
             isOpen ? 'rotate-180' : ''
           }`}
         />

@@ -407,7 +407,7 @@ test.describe('Jira Parity Phase 2 E2E (Epics, Ranking, Reports, Bulk Edit, Quic
     await page.goto('/my-tasks');
 
     // 1. Inline "+ Create quick task" with "Create another" (no time/category needed)
-    await page.getByRole('button', { name: /^Create$/ }).click();
+    await page.getByRole('main').getByRole('button', { name: /^Create$/ }).click();
     await page.getByLabel('Create another').check();
     const inlineInput = page.getByPlaceholder('What needs to be done?');
     await inlineInput.fill(`Inline Task A ${seed.ts}`);

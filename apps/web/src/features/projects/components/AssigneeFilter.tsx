@@ -10,7 +10,7 @@ interface AssigneeFilterProps {
   onChange: (value: string) => void;
 }
 
-const SHOWN = 5;
+const SHOWN = 4;
 
 /**
  * Jira's assignee filter: the first few people as avatars, and a searchable list with everyone in the project
@@ -56,7 +56,7 @@ export const AssigneeFilter: React.FC<AssigneeFilterProps> = ({ people, value, o
   if (selected && !avatars.includes(selected)) avatars[avatars.length - 1] = selected;
 
   return (
-    <div ref={box} className="relative flex w-full items-center gap-2 sm:w-auto" role="group" aria-label="Filter by assignee">
+    <div ref={box} className="flex items-center gap-1 sm:relative" role="group" aria-label="Filter by assignee">
       <div className="hidden -space-x-1 sm:flex">
         {avatars.map((p) => {
           const on = p === selected;
@@ -70,7 +70,7 @@ export const AssigneeFilter: React.FC<AssigneeFilterProps> = ({ people, value, o
               onClick={() => onChange(on ? 'all' : String(p.emp_id))}
               className={`cursor-pointer rounded-full transition hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4C9AFF] ${on ? 'z-10 ring-2 ring-[color:var(--ac-main,#0052CC)]' : ''}`}
             >
-              <JiraAvatar name={p.name} id={p.emp_id} src={p.profile_picture} size={32} />
+              <JiraAvatar name={p.name} id={p.emp_id} src={p.profile_picture} size={32} ring={!on} />
             </button>
           );
         })}
@@ -81,13 +81,16 @@ export const AssigneeFilter: React.FC<AssigneeFilterProps> = ({ people, value, o
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={selected ? `Assignee: ${selected.name}` : 'Assignee'}
+        title={selected ? `Assignee: ${selected.name}` : `Everyone in this project (${people.length})`}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-[3px] border px-2.5 text-[14px] font-medium transition-colors ${
-          selected ? 'border-[#4C9AFF] bg-[#DEEBFF] text-[#0747A6] hover:bg-[#B3D4FF]' : 'border-[#DFE1E6] bg-white text-[#42526E] hover:bg-[#F4F5F7]'
+        className={`inline-flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-[3px] border px-2.5 text-[14px] font-medium transition-colors sm:-ml-2 sm:h-8 sm:w-8 sm:rounded-full sm:border-0 sm:px-0 sm:text-[12px] sm:ring-2 sm:ring-white ${
+          selected ? 'border-[#4C9AFF] bg-[#DEEBFF] text-[#0747A6] hover:bg-[#B3D4FF]' : 'border-[#DFE1E6] bg-white text-[#42526E] hover:bg-[#F4F5F7] sm:bg-[#EBECF0] sm:hover:bg-[#DFE1E6]'
         }`}
       >
-        <span className="max-w-[180px] truncate">{selected ? `Assignee: ${selected.name}` : 'Assignee'}</span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+        <span className="max-w-24 truncate sm:hidden">{selected ? `Assignee: ${selected.name}` : 'Assignee'}</span>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 sm:hidden" />
+        <span className="hidden sm:inline">{people.length > SHOWN ? `+${people.length - SHOWN}` : <Search className="h-3.5 w-3.5" />}</span>
       </button>
       {selected && (
         <button
@@ -95,14 +98,14 @@ export const AssigneeFilter: React.FC<AssigneeFilterProps> = ({ people, value, o
           aria-label="Show everyone's issues"
           title="Show everyone's issues"
           onClick={() => onChange('all')}
-          className="-ml-1 flex h-8 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]"
+          className="flex h-8 w-7 cursor-pointer items-center justify-center rounded-[3px] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]"
         >
           <X className="h-3.5 w-3.5" />
         </button>
       )}
 
       {open && (
-        <div className="absolute left-0 top-full z-40 mt-1 w-[300px] max-w-[calc(100vw-3rem)] rounded-[3px] bg-white shadow-[0_8px_16px_-4px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]">
+        <div className="absolute inset-x-0 top-9 z-40 sm:inset-x-auto sm:left-0 sm:top-full sm:mt-1 sm:w-[300px] rounded-[3px] bg-white shadow-[0_8px_16px_-4px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]">
           <div className="relative border-b border-[#DFE1E6] p-2">
             <Search className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5E6C84]" />
             <input

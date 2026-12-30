@@ -837,7 +837,7 @@ export const QuotationFormPage: React.FC = () => {
       className="mx-auto max-w-5xl space-y-6 pb-16"
     >
       {/* ONE Sticky Action Bar + Rich Text Toolbar */}
-      <div className="sticky top-[68px] lg:top-[84px] z-20 space-y-2.5 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 shadow-sm backdrop-blur-md">
+      <div className="sticky top-[60px] z-20 space-y-2.5 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 shadow-sm backdrop-blur-md">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3 min-w-0">
             <button

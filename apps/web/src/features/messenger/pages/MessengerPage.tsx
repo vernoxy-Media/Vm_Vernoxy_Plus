@@ -73,7 +73,7 @@ export const MessengerPage: React.FC = () => {
   );
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-7.5rem)] min-h-[420px] w-full max-w-[1600px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm max-sm:-mx-4 max-sm:-mb-8 max-sm:-mt-5 max-sm:h-[calc(100dvh-64px)] max-sm:w-auto max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:shadow-none">
+    <div className="mx-auto flex h-[calc(100dvh-7.5rem)] min-h-[420px] w-full max-w-[1600px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm max-sm:-mx-4 max-sm:-mb-8 max-sm:-mt-5 max-sm:h-[calc(100dvh-56px)] max-sm:w-auto max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:shadow-none">
       <aside className={`${selected ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col border-slate-200 md:w-[340px] md:border-r lg:w-[400px]`}>
         <ConversationList selectedId={id} onSelect={open} onOpenDirect={openDirect} onNew={setModal} />
       </aside>

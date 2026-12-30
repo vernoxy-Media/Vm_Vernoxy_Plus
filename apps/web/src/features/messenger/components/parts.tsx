@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import {
   Download,
@@ -32,11 +33,11 @@ export const PersonAvatar: React.FC<{
   showPresence?: boolean;
   group?: boolean;
 }> = ({ name, src, size = 48, presence, showPresence = true, group }) => (
-  <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
+  <span className="relative inline-flex shrink-0" style={{ width: u(size), height: u(size) }}>
     {group && !src ? (
       <span
         className="flex items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-cyan-400 font-semibold text-white"
-        style={{ width: size, height: size, fontSize: size * 0.36 }}
+        style={{ width: u(size), height: u(size), fontSize: u(size * 0.36) }}
       >
         {name.trim().slice(0, 2).toUpperCase()}
       </span>
@@ -46,7 +47,7 @@ export const PersonAvatar: React.FC<{
     {showPresence && !group && (
       <span
         className={`absolute bottom-0 right-0 rounded-full ring-2 ring-white ${presenceDot[presenceOf(presence)]}`}
-        style={{ width: Math.max(10, size * 0.26), height: Math.max(10, size * 0.26) }}
+        style={{ width: u(Math.max(10, size * 0.26)), height: u(Math.max(10, size * 0.26)) }}
         aria-hidden
       />
     )}

@@ -222,6 +222,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
               name={task.epic_name}
               color={task.epic_color}
               compact
+              solid
             />
           )}
           {(task as { labels?: TaskLabel[] }).labels?.length ? (

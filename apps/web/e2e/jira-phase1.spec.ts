@@ -338,8 +338,9 @@ test.describe('Jira Parity Phase 1 E2E (Comments, Labels, Watchers, Links, Story
     await page.goto(`/projects/${seed.projectId}`);
     await expect(page.getByRole('heading', { name: seed.projectName })).toBeVisible();
 
-    // Select the active sprint chip so the sprint header shows its story-point lozenges (no "SP" caption)
-    await page.getByRole('button', { name: seed.sprintName }).click();
+    // Pick the active sprint in the Sprint filter so the sprint header shows its story-point lozenges (no "SP" caption)
+    await page.getByRole('button', { name: 'Filter by sprint' }).click();
+    await page.getByRole('option', { name: seed.sprintName }).click();
     const summaryPills = page.locator('[data-testid="story-points-summary"]').first();
     await expect(summaryPills).toBeVisible();
     await expect(summaryPills).not.toContainText('SP');
@@ -402,6 +403,7 @@ test.describe('Jira Parity Phase 1 E2E (Comments, Labels, Watchers, Links, Story
 
     // Close issue view and check Board Blocked filter chip + Backlog lozenges
     await page.getByRole('button', { name: 'Close issue' }).click();
+    await page.getByRole('button', { name: 'Quick filters' }).click();
     await page.getByRole('button', { name: /^Blocked$/ }).click();
     await expect(page.getByText(seed.task1Title).first()).toBeVisible();
     await expect(page.getByText(seed.task2Title)).toHaveCount(0);

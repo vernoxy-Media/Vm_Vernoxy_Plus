@@ -100,7 +100,7 @@ export const ProjectTableView: React.FC<ProjectTableViewProps> = ({ projects, on
       </ul>
 
       {/* Tablets and desktops: Jira's project table */}
-      <div className="hidden overflow-x-auto md:block">
+      <div className="relative hidden overflow-x-auto md:block">
         <table className="w-full border-collapse text-left text-[14px]">
           <thead>
             <tr className="border-b-2 border-[#DFE1E6] text-[12px] font-semibold uppercase tracking-[0.02em] text-[#5E6C84]">
@@ -133,7 +133,7 @@ export const ProjectTableView: React.FC<ProjectTableViewProps> = ({ projects, on
                     <span aria-hidden className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white ${tone(p.project_manager_id ?? p.project_id)}`}>
                       {initials(p.project_manager_name || '?')}
                     </span>
-                    <span className="max-w-[140px] truncate text-[#172B4D]">{p.project_manager_name}</span>
+                    <span title={p.project_manager_name} className="max-w-[72px] lg:max-w-[140px] truncate text-[#172B4D]">{p.project_manager_name}</span>
                   </div>
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5"><Lozenge status={p.project_status} /></td>

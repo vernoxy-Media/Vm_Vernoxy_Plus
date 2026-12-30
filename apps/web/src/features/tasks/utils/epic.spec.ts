@@ -6,6 +6,7 @@ import {
   computeEpicProgressPct,
   epicBadgeColors,
   filterTasksByEpicId,
+  readableOn,
 } from './epic';
 
 describe('epic utility', () => {
@@ -42,5 +43,12 @@ describe('epic utility', () => {
       dot: '#0052CC',
     });
     assert.equal(epicBadgeColors(null).dot, '#6554C0');
+  });
+
+  it('writes on a filled epic label in a colour that can be read', () => {
+    assert.equal(readableOn('#0C66E4'), '#FFFFFF');
+    assert.equal(readableOn('#1F845A'), '#FFFFFF');
+    assert.equal(readableOn('#F5CD47'), '#172B4D');
+    assert.equal(readableOn('#FFFFFF'), '#172B4D');
   });
 });

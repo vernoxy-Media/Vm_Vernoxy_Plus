@@ -417,7 +417,7 @@ export const LeadDetailPage: React.FC = () => {
       )}
 
       {/* Tabs */}
-      <div className="sticky top-16 z-10 -mx-1 bg-gradient-to-b from-slate-50 via-slate-50 to-transparent px-1 pb-1 pt-1 lg:static lg:bg-none">
+      <div className="sticky top-14 z-10 -mx-1 bg-gradient-to-b from-slate-50 via-slate-50 to-transparent px-1 pb-1 pt-1 lg:static lg:bg-none">
         <div role="tablist" aria-label="Lead sections" className="no-scrollbar flex gap-1 overflow-x-auto rounded-2xl bg-gray-100/80 p-1">
           {tabs.map((tab) => {
             const Icon = tab.icon;

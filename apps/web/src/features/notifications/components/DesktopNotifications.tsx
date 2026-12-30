@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BellRing, BellOff, X } from 'lucide-react';
+import { useAuth } from '@/features/auth/context/AuthContext';
 import { currentPushState, disablePush, enablePush, syncPushSilently, type PushState } from '../push-client';
 
 const DISMISS_KEY = 'pulse:desktop-notifications:dismissed';
@@ -13,46 +14,47 @@ function wasDismissed(): boolean {
 }
 
 export function usePushState() {
+  const empId = useAuth().user?.emp_id ?? 0;
   const [state, setState] = useState<PushState | 'loading'>('loading');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    void currentPushState().then((s) => alive && setState(s));
+    void currentPushState(empId).then((s) => alive && setState(s));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [empId]);
 
   const enable = useCallback(async () => {
     setBusy(true);
     try {
-      setState(await enablePush());
+      setState(await enablePush(empId));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [empId]);
 
   const disable = useCallback(async () => {
     setBusy(true);
     try {
-      setState(await disablePush());
+      setState(await disablePush(empId));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [empId]);
 
-  return { state, busy, enable, disable };
+  return { empId, state, busy, enable, disable };
 }
 
 /** Keeps an already-allowed browser registered, and once offers to turn notifications on. */
 export const DesktopNotificationsPrompt: React.FC = () => {
-  const { state, busy, enable } = usePushState();
+  const { empId, state, busy, enable } = usePushState();
   const [hidden, setHidden] = useState(wasDismissed);
 
   useEffect(() => {
-    void syncPushSilently();
-  }, []);
+    if (empId) void syncPushSilently(empId);
+  }, [empId]);
 
   if (state !== 'off' || hidden || (typeof Notification !== 'undefined' && Notification.permission !== 'default')) return null;
 

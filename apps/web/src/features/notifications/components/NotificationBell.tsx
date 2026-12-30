@@ -115,18 +115,18 @@ export const NotificationBell: React.FC = () => {
         id="notification-bell-btn"
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Notifications"
-        className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900"
+        className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#42526E] transition-colors hover:bg-[#EBECF0] hover:text-[#172B4D]"
       >
         <Bell className="h-[18px] w-[18px]" strokeWidth={1.9} />
         {unreadCount > 0 && (
-          <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
+          <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-slate-200/80 bg-white shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1">
+        <div className="absolute right-0 mt-2 w-80 sm:w-96 max-sm:fixed max-sm:inset-x-2 max-sm:top-14 max-sm:w-auto rounded-2xl border border-slate-200/80 bg-white shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 bg-slate-50/50">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-slate-900 text-sm">Notifications</span>

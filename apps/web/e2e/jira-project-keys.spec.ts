@@ -124,7 +124,7 @@ test.describe('Jira project keys', () => {
     await page.locator('#project-start').fill('2026-01-01');
     await page.locator('#project-end').fill('2027-01-01');
     const createRes = page.waitForResponse((r) => /\/api\/v1\/projects$/.test(r.url()) && r.request().method() === 'POST');
-    await page.getByRole('button', { name: /^Create$/ }).click();
+    await page.locator('form').getByRole('button', { name: /^Create$/ }).click();
     const created = await createRes;
     expect(created.status()).toBe(201);
     const project = await created.json();

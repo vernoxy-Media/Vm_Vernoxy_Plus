@@ -16,6 +16,29 @@ function authHeaders(): Record<string, string> {
   return h;
 }
 
+/**
+ * "Turn off" is remembered per person in this browser. The browser itself keeps its permission, so without this the
+ * next page load would quietly register it again. Someone else who signs in here keeps their own choice.
+ */
+const offKey = (empId: number) => `pulse:desktop-notifications:off:${empId}`;
+
+function turnedOff(empId: number): boolean {
+  try {
+    return localStorage.getItem(offKey(empId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberChoice(empId: number, off: boolean): void {
+  try {
+    if (off) localStorage.setItem(offKey(empId), '1');
+    else localStorage.removeItem(offKey(empId));
+  } catch {
+    /* storage is blocked: the choice lasts until the next page load */
+  }
+}
+
 export function pushSupported(): boolean {
   return typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
@@ -68,9 +91,10 @@ async function sendToServer(sub: PushSubscription): Promise<boolean> {
   }
 }
 
-export async function currentPushState(): Promise<PushState> {
+export async function currentPushState(empId: number): Promise<PushState> {
   if (!pushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'blocked';
+  if (turnedOff(empId)) return 'off';
   try {
     const reg = await navigator.serviceWorker.getRegistration('/');
     const sub = await reg?.pushManager.getSubscription();
@@ -82,7 +106,7 @@ export async function currentPushState(): Promise<PushState> {
 }
 
 /** Asks for permission (must come from a click) and subscribes this browser. */
-export async function enablePush(): Promise<PushState> {
+export async function enablePush(empId: number): Promise<PushState> {
   if (!pushSupported()) return 'unsupported';
   const config = await loadConfig();
   if (!config?.enabled || !config.public_key) return 'unavailable';
@@ -95,14 +119,17 @@ export async function enablePush(): Promise<PushState> {
     const sub =
       (await reg.pushManager.getSubscription()) ??
       (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyToBytes(config.public_key) }));
-    return (await sendToServer(sub)) ? 'on' : 'unavailable';
+    if (!(await sendToServer(sub))) return 'unavailable';
+    rememberChoice(empId, false);
+    return 'on';
   } catch {
     return 'unavailable';
   }
 }
 
-export async function disablePush(): Promise<PushState> {
+export async function disablePush(empId: number): Promise<PushState> {
   if (!pushSupported()) return 'unsupported';
+  rememberChoice(empId, true);
   try {
     const reg = await navigator.serviceWorker.getRegistration('/');
     const sub = await reg?.pushManager.getSubscription();
@@ -174,9 +201,21 @@ export async function detachPushOnLogout(): Promise<void> {
   }
 }
 
-/** On every sign-in: if the person already allowed notifications, quietly keep this browser registered (and tied to them). */
-export async function syncPushSilently(): Promise<void> {
+/**
+ * On every sign-in: if the person already allowed notifications, quietly keep this browser registered (and tied to them).
+ * For a person who turned them off it makes sure nothing is left, also of whoever used this browser before.
+ */
+export async function syncPushSilently(empId: number): Promise<void> {
   if (!pushSupported() || Notification.permission !== 'granted') return;
+  if (turnedOff(empId)) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      await (await reg?.pushManager.getSubscription())?.unsubscribe();
+    } catch {
+      /* tried again on the next page load */
+    }
+    return;
+  }
   const config = await loadConfig();
   if (!config?.enabled || !config.public_key) return;
   try {
