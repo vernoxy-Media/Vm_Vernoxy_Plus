@@ -21,23 +21,6 @@ export function getIndustryColumns(): MasterDataColumn<IndustryListItemDto>[] {
       ),
     },
     {
-      key: 'parent',
-      header: 'Parent',
-      render: (item) =>
-        item.parent ? (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs">
-            {item.parent.name}
-          </span>
-        ) : (
-          <span className="text-slate-400 italic">None (Top-Level)</span>
-        ),
-    },
-    {
-      key: 'sub_count',
-      header: 'Sub-industries',
-      render: (item) => <span className="font-mono text-xs">{item.sub_count}</span>,
-    },
-    {
       key: 'company_count',
       header: 'Companies',
       render: (item) => <span className="font-mono text-xs">{item.company_count}</span>,
@@ -61,19 +44,7 @@ export function getIndustryColumns(): MasterDataColumn<IndustryListItemDto>[] {
   ];
 }
 
-export function getIndustryDialogFields(
-  isEdit: boolean,
-  parentOptions: { id: number; name: string }[] | undefined,
-  /** The industry being edited: it cannot be its own parent. */
-  editingId?: number,
-  /** An industry that has sub-industries (or companies) cannot change level. */
-  lockedReason?: string | null,
-): MasterDataFormField[] {
-  const parentOptionsList = [
-    { value: '', label: 'None: top-level industry' },
-    ...(parentOptions?.filter((o) => o.id !== editingId).map((o) => ({ value: o.id, label: o.name })) || []),
-  ];
-
+export function getIndustryDialogFields(isEdit: boolean): MasterDataFormField[] {
   return [
     {
       name: 'name',
@@ -81,17 +52,6 @@ export function getIndustryDialogFields(
       type: 'text',
       required: true,
       placeholder: 'e.g. Technology, Healthcare, SaaS',
-    },
-    {
-      name: 'parent_id',
-      label: 'Parent Industry',
-      type: 'select' as const,
-      placeholder: 'Select Parent Industry',
-      options: parentOptionsList,
-      readOnlyOnEdit: Boolean(lockedReason),
-      helpText: isEdit
-        ? lockedReason ?? 'Pick a parent to make this a sub-industry, or choose "None" to make it a top-level industry.'
-        : 'Select a parent to create a 2nd level sub-industry.',
     },
     ...(isEdit
       ? [

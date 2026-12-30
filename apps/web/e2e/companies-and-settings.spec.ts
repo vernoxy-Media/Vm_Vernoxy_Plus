@@ -62,21 +62,17 @@ test.describe('Industries & Customer Types Master Data Settings', () => {
     await setupPlaywrightUser(TEST_ADMIN_PASSWORD);
   });
 
-  test('Settings: Industries page shows level filters, default badge and sub-industries', async ({ page }) => {
+  test('Settings: Industries page is one list, without sub-industries', async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/admin/settings/industries');
 
     await expect(page.locator('h2')).toContainText('Industries');
-    // Top-level table exists
     await expect(page.locator('table')).toBeVisible();
 
-    // Switch to Sub-industries filter
-    await page.click('button:has-text("Sub-industries")');
-    await expect(page.locator('select:has-text("All Parents")')).toBeVisible();
-
-    // Switch back to Industries
-    await page.click('button:has-text("Industries")');
-    await expect(page.locator('table')).toBeVisible();
+    await expect(page.getByText(/sub-industr/i)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add Industry' }).first().click();
+    await expect(page.getByLabel(/Industry Name/)).toBeVisible();
+    await expect(page.getByLabel(/Parent Industry/)).toHaveCount(0);
   });
 
   test('Settings: Customer types page shows list and allows switching default', async ({ page }) => {

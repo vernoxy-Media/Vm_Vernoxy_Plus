@@ -44,6 +44,7 @@ import {
   type CompanyAddress,
 } from '../utils/company-addresses';
 import { useDebounce } from '../hooks/useDebounce';
+import { industryOfNature, natureFitsIndustry, naturesFor } from '../utils/nature-options';
 import { citiesFor, countryOfState, stateOfCity, statesFor } from '../utils/location-options';
 import { parseApiError } from '../utils/error';
 import { formatCurrencyINR } from '../utils/formatters';
@@ -428,6 +429,8 @@ export const CompanyFormPage: React.FC = () => {
   const watchCity = watch('city');
   const watchState = watch('state');
   const watchCountry = watch('country');
+  const watchIndustry = watch('industry');
+  const watchNature = watch('nature_of_business');
   // Contacts the company has besides the one shown in the primary fields (edit mode)
   const shownContact = existingCompany?.contacts?.find((c) => c.is_primary) || existingCompany?.contacts?.[0];
   const otherContacts = (existingCompany?.contacts ?? []).filter((c) => c !== shownContact);
@@ -447,6 +450,16 @@ export const CompanyFormPage: React.FC = () => {
   }, [masters, watchGidcName]);
 
   // Country > State > City: each list shows what belongs to the choice above it (Master Data links them)
+  // Nature of Business follows the Industry (Master Data > Nature of Business)
+  const natureOptions = React.useMemo(() => naturesFor(masters, watchIndustry, watchNature), [masters, watchIndustry, watchNature]);
+  const onIndustryPicked = (industry: string) => {
+    if (watchNature && !natureFitsIndustry(masters, watchNature, industry)) setValue('nature_of_business', '', { shouldDirty: true });
+  };
+  const onNaturePicked = (nature: string) => {
+    const industry = industryOfNature(masters, nature);
+    if (industry && !watchIndustry) setValue('industry', industry, { shouldDirty: true });
+  };
+
   const stateOptions = React.useMemo(() => statesFor(masters, watchCountry, watchState), [masters, watchCountry, watchState]);
   const cityOptions = React.useMemo(() => citiesFor(masters, watchState, watchCity), [masters, watchState, watchCity]);
   const countryOptions = React.useMemo(() => {
@@ -1219,10 +1232,10 @@ export const CompanyFormPage: React.FC = () => {
                 <SubHeading Icon={Briefcase} title="Industry & Offerings" />
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field id="company-industry" label="Industry Sector" error={errors.industry?.message}>
-                    {selectField('industry', (masters.industries ?? []).map((ind) => ind.name), 'Select industry…', 'Search industry…')}
+                    {selectField('industry', (masters.industries ?? []).map((ind) => ind.name), 'Select industry…', 'Search industry…', { onPick: onIndustryPicked })}
                   </Field>
                   <Field id="company-nature_of_business" label="Nature of Business" error={errors.nature_of_business?.message}>
-                    {selectField('nature_of_business', masters.nature_of_business ?? [], 'Select nature of business…', 'Search…')}
+                    {selectField('nature_of_business', natureOptions, 'Select nature of business…', 'Search…', { onPick: onNaturePicked })}
                   </Field>
                   <Field id="company-products_services" label="Products & Services Offered" error={errors.products_services?.message} className="sm:col-span-2">
                     <textarea

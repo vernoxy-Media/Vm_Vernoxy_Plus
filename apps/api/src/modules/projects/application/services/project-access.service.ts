@@ -10,6 +10,7 @@ export interface ProjectRole {
     project_id: number;
     project_name: string;
     project_manager_id: number;
+    project_status: string;
     category: string;
     start_date: Date;
     deadline: Date;
@@ -41,6 +42,7 @@ export class ProjectAccessService {
         project_id: number;
         project_name: string;
         project_manager_id: number;
+        project_status: string;
         category: string;
         start_date: Date;
         deadline: Date;
@@ -48,7 +50,7 @@ export class ProjectAccessService {
         is_member: boolean;
       }>
     >`
-      SELECT p.project_id, p.project_name, p.project_manager_id, p.category, p.start_date, p.deadline,
+      SELECT p.project_id, p.project_name, p.project_manager_id, p.project_status::text AS project_status, p.category, p.start_date, p.deadline,
              EXISTS (
                SELECT 1 FROM employees e JOIN roles r ON r.role_id = e.role_id
                WHERE e.emp_id = ${empId} AND r.is_admin = true AND e.status = 'Active' AND e.deleted_at IS NULL

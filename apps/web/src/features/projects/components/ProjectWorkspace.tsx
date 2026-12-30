@@ -829,7 +829,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                       label="Project actions"
                       actions={[
                         { label: 'Project summary', icon: FileText, onClick: () => goNav('overview') },
-                        ...(isAdmin ? [{ label: 'Edit project', icon: Edit3, onClick: () => setIsEditProjectModalOpen(true) }] : []),
+                        ...(isManagerOrAdmin ? [{ label: 'Edit project', icon: Edit3, onClick: () => setIsEditProjectModalOpen(true) }] : []),
                         { label: 'All projects', icon: X, onClick: onClose },
                       ]}
                     />
@@ -1067,7 +1067,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     tasks={empTasks}
                     kpi={kpiData}
                     workload={personWiseSummary}
-                    canEdit={isAdmin}
+                    canEdit={isManagerOrAdmin}
                     canManageTeam={isManagerOrAdmin}
                     onEdit={() => setIsEditProjectModalOpen(true)}
                     delivery={isManagerOrAdmin ? delivery : null}
@@ -1266,19 +1266,15 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       <CreateProjectModal
         isOpen={isEditProjectModalOpen}
         mode="edit"
+        canChangeLead={isAdmin}
         initialData={project}
         employees={employees}
         onClose={() => setIsEditProjectModalOpen(false)}
         onSubmit={async (payload) => {
           if (!projectId) return;
-          try {
-            await updateProject(projectId, payload);
-            await loadProjectData();
-            setIsEditProjectModalOpen(false);
-          } catch (err: any) {
-            console.error(err);
-            alert(err?.detail || err?.message || 'Failed to update project');
-          }
+          // An error goes back to the form, which shows it and keeps what was typed
+          await updateProject(projectId, payload);
+          await loadProjectData();
         }}
       />
     </div>

@@ -170,6 +170,8 @@ export interface SalesCompanyDetailResponse {
 export interface SalesMastersResponse {
   industries: Array<{ id: number; name: string; parent_id: number | null }>;
   nature_of_business: string[];
+  /** Nature of business -> the industries it belongs to. One that is not here is offered for every industry. */
+  nature_industry_map?: Record<string, string[]>;
   designation: string[];
   gidc_names: string[];
   gidc_areas: string[];
@@ -409,7 +411,11 @@ export interface ConversationItem {
 
 export interface NoteItem {
   note_id: number;
-  lead_id: number;
+  /** Null for a note written on the company itself. */
+  lead_id: number | null;
+  lead_code?: string | null;
+  /** The author for 24 hours, or the Admin. */
+  editable?: boolean;
   note_type: string;
   note: string;
   is_pinned: boolean;

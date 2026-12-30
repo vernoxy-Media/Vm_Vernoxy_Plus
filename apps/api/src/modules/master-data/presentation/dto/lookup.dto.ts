@@ -118,6 +118,12 @@ export class MasterLookupItemDto {
 
   @ApiPropertyOptional({ type: String, nullable: true })
   parent_label?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  industry_id?: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  industry_name?: string | null;
 }
 
 // ---- List Query ----
@@ -167,6 +173,13 @@ export class CreateLookupDto {
   @IsInt()
   @Min(1)
   parent_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Industry it belongs to. Only a Nature of Business has one; null means every industry' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  industry_id?: number | null;
 }
 
 // ---- Update DTO ----
@@ -203,4 +216,11 @@ export class UpdateLookupDto {
   @IsInt()
   @Min(1)
   parent_id?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Industry it belongs to. Only a Nature of Business has one; null means every industry' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  industry_id?: number | null;
 }
