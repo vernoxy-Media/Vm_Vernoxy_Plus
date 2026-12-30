@@ -21,9 +21,22 @@ export interface PushSendResult {
 export type PushTransport = (endpoint: string, headers: Record<string, string>, body: Buffer) => Promise<number>;
 
 const sendOverHttps: PushTransport = async (endpoint, headers, body) => {
+  // An automated test may run on a copy of real data, with the browsers of real people in it
+  if (process.env.NODE_ENV === 'test') throw new Error('Tests never send real desktop notifications');
   const res = await fetch(endpoint, { method: 'POST', headers, body: new Uint8Array(body), signal: AbortSignal.timeout(10_000) });
   return res.status;
 };
+
+/**
+ * Only a deployed server sends. A server on a developer's machine often shares the VAPID keys, and sometimes a copy of
+ * the data, of a deployed one, so its notifications would reach real people as if they came from the real app.
+ * PUSH_ENABLED=true turns it on for a local server on purpose; PUSH_ENABLED=false turns it off anywhere.
+ */
+function mayPush(): boolean {
+  const choice = process.env.PUSH_ENABLED?.trim().toLowerCase();
+  if (choice) return choice === 'true';
+  return process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+}
 
 /**
  * Desktop notifications for people who do not have the app open: stores each person's browsers and sends them a
@@ -43,6 +56,7 @@ export class PushService {
   }
 
   private vapid(): VapidKeys | null {
+    if (!mayPush()) return null;
     const publicKey = process.env.VAPID_PUBLIC_KEY?.trim();
     const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
     if (!publicKey || !privateKey) return null;

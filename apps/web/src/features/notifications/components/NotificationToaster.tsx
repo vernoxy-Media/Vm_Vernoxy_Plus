@@ -21,7 +21,9 @@ interface ToastItem {
   path: string | null;
 }
 
-const MAX_VISIBLE = 4;
+const MAX_VISIBLE = 3;
+/** The rest wait behind the visible ones and are only counted. */
+const MAX_KEPT = 50;
 const VISIBLE_MS = 9000;
 
 /** Where a notification leads when the toast is clicked: the same place as in the bell. */
@@ -58,13 +60,19 @@ export const NotificationToaster: React.FC = () => {
     setToasts((prev) => prev.filter((x) => x.id !== id));
   }, []);
 
+  const dismissAll = useCallback(() => {
+    timers.current.forEach((t) => clearTimeout(t));
+    timers.current.clear();
+    setToasts([]);
+  }, []);
+
   useEffect(() => {
     if (!socket) return;
     const onNotification = (n: IncomingNotification) => {
       if (!n?.title) return;
       const id = ++seq.current;
       const item: ToastItem = { id, title: n.title, body: n.body ?? '', kind: n.kind ?? '', path: destination(n) };
-      setToasts((prev) => [item, ...prev].slice(0, MAX_VISIBLE));
+      setToasts((prev) => [item, ...prev].slice(0, MAX_KEPT));
       timers.current.set(id, setTimeout(() => dismiss(id), VISIBLE_MS));
     };
     socket.on('notification:received', onNotification);
@@ -82,7 +90,15 @@ export const NotificationToaster: React.FC = () => {
 
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-[90] flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2" aria-live="polite">
-      {toasts.map((t) => {
+      {toasts.length > 1 && (
+        <div className="msg-slide-up pointer-events-auto flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2 shadow-lg shadow-slate-900/10">
+          <span className="text-xs font-semibold text-slate-700">{toasts.length} new notifications</span>
+          <button type="button" onClick={dismissAll} className="rounded-md px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50">
+            Close all
+          </button>
+        </div>
+      )}
+      {toasts.slice(0, MAX_VISIBLE).map((t) => {
         const { Icon, tone } = visual(t.kind);
         return (
           <div key={t.id} role="status" className="msg-slide-up pointer-events-auto flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl shadow-slate-900/10">

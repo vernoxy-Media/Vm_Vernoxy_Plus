@@ -122,6 +122,32 @@ export async function disablePush(): Promise<PushState> {
 }
 
 /**
+ * Ends this browser's subscription and clears what is on the screen. The next person to sign in gets a new address, so
+ * notifications still on their way to the previous person are dropped instead of being shown to someone else.
+ */
+async function forgetThisBrowser(reg: ServiceWorkerRegistration, sub: PushSubscription | null): Promise<void> {
+  for (const n of await reg.getNotifications()) n.close();
+  await sub?.unsubscribe();
+}
+
+/**
+ * For a session that ended by itself (expired, or signed out elsewhere): this browser stops getting notifications.
+ * Asks the server first, so a slow or unreachable server does not switch notifications off for a signed-in person.
+ */
+export async function detachPushIfSignedOut(): Promise<void> {
+  if (!pushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    const sub = await reg?.pushManager.getSubscription();
+    if (!reg || !sub) return;
+    const res = await fetch('/api/v1/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pulse-web' }, credentials: 'include' });
+    if (res.status === 401) await forgetThisBrowser(reg, sub);
+  } catch {
+    /* tried again the next time the app opens */
+  }
+}
+
+/**
  * On sign-out: removes this browser from the person's notification list on the server, so a signed-out browser gets
  * nothing. Must run before the sign-out request, while the access token is still valid. The browser keeps its
  * permission, so the next sign-in registers it again quietly (syncPushSilently). Never throws; gives up after 3s.
@@ -131,7 +157,7 @@ export async function detachPushOnLogout(): Promise<void> {
   try {
     const reg = await navigator.serviceWorker.getRegistration('/');
     const sub = await reg?.pushManager.getSubscription();
-    if (!sub) return;
+    if (!reg || !sub) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 3000);
     await fetch('/api/v1/push/subscriptions', {
@@ -142,6 +168,7 @@ export async function detachPushOnLogout(): Promise<void> {
       signal: ctrl.signal,
     }).catch(() => undefined);
     clearTimeout(timer);
+    await forgetThisBrowser(reg, sub);
   } catch {
     /* nothing to remove */
   }

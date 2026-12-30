@@ -33,7 +33,38 @@ describe('PushService', () => {
     const k = generateVapidKeys();
     process.env.VAPID_PUBLIC_KEY = k.publicKey;
     process.env.VAPID_PRIVATE_KEY = k.privateKey;
+    process.env.PUSH_ENABLED = 'true';
   };
+
+  it('is off on a server that is not deployed, even with VAPID keys', async () => {
+    enable();
+    delete process.env.PUSH_ENABLED;
+    delete process.env.RENDER;
+    const { service, prisma } = setup([]);
+    for (const env of ['test', 'development']) {
+      process.env.NODE_ENV = env;
+      expect(service.isEnabled()).toBe(false);
+      await service.notify([1], { title: 'a', body: 'b', url: '/' });
+    }
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+
+    process.env.NODE_ENV = 'production';
+    expect(service.isEnabled()).toBe(true);
+    process.env.NODE_ENV = 'development';
+    process.env.RENDER = 'true';
+    expect(service.isEnabled()).toBe(true);
+    process.env.PUSH_ENABLED = 'false';
+    expect(service.isEnabled()).toBe(false);
+  });
+
+  it('never reaches the network from a test, even when switched on', async () => {
+    enable();
+    const network = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 201 }));
+    const { service } = setup([{ subscription_id: 1, emp_id: 5, endpoint: 'https://fcm.googleapis.com/a', ...browser() }]);
+    await service.notify([5], { title: 't', body: 'b', url: '/' });
+    expect(network).not.toHaveBeenCalled();
+    network.mockRestore();
+  });
 
   it('is off, and sends nothing, without VAPID keys', async () => {
     delete process.env.VAPID_PUBLIC_KEY;

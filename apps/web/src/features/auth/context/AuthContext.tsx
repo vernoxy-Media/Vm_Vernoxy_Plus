@@ -10,7 +10,7 @@ import {
   MeResponseDto,
   VerifyLoginResponseDto,
 } from '@vernoxy-pulse/api-client';
-import { detachPushOnLogout } from '@/features/notifications/push-client';
+import { detachPushIfSignedOut, detachPushOnLogout } from '@/features/notifications/push-client';
 
 interface AuthContextType {
   user: MeResponseDto | null;
@@ -50,6 +50,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const token = await restoreSession();
         if (token && isMounted) {
           await fetchProfile();
+        } else if (!token) {
+          void detachPushIfSignedOut();
         }
       } catch {
         if (isMounted) setUser(null);
@@ -66,6 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(null);
         setAccessToken(null);
         queryClient.clear();
+        void detachPushIfSignedOut();
       }
     });
 

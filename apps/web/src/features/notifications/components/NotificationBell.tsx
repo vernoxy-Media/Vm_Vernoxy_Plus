@@ -62,6 +62,16 @@ export const NotificationBell: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  // "View all" on a desktop notification that stands for several
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'pulse:open-notifications') setIsOpen(true);
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, []);
+
   useEffect(() => {
     if (!socket) return;
     const handleNotification = () => {
