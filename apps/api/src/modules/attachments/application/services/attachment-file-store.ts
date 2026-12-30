@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { v2 as cloudinary } from 'cloudinary';
 import { randomBytes } from 'crypto';
-import * as https from 'https';
 import * as fs from 'fs';
 import * as path from 'path';
+import { openCloudinaryRawFile } from '../../../../core/utils/cloudinary-raw-file';
 import { uploadRoot } from './storage-root';
 
 /** A stored path that starts with this lives in Cloudinary; every other path is a file on the local disk. */
@@ -65,25 +65,17 @@ export class AttachmentFileStore {
   /** The whole file when it is in Cloudinary, or null when it is not there (or Cloudinary is not set up). */
   async readCloud(fileUrl: string): Promise<Buffer | null> {
     if (!fileUrl.startsWith(CLOUD_URL_PREFIX) || !this.useCloud) return null;
-    const url = cloudinary.url(fileUrl.slice(CLOUD_URL_PREFIX.length), { resource_type: 'raw', type: 'authenticated', sign_url: true, secure: true });
-    return new Promise<Buffer | null>((resolve) => {
-      https
-        .get(url, (res) => {
-          if (res.statusCode && res.statusCode >= 400) {
-            res.resume();
-            this.logger.warn(`Cloudinary answered ${res.statusCode} for an attachment.`);
-            resolve(null);
-            return;
-          }
-          const chunks: Buffer[] = [];
-          res.on('data', (c: Buffer) => chunks.push(c));
-          res.on('end', () => resolve(Buffer.concat(chunks)));
-          res.on('error', () => resolve(null));
-        })
-        .on('error', (err) => {
-          this.logger.warn(`Could not read an attachment from Cloudinary: ${err.message}`);
-          resolve(null);
-        });
-    });
+    try {
+      const file = await openCloudinaryRawFile(fileUrl.slice(CLOUD_URL_PREFIX.length));
+      if ('stream' in file) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of file.stream) chunks.push(chunk as Buffer);
+        return Buffer.concat(chunks);
+      }
+      this.logger.warn(`Cloudinary answered ${file.status} for an attachment.`);
+    } catch (err) {
+      this.logger.warn(`Could not read an attachment from Cloudinary: ${(err as Error).message}`);
+    }
+    return null;
   }
 }

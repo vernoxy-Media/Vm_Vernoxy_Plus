@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { v2 as cloudinary } from 'cloudinary';
 import { randomBytes } from 'crypto';
-import * as https from 'https';
 import type { Readable } from 'stream';
+import { openCloudinaryRawFile } from '../../../core/utils/cloudinary-raw-file';
 import type { MessengerFileStorePort } from '../domain/ports/messenger-file-store.port';
 import { LocalMessengerFileStore } from './local-messenger-file-store';
 
@@ -58,23 +58,13 @@ export class CloudinaryMessengerFileStore implements MessengerFileStorePort {
     if (!relativePath.startsWith(CLOUD_PREFIX)) return this.local.open(relativePath);
     if (!this.useCloud) return null;
 
-    const publicId = relativePath.slice(CLOUD_PREFIX.length);
-    const url = cloudinary.url(publicId, { resource_type: 'raw', type: 'authenticated', sign_url: true, secure: true });
-    return new Promise<Readable | null>((resolve) => {
-      https
-        .get(url, (res) => {
-          if (res.statusCode && res.statusCode >= 400) {
-            res.resume();
-            this.logger.warn(`Cloudinary answered ${res.statusCode} for a chat file.`);
-            resolve(null);
-          } else {
-            resolve(res);
-          }
-        })
-        .on('error', (err) => {
-          this.logger.warn(`Could not read a chat file from Cloudinary: ${err.message}`);
-          resolve(null);
-        });
-    });
+    try {
+      const file = await openCloudinaryRawFile(relativePath.slice(CLOUD_PREFIX.length));
+      if ('stream' in file) return file.stream;
+      this.logger.warn(`Cloudinary answered ${file.status} for a chat file.`);
+    } catch (err) {
+      this.logger.warn(`Could not read a chat file from Cloudinary: ${(err as Error).message}`);
+    }
+    return null;
   }
 }

@@ -85,3 +85,27 @@ test('a new employee gets the set-password email, and the admin is told when it 
   await expect(page.getByText(`/forgot-password?email=${encodeURIComponent(second)}`)).toBeVisible();
   await look(page, 'welcome-failed');
 });
+
+test('"Resend login" gives a new temporary password that signs the employee in', async ({ page, browser, baseURL }) => {
+  await people.login(page, 'admin');
+  await page.goto(`/admin/employees/${people.id.emp}`);
+  const mail = await mailServer();
+  let password = '';
+  let email = '';
+  try {
+    const answer = page.waitForResponse((r) => r.url().includes('/resend-login'));
+    await page.getByRole('button', { name: 'Resend login' }).click();
+    const res = await answer;
+    expect(res.status()).toBeLessThan(300);
+    ({ temporary_password: password, office_email: email } = (await res.json()) as { temporary_password: string; office_email: string });
+    await expect(page.getByText('Login Credentials Resent!')).toBeVisible();
+  } finally {
+    await mail.close();
+  }
+  expect(mail.inbox.length).toBeGreaterThan(0);
+
+  const ctx = await browser.newContext({ baseURL });
+  const signIn = await ctx.request.post(`${process.env.PW_API_URL ?? 'http://127.0.0.1:3190'}/api/v1/auth/login`, { data: { email, password } });
+  expect(signIn.status()).toBe(200);
+  await ctx.close();
+});

@@ -1211,39 +1211,42 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     const passwordHash = await argon2.hash(tempPassword, argon2Options);
     const officeEmail = (emp.office_email || emp.email || '').trim().toLowerCase();
 
-    // Upsert credentials with must_change_password = true and fresh timestamp
-    await this.prisma.$executeRaw`
-      INSERT INTO employee_credentials (emp_id, password_hash, must_change_password, created_by, updated_at)
-      VALUES (${empId}, ${passwordHash}, TRUE, ${adminId}, NOW())
-      ON CONFLICT (emp_id) WHERE deleted_at IS NULL DO UPDATE SET
-        password_hash = EXCLUDED.password_hash,
-        must_change_password = TRUE,
-        failed_attempts = 0,
-        locked_until = NULL,
-        updated_at = NOW()
-    `;
+    // All or nothing: a failure must not leave the employee with a new password that nobody was given
+    await this.prisma.$transaction(async (tx) => {
+      // Upsert credentials with must_change_password = true and fresh timestamp
+      await tx.$executeRaw`
+        INSERT INTO employee_credentials (emp_id, password_hash, must_change_password, created_by, updated_at)
+        VALUES (${empId}, ${passwordHash}, TRUE, ${adminId}, NOW())
+        ON CONFLICT (emp_id) WHERE deleted_at IS NULL DO UPDATE SET
+          password_hash = EXCLUDED.password_hash,
+          must_change_password = TRUE,
+          failed_attempts = 0,
+          locked_until = NULL,
+          updated_at = NOW()
+      `;
 
-    // Log into activity_logs
-    await this.prisma.$executeRaw`
-      INSERT INTO activity_logs (entity_type, entity_id, event, summary, details, performed_by, performed_at)
-      VALUES (
-        'EMPLOYEE', ${empId}, 'CREDENTIALS_RESET', 'Login Resent',
-        jsonb_build_object(
-          'department_ids', ARRAY[${emp.dep_id}]::integer[],
-          'role_id', ${emp.role_id || null}::integer,
-          'effective_date', NOW(),
-          'reason', 'Admin resent login credentials',
-          'notes', 'System generated fresh temporary password'
-        ),
-        ${adminId}, NOW()
-      )
-    `;
+      // Log into activity_logs
+      await tx.$executeRaw`
+        INSERT INTO activity_logs (entity_type, entity_id, event, summary, details, performed_by, performed_at)
+        VALUES (
+          'EMPLOYEE', ${empId}, 'CREDENTIALS_RESET', 'Login Resent',
+          jsonb_build_object(
+            'department_ids', ARRAY[${emp.dep_id}]::integer[],
+            'role_id', ${emp.role_id || null}::integer,
+            'effective_date', NOW(),
+            'reason', 'Admin resent login credentials',
+            'notes', 'System generated fresh temporary password'
+          ),
+          ${adminId}, NOW()
+        )
+      `;
 
-    // Log auth event
-    await this.prisma.$executeRaw`
-      INSERT INTO auth_events (emp_id, actor_emp_id, event_type, details)
-      VALUES (${empId}, ${adminId}, 'credentials_resent', '{"source":"resend_login","must_change_password":true}'::jsonb)
-    `;
+      // Log auth event
+      await tx.$executeRaw`
+        INSERT INTO auth_events (emp_id, actor_emp_id, event_type, details)
+        VALUES (${empId}, ${adminId}, 'credentials_reset_by_admin', '{"source":"resend_login","must_change_password":true}'::jsonb)
+      `;
+    }, { timeout: 20_000, maxWait: 10_000 });
 
     let emailSent = false;
     if (this.mailPort) {
