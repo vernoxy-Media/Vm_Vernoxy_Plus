@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bug, CalendarDays, ChevronDown, ChevronRight, Inbox } from 'lucide-react';
 import type { ProjectBugItem, ProjectItem, ProjectTaskItem, SprintItem } from '../types';
@@ -76,7 +77,7 @@ const SCALES = { day: 28, week: 12, month: 4, quarter: 2 } as const;
 const SCALE_LABEL: Record<Scale, string> = { day: 'Days', week: 'Weeks', month: 'Months', quarter: 'Quarters' };
 type Scale = keyof typeof SCALES;
 const LABEL_W = 'w-44 sm:w-60';
-const ROW_H = 40;
+const ROW_H = u(40);
 
 interface Bar {
   start: number;
@@ -333,7 +334,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
   );
 
   // Plain render functions, not components: a component made inside render remounts its DOM on every render
-  const renderCell = ({ children, h = ROW_H }: { children?: React.ReactNode; h?: number }) => (
+  const renderCell = ({ children, h = ROW_H }: { children?: React.ReactNode; h?: string }) => (
     <div className="relative" style={{ ...grid, height: h }}>
       {todayLine}
       {children}
@@ -568,7 +569,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
                   {!shut && g.issues.length === 0 && (
                     <div className="flex border-b border-[#DFE1E6]">
                       <div className={`sticky left-0 z-10 shrink-0 border-r border-[#DFE1E6] bg-white px-3 py-2.5 pl-9 text-[12px] text-[#7A869A] ${LABEL_W}`}>No issues</div>
-                      {renderCell({ h: 36 })}
+                      {renderCell({ h: u(36) })}
                     </div>
                   )}
 

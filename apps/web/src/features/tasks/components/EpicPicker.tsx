@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Loader2, X, Zap } from 'lucide-react';
+import { ChevronDown, X, Zap } from 'lucide-react';
 import { fetchProjectEpics, updateTaskEpic } from '../api/project-epics.api';
 import type { TaskDetailDto } from '../types';
 import { EpicChip } from './EpicChip';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface EpicPickerProps {
   taskId: number;
@@ -121,7 +122,7 @@ export const EpicPicker: React.FC<EpicPickerProps> = ({
           </span>
         )}
         {saving ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#5E6C84]" />
+          <Spinner className="h-3.5 w-3.5 text-[#5E6C84]" />
         ) : (
           <ChevronDown className="h-3.5 w-3.5 text-[#5E6C84]" />
         )}

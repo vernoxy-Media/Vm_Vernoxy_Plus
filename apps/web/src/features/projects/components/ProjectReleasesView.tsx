@@ -41,6 +41,7 @@ import {
   releaseProjectVersion,
   updateProjectVersion,
 } from '../api/versions.api';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 /** Jira shows version dates as "1 Feb 2027"; the API sends plain YYYY-MM-DD. */
 const fmtVersionDate = (d?: string | null) =>
@@ -371,11 +372,7 @@ const ReleaseNotesModal: React.FC<{
       }
     >
       {isLoading ? (
-        <div className="space-y-2 py-6">
-          <div className="h-4 w-1/2 animate-pulse rounded bg-[#EBECF0]" />
-          <div className="h-4 w-3/4 animate-pulse rounded bg-[#EBECF0]" />
-          <div className="h-4 w-2/3 animate-pulse rounded bg-[#EBECF0]" />
-        </div>
+        <SectionLoader />
       ) : error ? (
         <JBanner tone="error">{parseApiError(error, 'Failed to load release notes.').message}</JBanner>
       ) : !data || sections.length === 0 ? (
@@ -621,11 +618,7 @@ export const ProjectReleasesView: React.FC<ProjectReleasesViewProps> = ({
       {error && <JBanner tone="error">{parseApiError(error, 'Could not load versions.').message}</JBanner>}
 
       {isLoading ? (
-        <div className="space-y-2 rounded-[3px] border border-[#DFE1E6] bg-white p-4">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-10 animate-pulse rounded bg-[#EBECF0]" />
-          ))}
-        </div>
+        <SectionLoader />
       ) : filtered.length === 0 ? (
         <div className="rounded-[3px] border border-[#DFE1E6] bg-white p-10 text-center">
           <Package className="mx-auto mb-2 h-8 w-8 text-[#97A0AF]" />

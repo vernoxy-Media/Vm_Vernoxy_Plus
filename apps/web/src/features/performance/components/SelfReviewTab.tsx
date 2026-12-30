@@ -16,6 +16,7 @@ import {
   starQuestions,
   windowLabel,
 } from './perf-ui';
+import { LoadingText } from '@/shared/ui/Loader';
 
 const TYPE_LABEL: Record<string, string> = { YEARLY: 'Yearly', QUARTERLY: 'Quarterly', MONTHLY: 'Monthly' };
 
@@ -37,7 +38,7 @@ export const SelfReviewTab: React.FC<{ data?: MyReviewResponse; loading: boolean
     setError('');
   }, [review?.review_id, review?.status, review?.submitted_at]);
 
-  if (loading) return <div className="p-8 text-center text-slate-400 bg-white rounded-2xl border border-slate-200 text-sm">Loading…</div>;
+  if (loading) return <div className="p-8 text-center text-slate-400 bg-white rounded-2xl border border-slate-200 text-sm"><LoadingText>Loading…</LoadingText></div>;
   if (!data?.cycle || !review || !data.form) {
     return (
       <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 space-y-2">

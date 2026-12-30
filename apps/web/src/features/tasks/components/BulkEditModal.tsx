@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Loader2, SkipForward } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, SkipForward } from 'lucide-react';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import {
@@ -20,6 +20,7 @@ import {
 } from '../api/bulk-tasks.api';
 import type { TaskLabel } from '../api/task-labels.api';
 import type { TaskStage } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface BulkEditModalProps {
   taskIds: number[];
@@ -266,7 +267,7 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
         disabled={busy || previewResult.updated_count === 0}
         className={action === 'delete' ? J_BTN_DANGER : J_BTN_PRIMARY}
       >
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {busy && <Spinner className="h-3.5 w-3.5" />}
         {action === 'delete'
           ? `Delete ${previewResult.updated_count} issue${previewResult.updated_count === 1 ? '' : 's'}`
           : `Apply to ${previewResult.updated_count} issue${previewResult.updated_count === 1 ? '' : 's'}`}
@@ -283,7 +284,7 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
         disabled={busy}
         className={action === 'delete' ? J_BTN_DANGER : J_BTN_PRIMARY}
       >
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {busy && <Spinner className="h-3.5 w-3.5" />}
         Preview changes
       </button>
     </>

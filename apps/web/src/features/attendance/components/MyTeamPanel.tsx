@@ -5,6 +5,7 @@ import { useMyTeam } from '../hooks/use-attendance';
 import { describeMinutes } from '../utils/attendance-metrics';
 import { isoToLabel, minutesLabel } from '../utils/regularization-form';
 import type { TeamMember, TeamMemberState } from '../types/attendance.types';
+import { LoadingText } from '@/shared/ui/Loader';
 
 const STATE: Record<TeamMemberState, { label: string; cls: string }> = {
   working: { label: 'In', cls: 'bg-emerald-50 text-emerald-700' },
@@ -39,7 +40,7 @@ export const MyTeamPanel: React.FC<{ onOpen: (m: { emp_id: number; name: string 
     return (data?.members ?? []).filter((m) => FILTERS[filter].test(m) && (!q || `${m.name} ${m.employee_code ?? ''} ${m.designation ?? ''}`.toLowerCase().includes(q)));
   }, [data, filter, search]);
 
-  if (isLoading) return <p className="py-20 text-center text-sm text-slate-500">Loading your team…</p>;
+  if (isLoading) return <p className="py-20 text-center text-sm text-slate-500"><LoadingText>Loading your team…</LoadingText></p>;
   if (isError || !data) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white py-16 text-center text-sm text-slate-600">

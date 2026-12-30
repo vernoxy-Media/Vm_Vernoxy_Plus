@@ -1,9 +1,10 @@
 import React from 'react';
-import { History, Loader2 } from 'lucide-react';
+import { History } from 'lucide-react';
 import { useSalesActivityControllerHistory } from '@vernoxy-pulse/api-client';
 import { formatDateTimeIST, timeAgo } from '../../utils/date';
 import { unwrapList } from '../../utils/response';
 import type { ActivityItem } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface LeadActivityTimelineProps {
   leadId: number;
@@ -25,7 +26,7 @@ export const LeadActivityTimeline: React.FC<LeadActivityTimelineProps> = ({ lead
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-8">
-        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <Spinner className="w-6 h-6 text-primary" />
       </div>
     );
   }

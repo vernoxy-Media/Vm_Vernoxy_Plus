@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 const FOCUS = 'focus:border-[color:var(--ac-main,#5B4CF8)] focus:outline-none focus:ring-2 focus:ring-[rgb(var(--ac-main-rgb,91_76_248)/0.15)]';
 export const inputCls = `h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-800 ${FOCUS}`;
@@ -39,12 +40,12 @@ export const DoneNote: React.FC<{ children: React.ReactNode; onClose?: () => voi
   </div>
 );
 
-export const Busy: React.FC<{ on: boolean }> = ({ on }) => (on ? <Loader2 className="h-4 w-4 animate-spin" /> : null);
+export const Busy: React.FC<{ on: boolean }> = ({ on }) => (on ? <Spinner className="h-4 w-4" /> : null);
 
 /** Loading, failed and empty share one place, so no list can stay silently blank */
 export const ListState: React.FC<{ loading: boolean; error?: string | null; onRetry?: () => void; empty: React.ReactNode }> = ({ loading, error, onRetry, empty }) => (
   <div className="px-4 py-14 text-center text-[13px] text-slate-600">
-    {loading ? 'Loading…' : error ? (
+    {loading ? <LoadingText>Loading…</LoadingText> : error ? (
       <>
         {error}{' '}
         {onRetry && <button type="button" onClick={onRetry} className={linkBtn}>Try again</button>}

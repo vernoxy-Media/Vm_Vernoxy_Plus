@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { parseApiError } from '@/shared/utils/api-error';
 import {
   X,
-  Loader2,
   AlertCircle,
   ArrowRight,
   Info,
@@ -15,6 +14,7 @@ import {
   useNextEmpCodeQuery,
   useConvertCandidateToEmployeeMutation,
 } from '../hooks/use-recruitment';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface ConvertCandidateToEmployeeModalProps {
   isOpen: boolean;
@@ -259,7 +259,7 @@ export const ConvertCandidateToEmployeeModal: React.FC<ConvertCandidateToEmploye
               disabled={convertMutation.isPending || !officeEmail.trim()}
               className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs hover:shadow-sm transition flex items-center gap-1.5 cursor-pointer"
             >
-              {convertMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {convertMutation.isPending && <Spinner className="w-3.5 h-3.5" />}
               <span>Convert to Employee</span>
             </button>
           </div>

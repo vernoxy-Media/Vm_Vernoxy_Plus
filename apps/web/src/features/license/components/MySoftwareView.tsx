@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useMySoftwareQuery } from '../hooks/use-licenses';
 import { Link } from 'react-router-dom';
+import { LoadingText } from '@/shared/ui/Loader';
 
 export const MySoftwareView: React.FC = () => {
  const { data: softwareList = [], isLoading } = useMySoftwareQuery();
@@ -52,7 +53,7 @@ export const MySoftwareView: React.FC = () => {
 
  {/* Software Grid */}
  {isLoading ? (
- <div className="p-12 text-center text-xs text-slate-400">Loading your assigned tools...</div>
+ <div className="p-12 text-center text-xs text-slate-400"><LoadingText>Loading your assigned tools...</LoadingText></div>
  ) : softwareList.length === 0 ? (
  <div className="p-12 text-center bg-white rounded-2xl border border-dashed border-slate-300 space-y-2">
  <div className="p-3 bg-slate-100 rounded-full w-fit mx-auto text-slate-400">

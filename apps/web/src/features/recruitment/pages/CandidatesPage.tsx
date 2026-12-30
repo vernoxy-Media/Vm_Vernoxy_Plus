@@ -13,7 +13,6 @@ import {
   AlertCircle,
   Plus,
   X,
-  Loader2,
   Clock,
   Sparkles,
   ArrowUp,
@@ -41,6 +40,7 @@ import { ConvertCandidateToEmployeeModal } from '../components/ConvertCandidateT
 import { AddCandidateModal } from '../components/AddCandidateModal';
 import { RecruitmentDashboardTab } from '../components/dashboard/RecruitmentDashboardTab';
 import { decisionResultMessage, isPlainStage, isStageLocked, stageBadge } from '../utils/stages';
+import { Spinner } from '@/shared/ui/Loader';
 
 const AVATAR_COLORS = ['bg-amber-600', 'bg-emerald-600', 'bg-teal-600', 'bg-cyan-700', 'bg-blue-600', 'bg-indigo-600', 'bg-purple-600', 'bg-rose-600'];
 
@@ -454,7 +454,7 @@ export const CandidatesPage: React.FC = () => {
             <div className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden flex flex-col">
               {isLoading ? (
                 <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
-                  <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+                  <Spinner className="w-8 h-8 text-blue-600" />
                   <p className="text-sm">Loading candidates...</p>
                 </div>
               ) : isError ? (

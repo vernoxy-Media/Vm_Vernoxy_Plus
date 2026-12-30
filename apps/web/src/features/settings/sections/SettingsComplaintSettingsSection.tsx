@@ -5,7 +5,6 @@ import {
   Pencil,
   Trash2,
   Lock,
-  Loader2,
   Clock,
   History,
   ShieldAlert,
@@ -30,6 +29,7 @@ import {
   useDepartmentOptionsQuery,
   useEmployeeOptionsQuery,
 } from '@/features/organization/hooks/use-organization';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const SettingsComplaintSettingsSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'types' | 'rules' | 'change_log'>('types');
@@ -271,7 +271,7 @@ export const SettingsComplaintSettingsSection: React.FC = () => {
           <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
             {isLoadingTypes ? (
               <div className="p-12 text-center text-slate-400">
-                <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-600" />
+                <Spinner className="w-5 h-5 mx-auto mb-2 text-indigo-600" />
                 <p className="text-xs">Loading complaint types...</p>
               </div>
             ) : types.length === 0 ? (
@@ -591,7 +591,7 @@ export const SettingsComplaintSettingsSection: React.FC = () => {
 
           {isLoadingLogs ? (
             <div className="p-12 text-center text-slate-400">
-              <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-600" />
+              <Spinner className="w-5 h-5 mx-auto mb-2 text-indigo-600" />
               <p className="text-xs">Loading change log...</p>
             </div>
           ) : changeLog.length === 0 ? (
@@ -795,7 +795,7 @@ export const SettingsComplaintSettingsSection: React.FC = () => {
                   className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
                 >
                   {(createTypeMut.isPending || updateTypeMut.isPending) && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Spinner className="w-3.5 h-3.5" />
                   )}
                   {editingType ? 'Update Type' : 'Create Type'}
                 </button>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Save, Search, Send } from 'lucide-react';
 import { perfErrMessage, useSubmitReviewMutation, useTeamReviewsQuery } from '../hooks/use-performance';
 import { Banner, PartBadge, ReviewQuestions, allRequiredDone, btn, fmtDate, inputCls } from './perf-ui';
+import { LoadingText } from '@/shared/ui/Loader';
 
 /** BFD Screen 6: Team Review (Reporting Manager) — the Admin uses the same screen for all employees. */
 export const TeamReviewTab: React.FC<{
@@ -105,7 +106,7 @@ export const TeamReviewTab: React.FC<{
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search employee" className={`${inputCls} pl-8`} />
           </div>
-          {isLoading && <p className="text-xs text-slate-400 px-1">Loading…</p>}
+          {isLoading && <p className="text-xs text-slate-400 px-1"><LoadingText>Loading…</LoadingText></p>}
           {!isLoading && items.length === 0 && <p className="text-xs text-slate-400 px-1">Nobody to review in this cycle.</p>}
           {items.map((i) => (
             <button

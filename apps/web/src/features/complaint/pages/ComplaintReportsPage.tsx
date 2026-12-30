@@ -6,7 +6,6 @@ import {
   Download,
   Filter,
   FilterX,
-  Loader2,
   TrendingUp,
   Inbox,
   CheckCircle2,
@@ -23,6 +22,7 @@ import {
   useEmployeeOptionsQuery,
 } from '@/features/organization/hooks/use-organization';
 import { Badge, Field, PRIORITY_TONE, STATUS_TONE, StatCard, initials, inputCls } from '../components/complaint-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const ComplaintReportsPage: React.FC = (): React.ReactElement => {
   const currentMonth = new Date().toISOString().slice(0, 7); // YYYY-MM
@@ -332,7 +332,7 @@ export const ComplaintReportsPage: React.FC = (): React.ReactElement => {
       {/* Content */}
       {isLoading ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-24">
-          <Loader2 className="h-7 w-7 animate-spin text-indigo-600" />
+          <Spinner className="h-7 w-7 text-indigo-600" />
           <p className="text-sm font-medium text-slate-500">Generating report data...</p>
         </div>
       ) : reportType === 'summary' ? (

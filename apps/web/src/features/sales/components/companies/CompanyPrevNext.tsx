@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { salesCompanyControllerList } from '@vernoxy-pulse/api-client';
 
 import { companiesNav, rememberCompaniesListPage, rememberCompaniesNav, type CompaniesNav } from '../../utils/companies-list-url';
 import type { SalesCompanyControllerListParams, SalesCompanyListResponse } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 /**
  * Company Details: step to the previous / next company in the order of the Company Database list
@@ -64,7 +65,7 @@ export const CompanyPrevNext: React.FC<{ companyId: number }> = ({ companyId }) 
   return (
     <div className="flex items-center gap-1.5" aria-label="Move between companies">
       <button type="button" className={btn} disabled={!hasPrev || busy !== null} onClick={() => step('prev')} title="Previous company in the list">
-        {busy === 'prev' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChevronLeft className="h-4 w-4" />}
+        {busy === 'prev' ? <Spinner className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
         <span className="hidden sm:inline">Previous</span>
       </button>
       <span className="min-w-[4.5rem] text-center text-[11px] font-medium tabular-nums text-gray-500" title={failed ? 'Could not load the next companies. Try again.' : undefined}>
@@ -72,7 +73,7 @@ export const CompanyPrevNext: React.FC<{ companyId: number }> = ({ companyId }) 
       </span>
       <button type="button" className={btn} disabled={!hasNext || busy !== null} onClick={() => step('next')} title="Next company in the list">
         <span className="hidden sm:inline">Next</span>
-        {busy === 'next' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChevronRight className="h-4 w-4" />}
+        {busy === 'next' ? <Spinner className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
       </button>
     </div>
   );

@@ -12,6 +12,7 @@ import {
   AlertCircle,
   Sparkles,
 } from 'lucide-react';
+import { LoadingText } from '@/shared/ui/Loader';
 
 interface KnowledgeBaseApprovalsModalProps {
   isOpen: boolean;
@@ -104,7 +105,7 @@ export const KnowledgeBaseApprovalsModal: React.FC<KnowledgeBaseApprovalsModalPr
           )}
 
           {isLoading ? (
-            <div className="py-16 text-center text-slate-400">Loading pending approvals...</div>
+            <div className="py-16 text-center text-slate-400"><LoadingText>Loading pending approvals...</LoadingText></div>
           ) : !approvals || approvals.length === 0 ? (
             <div className="py-16 text-center">
               <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />

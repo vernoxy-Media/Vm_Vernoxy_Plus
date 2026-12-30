@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Loader2 } from 'lucide-react';
+import { ClipboardCheck } from 'lucide-react';
 import { parseApiError } from '@/shared/utils/api-error';
 import { saveRegularizationPolicy } from '../../api/attendance.api';
 import { useRegularizationPolicy } from '../../hooks/use-attendance';
 import type { ApprovalFlow, RegularizationPolicy } from '../../types/attendance.types';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 const FLOWS: Array<{ id: ApprovalFlow; title: string; hint: string }> = [
   { id: 'manager_hr', title: 'Reporting manager, then HR', hint: 'Both approve. The attendance changes after HR.' },
@@ -50,7 +51,7 @@ export const RegularizationPolicyCard: React.FC = () => {
       {isError ? (
         <p className="py-10 text-center text-[13px] text-rose-600">The policy could not be loaded. Please refresh the page.</p>
       ) : isLoading || !form ? (
-        <p className="py-10 text-center text-[13px] text-slate-500">Loading the policy…</p>
+        <p className="py-10 text-center text-[13px] text-slate-500"><LoadingText>Loading the policy…</LoadingText></p>
       ) : (
         <form
           noValidate
@@ -100,7 +101,7 @@ export const RegularizationPolicyCard: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
             <button type="submit" disabled={badNumber || save.isPending} className="inline-flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-5 text-[13px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer">
-              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              {save.isPending && <Spinner className="h-4 w-4" />}
               Save policy
             </button>
             <span role="status" className={`text-[13px] ${save.isError || badNumber ? 'text-rose-600' : 'text-emerald-700'}`}>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Briefcase, Building2, Check, ChevronDown, FileText, FolderKanban, Loader2, Paperclip, Search, Trash2, UploadCloud, User, X } from 'lucide-react';
+import { Briefcase, Building2, Check, ChevronDown, FileText, FolderKanban, Paperclip, Search, Trash2, UploadCloud, User, X } from 'lucide-react';
 import {
   ClaimFlag,
   ProjectOption,
@@ -13,6 +13,7 @@ import {
   useSaveClaim,
 } from '../hooks/use-expenses';
 import { Banner, FieldError, Modal, inr } from './expense-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** Jira look: flat 3px corners, grey field that turns white with a blue border on focus. */
 const inputCls =
@@ -261,14 +262,14 @@ export const ExpenseFormModal: React.FC<{
               Save as Draft
             </button>
             <button type="button" className={btn.primary} onClick={() => run(true)} disabled={busy || loading}>
-              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Submit Claim
+              {save.isPending && <Spinner className="h-4 w-4" />} Submit Claim
             </button>
           </>
         }
       >
         {loading ? (
           <div className="flex h-40 items-center justify-center text-slate-400">
-            <Loader2 className="h-5 w-5 animate-spin" />
+            <Spinner className="h-5 w-5" />
           </div>
         ) : (
           <div className="space-y-4">
@@ -443,7 +444,7 @@ export const ExpenseFormModal: React.FC<{
                   ))}
                   {uploading > 0 && (
                     <li className="flex items-center gap-2 px-3 py-1.5 text-[12px] text-slate-400">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Uploading…
+                      <Spinner className="h-3.5 w-3.5" /> Uploading…
                     </li>
                   )}
                 </ul>

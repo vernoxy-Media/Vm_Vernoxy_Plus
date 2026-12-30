@@ -5,13 +5,13 @@ import {
   CheckCircle2,
   AlertTriangle,
   Users,
-  Loader2,
   Lock,
 } from 'lucide-react';
 import {
   useStartPayrollEligibilityQuery,
   useStartOrCalculatePayrollMutation,
 } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface StartPayrollModalProps {
   isOpen: boolean;
@@ -242,7 +242,7 @@ export const StartPayrollModal: React.FC<StartPayrollModalProps> = ({
             onClick={handleStart}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-50"
           >
-            {isWorking && <Loader2 className="w-4 h-4 animate-spin" />}
+            {isWorking && <Spinner className="w-4 h-4" />}
             <span>Calculate</span>
           </button>
         </div>

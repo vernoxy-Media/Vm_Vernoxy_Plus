@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   AlertCircle,
   AlertTriangle,
-  Loader2,
   Lock,
   Upload,
   Camera,
@@ -39,6 +38,7 @@ import {
 import { EmergencyContactsField } from './EmergencyContactsField';
 import { CountryPhoneInput, DepartmentMultiSelect, DesignationMultiSelect, ReportingManagerSelect } from '@/shared/ui';
 import { useAuth } from '@/features/auth/context/AuthContext';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -1218,7 +1218,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                   title={!hasChanges ? 'Change something to save' : undefined}
                   className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {isSubmitting && <Spinner className="w-4 h-4" />}
                   <span>Save Changes</span>
                 </button>
               )}

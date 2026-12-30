@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Loader2, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, J_LABEL, JBanner, JiraModal } from '@/shared/ui/JiraModal';
 import { parseApiError } from '@/shared/utils/api-error';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ReopenTaskModalProps {
   isOpen: boolean;
@@ -57,7 +58,7 @@ export const ReopenTaskModal: React.FC<ReopenTaskModalProps> = ({
             Cancel
           </button>
           <button type="submit" disabled={busy || !reason.trim()} className={J_BTN_PRIMARY}>
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+            {busy ? <Spinner className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
             Reopen issue
           </button>
         </>

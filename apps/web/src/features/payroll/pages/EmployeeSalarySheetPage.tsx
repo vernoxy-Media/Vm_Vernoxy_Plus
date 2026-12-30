@@ -16,6 +16,7 @@ import {
 import { DayAdjustmentModal } from '../components/DayAdjustmentModal';
 import { AddAdjustmentModal } from '../components/AddAdjustmentModal';
 import { SalarySlipModal } from '../components/SalarySlipModal';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const EmployeeSalarySheetPage: React.FC = () => {
   const { year: yearParam, month: monthParam, empId: empIdParam } = useParams<{
@@ -41,7 +42,7 @@ export const EmployeeSalarySheetPage: React.FC = () => {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
-        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+        <Spinner className="w-8 h-8 text-blue-600" />
       </div>
     );
   }

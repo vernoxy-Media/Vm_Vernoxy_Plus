@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, Copy, Loader2, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Copy, RefreshCw, X } from 'lucide-react';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { parseApiError } from '@/shared/utils/api-error';
@@ -12,6 +12,7 @@ import {
 } from '../api/clone-move-convert.api';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import type { TaskDetailDto } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 async function unwrap<T>(res: { data?: T } | T): Promise<T> {
   if (res && typeof res === 'object' && 'data' in res) return (res as { data: T }).data;
@@ -144,7 +145,7 @@ export const CloneIssueModal: React.FC<{
               disabled={busy}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] bg-[#0052CC] px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-[#0747A6] disabled:opacity-50"
             >
-              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {busy && <Spinner className="h-3.5 w-3.5" />}
               Clone
             </button>
           </div>
@@ -282,7 +283,7 @@ export const MoveIssueModal: React.FC<{
 
           {loadingPreview && (
             <div className="flex items-center gap-2 py-4 text-[13px] text-[#5E6C84]">
-              <Loader2 className="h-4 w-4 animate-spin" /> Checking what will change…
+              <Spinner className="h-4 w-4" /> Checking what will change…
             </div>
           )}
 
@@ -365,7 +366,7 @@ export const MoveIssueModal: React.FC<{
               onClick={confirmMove}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] bg-[#0052CC] px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-[#0747A6] disabled:opacity-50"
             >
-              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {busy && <Spinner className="h-3.5 w-3.5" />}
               Move issue
             </button>
           </div>
@@ -518,7 +519,7 @@ export const ConvertIssueTypeModal: React.FC<{
               disabled={busy || !targetType || (targetType === 'subtask' && !parentId)}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] bg-[#0052CC] px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-[#0747A6] disabled:opacity-50"
             >
-              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {busy && <Spinner className="h-3.5 w-3.5" />}
               Convert
             </button>
           </div>

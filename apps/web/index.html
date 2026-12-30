@@ -14,9 +14,25 @@
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" /></noscript>
     <!-- The API sleeps when nobody has used it for a while: knock on its door now, so it is awake by the time the app asks for data -->
     <script>try{fetch('/api/v1/health',{method:'GET',keepalive:true,cache:'no-store'}).catch(function(){})}catch(e){}</script>
+    <!-- The app's loader, on the page at once while the app itself is still downloading (same ring as shared/ui/Loader.tsx) -->
+    <style>
+      .boot { display: flex; min-height: 100vh; align-items: center; justify-content: center; color: #2563eb; }
+      .boot .app-loader { width: 2.75rem; height: 2.75rem; }
+      .app-loader {
+        display: inline-block;
+        flex-shrink: 0;
+        border-radius: 50%;
+        background: conic-gradient(from 90deg, transparent 8%, currentColor);
+        -webkit-mask: radial-gradient(farthest-side, transparent calc(76% - 0.5px), #000 76%);
+        mask: radial-gradient(farthest-side, transparent calc(76% - 0.5px), #000 76%);
+        animation: app-loader-turn 0.75s linear infinite;
+      }
+      @keyframes app-loader-turn { to { transform: rotate(1turn); } }
+      @media (prefers-reduced-motion: reduce) { .app-loader { animation-duration: 2.4s; } }
+    </style>
   </head>
   <body class="min-h-screen bg-[#F6F8FB] text-slate-900 antialiased font-sans">
-    <div id="root"></div>
+    <div id="root"><div class="boot" role="status" aria-label="Loading"><span class="app-loader"></span></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

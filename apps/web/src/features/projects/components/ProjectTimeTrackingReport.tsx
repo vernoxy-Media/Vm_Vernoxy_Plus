@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Download, Loader2 } from 'lucide-react';
+import { AlertTriangle, Download } from 'lucide-react';
 import { FilterButton } from '@/shared/ui/FilterButton';
 import { formatJiraDuration } from '@/shared/utils/duration-format';
 import { downloadSalesFile } from '@/features/sales/utils/download';
@@ -16,6 +16,7 @@ import {
   type TimeSplit,
 } from '@/features/tasks/api/time-reports.api';
 import type { SprintItem } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -143,7 +144,7 @@ export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints,
             Clear filters
           </button>
         )}
-        {isFetching && <Loader2 className="h-4 w-4 animate-spin text-[#5E6C84]" aria-label="Updating" />}
+        {isFetching && <Spinner className="h-4 w-4 text-[#5E6C84]" aria-label="Updating" />}
         <button
           type="button"
           onClick={exportXlsx}
@@ -163,7 +164,7 @@ export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints,
 
       {isLoading && !report ? (
         <div className="flex items-center justify-center py-12 text-[#5E6C84]">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading report…
+          <Spinner className="mr-2 h-5 w-5" /> Loading report…
         </div>
       ) : report && t ? (
         <>

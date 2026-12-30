@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Lock, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { X, Lock, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useLockPayrollMutation } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface LockPayrollModalProps {
   isOpen: boolean;
@@ -210,7 +211,7 @@ export const LockPayrollModal: React.FC<LockPayrollModalProps> = ({
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {lockMutation.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Spinner className="w-4 h-4" />
             ) : (
               <Lock className="w-4 h-4" />
             )}

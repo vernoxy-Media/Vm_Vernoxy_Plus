@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Video, Check, Send } from 'lucide-react';
 import type { CalendarEvent } from '../types';
 import type { LeaveCalendarItem } from '@/features/leave/hooks/use-leave';
@@ -18,7 +19,7 @@ interface WeeklyTimeGridProps {
 
 const START_HOUR = 8; // 8:00 AM
 const END_HOUR = 22; // 10:00 PM
-const ROW_HEIGHT = 64; // px per hour
+const ROW_HEIGHT = 64; // per hour, before the screen scale
 
 export const WeeklyTimeGrid: React.FC<WeeklyTimeGridProps> = ({
   currentDate,
@@ -165,13 +166,13 @@ export const WeeklyTimeGrid: React.FC<WeeklyTimeGridProps> = ({
 
       {/* Grid Content with Sticky Time Axis */}
       <div className="flex-1 overflow-y-auto max-h-[720px] relative">
-        <div className="grid grid-cols-[64px_repeat(7,1fr)] relative" style={{ height: `${hours.length * ROW_HEIGHT}px` }}>
+        <div className="grid grid-cols-[64px_repeat(7,1fr)] relative" style={{ height: u(hours.length * ROW_HEIGHT) }}>
           {/* Time Column */}
           <div className="border-r border-slate-200 bg-slate-50/30 text-right pr-2 select-none relative">
             {hours.map((hour, idx) => (
               <div
                 key={hour}
-                style={{ top: `${idx * ROW_HEIGHT - 9}px` }}
+                style={{ top: u(idx * ROW_HEIGHT - 9) }}
                 className="absolute right-2 text-[10px] font-bold text-slate-400 tracking-tight"
               >
                 {formatHour(hour)}
@@ -206,8 +207,8 @@ export const WeeklyTimeGrid: React.FC<WeeklyTimeGridProps> = ({
                   <div
                     key={hour}
                     style={{
-                      top: `${hIdx * ROW_HEIGHT}px`,
-                      height: `${ROW_HEIGHT}px`,
+                      top: u(hIdx * ROW_HEIGHT),
+                      height: u(ROW_HEIGHT),
                     }}
                     onClick={() => {
                       const hourStr = hour.toString().padStart(2, '0');
@@ -224,7 +225,7 @@ export const WeeklyTimeGrid: React.FC<WeeklyTimeGridProps> = ({
                 {/* Live Current Time Blue Line on Today's Column */}
                 {classification.type === 'today' && currentTimeTop !== null && (
                   <div
-                    style={{ top: `${currentTimeTop}px` }}
+                    style={{ top: u(currentTimeTop) }}
                     className="absolute inset-x-0 z-30 flex items-center pointer-events-none"
                   >
                     <div className="w-2.5 h-2.5 rounded-full bg-blue-600 shadow-xs -ml-1.5 animate-pulse" />
@@ -336,8 +337,8 @@ export const WeeklyTimeGrid: React.FC<WeeklyTimeGridProps> = ({
                       <div
                         key={ev.event_id}
                         style={{
-                          top: `${top}px`,
-                          height: `${height}px`,
+                          top: u(top),
+                          height: u(height),
                           left: `calc(${leftPercent}% + 2px)`,
                           width: `calc(${widthPercent}% - 4px)`,
                         }}

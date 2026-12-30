@@ -13,7 +13,6 @@ import {
   Save,
   ChevronDown,
   AlertCircle,
-  Loader2,
   X,
   Phone,
   Mail,
@@ -55,6 +54,7 @@ import type {
   SalesMastersResponse,
   DuplicateMatchItem,
 } from '../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 const FIELD_LABELS: Partial<Record<keyof CompanyFormValues, string>> = {
   name: 'Company name',
@@ -1032,7 +1032,7 @@ export const CompanyFormPage: React.FC = () => {
         <div id="company-form-body" className="flex-1 overflow-y-auto overscroll-contain bg-slate-50/70">
           {busy ? (
             <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-2">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              <Spinner className="h-8 w-8 text-primary" />
               <p className="text-sm text-slate-500">Loading company details…</p>
             </div>
           ) : (
@@ -1416,7 +1416,7 @@ export const CompanyFormPage: React.FC = () => {
               disabled={isSubmitting || busy}
               className="inline-flex h-11 flex-[2] items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/90 focus:outline-hidden focus:ring-4 focus:ring-primary/25 disabled:opacity-60 md:flex-none"
             >
-              {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {isSubmitting ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" />}
               {isEditMode ? 'Update Company' : 'Save Company'}
             </button>
           </div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, Check, Clock, Loader2, Minus, Paperclip, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, Clock, Minus, Paperclip, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { parseApiError } from '@/shared/utils/api-error';
 import { approveRegularizationRequest, cancelRegularizationRequest, fetchRegularizationDetail, fetchRegularizationProof, rejectRegularizationRequest } from '../api/attendance.api';
@@ -9,6 +9,7 @@ import { useRefreshAttendance } from '../hooks/use-attendance';
 import { isoToDate, isoToLabel } from '../utils/regularization-form';
 import type { AttendanceApprovalHistoryItem, AttendanceRegularization } from '../types/attendance.types';
 import { StatusPill, decisionMessage, formatDay } from './regularization-ui';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 interface RegularizationDetailModalProps {
   isOpen: boolean;
@@ -213,7 +214,7 @@ export const RegularizationDetailModal: React.FC<RegularizationDetailModalProps>
                 );
               })}
             </ol>
-            {detail.isLoading && <p className="mt-3 text-xs text-slate-500">Loading the approval steps…</p>}
+            {detail.isLoading && <p className="mt-3 text-xs text-slate-500"><LoadingText>Loading the approval steps…</LoadingText></p>}
             {detail.isError && <p className="mt-3 text-xs text-rose-600">The approval steps could not be loaded.</p>}
           </section>
 
@@ -243,11 +244,11 @@ export const RegularizationDetailModal: React.FC<RegularizationDetailModalProps>
             {canDecide ? (
               <div className="flex gap-3 sm:justify-end">
                 <button type="button" disabled={busy !== null} onClick={() => act('reject')} className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-rose-200 bg-white px-5 text-[13px] font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50 sm:flex-none cursor-pointer">
-                  {busy === 'reject' && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {busy === 'reject' && <Spinner className="h-4 w-4" />}
                   Reject
                 </button>
                 <button type="button" disabled={busy !== null} onClick={() => act('approve')} className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 text-[13px] font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50 sm:flex-none cursor-pointer">
-                  {busy === 'approve' && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {busy === 'approve' && <Spinner className="h-4 w-4" />}
                   Approve
                 </button>
               </div>
@@ -257,7 +258,7 @@ export const RegularizationDetailModal: React.FC<RegularizationDetailModalProps>
                   <span className="text-[13px] text-slate-700">Cancel this request?</span>
                   <button type="button" onClick={() => setAskCancel(false)} className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Keep it</button>
                   <button type="button" disabled={busy !== null} onClick={() => act('cancel')} className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-rose-600 px-4 text-[13px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer">
-                    {busy === 'cancel' && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {busy === 'cancel' && <Spinner className="h-4 w-4" />}
                     Yes, cancel it
                   </button>
                 </div>

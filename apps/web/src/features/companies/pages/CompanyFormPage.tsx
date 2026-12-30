@@ -14,7 +14,8 @@ import { CompanyChannelsSection } from '../components/CompanyChannelsSection';
 import { CompanyContactsSection } from '../components/CompanyContactsSection';
 import { DuplicateNotice } from '../components/DuplicateNotice';
 import { buildCreateCompanyPayload, buildUpdateCompanyPayload } from '../utils/company-payload';
-import { ArrowLeft, Loader2, AlertCircle } from 'lucide-react';
+import { ArrowLeft, AlertCircle } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const CompanyFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -126,7 +127,7 @@ export const CompanyFormPage: React.FC = () => {
   if (isFetching && isEdit) {
     return (
       <div className="py-24 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+        <Spinner className="w-8 h-8 text-blue-600" />
         <p className="text-xs text-slate-500 font-medium">Loading company form...</p>
       </div>
     );
@@ -195,7 +196,7 @@ export const CompanyFormPage: React.FC = () => {
             disabled={isSaving}
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50 transition-colors"
           >
-            {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {isSaving && <Spinner className="w-3.5 h-3.5" />}
             {isEdit ? 'Update Company' : 'Save Company'}
           </button>
         </div>

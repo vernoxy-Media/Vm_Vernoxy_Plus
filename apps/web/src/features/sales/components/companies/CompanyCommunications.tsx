@@ -2,12 +2,13 @@ import { companyFollowUpsKey } from '../leads/LeadFollowUpsList';
 import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
-import { Loader2, Mail, MapPin, MessageSquare, Phone, PhoneOff, Plus, Timer, User, Users } from 'lucide-react';
+import { Mail, MapPin, MessageSquare, Phone, PhoneOff, Plus, Timer, User, Users } from 'lucide-react';
 import { formatCallDuration } from '../common/CallDurationInput';
 import { LogCommunicationModal, type LogCommunicationPayload } from '../common/LogCommunicationModal';
 import { formatDateTimeIST, timeAgo } from '../../utils/date';
 import { unwrapList } from '../../utils/response';
 import type { ConversationItem, SalesContactItem } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface Props {
   companyId: number;
@@ -80,7 +81,7 @@ export const CompanyCommunications: React.FC<Props> = ({ companyId, contacts, lo
 
       {isLoading ? (
         <div className="flex justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+          <Spinner className="h-6 w-6 text-primary" />
         </div>
       ) : items.length === 0 ? (
         <p className="rounded-lg border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-500">Nothing logged yet. Log the first call or visit.</p>

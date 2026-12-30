@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { X, Clock, Loader2, Sparkles, ShieldCheck } from 'lucide-react';
+import { X, Clock, Sparkles, ShieldCheck } from 'lucide-react';
 import {
   useUpdateEmployeeWorkingHoursMutation,
   useAssignEmployeeShiftMutation,
 } from '../../hooks/use-attendance-settings';
 import type { AttendanceShift, WorkingHoursConfig } from '../../types/attendance.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface EmployeeHoursModalProps {
   employee: {
@@ -395,7 +396,7 @@ export const EmployeeHoursModal: React.FC<EmployeeHoursModalProps> = ({
               disabled={isPending}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors"
             >
-              {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isPending && <Spinner className="w-3.5 h-3.5" />}
               <span>Save Assignment</span>
             </button>
           </div>

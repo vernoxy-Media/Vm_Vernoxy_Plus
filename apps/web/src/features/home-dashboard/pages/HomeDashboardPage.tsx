@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+
 import { AppLayout } from '@/shared/layouts/AppLayout';
 import { DashboardError, DashboardSkeleton } from '@/shared/ui/dashboard/DashboardShell';
 import { parseApiError } from '@/shared/utils/api-error';
@@ -32,6 +32,7 @@ import {
   ManagedProjectsOverview,
   SalesOverview,
 } from '../components/RoleSections';
+import { RefreshIcon } from '@/shared/ui/Loader';
 
 const PROFILE_TITLE: Record<DashboardProfile, string> = {
   system_admin: 'System Admin Dashboard',
@@ -100,7 +101,7 @@ const DashboardHero: React.FC<{
         disabled={loading}
         className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 self-start rounded-xl bg-white/15 px-4 text-sm font-semibold text-white ring-1 ring-inset ring-white/25 backdrop-blur transition hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-wait disabled:opacity-70"
       >
-        <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+        <RefreshIcon spinning={loading} className="h-4 w-4" />
         {loading ? 'Refreshing…' : 'Refresh'}
       </button>
     </div>

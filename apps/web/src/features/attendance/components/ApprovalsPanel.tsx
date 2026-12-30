@@ -10,6 +10,7 @@ import { RegularizationDetailModal } from './RegularizationDetailModal';
 import { Pagination } from '@/shared/ui/Pagination';
 import { Avatar } from '@/shared/ui/Avatar';
 import { RequestedTimes, StatusPill, TypeChip, formatDay, submittedOn } from './regularization-ui';
+import { LoadingText } from '@/shared/ui/Loader';
 
 const TABS = ['pending', 'approved', 'rejected'] as const;
 type Tab = (typeof TABS)[number];
@@ -255,7 +256,7 @@ export const ApprovalsPanel: React.FC<{
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={9} className="py-14 text-center text-slate-400">Loading requests…</td></tr>
+                <tr><td colSpan={9} className="py-14 text-center text-slate-400"><LoadingText>Loading requests…</LoadingText></td></tr>
               ) : rows.length === 0 ? (
                 <tr><td colSpan={9} className="py-14 text-center text-slate-500">{emptyText}</td></tr>
               ) : (
@@ -303,7 +304,7 @@ export const ApprovalsPanel: React.FC<{
         {/* cards on phones */}
         <ul className="divide-y divide-slate-100 md:hidden">
           {isLoading ? (
-            <li className="py-12 text-center text-sm text-slate-400">Loading requests…</li>
+            <li className="py-12 text-center text-sm text-slate-400"><LoadingText>Loading requests…</LoadingText></li>
           ) : rows.length === 0 ? (
             <li className="py-12 text-center text-sm text-slate-500">{emptyText}</li>
           ) : (

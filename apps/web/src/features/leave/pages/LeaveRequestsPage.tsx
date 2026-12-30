@@ -29,6 +29,7 @@ import {
   printTable,
   todayYmd,
 } from '../components/leave-ui';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 const TABS = ['Pending', 'Approved', 'Rejected', 'All'] as const;
 
@@ -370,11 +371,7 @@ export const LeaveRequestsPage: React.FC<Props> = ({ teamMode = false, onNavigat
         {error && <p role="alert" className="text-xs text-rose-600">{errMessage(error)}</p>}
 
         {isLoading ? (
-          <div className="space-y-2 py-1" aria-busy="true" aria-label="Loading requests">
-            {[0, 1, 2, 3].map((n) => (
-              <div key={n} className="h-14 animate-pulse rounded-xl bg-slate-100" />
-            ))}
-          </div>
+          <SectionLoader label="Loading requests…" />
         ) : rows.length === 0 ? (
           <div className="py-12 text-center">
             <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">

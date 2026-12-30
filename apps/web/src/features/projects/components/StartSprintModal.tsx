@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { JiraModal } from '@/shared/ui/JiraModal';
 import { parseApiError } from '@/shared/utils/api-error';
 import type { SprintItem, StartSprintPayload } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface StartSprintModalProps {
   open: boolean;
@@ -86,7 +87,7 @@ export const StartSprintModal: React.FC<StartSprintModalProps> = ({
             disabled={busy}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] bg-[color:var(--ac-main,#0052CC)] px-3.5 text-[14px] font-medium text-white hover:bg-[color:var(--ac-hover,#0065FF)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            {busy ? <Spinner className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
             Start
           </button>
         </>

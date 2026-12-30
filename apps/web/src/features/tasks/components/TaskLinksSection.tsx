@@ -5,7 +5,6 @@ import {
   ChevronsUp,
   Equal,
   Link2,
-  Loader2,
   OctagonAlert,
   Plus,
   Search,
@@ -25,6 +24,7 @@ import {
   type TaskSearchResult,
 } from '../api/task-links.api';
 import { buildLinkDirectionOptions } from '../utils/task-links';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 const STAGE_LOZENGE: Record<string, { label: string; cls: string }> = {
   assigned: { label: 'To Do', cls: 'bg-[#DFE1E6] text-[#42526E]' },
@@ -326,7 +326,7 @@ export const TaskLinksSection: React.FC<TaskLinksSectionProps> = ({
                 <div className="absolute left-0 right-0 top-10 z-40 max-h-56 overflow-y-auto rounded-[3px] border border-[#DFE1E6] bg-white py-1 shadow-[0_4px_8px_-2px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]">
                   {searching ? (
                     <div className="flex items-center gap-2 px-3 py-2 text-[12px] text-[#5E6C84]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Searching issues…
+                      <Spinner className="h-3.5 w-3.5" /> Searching issues…
                     </div>
                   ) : searchResults.length === 0 ? (
                     <div className="px-3 py-2 text-[12px] text-[#5E6C84]">No matching issues found</div>
@@ -380,7 +380,7 @@ export const TaskLinksSection: React.FC<TaskLinksSectionProps> = ({
               disabled={submitting || !selectedTarget}
               className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[3px] bg-[color:var(--ac-main,#0052CC)] px-3 text-[13px] font-medium text-white hover:bg-[color:var(--ac-hover,#0065FF)] disabled:opacity-50"
             >
-              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {submitting && <Spinner className="h-3.5 w-3.5" />}
               Link
             </button>
           </div>
@@ -388,7 +388,7 @@ export const TaskLinksSection: React.FC<TaskLinksSectionProps> = ({
       )}
 
       {loading ? (
-        <p className="text-[13px] text-[#7A869A]">Loading links…</p>
+        <p className="text-[13px] text-[#7A869A]"><LoadingText>Loading links…</LoadingText></p>
       ) : groups.length === 0 ? (
         <p className="text-[13px] text-[#7A869A]">No linked issues yet.</p>
       ) : (

@@ -7,7 +7,6 @@ import {
   Plus,
   Trash2,
   Save,
-  Loader2,
   AlertCircle,
   FileText,
 } from 'lucide-react';
@@ -21,6 +20,7 @@ import {
 } from '../hooks/useQuotationTemplates';
 import { parseApiError } from '../utils/error';
 import { useUnsavedChanges } from '@/shared/hooks/useUnsavedChanges';
+import { Spinner } from '@/shared/ui/Loader';
 
 const INPUT =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:outline-hidden focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-50 disabled:text-slate-600';
@@ -248,7 +248,7 @@ export const QuotationTemplateFormPage: React.FC = () => {
   if ((templateId && isLoading) || (isNew && loadingDefaults)) {
     return (
       <div className="mx-auto flex max-w-5xl flex-col items-center justify-center gap-3 py-24">
-        <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+        <Spinner className="h-7 w-7 text-blue-600" />
         <p className="text-sm text-slate-500">Loading template...</p>
       </div>
     );
@@ -609,7 +609,7 @@ export const QuotationTemplateFormPage: React.FC = () => {
             disabled={saveDisabled}
             className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {saving ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" />}
             {isNew ? 'Create Template' : 'Save Changes'}
           </button>
         )}

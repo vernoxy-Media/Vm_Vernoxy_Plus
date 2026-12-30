@@ -6,7 +6,6 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
-  Loader2,
   Paperclip,
   Trash2,
   Upload,
@@ -29,6 +28,7 @@ import {
   normalizeLegacyBugAttachment,
   validateAttachmentFile,
 } from '../utils/attachment-validation';
+import { SectionLoader, Spinner } from '@/shared/ui/Loader';
 
 interface IssueAttachmentsSectionProps {
   entityType: 'task' | 'bug';
@@ -328,7 +328,7 @@ export const IssueAttachmentsSection: React.FC<IssueAttachmentsSectionProps> = (
       )}
 
       {isLoading ? (
-        <div className="h-14 animate-pulse rounded-[3px] bg-[#F4F5F7]" />
+        <SectionLoader />
       ) : (
         <>
           {/* Image thumbnail grid */}
@@ -477,7 +477,7 @@ export const IssueAttachmentsSection: React.FC<IssueAttachmentsSectionProps> = (
 
       {previewLoading && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50">
-          <Loader2 className="h-8 w-8 animate-spin text-white" />
+          <Spinner className="h-8 w-8 text-white" />
         </div>
       )}
 

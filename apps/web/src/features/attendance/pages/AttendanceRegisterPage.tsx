@@ -11,7 +11,6 @@ import {
   AlertTriangle,
   CalendarOff,
   FileSpreadsheet,
-  Loader2,
 } from 'lucide-react';
 import { Pagination } from '@/shared/ui/Pagination';
 import { useAuth } from '@/features/auth/context/AuthContext';
@@ -26,6 +25,7 @@ import { AttendanceDetailModal } from '../components/AttendanceDetailModal';
 import { AttendanceReportsSection } from '../components/AttendanceReportsSection';
 
 import { localToday } from '@/shared/utils/schedule.utils';
+import { Spinner } from '@/shared/ui/Loader';
 /** What is special about the day: worked elsewhere, changed by hand, outside the office, a penalty */
 const DayMarks: React.FC<{ row: AttendanceRegisterRecord }> = ({ row }) => {
   const marks = [
@@ -410,7 +410,7 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
 
         {isLoading ? (
           <div className="flex flex-col items-center gap-3 p-14 text-slate-400">
-            <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+            <Spinner className="h-6 w-6 text-blue-600" />
             <span className="text-xs font-semibold">Loading attendance register…</span>
           </div>
         ) : error ? (

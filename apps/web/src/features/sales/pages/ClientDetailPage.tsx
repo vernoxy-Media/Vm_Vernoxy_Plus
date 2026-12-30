@@ -64,7 +64,6 @@ export const ClientDetailPage: React.FC = () => {
   if (isLoading) {
     return (
       <div className="max-w-7xl mx-auto space-y-6 pb-12">
-        <div className="h-8 w-48 bg-slate-200/80 rounded animate-pulse" />
         <DetailSkeleton />
       </div>
     );

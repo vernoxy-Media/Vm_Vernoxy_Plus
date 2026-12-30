@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Circle, Clock, Loader2, Rocket } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle, Clock, Rocket } from 'lucide-react';
 import { J_BTN_DANGER, J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, JBanner, JField, JiraModal } from '@/shared/ui/JiraModal';
 import { fetchDeliveryReadiness } from '../api/projects.api';
 import type { DeliveryReadiness } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface DeliverProjectDialogProps {
   projectId: number;
@@ -62,7 +63,7 @@ export const DeliverProjectDialog: React.FC<DeliverProjectDialogProps> = ({ proj
           <button type="button" onClick={onClose} disabled={busy} className={J_BTN_SUBTLE}>Cancel</button>
           {canDeliver && (
             <button type="button" onClick={deliver} disabled={busy || !data} className={open ? J_BTN_DANGER : J_BTN_PRIMARY}>
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Rocket className="h-3.5 w-3.5" />}
+              {busy ? <Spinner className="h-3.5 w-3.5" /> : <Rocket className="h-3.5 w-3.5" />}
               {open ? 'Deliver anyway' : 'Deliver project'}
             </button>
           )}
@@ -70,7 +71,7 @@ export const DeliverProjectDialog: React.FC<DeliverProjectDialogProps> = ({ proj
       }
     >
       {!data && !loadError && (
-        <div className="flex items-center gap-2 py-6 text-[14px] text-[#5E6C84]"><Loader2 className="h-4 w-4 animate-spin" /> Checking what is still open…</div>
+        <div className="flex items-center gap-2 py-6 text-[14px] text-[#5E6C84]"><Spinner className="h-4 w-4" /> Checking what is still open…</div>
       )}
       {loadError && <JBanner>{loadError}</JBanner>}
 

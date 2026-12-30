@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import {
   Clock,
   CheckCircle2,
-  Loader2,
   Sparkles,
   Plus,
   Edit2,
@@ -22,6 +21,7 @@ import type {
   AttendanceShift,
 } from '../../types/attendance.types';
 import { ShiftModal } from './ShiftModal';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface AttendanceDefaultHoursCardProps {
   initialConfig?: WorkingHoursConfig;
@@ -390,7 +390,7 @@ export const AttendanceDefaultHoursCard: React.FC<AttendanceDefaultHoursCardProp
               disabled={mutation.isPending}
               className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 text-white text-[13px] font-semibold shadow-md shadow-blue-600/25 active:scale-[0.98] cursor-pointer disabled:opacity-50 transition-colors"
             >
-              {mutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {mutation.isPending && <Spinner className="w-3.5 h-3.5" />}
               Save Working Hours
             </button>
           </div>

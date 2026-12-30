@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { BadgeIndianRupee, Clock, FileEdit, Loader2, Paperclip, Plus, Receipt, Wallet } from 'lucide-react';
+import { BadgeIndianRupee, Clock, FileEdit, Paperclip, Plus, Receipt, Wallet } from 'lucide-react';
 import { useExpenseCategoriesQuery } from '../hooks/use-expense-settings';
 import { MyClaimsFilter, errorText, useMyClaims } from '../hooks/use-expenses';
 import { ClaimReviewModal } from '../components/ClaimReviewModal';
 import { ExpenseFormModal } from '../components/ExpenseFormModal';
 import { Banner, ClaimStatusBadge, FilterField, FlagChips, Pager, StatCard, btn, filterCls, fmtDate, inr, todayIST } from '../components/expense-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** Screen 1: My Expenses (BFD 3). */
 export const MyExpensesPage: React.FC = () => {
@@ -127,7 +128,7 @@ export const MyExpensesPage: React.FC = () => {
               <option value="Project Expense">Project Expense</option>
             </select>
           </FilterField>
-          {isFetching && !isLoading && <Loader2 className="mb-2.5 h-4 w-4 animate-spin text-[#6B778C]" />}
+          {isFetching && !isLoading && <Spinner className="mb-2.5 h-4 w-4 text-[#6B778C]" />}
         </div>
         {rangeError && (
           <div className="px-4 pt-3">
@@ -137,7 +138,7 @@ export const MyExpensesPage: React.FC = () => {
 
         {isLoading ? (
           <div className="flex h-48 items-center justify-center text-[#6B778C]">
-            <Loader2 className="h-5 w-5 animate-spin" />
+            <Spinner className="h-5 w-5" />
           </div>
         ) : error ? (
           <div className="p-4">

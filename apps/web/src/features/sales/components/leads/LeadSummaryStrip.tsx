@@ -1,4 +1,5 @@
 import React from 'react';
+import { Spinner } from '@/shared/ui/Loader';
 import type { LeadCounters, LeadStatusType } from '../../types/sales.types';
 
 export interface LeadSummaryStripProps {
@@ -44,7 +45,7 @@ export const LeadSummaryStrip: React.FC<LeadSummaryStripProps> = ({ counters, is
           >
             <span className={`absolute inset-y-2 left-0 w-1 rounded-r-full ${t.bar}`} aria-hidden="true" />
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className={`text-lg font-bold leading-none tracking-tight text-gray-900 ${isLoading ? 'animate-pulse text-gray-300' : ''}`}>{isLoading ? '––' : t.value.toLocaleString('en-IN')}</span>
+              <span className={`text-lg font-bold leading-none tracking-tight text-gray-900`}>{isLoading ? <Spinner className="h-4 w-4 text-blue-600" /> : t.value.toLocaleString('en-IN')}</span>
               <span className="truncate text-[13px] font-medium text-gray-500">{t.label}</span>
             </span>
           </button>

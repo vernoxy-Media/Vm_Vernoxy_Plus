@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
-import { AlertCircle, CheckCircle2, Loader2, Mail, MapPin, MessageSquare, Phone, PhoneOff, Users } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Mail, MapPin, MessageSquare, Phone, PhoneOff, Users } from 'lucide-react';
 import { Modal } from './Modal';
 import { istInputToIso, toInputDateTimeIST } from '../../utils/date';
 import { parseApiError } from '../../utils/error';
 import type { SalesContactItem } from '../../types/sales.types';
 import { CallDurationInput, EMPTY_DURATION, durationError, durationSeconds, type DurationValue } from './CallDurationInput';
+import { Spinner } from '@/shared/ui/Loader';
 
 const OUTCOMES = ['Interested', 'Not interested', 'Call back later', 'Needs more information', 'No response'] as const;
 const CHANNELS = ['Call', 'Email', 'WhatsApp', 'Meeting', 'Site Visit'] as const;
@@ -336,7 +337,7 @@ export const LogCommunicationModal: React.FC<Props> = ({ isOpen, onClose, title 
             Cancel
           </button>
           <button type="submit" disabled={saving} className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {saving && <Spinner className="h-4 w-4" />}
             <span>{notReceived ? 'Save attempt' : 'Save'}</span>
           </button>
         </div>

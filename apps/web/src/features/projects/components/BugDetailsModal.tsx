@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useBugMeta } from '../bug-meta';
-import { Bug, CalendarDays, CheckCircle2, Loader2, Pause, Play, RotateCcw, TriangleAlert, X } from 'lucide-react';
+import { Bug, CalendarDays, CheckCircle2, Pause, Play, RotateCcw, TriangleAlert, X } from 'lucide-react';
 import type { BugStatus, BugWorkLogPayload, ProjectBugItem } from '../types';
 import { announceTimerChange, onTimerChanged } from '@/features/tasks/hooks/use-my-timer';
 import { BugHoldForm, BugWorkBadge, BugWorkLog } from './BugWork';
@@ -9,6 +9,7 @@ import { useAuth } from '@/features/auth/context/AuthContext';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
 import { fetchProjectBugDetail, updateProjectBugStatus, addProjectBugComment, updateBugDates, setBugTimer, putBugOnHold, takeBugOffHold, saveBugWorkLog, deleteBugWorkLog } from '../api/projects.api';
 import { IssueAttachmentsSection } from '@/features/tasks/components/IssueAttachmentsSection';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface BugDetailsModalProps {
   projectId: number;
@@ -275,7 +276,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
 
         {isLoading || !bug ? (
           <div className="flex flex-1 items-center justify-center gap-2 text-[14px] text-[#5E6C84]">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading bug…
+            <Spinner className="h-4 w-4" /> Loading bug…
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -384,7 +385,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                           On hold
                         </button>
                       )}
-                      {busy && <Loader2 className="h-4 w-4 animate-spin text-[#5E6C84]" />}
+                      {busy && <Spinner className="h-4 w-4 text-[#5E6C84]" />}
                     </div>
                   )}
                   {holding && !closed && !bug.on_hold_at && canMove && <BugHoldForm busy={busy} onCancel={() => setHolding(false)} onSubmit={(reason) => act(() => putBugOnHold(projectId, bug.bug_id, reason))} />}
@@ -454,7 +455,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                           {comment.trim() && (
                             <div className="mt-2 flex gap-2">
                               <button type="submit" disabled={posting} className={PRIMARY}>
-                                {posting && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save
+                                {posting && <Spinner className="h-3.5 w-3.5" />} Save
                               </button>
                               <button type="button" onClick={() => setComment('')} className={SUBTLE}>
                                 Cancel

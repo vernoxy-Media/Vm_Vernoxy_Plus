@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { AlertCircle, Loader2, X, type LucideIcon } from 'lucide-react';
+import { AlertCircle, X, type LucideIcon } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** Shared look for the Departments / Designations create, edit and delete popups. */
 
@@ -162,7 +163,7 @@ export const OrgDialog: React.FC<OrgDialogProps> = ({
             disabled={pending}
             className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl px-5 text-[13px] font-semibold text-white shadow-md transition focus:outline-hidden focus:ring-4 active:scale-[0.98] disabled:opacity-60 ${accent.btn}`}
           >
-            {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {pending && <Spinner className="h-3.5 w-3.5" />}
             {submitLabel}
           </button>
         </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import logoImg from '@/assets/logo.png';
 import { useQuotationTemplate } from '../../sales/hooks/useQuotationTemplates';
 import {
@@ -7,6 +7,7 @@ import {
   formatPrintDate,
   renderRichQuotationHtml,
 } from '../../sales/utils/quotation-print';
+import { Spinner } from '@/shared/ui/Loader';
 
 const PREVIEW_STYLES = `
 .qt-preview-root {
@@ -92,7 +93,7 @@ export const QuotationTemplatePreview: React.FC<QuotationTemplatePreviewProps> =
   if (isLoading) {
     return (
       <div className="py-16 flex items-center justify-center gap-2 text-sm text-slate-500">
-        <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+        <Spinner className="w-5 h-5 text-blue-600" />
         <span>Loading quotation preview...</span>
       </div>
     );
@@ -141,7 +142,7 @@ export const QuotationTemplatePreview: React.FC<QuotationTemplatePreviewProps> =
   const hasSignature = Boolean(t.signature_block?.trim());
 
   return (
-    <div className="qt-preview-root">
+    <div className="qt-preview-root true-size">
       <style>{PREVIEW_STYLES}</style>
       <div className="qt-sheet">
         {/* 1. COVER PAGE */}

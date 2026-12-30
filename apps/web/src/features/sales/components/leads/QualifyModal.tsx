@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Clock, Loader2, Check, Plus, X } from 'lucide-react';
+import { AlertCircle, Clock, Check, Plus, X } from 'lucide-react';
 import {
   useSalesLeadStatusControllerQualification,
   useSalesLeadStatusControllerQualify,
@@ -13,6 +13,7 @@ import { Modal } from '../common/Modal';
 import { parseApiError } from '../../utils/error';
 import { EMPTY_LEAD_MASTERS } from '../../types/sales.types';
 import type { LeadQualificationResponse, SalesLeadMastersResponse } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface QualifyModalProps {
   isOpen: boolean;
@@ -102,7 +103,7 @@ const QuickAdd: React.FC<{ itemKey: string; leadId: number; onSaved: () => void 
           Cancel
         </button>
         <button type="button" onClick={save} disabled={saving || !text.trim()} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground disabled:opacity-50">
-          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {saving && <Spinner className="h-3.5 w-3.5" />}
           Save
         </button>
       </div>
@@ -219,7 +220,7 @@ export const QualifyModal: React.FC<QualifyModalProps> = ({
 
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
-            <Loader2 className="w-6 h-6 text-primary animate-spin" />
+            <Spinner className="w-6 h-6 text-primary" />
           </div>
         ) : (
           <>
@@ -325,7 +326,7 @@ export const QualifyModal: React.FC<QualifyModalProps> = ({
             disabled={!canQualify || qualifyMutation.isPending || selectedServiceFits.length === 0}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-colors min-h-[44px]"
           >
-            {qualifyMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            {qualifyMutation.isPending && <Spinner className="w-4 h-4" />}
             <span>Mark as Qualified</span>
           </button>
         </div>

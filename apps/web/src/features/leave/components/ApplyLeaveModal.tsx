@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { UploadCloud, Paperclip, Trash2, Loader2, AlertTriangle } from 'lucide-react';
+import { UploadCloud, Paperclip, Trash2, AlertTriangle } from 'lucide-react';
 import {
   ApplyType,
   LeaveDuration,
@@ -25,6 +25,7 @@ import {
   fmtWeekday,
   todayYmd,
 } from './leave-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ApplyLeaveHeader {
   name: string;
@@ -397,7 +398,7 @@ export const ApplyLeaveModal: React.FC<Props> = ({
             <div className="min-h-[52px] rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-3.5 text-[13px] leading-relaxed text-blue-950">
               {previewMut.isPending && !preview ? (
                 <span className="inline-flex items-center gap-1.5 text-blue-700">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Counting leave days…
+                  <Spinner className="w-3.5 h-3.5" /> Counting leave days…
                 </span>
               ) : preview ? (
                 <span>
@@ -492,7 +493,7 @@ export const ApplyLeaveModal: React.FC<Props> = ({
               >
                 {uploadMut.isPending ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" /> Uploading…
+                    <Spinner className="w-4 h-4 text-blue-600" /> Uploading…
                   </>
                 ) : (
                   <>

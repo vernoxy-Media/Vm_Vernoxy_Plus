@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Loader2 } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { updateTaskIssueType } from '../api/task-issue-type.api';
 import type { TaskDetailDto } from '../types';
 import { IssueTypeIcon } from './IssueTypeIcon';
 import { getIssueTypeMeta } from '../utils/issue-type';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface IssueTypePickerProps {
   taskId: number;
@@ -103,7 +104,7 @@ export const IssueTypePicker: React.FC<IssueTypePickerProps> = ({
       >
         <IssueTypeIcon code={meta.code} label={meta.label} parentTaskId={parentTaskId} showLabel />
         {saving ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#5E6C84]" />
+          <Spinner className="h-3.5 w-3.5 text-[#5E6C84]" />
         ) : (
           <ChevronDown className="h-3.5 w-3.5 text-[#5E6C84]" />
         )}

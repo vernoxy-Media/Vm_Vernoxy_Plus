@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarClock, CheckCircle2, Download, Hourglass, Loader2, Search, Wallet } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Download, Hourglass, Search, Wallet } from 'lucide-react';
 import { useDepartmentOptionsQuery, useEmployeeOptionsQuery } from '@/features/organization/hooks/use-organization';
 import { useExpenseCategoriesQuery } from '../hooks/use-expense-settings';
 import { ClaimsListFilter, errorText, exportClaimsList, useClaimsList } from '../hooks/use-expenses';
 import { ClaimReviewModal } from '../components/ClaimReviewModal';
 import { Banner, ClaimStatusBadge, FilterField, FlagChips, Pager, StatCard, btn, filterCls, fmtDate, inr, todayIST } from '../components/expense-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 const TAB_LABEL: Record<string, string> = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', all: 'All' };
 
@@ -78,7 +79,7 @@ export const ExpenseClaimsPage: React.FC = () => {
             }
           }}
         >
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Export
+          {exporting ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />} Export
         </button>
       </div>
 
@@ -195,12 +196,12 @@ export const ExpenseClaimsPage: React.FC = () => {
           <FilterField label="Expense Date To">
             <input type="date" className={`${filterCls} w-40`} value={to} onChange={(e) => setTo(e.target.value)} />
           </FilterField>
-          {isFetching && !isLoading && <Loader2 className="mb-2.5 h-4 w-4 animate-spin text-[#6B778C]" />}
+          {isFetching && !isLoading && <Spinner className="mb-2.5 h-4 w-4 text-[#6B778C]" />}
         </div>
 
         {isLoading ? (
           <div className="flex h-48 items-center justify-center text-[#6B778C]">
-            <Loader2 className="h-5 w-5 animate-spin" />
+            <Spinner className="h-5 w-5" />
           </div>
         ) : error ? (
           <div className="p-4">

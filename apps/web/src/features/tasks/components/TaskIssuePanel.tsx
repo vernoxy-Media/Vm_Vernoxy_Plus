@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Bug, CheckCircle2, ExternalLink, FolderKanban, Loader2, Zap } from 'lucide-react';
+import { Bug, CheckCircle2, ExternalLink, FolderKanban, Zap } from 'lucide-react';
 import type { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { ProjectIssueView } from '@/features/projects/components/ProjectIssueView';
@@ -9,6 +9,7 @@ import { CreateBugModal } from '@/features/projects/components/CreateBugModal';
 import { createProjectBug, fetchProjectDetail, fetchSprintTasks } from '@/features/projects/api/projects.api';
 import type { CreateProjectBugPayload, ProjectMember, ProjectTaskItem } from '@/features/projects/types';
 import type { TaskStage } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface TaskIssuePanelProps {
   task: TaskDetailDto | null;
@@ -110,7 +111,7 @@ export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, is
                   disabled={bugLoading}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] bg-[#FFEBE6] px-2 py-1 font-medium text-[#BF2600] transition hover:bg-[#FFBDAD] disabled:opacity-60"
                 >
-                  {bugLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bug className="h-3.5 w-3.5" />}
+                  {bugLoading ? <Spinner className="h-3.5 w-3.5" /> : <Bug className="h-3.5 w-3.5" />}
                   Report bug
                 </button>
               )}
@@ -145,7 +146,7 @@ export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, is
             />
           ) : (
             <div className="flex h-64 items-center justify-center gap-2 text-[14px] text-[#5E6C84]">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading task…
+              <Spinner className="h-4 w-4" /> Loading task…
             </div>
           )}
         </div>

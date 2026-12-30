@@ -6,6 +6,7 @@ import { useDepartmentOptionsQuery } from '@/features/organization/hooks/use-org
 import { AdjustBalanceModal, BulkCreditModal } from '../components/AdjustBalanceModals';
 import { LeaveLedgerModal } from '../components/LeaveLedgerModal';
 import { Btn, ConfirmModal, errMessage, fmtDays } from '../components/leave-ui';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 const FIELD =
   'h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20';
@@ -122,11 +123,7 @@ export const LeaveBalancesPage: React.FC = () => {
         {error && <p role="alert" className="text-xs text-rose-600">{errMessage(error)}</p>}
 
         {isLoading ? (
-          <div className="space-y-2 py-1" aria-busy="true" aria-label="Loading balances">
-            {[0, 1, 2, 3, 4].map((n) => (
-              <div key={n} className="h-12 animate-pulse rounded-xl bg-slate-100" />
-            ))}
-          </div>
+          <SectionLoader label="Loading balances…" />
         ) : !data?.employees.length ? (
           <div className="py-12 text-center">
             <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">

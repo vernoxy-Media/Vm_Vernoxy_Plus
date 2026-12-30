@@ -10,6 +10,7 @@ import { downloadSalesFile } from '@/features/sales/utils/download';
 import { LogWorkModal } from '../components/LogWorkModal';
 import { useTimeTrackingSettings } from '../api/time-tracking-settings.api';
 import { fetchMyLoggableIssues, fetchTimesheet, timesheetUrl, type Timesheet } from '../api/time-reports.api';
+import { LoadingText } from '@/shared/ui/Loader';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -154,7 +155,7 @@ export const TimesheetPage: React.FC = () => {
       )}
 
       {isLoading && !sheet ? (
-        <div className="rounded-[3px] border border-[#DFE1E6] p-10 text-center text-[14px] text-[#5E6C84]">Loading timesheet…</div>
+        <div className="rounded-[3px] border border-[#DFE1E6] p-10 text-center text-[14px] text-[#5E6C84]"><LoadingText>Loading timesheet…</LoadingText></div>
       ) : sheet ? (
         <>
           {/* Desktop grid */}

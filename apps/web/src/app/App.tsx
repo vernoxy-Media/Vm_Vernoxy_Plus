@@ -18,6 +18,7 @@ import { AppLayout } from '@/shared/layouts/AppLayout';
 
 // Sales CRM Feature imports
 import { SalesRoute } from '@/features/sales/components/common/SalesRoute';
+import { PageLoader } from '@/shared/ui/Loader';
 
 /* Each page is its own download: the app opens after the shell and the page you asked for, not after all 50 pages. */
 const ForgotPasswordPage = lazy(() => import('@/features/auth/pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
@@ -128,11 +129,7 @@ function GlobalShortcutsShell() {
 }
 
 /** Shown for a moment while the page you opened is being fetched. */
-const RouteFallback: React.FC = () => (
-  <div role="status" aria-label="Loading" className="flex min-h-[60vh] items-center justify-center">
-    <div className="h-7 w-7 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
-  </div>
-);
+const RouteFallback: React.FC = () => <PageLoader />;
 
 /**
  * Once somebody is signed in and the browser is idle, fetch the pages people open most, so the click after that

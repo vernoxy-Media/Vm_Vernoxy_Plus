@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { X, Printer, Download, Loader2, ShieldCheck, Globe, Mail, Phone } from 'lucide-react';
+import { X, Printer, Download, ShieldCheck, Globe, Mail, Phone } from 'lucide-react';
 import { getAccessToken } from '@vernoxy-pulse/api-client';
 import { useMySalarySlipDetailQuery, useSalarySlipQuery } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface SalarySlipModalProps {
   isOpen: boolean;
@@ -289,7 +290,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition shadow-sm disabled:opacity-50 cursor-pointer"
             >
               {isDownloadingPdf ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Spinner className="w-4 h-4" />
               ) : (
                 <Download className="w-4 h-4" />
               )}
@@ -318,7 +319,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
         <div className="p-4 sm:p-8 max-h-[85vh] overflow-y-auto print:max-h-none print:overflow-visible print:p-0">
           {isLoading && (
             <div className="py-24 flex flex-col items-center justify-center text-slate-400 gap-3">
-              <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+              <Spinner className="w-8 h-8 text-blue-600" />
               <p className="text-xs font-semibold">Generating salary slip preview...</p>
             </div>
           )}
@@ -353,7 +354,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
               `}</style>
               <div
                 id="salary-slip-printable"
-                className="bg-white mx-auto w-full max-w-[210mm] overflow-x-auto"
+                className="true-size bg-white mx-auto w-full max-w-[210mm] overflow-x-auto"
                 style={{ fontFamily: 'Calibri, Carlito, Arial, sans-serif' }}
                 dangerouslySetInnerHTML={{ __html: slip.slip.rendered_html }}
               />
@@ -361,7 +362,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
           ) : slip && (
             <div
               id="salary-slip-printable"
-              className="relative bg-white mx-auto border border-[#CBD5DF] print:border-none overflow-hidden flex flex-col justify-between"
+              className="true-size relative bg-white mx-auto border border-[#CBD5DF] print:border-none overflow-hidden flex flex-col justify-between"
               style={{
                 width: '210mm',
                 minHeight: '297mm',

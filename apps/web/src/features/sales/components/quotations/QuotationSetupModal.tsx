@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { useQuotationProjects, type QuotationOwner } from '../../hooks/useQuotations';
 import { useQuotationTemplatesList, useServiceOptions } from '../../hooks/useQuotationTemplates';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface QuotationSetupModalProps {
   isOpen: boolean;
@@ -182,7 +183,7 @@ export const QuotationSetupModal: React.FC<QuotationSetupModalProps> = ({
             disabled={!canProceed}
             className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none cursor-pointer"
           >
-            {loadingTemplates && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {loadingTemplates && <Spinner className="h-3.5 w-3.5" />}
             Proceed with Quotation
             <ArrowRight className="h-3.5 w-3.5" />
           </button>

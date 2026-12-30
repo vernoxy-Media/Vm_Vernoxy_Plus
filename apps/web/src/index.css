@@ -240,10 +240,38 @@ body {
   .hol-shine::after { animation: none; display: none; }
 }
 
-/* Attendance on laptop screens (a 1920px display at 125% scaling is 1536px wide): 80% cancels the 125% so it reads like 100% */
-@media (min-width: 1024px) and (max-width: 1700px) {
-  #attendance-page { zoom: 0.8; }
+/* Screen scale: a laptop shows the app as a desktop does. postcss-screen-scale.js writes every size as a multiple of --u.
+   - A 1920px display at 125% or 150% scaling is 1536px or 1280px wide: 80% cancels the scaling, so it reads like 100%.
+   - Other laptops (1366 or 1440 wide, or a Mac) get 90%: smaller would be hard to read there.
+   Phones, tablets, wide screens and print are not touched. */
+:root {
+  --ui-scale: 1;
+  --u: calc(0.0625rem * var(--ui-scale));
 }
+@media screen and (min-width: 1024px) and (max-width: 1700px) and (pointer: fine) {
+  :root { --ui-scale: 0.9; }
+}
+@media screen and (min-width: 1024px) and (max-width: 1700px) and (pointer: fine) and (min-resolution: 1.2dppx) and (max-resolution: 1.8dppx) {
+  :root { --ui-scale: 0.8; }
+}
+/* A document that will be printed (salary slip, letter, quotation) is previewed at its real size */
+:where(.true-size) {
+  --u: 0.0625rem;
+  font-size: 14px;
+}
+
+/* The one loader of the app: a ring with a fading tail (shared/ui/Loader.tsx; index.html has a copy for the first moment) */
+.app-loader {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 90deg, transparent 8%, currentColor);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(76% - 0.5px), #000 76%);
+  mask: radial-gradient(farthest-side, transparent calc(76% - 0.5px), #000 76%);
+  animation: app-loader-turn 0.75s linear infinite;
+}
+@keyframes app-loader-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .app-loader { animation-duration: 2.4s; } }
 
 /* Your own birthday: a full-screen confetti shower that plays once a day */
 @keyframes bday-fall {

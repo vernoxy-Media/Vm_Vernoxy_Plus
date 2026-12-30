@@ -3,9 +3,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Loader2, ArrowLeft, MailCheck } from 'lucide-react';
+import { ArrowLeft, MailCheck } from 'lucide-react';
 import { customFetch, ForgotPasswordResponseDto } from '@vernoxy-pulse/api-client';
 import { AuthLayout } from '@/shared/layouts/AuthLayout';
+import { Spinner } from '@/shared/ui/Loader';
 
 const forgotSchema = z.object({
   email: z.string().min(1, 'Email is required').email('Enter a valid email address'),
@@ -132,7 +133,7 @@ export const ForgotPasswordPage: React.FC = () => {
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Spinner className="mr-2 h-4 w-4" />
                 Sending code...
               </>
             ) : (

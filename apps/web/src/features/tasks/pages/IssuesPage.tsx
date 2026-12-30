@@ -76,6 +76,7 @@ import {
   type IssueSearchState,
 } from '../utils/issue-search-params';
 import { STAGE_LOZENGE, STAGE_NAME } from '../utils/stage-labels';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 const PRIORITY_STYLES: Record<string, string> = {
   critical: 'bg-[#FFEBE6] text-[#BF2600]',
@@ -1234,18 +1235,11 @@ export const IssuesPage: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-[#EBECF0]">
                   {isLoading ? (
-                    Array.from({ length: 8 }).map((_, idx) => (
-                      <tr key={idx} className="animate-pulse">
-                        <td className="px-2 py-2.5"><div className="h-4 w-4 rounded bg-[#EBECF0]" /></td>
-                        <td className="px-3 py-2.5"><div className="h-4 w-20 rounded bg-[#EBECF0]" /></td>
-                        <td className="px-3 py-2.5"><div className="h-4 w-3/4 rounded bg-[#EBECF0]" /></td>
-                        <td className="px-3 py-2.5"><div className="h-5 w-20 rounded bg-[#EBECF0]" /></td>
-                        <td className="px-3 py-2.5"><div className="h-5 w-24 rounded bg-[#EBECF0]" /></td>
-                        <td className="px-3 py-2.5"><div className="h-5 w-14 rounded bg-[#EBECF0]" /></td>
-                        <td className="px-3 py-2.5"><div className="h-4 w-16 rounded bg-[#EBECF0]" /></td>
-                        <td className="px-3 py-2.5"><div className="h-4 w-16 rounded bg-[#EBECF0]" /></td>
-                      </tr>
-                    ))
+                    <tr>
+                      <td colSpan={8}>
+                        <SectionLoader />
+                      </td>
+                    </tr>
                   ) : items.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="px-6 py-12 text-center">
@@ -1386,15 +1380,7 @@ export const IssuesPage: React.FC = () => {
           {/* Mobile Card List (375px safe) */}
           <div className="space-y-2 md:hidden">
             {isLoading ? (
-              Array.from({ length: 4 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="animate-pulse rounded-[3px] border border-[#DFE1E6] bg-white p-3"
-                >
-                  <div className="mb-2 h-4 w-24 rounded bg-[#EBECF0]" />
-                  <div className="h-4 w-3/4 rounded bg-[#EBECF0]" />
-                </div>
-              ))
+              <SectionLoader />
             ) : items.length === 0 ? (
               <div className="rounded-[3px] border border-[#DFE1E6] bg-white p-8 text-center">
                 <p className="text-[14px] font-semibold text-[#172B4D]">

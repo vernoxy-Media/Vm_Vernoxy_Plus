@@ -1,4 +1,5 @@
 import React from 'react';
+import { Spinner } from '@/shared/ui/Loader';
 import { Building2, UserX, UserCheck, Briefcase } from 'lucide-react';
 import type { SalesCompanyCounters } from '../../types/sales.types';
 
@@ -71,7 +72,7 @@ export const CompanyCounters: React.FC<CompanyCountersProps> = ({
             </span>
             <span className="min-w-0">
               <span className="block text-lg font-bold leading-none tracking-tight text-slate-900">
-                {isLoading ? <span className="block h-5 w-12 animate-pulse rounded bg-slate-200" /> : card.count.toLocaleString('en-IN')}
+                {isLoading ? <Spinner className="h-5 w-5 text-blue-600" /> : card.count.toLocaleString('en-IN')}
               </span>
               <span className="mt-1 block truncate text-[11px] font-medium text-slate-500">{card.label}</span>
             </span>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, CheckCircle2, Download, Loader2 } from 'lucide-react';
+import { X, CheckCircle2, Download } from 'lucide-react';
 import { useMarkPaidMutation } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface MarkPaidModalProps {
   isOpen: boolean;
@@ -182,7 +183,7 @@ export const MarkPaidModal: React.FC<MarkPaidModalProps> = ({
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-50"
             >
               {markPaidMutation.isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Spinner className="w-4 h-4" />
               ) : (
                 <CheckCircle2 className="w-4 h-4" />
               )}

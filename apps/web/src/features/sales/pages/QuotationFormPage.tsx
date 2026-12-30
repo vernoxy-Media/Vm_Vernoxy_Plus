@@ -11,7 +11,6 @@ import {
   GitBranch,
   CheckCircle2,
   XCircle,
-  Loader2,
   AlertCircle,
   Lock,
   FolderKanban,
@@ -54,6 +53,7 @@ import {
   QuotationStickyToolbar,
 } from '../components/quotations/QuotationRichText';
 import { parseApiError } from '../utils/error';
+import { Spinner } from '@/shared/ui/Loader';
 
 const INPUT =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:outline-hidden focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-50 disabled:text-slate-600';
@@ -784,7 +784,7 @@ export const QuotationFormPage: React.FC = () => {
   if (isLoading || (isNew && selectedTemplateId && loadingTemplate)) {
     return (
       <div className="flex items-center justify-center py-24 text-sm text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-blue-600" />
+        <Spinner className="mr-2 h-5 w-5 text-blue-600" />
         Loading quotation...
       </div>
     );
@@ -875,7 +875,7 @@ export const QuotationFormPage: React.FC = () => {
                 disabled={saving || pdfBusy !== null}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
               >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {saving ? <Spinner className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
                 Save as Draft
               </button>
             )}
@@ -885,7 +885,7 @@ export const QuotationFormPage: React.FC = () => {
               onClick={() => triggerActionWithUnsavedCheck('preview')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
             >
-              {pdfBusy === 'preview' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
+              {pdfBusy === 'preview' ? <Spinner className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               Preview
             </button>
             <button
@@ -894,7 +894,7 @@ export const QuotationFormPage: React.FC = () => {
               onClick={() => triggerActionWithUnsavedCheck('docx')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 shadow-xs hover:bg-blue-100 disabled:opacity-60 cursor-pointer"
             >
-              {pdfBusy === 'docx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {pdfBusy === 'docx' ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
               Download as Word
             </button>
             <button
@@ -903,7 +903,7 @@ export const QuotationFormPage: React.FC = () => {
               onClick={() => triggerActionWithUnsavedCheck('download')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 shadow-xs hover:bg-emerald-100 disabled:opacity-60 cursor-pointer"
             >
-              {pdfBusy === 'download' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {pdfBusy === 'download' ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
               Download as PDF
             </button>
             {!readOnly && (
@@ -1340,7 +1340,7 @@ export const QuotationFormPage: React.FC = () => {
                     )}
                     {loadingProjects ? (
                       <div className="flex items-center justify-center py-4 text-xs text-slate-500">
-                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        <Spinner className="mr-1.5 h-3.5 w-3.5" />
                         Loading...
                       </div>
                     ) : projectOptions.length === 0 ? (

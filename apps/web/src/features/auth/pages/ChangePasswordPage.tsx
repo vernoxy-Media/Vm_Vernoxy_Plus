@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import { useAuth } from '../context/AuthContext';
 import { AuthLayout } from '@/shared/layouts/AuthLayout';
+import { Spinner } from '@/shared/ui/Loader';
 
 const changeSchema = z
   .object({
@@ -188,7 +189,7 @@ export const ChangePasswordPage: React.FC = () => {
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Spinner className="mr-2 h-4 w-4" />
                 Updating password...
               </>
             ) : (

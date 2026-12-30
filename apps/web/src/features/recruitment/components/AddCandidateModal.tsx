@@ -6,7 +6,6 @@ import {
   FileText,
   Upload,
   AlertTriangle,
-  Loader2,
   CheckCircle,
   Building2,
   Check,
@@ -43,6 +42,7 @@ import {
   textError,
   todayIso,
 } from '../utils/candidate-validation';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** Stages that have their own form (decision, conversion) and so cannot be picked when adding a candidate */
 const FORM_ONLY_STAGES = ['open', 'selected', 'on_hold', 'rejected', 'onboarding', 'joined', 'did_not_join'];
@@ -1000,7 +1000,7 @@ export const AddCandidateModal: React.FC<AddCandidateModalProps> = ({
                   >
                     <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                       {isUploadingResume ? (
-                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <Spinner className="w-5 h-5" />
                       ) : (
                         <Upload className="w-4 h-4" />
                       )}
@@ -1535,7 +1535,7 @@ export const AddCandidateModal: React.FC<AddCandidateModalProps> = ({
                 >
                   {(createCandidateMutation.isPending || updateCandidateMutation.isPending) ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Spinner className="w-3.5 h-3.5" />
                       <span>{candidateToEdit ? 'Saving Changes...' : 'Adding Candidate...'}</span>
                     </>
                   ) : (

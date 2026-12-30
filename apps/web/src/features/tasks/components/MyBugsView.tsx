@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useBugMeta } from '@/features/projects/bug-meta';
 import { useNavigate } from 'react-router-dom';
-import { Bug, CalendarDays, ChevronLeft, ChevronRight, Inbox, Loader2, Search, X } from 'lucide-react';
+import { Bug, CalendarDays, ChevronLeft, ChevronRight, Inbox, Search, X } from 'lucide-react';
 import { fetchMyBugs, type MyBugItem } from '@/features/projects/api/projects.api';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { BugWorkBadge } from '@/features/projects/components/BugWork';
 import { EmployeeFilter, type FilterPerson } from '@/features/projects/components/EmployeeFilter';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { TaskPageHeader, TaskStatStrip } from './TaskPageChrome';
+import { Spinner } from '@/shared/ui/Loader';
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   new: { label: 'New', cls: 'bg-[#FFEBE6] text-[#BF2600]' },
@@ -167,7 +168,7 @@ export const MyBugsView: React.FC<{ isAdmin?: boolean; people?: FilterPerson[]; 
         <p className="rounded-[3px] bg-[#FFEBE6] p-3 text-[14px] text-[#BF2600]">{error}</p>
       ) : !bugs ? (
         <div className="flex h-48 items-center justify-center gap-2 rounded-[3px] border border-[#DFE1E6] bg-white text-[14px] text-[#5E6C84]">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading bugs…
+          <Spinner className="h-4 w-4" /> Loading bugs…
         </div>
       ) : (
         <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Save, Loader2, AlertCircle, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Save, AlertCircle, ExternalLink } from 'lucide-react';
 import {
   TemplateCategoryKey,
   useTemplateCategoriesQuery,
@@ -17,6 +17,7 @@ import {
   type TemplateField,
 } from '../utils/template-form';
 import { useUnsavedChanges } from '@/shared/hooks/useUnsavedChanges';
+import { Spinner } from '@/shared/ui/Loader';
 
 const inputClass = (invalid: boolean) =>
   `w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition focus:outline-hidden focus:ring-2 ${
@@ -207,7 +208,7 @@ export const TemplateMasterFormPage: React.FC = () => {
   if (!isNew && isLoading) {
     return (
       <div className="py-24 flex items-center justify-center gap-2 text-slate-500 text-sm">
-        <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+        <Spinner className="w-5 h-5 text-blue-600" />
         <span>Loading template...</span>
       </div>
     );
@@ -367,7 +368,7 @@ export const TemplateMasterFormPage: React.FC = () => {
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
             >
               {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Spinner className="w-4 h-4" />
               ) : (
                 <Save className="w-4 h-4" />
               )}

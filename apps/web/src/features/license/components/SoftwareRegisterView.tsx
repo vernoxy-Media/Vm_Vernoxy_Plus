@@ -1,19 +1,18 @@
 import React, { useState } from 'react';
 import {
- Search,
- Plus,
- RefreshCw,
- Clock,
- ShieldAlert,
- Ban,
- Layers,
- IndianRupee,
- RotateCcw,
- RotateCw,
- Package,
- CalendarDays,
- Eye,
- UserPlus,
+  Search,
+  Plus,
+  Clock,
+  ShieldAlert,
+  Ban,
+  Layers,
+  IndianRupee,
+  RotateCcw,
+  RotateCw,
+  Package,
+  CalendarDays,
+  Eye,
+  UserPlus,
 } from 'lucide-react';
 import {
  useSoftwareListQuery,
@@ -31,6 +30,7 @@ import { AssignLicenseModal } from './AssignLicenseModal';
 import { RenewLicenseModal } from './RenewLicenseModal';
 import { DiscontinueSoftwareModal } from './DiscontinueSoftwareModal';
 import { RevokeAssignmentModal } from './RevokeAssignmentModal';
+import { RefreshIcon, SectionLoader } from '@/shared/ui/Loader';
 
 const LICENSE_TYPES = [
  'All',
@@ -271,7 +271,7 @@ export const SoftwareRegisterView: React.FC = () => {
  className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-60"
  title="Sync status and scan departures"
  >
- <RefreshCw className={`h-4 w-4 text-slate-500 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
+ <RefreshIcon spinning={syncMutation.isPending} className="h-4 w-4 text-slate-500" />
  Sync Status
  </button>
  <button
@@ -402,14 +402,12 @@ export const SoftwareRegisterView: React.FC = () => {
  </thead>
  <tbody className="divide-y divide-slate-100">
  {isLoading ? (
- [0, 1, 2].map((i) => (
- <tr key={i}>
- <td colSpan={8} className="px-5 py-4">
- <div className="h-9 animate-pulse rounded-xl bg-slate-100" />
- </td>
+ <tr>
+   <td colSpan={8}>
+     <SectionLoader />
+   </td>
  </tr>
- ))
- ) : !listData || listData.items.length === 0 ? (
+) : !listData || listData.items.length === 0 ? (
  <tr>
  <td colSpan={8} className="px-5 py-16 text-center">
  <div className="mx-auto flex max-w-sm flex-col items-center gap-2">

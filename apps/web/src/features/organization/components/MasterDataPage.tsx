@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, Edit2, Trash2, Loader2, AlertCircle } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, AlertCircle } from 'lucide-react';
 import { RowActionsMenu, type RowAction } from '@/shared/ui/RowActionsMenu';
 import { Pagination, CursorPager } from '@/shared/ui/Pagination';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface MasterDataColumn<T> {
   key: string;
@@ -173,7 +174,7 @@ export function MasterDataPage<T>({
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center gap-3 py-20">
-            <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+            <Spinner className="h-7 w-7 text-blue-600" />
             <p className="text-sm font-medium text-slate-500">Loading {title.toLowerCase()}...</p>
           </div>
         ) : error ? (

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Loader2, Megaphone } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Megaphone } from 'lucide-react';
 import { useCampaign, useCampaignMasters, useCreateCampaign, useUpdateCampaign } from '../hooks/useCampaigns';
 import { parseApiError } from '../utils/error';
 import { CAMPAIGN_STATUSES, CAMPAIGN_TYPES, type CampaignFormValues } from '../types/campaign.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 const ymd = (d: Date) => {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -142,7 +143,7 @@ export const CampaignFormPage: React.FC = () => {
   if (editing && existing.isLoading) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <Spinner className="h-8 w-8 text-primary" />
       </div>
     );
   }
@@ -312,7 +313,7 @@ export const CampaignFormPage: React.FC = () => {
             disabled={busy}
             className="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
           >
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+            {busy && <Spinner className="h-4 w-4" />}
             <span>{editing ? 'Update Campaign' : 'Create Campaign'}</span>
           </button>
         </div>

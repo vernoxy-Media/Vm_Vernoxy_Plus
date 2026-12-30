@@ -8,6 +8,7 @@ import {
   updateTaskRecurrenceStatus,
   type TaskRecurrenceItem,
 } from '../api/task-recurrence.api';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 export const ProjectRecurringWorkView: React.FC<{
   projectId: number;
@@ -72,10 +73,7 @@ export const ProjectRecurringWorkView: React.FC<{
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">
-          <div className="h-10 animate-pulse rounded-[3px] bg-[#F4F5F7]" />
-          <div className="h-10 animate-pulse rounded-[3px] bg-[#F4F5F7]" />
-        </div>
+        <SectionLoader />
       ) : items.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-[3px] border border-dashed border-[#DFE1E6] bg-[#FAFBFC] py-12 text-center">
           <Repeat className="mb-2 h-8 w-8 text-[#7A869A]" />

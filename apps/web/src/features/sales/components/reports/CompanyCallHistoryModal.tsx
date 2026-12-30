@@ -5,6 +5,7 @@ import { useCompanyCallHistory, type CompanyCallRow, type SalesReportFilters } f
 import { parseApiError } from '../../utils/error';
 import { fmtDuration, secondaryBtn } from '../campaigns/campaign-ui';
 import { fmtCallDate } from './format';
+import { LoadingText } from '@/shared/ui/Loader';
 
 interface Props {
   /** The chosen company, or null when the popup is closed. */
@@ -38,7 +39,7 @@ export const CompanyCallHistoryModal: React.FC<Props> = ({ company, filters, isA
       }
     >
       {isLoading ? (
-        <p className="py-6 text-center text-sm text-gray-500">Loading…</p>
+        <p className="py-6 text-center text-sm text-gray-500"><LoadingText>Loading…</LoadingText></p>
       ) : isError ? (
         <p role="alert" className="py-6 text-center text-sm text-rose-600">
           {parseApiError(error).message}

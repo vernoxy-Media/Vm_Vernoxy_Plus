@@ -21,8 +21,8 @@ import {
   Shield,
   CheckCircle2,
   AlertTriangle,
-  Loader2,
 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const RightsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -385,7 +385,7 @@ export const RightsPage: React.FC = () => {
                                 <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[14px] after:left-[4px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 peer-disabled:opacity-50"></div>
                               </label>
                               {isMutating && (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                                <Spinner className="h-3.5 w-3.5 text-blue-600" />
                               )}
                             </div>
                           )}
@@ -419,7 +419,7 @@ export const RightsPage: React.FC = () => {
                                 <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[14px] after:left-[4px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 peer-disabled:opacity-50"></div>
                               </label>
                               {isMutating && (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                                <Spinner className="h-3.5 w-3.5 text-blue-600" />
                               )}
                             </div>
                           )}

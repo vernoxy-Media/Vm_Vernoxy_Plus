@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronDown, Copy, Forward, Loader2, MoreVertical, Pin, Search, UploadCloud, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Copy, Forward, MoreVertical, Pin, Search, UploadCloud, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { themeVars, useChatTheme } from '../chat-theme';
 import { ThemePicker } from './ThemePicker';
@@ -14,6 +14,7 @@ import { DeleteDialog, ForwardDialog, InfoDialog } from './dialogs';
 import { MessageBubble } from './MessageBubble';
 import { EmojiPanel } from './EmojiPicker';
 import { downloadMessageFile, Lightbox, Modal, PersonAvatar } from './parts';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface Props {
   conversation: Conversation;
@@ -557,9 +558,9 @@ export const ChatView: React.FC<Props> = ({ conversation: conv, jumpTo, onBack, 
         aria-live="polite"
         aria-label={`Messages with ${title}`}
       >
-        {loadingOlder && <div className="flex justify-center py-2"><Loader2 className="h-5 w-5 animate-spin text-slate-400" /></div>}
+        {loadingOlder && <div className="flex justify-center py-2"><Spinner className="h-5 w-5 text-slate-400" /></div>}
         {isLoading ? (
-          <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></div>
+          <div className="flex h-full items-center justify-center"><Spinner className="h-6 w-6 text-slate-400" /></div>
         ) : messages.length === 0 ? (
           <div className="flex h-full items-center justify-center px-6">
             <p className="rounded-xl bg-white/90 px-4 py-2 text-center text-sm text-slate-500 shadow-sm">No messages yet. Say hello 👋</p>
@@ -683,7 +684,7 @@ const InChatSearch: React.FC<{ conversationId: number; onClose: () => void; onPi
       <div className="flex items-center gap-2 px-3 py-2">
         <Search className="h-4 w-4 text-slate-400" />
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && onClose()} placeholder="Search in this conversation" aria-label="Search in this conversation" className="min-w-0 flex-1 bg-transparent text-base focus:outline-none sm:text-sm" />
-        {isFetching && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+        {isFetching && <Spinner className="h-4 w-4 text-slate-400" />}
         <button type="button" aria-label="Close search" onClick={onClose} className="rounded-full p-1 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
       </div>
       {q.trim().length > 0 && q.trim().length < 2 && <p className="px-4 pb-2 text-xs text-slate-500">Please enter at least 2 characters.</p>}

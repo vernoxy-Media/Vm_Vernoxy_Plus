@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Bug, CalendarDays, CheckCircle2, KeyRound, Loader2, LogOut, Mail, ShieldCheck, User } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Bug, CalendarDays, CheckCircle2, KeyRound, LogOut, Mail, ShieldCheck, User } from 'lucide-react';
 import { ClientApiError, clientApi, clientToken, type ClientProject, type ClientProjectDetail, type ClientUser } from './client-api';
+import { Spinner } from '@/shared/ui/Loader';
 
 const INPUT =
   'h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px] text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden focus:ring-2 focus:ring-blue-600/20';
@@ -110,7 +111,7 @@ const LoginScreen: React.FC<{ onSignedIn: () => void }> = ({ onSignedIn }) => {
             <input id="c-pass" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
           </div>
           <button type="submit" disabled={busy} className={BUTTON}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />} Sign in
+            {busy && <Spinner className="h-4 w-4" />} Sign in
           </button>
           <button type="button" onClick={() => { setMode('forgot'); setError(null); setInfo(null); }} className="w-full cursor-pointer text-center text-sm font-medium text-blue-700 hover:underline">
             Forgot password?
@@ -136,7 +137,7 @@ const LoginScreen: React.FC<{ onSignedIn: () => void }> = ({ onSignedIn }) => {
         >
           <input type="email" required placeholder="you@company.com" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} className={INPUT} />
           <button type="submit" disabled={busy} className={BUTTON}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} Send code
+            {busy ? <Spinner className="h-4 w-4" /> : <Mail className="h-4 w-4" />} Send code
           </button>
           <button type="button" onClick={() => setMode('login')} className="w-full cursor-pointer text-center text-sm font-medium text-slate-600 hover:underline">Back to sign in</button>
         </form>
@@ -163,7 +164,7 @@ const LoginScreen: React.FC<{ onSignedIn: () => void }> = ({ onSignedIn }) => {
         <input inputMode="numeric" maxLength={6} required placeholder="6-digit code" aria-label="Code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className={`${INPUT} tracking-[0.4em]`} />
         <input type="password" required autoComplete="new-password" placeholder="New password (8+ characters, letters and a number)" aria-label="New password" value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
         <button type="submit" disabled={busy || code.length !== 6} className={BUTTON}>
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />} Change password
+          {busy && <Spinner className="h-4 w-4" />} Change password
         </button>
         <button type="button" onClick={() => setMode('login')} className="w-full cursor-pointer text-center text-sm font-medium text-slate-600 hover:underline">Back to sign in</button>
       </form>
@@ -203,7 +204,7 @@ const ChangePassword: React.FC<{ forced: boolean; onDone: () => void }> = ({ for
         <input type="password" required autoComplete="new-password" placeholder="New password (8+ characters, letters and a number)" aria-label="New password" value={next} onChange={(e) => setNext(e.target.value)} className={INPUT} />
         <input type="password" required autoComplete="new-password" placeholder="New password again" aria-label="New password again" value={again} onChange={(e) => setAgain(e.target.value)} className={INPUT} />
         <button type="submit" disabled={busy} className={BUTTON}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />} Save password
+          {busy ? <Spinner className="h-4 w-4" /> : <KeyRound className="h-4 w-4" />} Save password
         </button>
         {!forced && <Link to="/client" className="block text-center text-sm font-medium text-slate-600 hover:underline">Cancel</Link>}
       </form>
@@ -225,7 +226,7 @@ const ProjectsList: React.FC = () => {
   }, []);
 
   if (error) return <Problem text={error} />;
-  if (!projects) return <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>;
+  if (!projects) return <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500"><Spinner className="h-4 w-4" /> Loading…</div>;
   return (
     <div>
       <h1 className="text-2xl font-semibold text-slate-900">Your projects</h1>
@@ -268,7 +269,7 @@ const ProjectView: React.FC = () => {
 
   const back = <Link to="/client" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline"><ArrowLeft className="h-4 w-4" /> All projects</Link>;
   if (error) return <div>{back}<Problem text={error} /></div>;
-  if (!p) return <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>;
+  if (!p) return <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500"><Spinner className="h-4 w-4" /> Loading…</div>;
 
   const st = status(p.project_status);
   const stages = [
@@ -368,7 +369,7 @@ export const ClientPortalApp: React.FC = () => {
     navigate('/client');
   };
 
-  if (loading) return <Shell><div className="flex h-40 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-slate-400" /></div></Shell>;
+  if (loading) return <Shell><div className="flex h-40 items-center justify-center"><Spinner className="h-5 w-5 text-slate-400" /></div></Shell>;
   if (!user) return <Shell><LoginScreen onSignedIn={() => { setLoading(true); load(); }} /></Shell>;
   if (user.must_change_password) return <Shell user={user} onLogout={signOut}><ChangePassword forced onDone={load} /></Shell>;
 

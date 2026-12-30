@@ -28,7 +28,6 @@ import {
   Copy,
   CheckCircle,
   Lock,
-  Loader2,
   ChevronRight,
   ChevronDown,
   Building2,
@@ -42,6 +41,7 @@ import {
   Landmark,
   ShieldCheck,
 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 function generateSecurePassword(length = 16): string {
   const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -568,7 +568,7 @@ const EmployeeEditInner: React.FC<{ id: string }> = ({ id }) => {
     return (
       <AdminLayout>
         <div className="py-20 flex flex-col items-center justify-center gap-3">
-          <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+          <Spinner className="w-8 h-8 text-blue-600" />
           <p className="text-sm text-slate-500 font-medium">Loading employee...</p>
         </div>
       </AdminLayout>
@@ -1574,7 +1574,7 @@ const EmployeeEditInner: React.FC<{ id: string }> = ({ id }) => {
                 className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50 transition-colors"
               >
                 {(isSubmitting || createMutation.isPending || updateMutation.isPending) && (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Spinner className="w-3.5 h-3.5" />
                 )}
                 {isEdit ? 'Save Changes' : 'Create Employee'}
               </button>

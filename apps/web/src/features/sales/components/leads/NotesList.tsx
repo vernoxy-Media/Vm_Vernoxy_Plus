@@ -5,13 +5,7 @@ import {
   Pin,
   Plus,
   Edit2,
-  
   AlertCircle,
-  Loader2,
-  
-  
-  
-  
 } from 'lucide-react';
 import {
   useSalesActivityControllerNotes,
@@ -24,6 +18,7 @@ import { timeAgo } from '../../utils/date';
 import { parseApiError } from '../../utils/error';
 import { unwrapList } from '../../utils/response';
 import type { NoteItem, NoteType } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface NotesListProps {
   leadId: number;
@@ -164,7 +159,7 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
       {/* Notes List */}
       {isLoading ? (
         <div className="flex items-center justify-center py-8">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          <Spinner className="w-6 h-6 text-primary" />
         </div>
       ) : notes.length === 0 ? (
         <div className="text-center py-10 px-4 rounded-xl border border-dashed border-gray-200">
@@ -330,7 +325,7 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
               disabled={isSaving || !text.trim()}
               className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 min-h-[44px]"
             >
-              {isSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+              {isSaving && <Spinner className="w-4 h-4" />}
               <span>{editingNote ? 'Update Note' : 'Add Note'}</span>
             </button>
           </div>

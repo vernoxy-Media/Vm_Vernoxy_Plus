@@ -1,5 +1,6 @@
 import React from 'react';
-import { Search, SlidersHorizontal, RefreshCw, X, BarChart3 } from 'lucide-react';
+import { Search, SlidersHorizontal, X, BarChart3 } from 'lucide-react';
+import { RefreshIcon } from '@/shared/ui/Loader';
 
 interface SalesDashboardHeaderProps {
   searchQuery: string;
@@ -63,7 +64,7 @@ export const SalesDashboardHeader: React.FC<SalesDashboardHeaderProps> = ({
           aria-label="Refresh dashboard data"
           className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 hover:text-blue-700 active:scale-[0.98] disabled:opacity-60 sm:flex-none"
         >
-          <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
+          <RefreshIcon spinning={isLoading} className="h-4 w-4" />
           <span>Refresh</span>
         </button>
 

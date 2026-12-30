@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, PlusCircle, MinusCircle, Loader2, AlertCircle } from 'lucide-react';
+import { X, PlusCircle, MinusCircle, AlertCircle } from 'lucide-react';
 import { useAddAdjustmentMutation } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface AddAdjustmentModalProps {
   isOpen: boolean;
@@ -235,7 +236,7 @@ export const AddAdjustmentModal: React.FC<AddAdjustmentModalProps> = ({
               disabled={addMutation.isPending}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-50"
             >
-              {addMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+              {addMutation.isPending && <Spinner className="w-4 h-4" />}
               <span>Add adjustment</span>
             </button>
           </div>

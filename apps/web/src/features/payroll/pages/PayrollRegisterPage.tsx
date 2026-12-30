@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
-  RefreshCw,
   Lock,
   Unlock,
   CheckCircle2,
@@ -14,7 +13,6 @@ import {
   ChevronRight,
   FileText,
   Send,
-  Loader2,
 } from 'lucide-react';
 import {
   usePayrollRegisterQuery,
@@ -31,6 +29,7 @@ import { MarkPaidModal } from '../components/MarkPaidModal';
 import { UnlockPayrollModal } from '../components/UnlockPayrollModal';
 import { SalarySlipModal } from '../components/SalarySlipModal';
 import { ReviewSalarySlipsModal } from '../components/ReviewSalarySlipsModal';
+import { RefreshIcon, Spinner } from '@/shared/ui/Loader';
 
 export const PayrollRegisterPage: React.FC = () => {
   const { year: yearParam, month: monthParam } = useParams<{ year: string; month: string }>();
@@ -80,7 +79,7 @@ export const PayrollRegisterPage: React.FC = () => {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
-        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+        <Spinner className="w-8 h-8 text-blue-600" />
       </div>
     );
   }
@@ -263,7 +262,7 @@ export const PayrollRegisterPage: React.FC = () => {
                   onClick={handleRecalculate}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs disabled:opacity-50"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${recalculateMutation.isPending ? 'animate-spin' : ''}`} />
+                  <RefreshIcon spinning={recalculateMutation.isPending} className="w-3.5 h-3.5" />
                   <span>Recalculate</span>
                 </button>
 
@@ -950,7 +949,7 @@ export const PayrollRegisterPage: React.FC = () => {
                   </select>
                   {templatesLoading && (
                     <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                      <Spinner className="w-3.5 h-3.5 text-blue-600" />
                       <span>Loading active Salary Slip templates...</span>
                     </div>
                   )}
@@ -995,7 +994,7 @@ export const PayrollRegisterPage: React.FC = () => {
                   <div className="rounded-xl border border-slate-200 bg-slate-100/80 p-4 max-h-[45vh] overflow-y-auto flex justify-center">
                     <style>{TEMPLATE_SAMPLE_PREVIEW_CSS}</style>
                     <div
-                      className="tpl-sample-preview bg-white shadow-sm w-full max-w-[210mm] overflow-x-auto"
+                      className="tpl-sample-preview true-size bg-white shadow-sm w-full max-w-[210mm] overflow-x-auto"
                       style={{ fontFamily: 'Calibri, Carlito, Arial, sans-serif' }}
                       dangerouslySetInnerHTML={{
                         __html: selectedTemplate.sample_preview_html || '',

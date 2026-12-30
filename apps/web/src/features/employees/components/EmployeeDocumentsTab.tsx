@@ -7,7 +7,6 @@ import {
   Lock,
   Download,
   Plus,
-  Loader2,
   Trash2,
   X,
   Mail,
@@ -27,6 +26,7 @@ import {
 } from '../hooks/use-employee-documents';
 import { GenerateDocumentModal } from './GenerateDocumentModal';
 import { LetterPreviewIframe } from './LetterPreviewIframe';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface EmployeeDocumentsTabProps {
   employee: {
@@ -231,7 +231,7 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
   if (isLoading) {
     return (
       <div className="py-20 text-center">
-        <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto mb-2" />
+        <Spinner className="w-8 h-8 text-blue-600 mx-auto mb-2" />
         <p className="text-sm font-medium text-slate-500">Loading employee documents...</p>
       </div>
     );
@@ -1252,7 +1252,7 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                   disabled={isAddingDoc || !newDocTitle.trim()}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  {isAddingDoc && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {isAddingDoc && <Spinner className="w-3.5 h-3.5" />}
                   <span>Add Document</span>
                 </button>
               </div>
@@ -1379,7 +1379,7 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                 {viewVariant === 'issued' ? (
                   isLoadingIssued ? (
                     <div className="text-center py-12 space-y-3">
-                      <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
+                      <Spinner className="w-8 h-8 text-blue-600 mx-auto" />
                       <p className="text-xs text-slate-500 font-medium">Loading issued document...</p>
                     </div>
                   ) : viewingDoc.document_type === 'internship_confirmation' ||
@@ -1402,7 +1402,7 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                   )
                 ) : isLoadingFile ? (
                   <div className="text-center py-12 space-y-3">
-                    <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
+                    <Spinner className="w-8 h-8 text-blue-600 mx-auto" />
                     <p className="text-xs text-slate-500 font-medium">Loading document preview...</p>
                   </div>
                 ) : isImage && blobUrl ? (
@@ -1645,7 +1645,7 @@ export const EmployeeDocumentsTab: React.FC<EmployeeDocumentsTabProps> = ({
                   >
                     {sendDocRequestMutation.isPending ? (
                       <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Spinner className="w-3.5 h-3.5" />
                         <span>Sending...</span>
                       </>
                     ) : (

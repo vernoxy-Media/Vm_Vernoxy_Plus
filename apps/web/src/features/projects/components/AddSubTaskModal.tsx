@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { GitBranch, Loader2 } from 'lucide-react';
+import { GitBranch } from 'lucide-react';
 import type { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { DurationField, formatMinutesToHuman } from '@/features/tasks/components/DurationField';
@@ -7,6 +7,7 @@ import { MultiEmployeeSelect } from '@/shared/ui/MultiEmployeeSelect';
 import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, JBanner, JField, JiraModal } from '@/shared/ui/JiraModal';
 import type { AddSubTaskPayload } from '../api/projects.api';
 import type { ProjectMember } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface AddSubTaskModalProps {
   parent: TaskDetailDto | null;
@@ -140,7 +141,7 @@ export const AddSubTaskModal: React.FC<AddSubTaskModalProps> = ({ parent, member
         <>
           <button type="button" onClick={onClose} className={J_BTN_SUBTLE}>Cancel</button>
           <button type="submit" disabled={busy} className={J_BTN_PRIMARY}>
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Create
+            {busy && <Spinner className="h-3.5 w-3.5" />} Create
           </button>
         </>
       }

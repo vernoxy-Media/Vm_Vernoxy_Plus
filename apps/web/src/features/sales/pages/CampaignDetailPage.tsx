@@ -11,6 +11,7 @@ import { AssignPanel } from '../components/campaigns/AssignPanel';
 import { LogCallModal } from '../components/campaigns/LogCallModal';
 import { CallHistoryModal } from '../components/campaigns/CallHistoryModal';
 import { CampaignStatusPill, KpiCard, ProgressBar, cardCls, fmtDay, primaryBtn, secondaryBtn } from '../components/campaigns/campaign-ui';
+import { LoadingText } from '@/shared/ui/Loader';
 
 type Tab = 'companies' | 'add' | 'assign';
 const TABS: { id: Tab; label: string }[] = [
@@ -31,7 +32,7 @@ export const CampaignDetailPage: React.FC = () => {
   const [logFor, setLogFor] = useState<CampaignCompany | null>(null);
   const [historyFor, setHistoryFor] = useState<CampaignCompany | null>(null);
 
-  if (isLoading) return <p className="py-12 text-center text-sm text-gray-500">Loading…</p>;
+  if (isLoading) return <p className="py-12 text-center text-sm text-gray-500"><LoadingText>Loading…</LoadingText></p>;
   if (isError || !data) {
     return (
       <div className="mx-auto max-w-xl py-12 text-center">

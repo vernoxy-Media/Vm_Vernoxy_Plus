@@ -28,6 +28,7 @@ import {
 } from '@/features/knowledge-base/hooks/use-kb-settings';
 import { useEmployeeOptionsQuery, useDepartmentOptionsQuery } from '@/features/organization/hooks/use-organization';
 import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
+import { LoadingText } from '@/shared/ui/Loader';
 
 type ActiveSpace = 'INTERNAL' | 'CLIENT';
 
@@ -258,7 +259,7 @@ export const SettingsKnowledgeBaseSection: React.FC = () => {
       {/* Table */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
         {isLoading ? (
-          <div className="p-8 text-center text-xs text-slate-500">Loading categories...</div>
+          <div className="p-8 text-center text-xs text-slate-500"><LoadingText>Loading categories...</LoadingText></div>
         ) : filteredCategories.length === 0 ? (
           <div className="p-12 text-center">
             <BookOpen className="w-10 h-10 text-slate-300 mx-auto mb-2" />

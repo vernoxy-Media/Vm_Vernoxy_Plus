@@ -4,6 +4,7 @@ import { KpiStat } from '@/shared/ui/dashboard/DashboardShell';
 import { useLeaveCalendarQuery, useLeaveTypesQuery } from '../hooks/use-leave';
 import { useDepartmentOptionsQuery } from '@/features/organization/hooks/use-organization';
 import { colorStyle, errMessage } from '../components/leave-ui';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -169,8 +170,8 @@ export const LeaveCalendarPage: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) =
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={daysInMonth + 1} className="py-10">
-                  <div className="mx-auto h-24 max-w-md animate-pulse rounded-xl bg-slate-100" aria-busy="true" aria-label="Loading calendar" />
+                <td colSpan={daysInMonth + 1}>
+                  <SectionLoader label="Loading calendar…" />
                 </td>
               </tr>
             ) : groups.length === 0 ? (

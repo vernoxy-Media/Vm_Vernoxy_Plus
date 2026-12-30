@@ -27,6 +27,7 @@ import { ProjectFilterBar, ViewMode } from '../components/ProjectFilterBar';
 import { CreateProjectModal } from '../components/CreateProjectModal';
 import { ProjectDetailsDrawer } from '../components/ProjectDetailsDrawer';
 import { ProjectDashboardTab } from '../components/dashboard/ProjectDashboardTab';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -282,16 +283,7 @@ export const ProjectsPage: React.FC = () => {
 
       {/* Main Content Area */}
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 animate-pulse">
-          {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div key={n} className="bg-white rounded-2xl h-52 border border-slate-200 p-5 space-y-4">
-              <div className="h-4 bg-slate-200 rounded w-1/3" />
-              <div className="h-6 bg-slate-200 rounded w-2/3" />
-              <div className="h-4 bg-slate-100 rounded w-full" />
-              <div className="h-2 bg-slate-100 rounded w-full mt-6" />
-            </div>
-          ))}
-        </div>
+        <SectionLoader />
       ) : error ? (
         <div className="p-8 text-center bg-white rounded-2xl border border-rose-200">
           <AlertCircle className="w-8 h-8 text-rose-500 mx-auto mb-2" />

@@ -7,11 +7,11 @@ import {
   Edit2,
   Trash2,
   ArrowLeft,
-  Loader2,
   AlertCircle,
   Users,
   Radio,
 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const CompanyDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -37,7 +37,7 @@ export const CompanyDetailPage: React.FC = () => {
   if (isLoading) {
     return (
       <div className="py-24 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+        <Spinner className="w-8 h-8 text-blue-600" />
         <p className="text-xs text-slate-500 font-medium">Loading company details...</p>
       </div>
     );

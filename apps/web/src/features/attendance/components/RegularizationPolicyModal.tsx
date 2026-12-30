@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useRegularizationPolicy } from '../hooks/use-attendance';
 import { formatClock, resolveShift, type ShiftConfig } from '../utils/attendance-metrics';
 import { APPROVAL_FLOW_LABEL } from './regularization-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** The rules an employee needs to know: the shift, the grace time and how a wrong punch is corrected. */
 export const RegularizationPolicyModal: React.FC<{ shift?: ShiftConfig & { shift_name?: string }; onClose: () => void }> = ({ shift, onClose }) => {
@@ -50,7 +51,7 @@ export const RegularizationPolicyModal: React.FC<{ shift?: ShiftConfig & { shift
             </div>
           ))}
         </dl>
-        {isLoading && <p className="flex items-center gap-2 px-5 pb-4 text-xs text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading the regularization rules…</p>}
+        {isLoading && <p className="flex items-center gap-2 px-5 pb-4 text-xs text-slate-500"><Spinner className="h-3.5 w-3.5" />Loading the regularization rules…</p>}
         {isError && <p className="px-5 pb-4 text-xs text-rose-600">The regularization rules could not be loaded.</p>}
       </div>
     </div>,

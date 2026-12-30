@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Banknote, Eye, Loader2, Printer, ShieldCheck } from 'lucide-react';
+import { Banknote, Eye, Printer, ShieldCheck } from 'lucide-react';
 import { useMySalarySlipsQuery } from '../hooks/use-payroll';
 import { SalarySlipModal } from '../components/SalarySlipModal';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const MySalarySlipsPage: React.FC = () => {
   const { data: slips = [], isLoading, isError, refetch } = useMySalarySlipsQuery();
@@ -24,7 +25,7 @@ export const MySalarySlipsPage: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         {isLoading ? (
           <div className="py-16 flex items-center justify-center gap-2 text-sm text-slate-500">
-            <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+            <Spinner className="w-5 h-5 text-blue-600" />
             <span>Loading salary slips...</span>
           </div>
         ) : isError ? (

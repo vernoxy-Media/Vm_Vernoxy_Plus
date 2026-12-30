@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute';
 import { useSalesRights } from '../../hooks/useSalesRights';
 import { ShieldAlert, TrendingUp } from 'lucide-react';
+import { PageLoader } from '@/shared/ui/Loader';
 
 export interface SalesRouteProps {
   children: React.ReactNode;
@@ -15,9 +16,7 @@ export const SalesRoute: React.FC<SalesRouteProps> = ({ children, requireAdmin =
   return (
     <ProtectedRoute>
       {isLoading ? (
-        <div className="min-h-screen bg-[#f4f6fa] flex items-center justify-center p-4">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-        </div>
+        <PageLoader fullScreen />
       ) : requireAdmin && !isAdmin ? (
         <main className="flex min-h-screen items-center justify-center bg-[#f4f6fa] px-4">
           <div className="max-w-md w-full rounded-2xl bg-white p-8 shadow-xs border border-slate-200 text-center">

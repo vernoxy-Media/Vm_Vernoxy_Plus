@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, ChevronDown, Loader2, Plus, X } from 'lucide-react';
+import { Building2, ChevronDown, Plus, X } from 'lucide-react';
 import { J_INPUT } from '@/shared/ui/JiraModal';
 import { fetchClientOptions } from '../api/projects.api';
 import type { ClientOption } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface ClientPickerProps {
   /** The client's name, which is what a project stores. */
@@ -100,7 +101,7 @@ export const ClientPicker: React.FC<ClientPickerProps> = ({ value, onChange, id 
           className={`${J_INPUT} pl-8 pr-14`}
         />
         <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
-          {options === null && <Loader2 className="h-4 w-4 animate-spin text-[#5E6C84]" />}
+          {options === null && <Spinner className="h-4 w-4 text-[#5E6C84]" />}
           {value && (
             <button type="button" aria-label="Clear client" onClick={() => choose('')} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[3px] text-[#5E6C84] hover:bg-[rgba(9,30,66,0.08)]">
               <X className="h-3.5 w-3.5" />

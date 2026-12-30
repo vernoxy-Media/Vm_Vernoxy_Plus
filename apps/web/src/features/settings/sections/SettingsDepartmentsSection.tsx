@@ -12,12 +12,12 @@ import {
   Search,
   Edit2,
   Trash2,
-  Loader2,
   AlertCircle,
   X,
 } from 'lucide-react';
 import { CursorPager } from '@/shared/ui/Pagination';
 import { OrgDialog, OrgField, OrgToggle, orgInputCls } from '@/features/organization/components/OrgDialog';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const SettingsDepartmentsSection: React.FC = () => {
   const [search, setSearch] = useState('');
@@ -197,7 +197,7 @@ export const SettingsDepartmentsSection: React.FC = () => {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center gap-3 py-16">
-            <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+            <Spinner className="h-7 w-7 text-blue-600" />
             <p className="text-xs font-medium text-slate-500">Loading departments...</p>
           </div>
         ) : error ? (

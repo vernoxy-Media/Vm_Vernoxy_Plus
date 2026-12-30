@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Calendar as CalendarIcon, Flag, Loader2, PhoneCall, Search, StickyNote, Target, Video, X } from 'lucide-react';
+import { Calendar as CalendarIcon, Flag, PhoneCall, Search, StickyNote, Target, Video, X } from 'lucide-react';
 import { fetchCalendarDue, fetchCalendarEvents } from '../api/calendar.api';
 import { followUpLabel, isFollowUp } from '../follow-up';
 import type { CalendarDueItem, CalendarEvent } from '../types';
 import type { Layers } from './CalendarRail';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface Props {
   layers: Layers;
@@ -198,7 +199,7 @@ export const CalendarSearch: React.FC<Props> = ({ layers, onClose, onOpenEvent, 
           {submitted && (
             <div className="border-t border-slate-100 px-2 py-2" aria-live="polite">
               {isFetching ? (
-                <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-slate-400" /></div>
+                <div className="flex justify-center py-8"><Spinner className="h-5 w-5 text-slate-400" /></div>
               ) : hits.length === 0 ? (
                 <div className="space-y-3 px-3 py-6 text-center">
                   <p className="text-sm font-medium text-slate-700">Nothing found.</p>

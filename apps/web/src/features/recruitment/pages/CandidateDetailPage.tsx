@@ -14,7 +14,6 @@ import {
   Clock,
   XCircle,
   AlertTriangle,
-  Loader2,
   ExternalLink,
   ChevronDown,
   Sparkles,
@@ -35,6 +34,7 @@ import {
   useUpdateCandidateStageMutation,
 } from '../hooks/use-recruitment';
 import { decisionResultMessage, isPlainStage, isStageLocked, stageBadge } from '../utils/stages';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** The page shell: the shared layout, open to the Admin and to the employee the candidate is assigned to */
 const PageShell: React.FC<{ title?: string; fluid?: boolean; children: React.ReactNode }> = ({ children }) => (
@@ -182,7 +182,7 @@ export const CandidateDetailPage: React.FC = () => {
     return (
       <PageShell title="Candidate Profile" fluid>
         <div className="py-24 flex flex-col items-center justify-center gap-3">
-          <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+          <Spinner className="w-8 h-8 text-blue-600" />
           <p className="text-sm font-medium text-slate-500">Loading candidate profile...</p>
         </div>
       </PageShell>
@@ -484,7 +484,7 @@ export const CandidateDetailPage: React.FC = () => {
                         }`}
                       >
                         {activateMutation.isPending ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <Spinner className="w-3.5 h-3.5" />
                         ) : activationStatus?.can_activate ? (
                           <Sparkles className="w-3.5 h-3.5 text-emerald-100" />
                         ) : (
@@ -1130,7 +1130,7 @@ export const CandidateDetailPage: React.FC = () => {
               />
             ) : isConverted ? (
               <div className="py-20 text-center bg-white rounded-3xl border border-slate-200">
-                <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto mb-2" />
+                <Spinner className="w-8 h-8 text-blue-600 mx-auto mb-2" />
                 <p className="text-sm font-medium text-slate-500">Loading onboarding checklist...</p>
               </div>
             ) : (
@@ -1179,7 +1179,7 @@ export const CandidateDetailPage: React.FC = () => {
               />
             ) : isConverted ? (
               <div className="py-20 text-center bg-white rounded-3xl border border-slate-200">
-                <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto mb-2" />
+                <Spinner className="w-8 h-8 text-blue-600 mx-auto mb-2" />
                 <p className="text-sm font-medium text-slate-500">Loading documents...</p>
               </div>
             ) : (

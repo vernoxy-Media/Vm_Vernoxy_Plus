@@ -7,7 +7,6 @@ import {
   Edit3,
   Power,
   ExternalLink,
-  Loader2,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -29,6 +28,7 @@ import {
 } from '../utils/sample-preview';
 import { QuotationTemplatePreview } from '../components/QuotationTemplatePreview';
 import { VernoxyLetterheadShell } from '../../../shared/components/VernoxyLetterheadShell';
+import { Spinner } from '@/shared/ui/Loader';
 
 const CATEGORY_BADGE: Record<TemplateCategoryKey, string> = {
   quotation: 'bg-indigo-50 text-indigo-700 border-indigo-200',
@@ -196,7 +196,7 @@ export const TemplateMasterListPage: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         {isLoading ? (
           <div className="py-16 flex items-center justify-center gap-2 text-slate-500 text-sm">
-            <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+            <Spinner className="w-5 h-5 text-blue-600" />
             <span>Loading templates...</span>
           </div>
         ) : isError ? (
@@ -439,7 +439,7 @@ export const TemplateMasterListPage: React.FC = () => {
                 onClick={handleConfirmDelete}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
               >
-                {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {isDeleting && <Spinner className="w-3.5 h-3.5" />}
                 <span>{isDeleting ? 'Deleting...' : 'Delete Template'}</span>
               </button>
             </div>
@@ -522,7 +522,7 @@ export const TemplateMasterListPage: React.FC = () => {
                       className="w-full border border-slate-200 rounded-xl shadow-sm"
                     >
                       <div
-                        className="tpl-sample-preview"
+                        className="tpl-sample-preview true-size"
                         dangerouslySetInnerHTML={{
                           __html: renderTemplateSamplePreview(
                             previewItem.content_html,
@@ -533,7 +533,7 @@ export const TemplateMasterListPage: React.FC = () => {
                     </VernoxyLetterheadShell>
                   ) : (
                     <div
-                      className={`tpl-sample-preview bg-white shadow-sm ${
+                      className={`tpl-sample-preview true-size bg-white shadow-sm ${
                         previewItem.category === 'salary_slip'
                           ? 'w-full max-w-[210mm] overflow-x-auto'
                           : 'w-full border border-slate-200 rounded-xl p-6'

@@ -6,7 +6,6 @@ import {
   ArrowDown,
   ArrowUp,
   Edit3,
-  Loader2,
   Plus,
   SlidersHorizontal,
   Trash2,
@@ -24,6 +23,7 @@ import {
   type ProjectCustomFieldItem,
 } from '../api/custom-fields.api';
 import { CUSTOM_FIELD_TYPE_LABELS } from '../utils/custom-fields';
+import { SectionLoader, Spinner } from '@/shared/ui/Loader';
 
 const JIRA_SELECT_BTN =
   'h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-2 text-[14px] text-[#172B4D] hover:bg-[#EBECF0]';
@@ -263,10 +263,7 @@ export const ProjectCustomFieldsView: React.FC<{
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">
-          <div className="h-10 animate-pulse rounded-[3px] bg-[#F4F5F7]" />
-          <div className="h-10 animate-pulse rounded-[3px] bg-[#F4F5F7]" />
-        </div>
+        <SectionLoader />
       ) : visibleFields.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-[3px] border border-dashed border-[#DFE1E6] bg-[#FAFBFC] py-12 text-center">
           <SlidersHorizontal className="mb-2 h-8 w-8 text-[#7A869A]" />
@@ -571,7 +568,7 @@ export const ProjectCustomFieldsView: React.FC<{
                   disabled={busy}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] bg-[#0052CC] px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-[#0747A6] disabled:opacity-50"
                 >
-                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {busy && <Spinner className="h-3.5 w-3.5" />}
                   {editing ? 'Save changes' : 'Create field'}
                 </button>
               </div>

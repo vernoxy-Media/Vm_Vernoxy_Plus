@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+
 import {
   JBanner,
   JField,
@@ -16,6 +16,7 @@ import {
   type ProjectEpicItem,
 } from '@/features/tasks/api/project-epics.api';
 import { EPIC_COLORS, EPIC_STATUS_META } from '@/features/tasks/utils/epic';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface CreateEpicModalProps {
   isOpen: boolean;
@@ -105,7 +106,7 @@ export const CreateEpicModal: React.FC<CreateEpicModalProps> = ({
             Cancel
           </button>
           <button type="submit" className={J_BTN_PRIMARY} disabled={saving}>
-            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {saving && <Spinner className="h-3.5 w-3.5" />}
             {isEdit ? 'Save epic' : 'Create epic'}
           </button>
         </>

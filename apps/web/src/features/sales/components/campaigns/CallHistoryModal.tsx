@@ -5,6 +5,7 @@ import { useCampaignCalls } from '../../hooks/useCampaigns';
 import { parseApiError } from '../../utils/error';
 import type { CampaignCompany } from '../../types/campaign.types';
 import { fmtDateTime, fmtDuration, secondaryBtn } from './campaign-ui';
+import { LoadingText } from '@/shared/ui/Loader';
 
 interface Props {
   isOpen: boolean;
@@ -34,7 +35,7 @@ export const CallHistoryModal: React.FC<Props> = ({ isOpen, onClose, campaignId,
       }
     >
       {isLoading ? (
-        <p className="py-6 text-center text-sm text-gray-500">Loading…</p>
+        <p className="py-6 text-center text-sm text-gray-500"><LoadingText>Loading…</LoadingText></p>
       ) : isError ? (
         <p role="alert" className="py-6 text-center text-sm text-rose-600">
           {parseApiError(error).message}

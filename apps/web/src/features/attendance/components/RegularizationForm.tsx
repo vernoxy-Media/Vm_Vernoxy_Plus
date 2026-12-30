@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ArrowRight, Info, Loader2, Paperclip, Send, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, Info, Paperclip, Send, X } from 'lucide-react';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { localToday } from '@/shared/utils/schedule.utils';
 import { parseApiError } from '@/shared/utils/api-error';
@@ -20,6 +20,7 @@ import {
   suggestType,
 } from '../utils/regularization-form';
 import { APPROVAL_FLOW_LABEL, formatDay } from './regularization-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 const label = 'mb-1.5 block text-xs font-semibold text-slate-600';
 const input =
@@ -302,7 +303,7 @@ export const RegularizationForm: React.FC<RegularizationFormProps> = ({ initialD
             disabled={saving || noneLeft || tooOld || day.isLoading}
             className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[color:var(--ac-main,#5B4CF8)] px-4 text-[13px] font-semibold text-white transition hover:bg-[color:var(--ac-dark,#4338CA)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            {saving ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />}
             Send request
           </button>
         </div>

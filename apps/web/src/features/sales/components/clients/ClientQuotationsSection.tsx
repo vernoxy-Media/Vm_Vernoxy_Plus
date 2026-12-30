@@ -11,7 +11,6 @@ import {
   Download,
   Trash2,
   AlertCircle,
-  Loader2,
 } from 'lucide-react';
 import { useDebounce } from '../../hooks/useDebounce';
 import {
@@ -29,6 +28,7 @@ import {
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { QuotationSetupModal } from '../quotations/QuotationSetupModal';
 import { parseApiError } from '../../utils/error';
+import { Spinner } from '@/shared/ui/Loader';
 
 const STATUS_STYLES: Record<QuotationStatus, string> = {
   draft: 'bg-slate-100 text-slate-700',
@@ -232,7 +232,7 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
       {/* Table / List */}
       {isLoading ? (
         <div className="flex items-center justify-center py-12 text-xs text-slate-500">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin text-blue-600" />
+          <Spinner className="mr-2 h-4 w-4 text-blue-600" />
           Loading quotations...
         </div>
       ) : isError ? (
@@ -320,7 +320,7 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                   >
                     {pdfBusyKey === `preview-${q.quotation_id}` ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Spinner className="h-3.5 w-3.5" />
                     ) : (
                       <FileText className="h-3.5 w-3.5" />
                     )}
@@ -356,7 +356,7 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
                     className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
                   >
                     {pdfBusyKey === `docx-${q.quotation_id}` ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Spinner className="h-3.5 w-3.5" />
                     ) : (
                       <Download className="h-3.5 w-3.5" />
                     )}
@@ -369,7 +369,7 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
                     className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
                   >
                     {pdfBusyKey === `download-${q.quotation_id}` ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Spinner className="h-3.5 w-3.5" />
                     ) : (
                       <Download className="h-3.5 w-3.5" />
                     )}

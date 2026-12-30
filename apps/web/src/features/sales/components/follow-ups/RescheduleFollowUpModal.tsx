@@ -1,11 +1,8 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  
-  
   AlertTriangle,
   AlertCircle,
-  Loader2,
 } from 'lucide-react';
 import { useSalesFollowUpControllerReschedule } from '@vernoxy-pulse/api-client';
 
@@ -13,6 +10,7 @@ import { Modal } from '../common/Modal';
 import { istInputToIso, toInputDateTimeIST } from '../../utils/date';
 import { parseApiError } from '../../utils/error';
 import type { SalesFollowUpItem } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface RescheduleFollowUpModalProps {
   isOpen: boolean;
@@ -154,7 +152,7 @@ export const RescheduleFollowUpModal: React.FC<RescheduleFollowUpModalProps> = (
             disabled={rescheduleMutation.isPending || !reason.trim()}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 shadow-sm transition-colors min-h-[44px]"
           >
-            {rescheduleMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            {rescheduleMutation.isPending && <Spinner className="w-4 h-4" />}
             <span>Confirm Reschedule</span>
           </button>
         </div>

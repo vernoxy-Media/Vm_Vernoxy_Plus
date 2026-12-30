@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Clock, Loader2, Pause, Pencil, Play, Trash2, TriangleAlert } from 'lucide-react';
+import { Clock, Pause, Pencil, Play, Trash2, TriangleAlert } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import type { BugWorkLogItem, BugWorkLogPayload } from '../types';
 import { bugWorkState, toLocalInput, workDuration, type BugWorkFields } from '../utils/bug-work';
+import { Spinner } from '@/shared/ui/Loader';
 
 const BTN = 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] px-3 text-[14px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50';
 const PRIMARY = `${BTN} bg-[color:var(--ac-main,#0052CC)] text-white hover:bg-[color:var(--ac-hover,#0065FF)]`;
@@ -124,7 +125,7 @@ const LogWorkForm: React.FC<LogFormProps> = ({ initial, defaultCategory, onSave,
       )}
       <div className="flex gap-2">
         <button type="submit" disabled={busy || !spent.trim()} className={PRIMARY}>
-          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save
+          {busy && <Spinner className="h-3.5 w-3.5" />} Save
         </button>
         <button type="button" onClick={onClose} className={SUBTLE}>
           Cancel

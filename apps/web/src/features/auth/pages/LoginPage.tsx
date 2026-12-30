@@ -3,10 +3,11 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { customFetch, VerifyLoginResponseDto } from '@vernoxy-pulse/api-client';
 import { AuthLayout } from '@/shared/layouts/AuthLayout';
 import { useAuth } from '../context/AuthContext';
+import { Spinner } from '@/shared/ui/Loader';
 
 const loginSchema = z.object({
   email: z.string().min(1, 'Email is required').email('Enter a valid email address'),
@@ -148,7 +149,7 @@ export const LoginPage: React.FC = () => {
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Spinner className="h-4 w-4" />
                 Signing in...
               </>
             ) : (

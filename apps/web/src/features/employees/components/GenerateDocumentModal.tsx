@@ -6,7 +6,6 @@ import {
   Download,
   CheckCircle2,
   AlertCircle,
-  Loader2,
   User,
   ArrowRight,
   ArrowLeft,
@@ -22,6 +21,7 @@ import {
 } from '../hooks/use-employee-documents';
 import { LetterRichTextEditor } from './LetterRichTextEditor';
 import { LetterPreviewIframe } from './LetterPreviewIframe';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 interface GenerateDocumentModalProps {
   isOpen: boolean;
@@ -492,7 +492,7 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                   Available Templates
                 </label>
                 {isTemplatesLoading ? (
-                  <div className="py-8 text-center text-xs text-slate-400">Loading templates...</div>
+                  <div className="py-8 text-center text-xs text-slate-400"><LoadingText>Loading templates...</LoadingText></div>
                 ) : filteredTemplates.length === 0 ? (
                   <div className="py-6 text-center text-xs text-slate-400 border border-dashed rounded-2xl">
                     No approved template found for this document type.
@@ -930,7 +930,7 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50"
                     >
                       {isDownloadingPdf ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Spinner className="w-3.5 h-3.5" />
                       ) : (
                         <Download className="w-3.5 h-3.5" />
                       )}
@@ -1056,7 +1056,7 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                 disabled={generateDraftMutation.isPending}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition disabled:opacity-50 cursor-pointer"
               >
-                {generateDraftMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {generateDraftMutation.isPending && <Spinner className="w-3.5 h-3.5" />}
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{isInternshipPdf ? 'Create Draft & Preview' : 'Create Word Draft & Review'}</span>
               </button>
@@ -1069,7 +1069,7 @@ export const GenerateDocumentModal: React.FC<GenerateDocumentModalProps> = ({
                 disabled={finalizeMutation.isPending}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition disabled:opacity-50 cursor-pointer"
               >
-                {finalizeMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {finalizeMutation.isPending && <Spinner className="w-3.5 h-3.5" />}
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Approve & Issue Final Copy</span>
               </button>

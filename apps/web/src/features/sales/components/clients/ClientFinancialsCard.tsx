@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
-import { Check, IndianRupee, Loader2, Lock, Pencil, TrendingDown, TrendingUp, X } from 'lucide-react';
+import { Check, IndianRupee, Lock, Pencil, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { formatCurrencyINR } from '../../utils/formatters';
 import { parseApiError } from '../../utils/error';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface ProjectRow {
   project_id: number;
@@ -83,7 +84,7 @@ const MoneyEditor: React.FC<{ initial: number | null; onSave: (v: number | null)
           />
         </div>
         <button type="button" disabled={busy} onClick={save} aria-label="Save" className="rounded-lg bg-indigo-600 p-1.5 text-white hover:bg-indigo-700 disabled:opacity-50">
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+          {busy ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
         </button>
         <button type="button" disabled={busy} onClick={onCancel} aria-label="Cancel" className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50">
           <X className="h-3.5 w-3.5" />
@@ -158,7 +159,7 @@ export const ClientFinancialsCard: React.FC<{ clientId: number }> = ({ clientId 
 
       {isLoading ? (
         <div className="flex justify-center py-10">
-          <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+          <Spinner className="h-5 w-5 text-slate-400" />
         </div>
       ) : isError || !data ? (
         <p className="py-8 text-center text-sm text-slate-500">The financials could not be loaded.</p>

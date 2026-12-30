@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, Plus, Trash2, GitBranch, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, Trash2, GitBranch, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, J_LABEL, JBanner, JiraModal } from '@/shared/ui/JiraModal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import type { CreateTaskDto, TaskDetailDto, TaskPriority } from '../types';
@@ -23,6 +23,7 @@ import {
   STORY_POINT_SUGGESTIONS,
   parseStoryPointsInput,
 } from '../utils/story-points';
+import { Spinner } from '@/shared/ui/Loader';
 
 /**
  * Create / Edit Task (Task BFD 2.3, 2.4, 3.5; Project BFD 2.7).
@@ -449,7 +450,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
         <>
           <button type="button" onClick={onClose} className={J_BTN_SUBTLE}>Cancel</button>
           <button type="submit" disabled={isSubmitting} className={J_BTN_PRIMARY}>
-            {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {isEdit ? 'Save' : 'Create'}
+            {isSubmitting && <Spinner className="h-3.5 w-3.5" />} {isEdit ? 'Save' : 'Create'}
           </button>
         </>
       }

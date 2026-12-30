@@ -1,5 +1,6 @@
 import React from 'react';
-import { Loader2, CheckCircle2, AlertTriangle, XCircle, Ban } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, XCircle, Ban } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface JobProgressProps {
   status: string;
@@ -30,13 +31,13 @@ export const JobProgress: React.FC<JobProgressProps> = ({
       case 'queued':
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Queued
+            <Spinner className="w-3.5 h-3.5" /> Queued
           </span>
         );
       case 'running':
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Processing
+            <Spinner className="w-3.5 h-3.5" /> Processing
           </span>
         );
       case 'completed':
@@ -94,7 +95,7 @@ export const JobProgress: React.FC<JobProgressProps> = ({
             disabled={isCanceling}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 disabled:opacity-50 transition-colors"
           >
-            {isCanceling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Ban className="w-3.5 h-3.5 text-gray-500" />}
+            {isCanceling ? <Spinner className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5 text-gray-500" />}
             Cancel
           </button>
         )}

@@ -1,7 +1,8 @@
 import React from 'react';
-import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { ImportSummary } from '@/features/data-transfer/components/ImportSummary';
 import { IssueTable } from '@/features/data-transfer/components/IssueTable';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ImportReviewSectionProps {
   previewResult: any;
@@ -63,7 +64,7 @@ export const ImportReviewSection: React.FC<ImportReviewSectionProps> = ({
           onClick={onConfirm}
           className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-xs font-semibold text-white rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors shadow-xs"
         >
-          {isConfirming ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+          {isConfirming ? <Spinner className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
           Confirm & Start Import
         </button>
         <button

@@ -34,6 +34,7 @@ import {
   Building2,
   BookOpen,
 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const ArticleDetailPage: React.FC = () => {
   const { identifier } = useParams<{ identifier: string }>();
@@ -71,7 +72,7 @@ export const ArticleDetailPage: React.FC = () => {
     return (
       <div className="flex items-center justify-center py-32">
         <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-3 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
+          <Spinner className="w-10 h-10 mx-auto text-blue-600" />
           <p className="text-sm text-slate-500 font-medium">Loading article...</p>
         </div>
       </div>

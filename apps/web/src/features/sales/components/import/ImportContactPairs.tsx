@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Loader2, Pencil, Users } from 'lucide-react';
+import { AlertTriangle, Pencil, Users } from 'lucide-react';
 import type { ImportContactRow } from '../../types/sales.types';
 import { columnOf, contactCells, isUnknownName, type ImportContact } from '../../utils/import-contacts';
+import { Spinner } from '@/shared/ui/Loader';
 
 const SHOWN_AT_FIRST = 20;
 /** The server keeps up to 2,000 characters of a corrected cell; more people than this could be cut off. */
@@ -99,7 +100,7 @@ export const ImportContactPairs: React.FC<ImportContactPairsProps> = ({ rows, ma
                       Cancel
                     </button>
                     <button type="button" disabled={isSaving} onClick={save} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
-                      {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {isSaving && <Spinner className="w-3.5 h-3.5" />}
                       <span>Save and check again</span>
                     </button>
                   </div>

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Calendar,
-  
   Plus,
   Phone,
   Mail,
@@ -11,8 +10,6 @@ import {
   CheckCircle2,
   XCircle,
   RotateCcw,
-  
-  Loader2,
   AlertTriangle,
   UserRoundCog,
 } from 'lucide-react';
@@ -28,6 +25,7 @@ import { CancelFollowUpModal } from '../follow-ups/CancelFollowUpModal';
 import { ReassignFollowUpModal } from '../follow-ups/ReassignFollowUpModal';
 import { formatDateTimeIST } from '../../utils/date';
 import type { FollowUpItem, SalesFollowUpItem, SalesContactItem } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** On Company Details: which lead a follow-up was made on (links to it), if any. */
 const RelatedLead: React.FC<{ item: FollowUpItem }> = ({ item }) =>
@@ -161,7 +159,7 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
 
       {isLoading ? (
         <div className="flex items-center justify-center py-8">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          <Spinner className="w-6 h-6 text-primary" />
         </div>
       ) : followUps.length === 0 ? (
         <div className="text-center py-10 px-4 rounded-xl border border-dashed border-gray-200">

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Unlock, AlertTriangle, Loader2 } from 'lucide-react';
+import { X, Unlock, AlertTriangle } from 'lucide-react';
 import { useUnlockPayrollMutation } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface UnlockPayrollModalProps {
   isOpen: boolean;
@@ -117,7 +118,7 @@ export const UnlockPayrollModal: React.FC<UnlockPayrollModalProps> = ({
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-50"
             >
               {unlockMutation.isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Spinner className="w-4 h-4" />
               ) : (
                 <Unlock className="w-4 h-4" />
               )}

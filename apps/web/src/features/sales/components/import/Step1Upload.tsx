@@ -4,15 +4,13 @@ import {
   FileSpreadsheet,
   Download,
   AlertCircle,
-  Loader2,
-
-
   X,
 } from 'lucide-react';
 import { useSalesImportExportControllerUpload } from '@vernoxy-pulse/api-client';
 import { downloadSalesFile } from '../../utils/download';
 import { parseApiError } from '../../utils/error';
 import type { ImportUploadResponse } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface Step1UploadProps {
   onUploaded: (data: ImportUploadResponse) => void;
@@ -230,7 +228,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({ onUploaded }) => {
           disabled={!selectedFile || uploadMutation.isPending}
           className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 shadow-sm transition-all min-h-[44px]"
         >
-          {uploadMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+          {uploadMutation.isPending && <Spinner className="w-4 h-4" />}
           <span>Upload and Check</span>
         </button>
       </div>

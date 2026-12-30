@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, Loader2, Search, UserPlus, X } from 'lucide-react';
+import { Eye, EyeOff, Search, UserPlus, X } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { useSocket } from '@/shared/socket/SocketContext';
 import {
@@ -12,6 +12,7 @@ import {
   type TaskWatcher,
   type TaskWatcherCandidate,
 } from '../api/task-watchers.api';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 interface TaskWatchersPopoverProps {
   taskId: number;
@@ -173,7 +174,7 @@ export const TaskWatchersPopover: React.FC<TaskWatchersPopoverProps> = ({
             }`}
           >
             {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              <Spinner className="h-3.5 w-3.5 shrink-0" />
             ) : isWatching ? (
               <EyeOff className="h-3.5 w-3.5 shrink-0" />
             ) : (
@@ -228,7 +229,7 @@ export const TaskWatchersPopover: React.FC<TaskWatchersPopoverProps> = ({
               </div>
               <div className="mt-1 max-h-36 overflow-y-auto">
                 {!candidatesLoaded ? (
-                  <p className="px-2 py-1.5 text-[11px] text-[#5E6C84]">Loading…</p>
+                  <p className="px-2 py-1.5 text-[11px] text-[#5E6C84]"><LoadingText>Loading…</LoadingText></p>
                 ) : filteredCandidates.length === 0 ? (
                   <p className="px-2 py-1.5 text-[11px] text-[#5E6C84]">No matching people</p>
                 ) : (

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { customFetch } from '@vernoxy-pulse/api-client';
-import { AlertCircle, Check, Copy, KeyRound, Loader2, X } from 'lucide-react';
+import { AlertCircle, Check, Copy, KeyRound, X } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface Issued {
   name: string;
@@ -64,7 +65,7 @@ export const ResetEmployeePasswordButton: React.FC<{ empId: number }> = ({ empId
                 <div className="mt-5 flex justify-end gap-2">
                   <button type="button" onClick={() => setConfirming(false)} className="h-10 cursor-pointer rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
                   <button type="button" disabled={busy} onClick={reset} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
-                    {busy && <Loader2 className="h-4 w-4 animate-spin" />} Reset password
+                    {busy && <Spinner className="h-4 w-4" />} Reset password
                   </button>
                 </div>
               </>

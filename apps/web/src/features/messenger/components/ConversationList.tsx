@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, BellOff, Settings, Check, BellRing, ChevronDown, Loader2, MailOpen, MessageSquarePlus, MessagesSquare, Pin, PinOff, Search, Star, Users, X } from 'lucide-react';
+import { Archive, ArrowLeft, BellOff, Settings, Check, BellRing, ChevronDown, MailOpen, MessageSquarePlus, MessagesSquare, Pin, PinOff, Search, Star, Users, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { errorMessage, messengerApi } from '../api';
 import { msgKeys, useMessenger } from '../MessengerContext';
@@ -10,6 +10,7 @@ import { readDraft } from './Composer';
 import { ChatLogo } from './ChatLogo';
 import { PersonAvatar } from './parts';
 import { SettingsModal } from './SettingsModal';
+import { Spinner } from '@/shared/ui/Loader';
 
 type Filter = 'all' | 'unread' | 'groups' | 'pinned' | 'archived';
 const FILTERS: Array<[Filter, string]> = [['all', 'All'], ['unread', 'Unread'], ['groups', 'Groups'], ['pinned', 'Pinned'], ['archived', 'Archived']];
@@ -133,7 +134,7 @@ export const ConversationList: React.FC<Props> = ({ selectedId, onSelect, onOpen
               </div>
 
               <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-label="Conversations">
-                {isLoading && <li className="flex justify-center p-8"><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></li>}
+                {isLoading && <li className="flex justify-center p-8"><Spinner className="h-6 w-6 text-slate-400" /></li>}
                 {isError && conversations.length === 0 && (
                   <li className="flex flex-col items-center gap-3 px-8 py-16 text-center">
                     <p className="text-sm font-semibold text-slate-700">Could not load your chats.</p>
@@ -261,7 +262,7 @@ const SearchPanel: React.FC<{ term: string; onSelect: (cid: number, mid?: number
   };
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
-      {isFetching && <div className="flex justify-center p-4"><Loader2 className="h-5 w-5 animate-spin text-slate-400" /></div>}
+      {isFetching && <div className="flex justify-center p-4"><Spinner className="h-5 w-5 text-slate-400" /></div>}
       {empty && <p className="p-8 text-center text-sm text-slate-500">No results found.</p>}
       {data && data.groups.length > 0 && (
         <section>
@@ -314,7 +315,7 @@ const StarredList: React.FC<{ onBack: () => void; onPick: (cid: number, mid: num
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <button type="button" onClick={onBack} className="flex items-center gap-2 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Starred messages</button>
-      {isLoading && <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-slate-400" /></div>}
+      {isLoading && <div className="flex justify-center p-6"><Spinner className="h-5 w-5 text-slate-400" /></div>}
       {!isLoading && groups.length === 0 && <p className="p-8 text-center text-sm text-slate-500">No starred messages. Tap a message’s menu and choose Star.</p>}
       {groups.map(([cid, g]) => (
         <section key={cid}>

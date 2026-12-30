@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { customFetch } from '@vernoxy-pulse/api-client';
-import { AlertCircle, Check, Copy, KeyRound, Loader2, Plus, ShieldCheck, UserCheck, UserX, X } from 'lucide-react';
+import { AlertCircle, Check, Copy, KeyRound, Plus, ShieldCheck, UserCheck, UserX, X } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface ClientOption {
   client_id: number;
@@ -113,7 +114,7 @@ export const SettingsClientLoginsSection: React.FC = () => {
         <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Person's name" aria-label="Name" className={FIELD} />
         <input value={email} onChange={(e) => setEmail(e.target.value)} required type="email" placeholder="Email (the login)" aria-label="Email" className={FIELD} />
         <button type="submit" disabled={busy === 'create' || !clientId} title={clientId ? undefined : 'Choose a client first'} className="inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
-          {busy === 'create' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Create login
+          {busy === 'create' ? <Spinner className="h-4 w-4" /> : <Plus className="h-4 w-4" />} Create login
         </button>
       </form>
 
@@ -126,7 +127,7 @@ export const SettingsClientLoginsSection: React.FC = () => {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {!logins ? (
-              <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>
+              <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500"><Spinner className="mx-auto h-4 w-4" /></td></tr>
             ) : logins.length === 0 ? (
               <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500">No client login yet. Choose a client above and create one.</td></tr>
             ) : (

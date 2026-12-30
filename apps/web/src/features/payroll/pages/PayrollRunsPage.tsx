@@ -24,6 +24,7 @@ import {
 import { StartPayrollModal } from '../components/StartPayrollModal';
 import { PayrollSettingsModal } from '../components/PayrollSettingsModal';
 import { StatCard } from '@/features/complaint/components/complaint-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 const STATUS_TABS = [
   { id: 'ALL', label: 'All months' },
@@ -237,7 +238,7 @@ export const PayrollRunsPage: React.FC = () => {
 
         {isLoading ? (
           <div className="flex flex-col items-center justify-center gap-3 py-24">
-            <div className="h-7 w-7 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+            <Spinner className="h-7 w-7 text-blue-600" />
             <p className="text-sm font-medium text-slate-500">Loading payroll runs...</p>
           </div>
         ) : error ? (

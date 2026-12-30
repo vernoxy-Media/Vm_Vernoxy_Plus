@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   X,
-  Loader2,
   CheckCircle2,
   Clock,
   XCircle,
@@ -24,6 +23,7 @@ import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { parseApiError } from '@/shared/utils/api-error';
 import { useAttendanceSettingsQuery } from '@/features/attendance/hooks/use-attendance-settings';
 import { checkJoiningDateConflict } from '@/features/attendance/utils/joining-date-check';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface CandidateDecisionModalProps {
   isOpen: boolean;
@@ -635,7 +635,7 @@ export const CandidateDecisionModal: React.FC<CandidateDecisionModalProps> = ({
             }`}
           >
             {markDecisionMutation.isPending && (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+              <Spinner className="w-3.5 h-3.5 text-white" />
             )}
             <span>
               {decision === 'selected'

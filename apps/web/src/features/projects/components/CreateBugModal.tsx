@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bug, Loader2, Paperclip } from 'lucide-react';
+import { Bug, Paperclip } from 'lucide-react';
 import { J_BTN_DANGER, J_BTN_SUBTLE, J_INPUT, JBanner, JField, JiraModal } from '@/shared/ui/JiraModal';
 import type { CreateProjectBugPayload, ProjectMember, ProjectTaskItem } from '../types';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { BUG_ATTACHMENT_MAX_BYTES } from '../api/projects.api';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface CreateBugModalProps {
   projectId: number;
@@ -130,7 +131,7 @@ export const CreateBugModal: React.FC<CreateBugModalProps> = ({ projectMembers, 
         <>
           <button type="button" onClick={onClose} disabled={isSubmitting} className={J_BTN_SUBTLE}>Cancel</button>
           <button type="submit" disabled={isSubmitting} className={J_BTN_DANGER}>
-            {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Create bug
+            {isSubmitting && <Spinner className="h-3.5 w-3.5" />} Create bug
           </button>
         </>
       }

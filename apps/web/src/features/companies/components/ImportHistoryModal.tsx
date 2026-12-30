@@ -1,8 +1,9 @@
 import React from 'react';
-import { X, FileSpreadsheet, Download, Loader2 } from 'lucide-react';
+import { X, FileSpreadsheet, Download } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import { useAuthenticatedDownload } from '@/shared/hooks/use-authenticated-download';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ImportHistoryModalProps {
   isOpen: boolean;
@@ -50,7 +51,7 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
         <div className="overflow-y-auto p-4 flex-1">
           {isLoading ? (
             <div className="py-12 flex justify-center items-center text-slate-500 gap-2">
-              <Loader2 className="w-5 h-5 animate-spin" />
+              <Spinner className="w-5 h-5" />
               <span className="text-xs">Loading history...</span>
             </div>
           ) : jobs.length === 0 ? (

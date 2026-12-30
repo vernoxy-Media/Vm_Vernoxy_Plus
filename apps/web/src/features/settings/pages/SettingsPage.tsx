@@ -9,6 +9,7 @@ import {
   getSettingsSectionGroups,
   SETTINGS_MAIN_GROUPS,
 } from '../settings.registry';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** Tab strip that scrolls with arrow buttons, the mouse wheel or touch when the tabs do not fit. */
 const ScrollableTabs: React.FC<{ label: string; watch?: string; watchPrefix?: string; variant?: 'underline' | 'pills'; children: React.ReactNode }> = ({ label, watch, watchPrefix = 'settings-subtab-', variant = 'underline', children }) => {
@@ -219,7 +220,7 @@ export const SettingsPage: React.FC = () => {
             <React.Suspense
               fallback={
                 <div className="flex items-center justify-center py-16">
-                  <div className="h-6 w-6 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+                  <Spinner className="h-6 w-6 text-blue-600" />
                 </div>
               }
             >

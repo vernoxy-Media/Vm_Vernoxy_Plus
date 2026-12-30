@@ -1,6 +1,7 @@
+import tailwindcss from 'tailwindcss';
+import autoprefixer from 'autoprefixer';
+import screenScale from './postcss-screen-scale.js';
+
 export default {
-  plugins: {
-    tailwindcss: {},
-    autoprefixer: {},
-  },
+  plugins: [tailwindcss(), autoprefixer(), screenScale()],
 };

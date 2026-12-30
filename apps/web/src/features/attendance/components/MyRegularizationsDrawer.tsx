@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { History, X, Loader2 } from 'lucide-react';
+import { History, X } from 'lucide-react';
 import { fetchRegularizations } from '../api/attendance.api';
 import type { AttendanceRegularization } from '../types/attendance.types';
 import { RegularizationDetailModal } from './RegularizationDetailModal';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface MyRegularizationsDrawerProps {
   isOpen: boolean;
@@ -121,7 +122,7 @@ export const MyRegularizationsDrawer: React.FC<MyRegularizationsDrawerProps> = (
             <div className="flex-1 overflow-y-auto p-6 space-y-3.5 bg-slate-50/50">
               {isLoading ? (
                 <div className="flex flex-col items-center justify-center py-16 text-slate-400 gap-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-slate-500" />
+                  <Spinner className="w-6 h-6 text-slate-500" />
                   <span className="text-xs font-medium">Loading regularizations...</span>
                 </div>
               ) : filteredRequests.length === 0 ? (

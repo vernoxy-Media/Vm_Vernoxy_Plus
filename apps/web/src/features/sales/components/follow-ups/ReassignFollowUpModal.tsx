@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Loader2, UserRoundCog } from 'lucide-react';
+import { AlertCircle, UserRoundCog } from 'lucide-react';
 import { useSalesFollowUpControllerEdit, useSalesLeadControllerMasters } from '@vernoxy-pulse/api-client';
 
 import { Modal } from '../common/Modal';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { parseApiError } from '../../utils/error';
 import type { SalesFollowUpItem, SalesLeadMastersResponse } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ReassignFollowUpModalProps {
   isOpen: boolean;
@@ -108,7 +109,7 @@ const ReassignForm: React.FC<ReassignFollowUpModalProps> = ({ isOpen, onClose, f
             disabled={editMutation.isPending || !assignee}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 shadow-sm transition-colors min-h-[44px]"
           >
-            {editMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserRoundCog className="w-4 h-4" />}
+            {editMutation.isPending ? <Spinner className="w-4 h-4" /> : <UserRoundCog className="w-4 h-4" />}
             <span>Reassign</span>
           </button>
         </div>

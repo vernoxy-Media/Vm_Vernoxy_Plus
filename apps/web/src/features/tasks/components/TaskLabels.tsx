@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Loader2, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
 import {
   createProjectLabel,
   deleteProjectLabel,
   updateProjectLabel,
   type TaskLabel,
 } from '../api/task-labels.api';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const JIRA_LABEL_PALETTE = [
   '#0052CC',
@@ -223,7 +224,7 @@ export const TaskLabelPicker: React.FC<TaskLabelPickerProps> = ({
               className="mt-1.5 flex w-full cursor-pointer items-center gap-1.5 border-t border-[#DFE1E6] px-2 pt-2 text-left text-[12px] font-medium text-[#0052CC] hover:underline"
             >
               {busyId === 'create' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Spinner className="h-3.5 w-3.5" />
               ) : (
                 <Plus className="h-3.5 w-3.5" />
               )}

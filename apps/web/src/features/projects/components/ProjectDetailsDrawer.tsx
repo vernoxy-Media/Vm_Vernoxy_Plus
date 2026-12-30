@@ -88,6 +88,7 @@ import { CreateBugModal } from './CreateBugModal';
 import { BugDetailsModal } from './BugDetailsModal';
 import { CreateProjectModal } from './CreateProjectModal';
 import type { TaskDetailDto } from '@vernoxy-pulse/api-client';
+import { Spinner } from '@/shared/ui/Loader';
 
 const STATUS_CONFIGS: Record<ProjectStatus, { label: string; bg: string; text: string; dot: string }> = {
   new: { label: 'New', bg: 'bg-blue-50 text-blue-700 border-blue-200', text: 'text-blue-700', dot: 'bg-blue-500' },
@@ -755,7 +756,7 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
         <div className="w-screen sm:max-w-3xl xl:max-w-[1200px] bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 border-l border-[#DFE1E6] h-full overflow-hidden">
           {isLoading && !project ? (
             <div className="flex-1 flex flex-col items-center justify-center p-12">
-              <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin mb-3" />
+              <Spinner className="w-8 h-8 mb-3 text-blue-600" />
               <p className="text-xs text-slate-500 font-medium">Loading project view...</p>
             </div>
           ) : error || !project ? (

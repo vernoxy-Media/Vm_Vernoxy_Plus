@@ -79,6 +79,7 @@ import { useBugMeta } from '../bug-meta';
 import { BugDetailsModal } from '../components/BugDetailsModal';
 import { TechMultiSelect, parseTech, joinTech } from '../components/TechMultiSelect';
 import type { TaskDetailDto } from '@vernoxy-pulse/api-client';
+import { Spinner } from '@/shared/ui/Loader';
 
 const STATUS_CONFIGS: Record<ProjectStatus, { label: string; bg: string; text: string; dot: string }> = {
   new: { label: 'New', bg: 'bg-blue-50 text-blue-700 border-blue-200', text: 'text-blue-700', dot: 'bg-blue-500' },
@@ -761,7 +762,7 @@ export const ProjectDetailPage: React.FC = () => {
   if (isLoading) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-8 space-y-4">
-        <div className="w-12 h-12 rounded-2xl border-4 border-blue-600/20 border-t-blue-600 animate-spin" />
+        <Spinner className="w-12 h-12 text-blue-600" />
         <p className="text-sm font-semibold text-slate-600">Loading project workspace...</p>
       </div>
     );

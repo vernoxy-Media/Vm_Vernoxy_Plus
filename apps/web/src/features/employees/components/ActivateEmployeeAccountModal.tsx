@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import {
   X,
-  Loader2,
   Check,
   Building2,
   Lock,
   Sparkles,
   Calendar,
 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface ActivateEmployeeAccountModalProps {
   isOpen: boolean;
@@ -237,7 +237,7 @@ export const ActivateEmployeeAccountModal: React.FC<ActivateEmployeeAccountModal
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Spinner className="w-3.5 h-3.5" />
                   <span>Activating...</span>
                 </>
               ) : (

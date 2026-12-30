@@ -22,6 +22,7 @@ import { AssignLicenseModal } from './AssignLicenseModal';
 import { RenewLicenseModal } from './RenewLicenseModal';
 import { RevokeAssignmentModal } from './RevokeAssignmentModal';
 import { DiscontinueSoftwareModal } from './DiscontinueSoftwareModal';
+import { LoadingText } from '@/shared/ui/Loader';
 
 interface SoftwareDetailsModalProps {
  isOpen: boolean;
@@ -154,7 +155,7 @@ export const SoftwareDetailsModal: React.FC<SoftwareDetailsModalProps> = ({
  </div>
 
  {isLoading ? (
- <div className="p-12 text-center text-xs text-slate-400">Loading license details...</div>
+ <div className="p-12 text-center text-xs text-slate-400"><LoadingText>Loading license details...</LoadingText></div>
  ) : !software ? (
  <div className="p-12 text-center text-xs text-red-500">Software license not found</div>
  ) : (

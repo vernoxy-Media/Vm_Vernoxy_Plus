@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
@@ -47,7 +48,6 @@ import {
   GitBranch,
   GripVertical,
   Inbox,
-  Loader2,
   Lock,
   Layers,
   Paperclip,
@@ -120,6 +120,7 @@ import {
   sortTasksByRank,
 } from '../utils/backlog-rank';
 import type { ProjectBacklogSummary, ProjectTaskItem, SprintItem, StartSprintPayload } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 /* ──────────────── Jira (Atlassian) palette, kept in one place ──────────────── */
 const JIRA = {
@@ -492,8 +493,8 @@ const SWIMLANE_COL_MIN = 240;
 const SWIMLANE_GAP = 8;
 /** Every swimlane row and the header row share this grid, so the columns always line up. */
 const SWIMLANE_GRID: React.CSSProperties = {
-  gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(${SWIMLANE_COL_MIN}px, 1fr))`,
-  columnGap: SWIMLANE_GAP,
+  gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(${u(SWIMLANE_COL_MIN)}, 1fr))`,
+  columnGap: u(SWIMLANE_GAP),
 };
 const SWIMLANE_MIN_WIDTH = COLUMNS.length * SWIMLANE_COL_MIN + (COLUMNS.length - 1) * SWIMLANE_GAP;
 
@@ -665,7 +666,7 @@ const CompleteSprintModal: React.FC<{
         <div className="flex justify-end gap-2 px-6 pb-5">
           <button type="button" onClick={onClose} className="h-8 cursor-pointer rounded-[3px] px-3 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">Cancel</button>
           <button type="button" disabled={busy} onClick={submit} className={BTN_PRIMARY}>
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Complete sprint
+            {busy && <Spinner className="h-3.5 w-3.5" />} Complete sprint
           </button>
         </div>
       </div>
@@ -1535,7 +1536,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
         </div>
         {canManage && sprint && sprint.status === 'planned' && (
           <button type="button" disabled={sprintBusy || Boolean(activeSprint)} title={activeSprint ? `Complete "${activeSprint.sprint_name}" before starting another sprint` : 'Start this sprint'} onClick={() => setStartingSprintId(sprint.sprint_id)} className={BTN_PRIMARY}>
-            {sprintBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Start sprint
+            {sprintBusy && <Spinner className="h-3.5 w-3.5" />} Start sprint
           </button>
         )}
         {canManage && sprint && sprint.status === 'active' && (
@@ -1769,7 +1770,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
                     data-testid="swimlane-board"
                     className="hidden max-h-[calc(100dvh-15rem)] overflow-auto overscroll-contain [scrollbar-width:thin] sm:block"
                   >
-                    <div style={{ minWidth: SWIMLANE_MIN_WIDTH }}>
+                    <div style={{ minWidth: u(SWIMLANE_MIN_WIDTH) }}>
                       <div className="sticky top-0 z-10 grid bg-white pb-2" style={SWIMLANE_GRID}>
                         {COLUMNS.map((col) => {
                           const cnt = totalByStage[col.stage] ?? 0;

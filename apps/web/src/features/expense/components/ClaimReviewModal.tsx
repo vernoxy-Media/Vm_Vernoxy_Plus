@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Loader2, Pencil, RotateCcw, Trash2, Undo2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Pencil, RotateCcw, Trash2, Undo2, XCircle } from 'lucide-react';
 import {
   errorText,
   fieldErrors,
@@ -14,6 +14,7 @@ import {
 } from '../hooks/use-expenses';
 import { ReceiptViewer } from './ReceiptViewer';
 import { Banner, ClaimStatusBadge, FieldError, Modal, btn, fmtDate, fmtDateTime, inputCls, inr } from './expense-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 type Popup = null | 'approve' | 'reject' | 'reopen' | 'withdraw' | 'delete';
 
@@ -135,7 +136,7 @@ export const ClaimReviewModal: React.FC<{
       >
         {isLoading ? (
           <div className="flex h-48 items-center justify-center text-[#6B778C]">
-            <Loader2 className="h-5 w-5 animate-spin" />
+            <Spinner className="h-5 w-5" />
           </div>
         ) : error || !c ? (
           <Banner>{errorText(error, 'This claim could not be opened.')}</Banner>

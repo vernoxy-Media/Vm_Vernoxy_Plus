@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, CheckCircle2, Loader2 } from 'lucide-react';
+import { Calendar, CheckCircle2 } from 'lucide-react';
 import { useUpdateWorkingDaysMutation } from '../../hooks/use-attendance-settings';
 import type { AttendanceHoliday } from '../../types/attendance.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 const DAYS_OF_WEEK = [
   { dow: 1, label: 'Monday', short: 'Mon' },
@@ -237,7 +238,7 @@ export const AttendanceWorkingDaysCard: React.FC<AttendanceWorkingDaysCardProps>
             disabled={mutation.isPending}
             className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 text-white text-[13px] font-semibold shadow-md shadow-blue-600/25 active:scale-[0.98] cursor-pointer disabled:opacity-50 transition-colors"
           >
-            {mutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {mutation.isPending && <Spinner className="w-3.5 h-3.5" />}
             Save Working Days
           </button>
         </div>

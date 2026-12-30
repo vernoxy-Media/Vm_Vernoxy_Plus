@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Edit3, Loader2, AlertCircle } from 'lucide-react';
+import { X, Edit3, AlertCircle } from 'lucide-react';
 import { useSaveDayAdjustmentMutation, PayrollDayItem } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface DayAdjustmentModalProps {
   isOpen: boolean;
@@ -222,7 +223,7 @@ export const DayAdjustmentModal: React.FC<DayAdjustmentModalProps> = ({
               disabled={saveMutation.isPending}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-50"
             >
-              {saveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+              {saveMutation.isPending && <Spinner className="w-4 h-4" />}
               <span>Save adjustment</span>
             </button>
           </div>

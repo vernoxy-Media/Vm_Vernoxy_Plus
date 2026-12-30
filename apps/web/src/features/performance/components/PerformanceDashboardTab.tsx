@@ -23,6 +23,7 @@ import {
   usePerformanceDashboardQuery,
 } from '../hooks/use-performance';
 import { KpiStat } from '@/shared/ui/dashboard/DashboardShell';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface PerformanceDashboardTabProps {
   initialCycleId?: number;
@@ -120,7 +121,7 @@ export const PerformanceDashboardTab: React.FC<PerformanceDashboardTabProps> = (
   if (isLoading && !data) {
     return (
       <div className="py-20 flex flex-col items-center justify-center gap-3">
-        <div className="w-8 h-8 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+        <Spinner className="w-8 h-8 text-blue-600" />
         <p className="text-xs font-semibold text-slate-500">Loading Performance Dashboard…</p>
       </div>
     );

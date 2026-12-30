@@ -8,7 +8,6 @@ import {
   AlertTriangle,
   Upload,
   X,
-  Loader2,
   RotateCcw,
   Eye,
   FilterX,
@@ -35,6 +34,7 @@ import { SearchableSelect } from '@/shared/ui/SearchableSelect';
 import { Pagination } from '@/shared/ui/Pagination';
 import { RowActionsMenu, type RowAction } from '@/shared/ui/RowActionsMenu';
 import { Badge, Field, STATUS_TONE, StatCard } from '../components/complaint-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const MyComplaintsPage: React.FC = (): React.ReactElement => {
   const currentYear = new Date().getFullYear();
@@ -375,7 +375,7 @@ export const MyComplaintsPage: React.FC = (): React.ReactElement => {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center gap-3 py-24">
-            <Loader2 className="h-7 w-7 animate-spin text-indigo-600" />
+            <Spinner className="h-7 w-7 text-indigo-600" />
             <p className="text-sm font-medium text-slate-500">Loading complaints...</p>
           </div>
         ) : allRows.length === 0 ? (
@@ -700,7 +700,7 @@ export const MyComplaintsPage: React.FC = (): React.ReactElement => {
                   disabled={createMut.isPending || isUploading}
                   className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
                 >
-                  {createMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {createMut.isPending && <Spinner className="w-3.5 h-3.5" />}
                   Submit Complaint
                 </button>
               </div>
@@ -717,7 +717,7 @@ export const MyComplaintsPage: React.FC = (): React.ReactElement => {
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[90vh] overflow-y-auto">
             {isLoadingDetail ? (
               <div className="p-16 text-center text-slate-400">
-                <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
+                <Spinner className="w-6 h-6 mx-auto mb-2 text-indigo-600" />
                 <p className="text-xs font-medium">Loading complaint details...</p>
               </div>
             ) : isErrorDetail || !complaintDetail ? (

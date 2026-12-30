@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { Loader2, ArrowLeft, RefreshCw, KeyRound, Copy, Check } from 'lucide-react';
+import { ArrowLeft, RefreshCw, KeyRound, Copy, Check } from 'lucide-react';
 import { customFetch, VerifyLoginResponseDto, LoginResponseDto } from '@vernoxy-pulse/api-client';
 import { useAuth } from '../context/AuthContext';
 import { AuthLayout } from '@/shared/layouts/AuthLayout';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const VerifyOtpPage: React.FC = () => {
   const location = useLocation();
@@ -251,7 +252,7 @@ export const VerifyOtpPage: React.FC = () => {
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <Spinner className="mr-2 h-4 w-4" />
               Verifying...
             </>
           ) : (
@@ -270,7 +271,7 @@ export const VerifyOtpPage: React.FC = () => {
           >
             {isResending ? (
               <>
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                <Spinner className="mr-1.5 h-3.5 w-3.5" />
                 Sending new code...
               </>
             ) : resendCountdown > 0 ? (

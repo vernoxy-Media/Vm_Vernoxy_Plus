@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
-import { AlertTriangle, CheckCircle2, Loader2, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ShieldCheck, Trash2 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface FlushResult {
   deleted_rows: number;
@@ -49,7 +50,7 @@ export const SettingsResetDataSection: React.FC = () => {
   if (isLoading) {
     return (
       <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin" /> Checking this server…
+        <Spinner className="h-4 w-4" /> Checking this server…
       </div>
     );
   }
@@ -131,7 +132,7 @@ export const SettingsResetDataSection: React.FC = () => {
         onClick={flush}
         className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+        {busy ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
         {busy ? 'Deleting…' : 'Delete all data'}
       </button>
     </div>

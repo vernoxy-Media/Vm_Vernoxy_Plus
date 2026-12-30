@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Users, Search, Edit2, RotateCcw, Loader2, Clock } from 'lucide-react';
+import { Users, Search, Edit2, RotateCcw, Clock } from 'lucide-react';
 import { useEmployeesQuery } from '@/features/organization/hooks/use-organization';
 import {
   useUpdateEmployeeWorkingHoursMutation,
@@ -7,6 +7,7 @@ import {
 } from '../../hooks/use-attendance-settings';
 import { EmployeeHoursModal } from './EmployeeHoursModal';
 import type { AttendanceShift, WorkingHoursConfig } from '../../types/attendance.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface AttendanceEmployeeHoursCardProps {
   defaultHours: WorkingHoursConfig;
@@ -66,7 +67,7 @@ export const AttendanceEmployeeHoursCard: React.FC<AttendanceEmployeeHoursCardPr
 
       {isLoading ? (
         <div className="py-12 flex flex-col items-center justify-center gap-2">
-          <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+          <Spinner className="w-6 h-6 text-blue-600" />
           <span className="text-xs text-slate-500">Loading workforce records...</span>
         </div>
       ) : (

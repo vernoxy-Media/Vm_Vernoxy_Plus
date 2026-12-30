@@ -23,6 +23,7 @@ import {
 } from '../api/projects.api';
 import { CreateSprintModal } from './CreateSprintModal';
 import { CreateProjectTaskModal } from './CreateProjectTaskModal';
+import { LoadingText } from '@/shared/ui/Loader';
 
 interface SprintsAndTasksViewProps {
   project: ProjectItem;
@@ -338,7 +339,7 @@ export const SprintsAndTasksView: React.FC<SprintsAndTasksViewProps> = ({
           {/* Tasks Table / Cards */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
             {isLoading ? (
-              <div className="p-8 text-center text-xs text-slate-400">Loading tasks...</div>
+              <div className="p-8 text-center text-xs text-slate-400"><LoadingText>Loading tasks...</LoadingText></div>
             ) : filteredTasks.length === 0 ? (
               <div className="p-8 text-center">
                 <CheckSquare className="w-8 h-8 text-slate-300 mx-auto mb-2" />

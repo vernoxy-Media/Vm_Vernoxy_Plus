@@ -28,6 +28,7 @@ import {
   useEmployeeOptionsQuery,
 } from '@/features/organization/hooks/use-organization';
 import { Field, StatCard, inputCls, inr } from '../components/expense-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 type ReportTab =
   | 'monthly'
@@ -633,7 +634,7 @@ export const ExpenseReportsPage: React.FC = (): React.ReactElement => {
         {/* Content based on Active Tab */}
         {isLoading ? (
           <div className="p-16 text-center text-[#6B778C]">
-            <div className="inline-block animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mb-2" />
+            <Spinner className="w-6 h-6 mb-2 text-blue-600" />
             <p className="text-xs font-medium text-[#6B778C]">Loading expense report data...</p>
           </div>
         ) : (

@@ -8,7 +8,6 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
-  Loader2,
   Music,
   Presentation,
   RotateCcw,
@@ -22,6 +21,7 @@ import { Avatar } from '@/shared/ui/Avatar';
 import { fetchMessageFile } from '../api';
 import type { Message, PresenceState } from '../types';
 import { fileExt, fileGroup, formatSize, presenceDot, presenceOf, previewKind, type FileGroup } from '../utils';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** Round avatar with the presence dot in the corner. */
 export const PersonAvatar: React.FC<{
@@ -146,7 +146,7 @@ export const ImageThumb: React.FC<{ message: Message; onOpen: () => void }> = ({
         <img src={url} alt={message.file?.name} onError={() => setBroken(true)} className="h-full w-full object-contain" />
       ) : (
         <span className="flex h-full w-full items-center justify-center text-xs text-slate-400">
-          {failed ? 'Image unavailable' : <Loader2 className="h-5 w-5 animate-spin" />}
+          {failed ? 'Image unavailable' : <Spinner className="h-5 w-5" />}
         </span>
       )}
     </button>
@@ -186,7 +186,7 @@ export const FileCard: React.FC<{ message: Message; onOpen: () => void; mine: bo
           onClick={start}
           className="rounded-full p-2 text-slate-500 hover:bg-white"
         >
-          {state === 'busy' ? <Loader2 className="h-4 w-4 animate-spin" /> : state === 'failed' ? <RotateCcw className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+          {state === 'busy' ? <Spinner className="h-4 w-4" /> : state === 'failed' ? <RotateCcw className="h-4 w-4" /> : <Download className="h-4 w-4" />}
         </button>
       )}
     </div>
@@ -244,7 +244,7 @@ export const Lightbox: React.FC<{ items: Message[]; index: number; onIndex: (i: 
         )}
         {downloadState === 'failed' && <span className="text-xs text-red-300">Download failed. Try again.</span>}
         <button type="button" aria-label="Download" disabled={downloadState === 'busy'} onClick={download} className="rounded-full p-2 hover:bg-white/10">
-          {downloadState === 'busy' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}
+          {downloadState === 'busy' ? <Spinner className="h-5 w-5" /> : <Download className="h-5 w-5" />}
         </button>
       </div>
       <div
@@ -263,7 +263,7 @@ export const Lightbox: React.FC<{ items: Message[]; index: number; onIndex: (i: 
         }}
       >
         {!url ? (
-          <span className="text-sm text-white/70">{failed ? 'This file is not available.' : <Loader2 className="h-6 w-6 animate-spin" />}</span>
+          <span className="text-sm text-white/70">{failed ? 'This file is not available.' : <Spinner className="h-6 w-6" />}</span>
         ) : broken || kind === null ? (
           <p className="px-6 text-center text-sm text-white/80">Your browser cannot show this file. Use the download button to open it on your device.</p>
         ) : kind === 'image' ? (

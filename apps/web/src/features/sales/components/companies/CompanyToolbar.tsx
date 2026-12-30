@@ -1,6 +1,7 @@
 import React from 'react';
-import { Download, LayoutGrid, List, RefreshCw, Search, SlidersHorizontal, UserRound, X } from 'lucide-react';
+import { Download, LayoutGrid, List, Search, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { SortMenu } from '../leads/SortMenu';
+import { RefreshIcon } from '@/shared/ui/Loader';
 
 export interface CompanyToolbarProps {
   search: string;
@@ -116,7 +117,7 @@ export const CompanyToolbar: React.FC<CompanyToolbarProps> = (p) => (
           aria-label="Refresh"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-500 transition hover:bg-gray-50 hover:text-gray-800 disabled:opacity-50"
         >
-          <RefreshCw className={`h-4 w-4 ${p.refreshing ? 'animate-spin' : ''}`} />
+          <RefreshIcon spinning={p.refreshing} className="h-4 w-4" />
         </button>
       </div>
     </div>

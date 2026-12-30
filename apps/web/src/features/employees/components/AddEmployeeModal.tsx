@@ -11,7 +11,6 @@ import {
   Building2,
   AlertCircle,
   AlertTriangle,
-  Loader2,
   Lock,
   Upload,
   Camera,
@@ -35,6 +34,7 @@ import { employeeCreateSchema, type EmployeeFormValues } from '../schemas/employ
 import { SetPasswordLinkField } from './SetPasswordLinkField';
 import { EmergencyContactsField } from './EmergencyContactsField';
 import { CountryPhoneInput, DepartmentMultiSelect, DesignationMultiSelect, ReportingManagerSelect } from '@/shared/ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 function generateSecurePassword(length = 16): string {
   const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -1149,7 +1149,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
                   disabled={isSubmitting}
                   className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {isSubmitting && <Spinner className="w-4 h-4" />}
                   <span>Save Employee</span>
                 </button>
               )}

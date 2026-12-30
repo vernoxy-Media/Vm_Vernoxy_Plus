@@ -11,6 +11,7 @@ import { parseApiError } from '../utils/error';
 import { CAMPAIGN_STATUSES } from '../types/campaign.types';
 import { UserPerformanceReport } from '../components/campaigns/UserPerformanceReport';
 import { CampaignStatusPill, KpiCard, ProgressBar, cardCls, inputCls, primaryBtn, secondaryBtn } from '../components/campaigns/campaign-ui';
+import { LoadingText } from '@/shared/ui/Loader';
 
 const PAGE_SIZE = 10;
 
@@ -255,7 +256,7 @@ const AdminView: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {overviewLoading ? (
-                <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">Loading…</td></tr>
+                <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500"><LoadingText>Loading…</LoadingText></td></tr>
               ) : !overview || overview.employees.length === 0 ? (
                 <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">Nothing is assigned yet.</td></tr>
               ) : (

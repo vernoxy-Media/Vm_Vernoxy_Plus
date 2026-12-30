@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Eye, Loader2, Send, ShieldCheck, X } from 'lucide-react';
+import { CheckCircle2, Eye, Send, ShieldCheck, X } from 'lucide-react';
 import {
   useReleaseSalarySlipsMutation,
   useRunSalarySlipsQuery,
 } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface ReviewSalarySlipsModalProps {
   isOpen: boolean;
@@ -98,7 +99,7 @@ export const ReviewSalarySlipsModal: React.FC<ReviewSalarySlipsModalProps> = ({
 
           {isLoading ? (
             <div className="py-16 flex items-center justify-center gap-2 text-sm text-slate-500">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+              <Spinner className="w-5 h-5 text-blue-600" />
               <span>Loading generated slips...</span>
             </div>
           ) : slips.length === 0 ? (
@@ -224,7 +225,7 @@ export const ReviewSalarySlipsModal: React.FC<ReviewSalarySlipsModalProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {releaseMutation.isPending ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Spinner className="w-3.5 h-3.5" />
               ) : (
                 <Send className="w-3.5 h-3.5" />
               )}

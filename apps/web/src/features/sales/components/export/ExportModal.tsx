@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Modal } from '../common/Modal';
 import { downloadSalesFile } from '../../utils/download';
-import { Download, FileSpreadsheet, Loader2, AlertCircle, } from 'lucide-react';
+import { Download, FileSpreadsheet, AlertCircle } from 'lucide-react';
 import type { ExportBodyDto } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export type ExportType = 'companies' | 'leads' | 'follow_ups';
 
@@ -166,7 +167,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         >
           {isExporting ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Spinner className="w-3.5 h-3.5" />
               <span>Generating File...</span>
             </>
           ) : (

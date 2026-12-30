@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { u, uiScale } from '@/shared/utils/ui-scale';
 import { Video, Check, Send, Clock, ExternalLink, Users } from 'lucide-react';
 import type { CalendarEvent } from '../types';
 import type { LeaveCalendarItem } from '@/features/leave/hooks/use-leave';
@@ -17,7 +18,7 @@ interface DailyTimeGridProps {
 
 const START_HOUR = 0; // 12:00 AM
 const END_HOUR = 23; // 11:00 PM
-const ROW_HEIGHT = 64; // px per hour
+const ROW_HEIGHT = 64; // per hour, before the screen scale
 
 export const DailyTimeGrid: React.FC<DailyTimeGridProps> = ({
   currentDate,
@@ -41,7 +42,7 @@ export const DailyTimeGrid: React.FC<DailyTimeGridProps> = ({
   useEffect(() => {
     if (scrollContainerRef.current) {
       const targetHour = Math.max(7, Math.min(now.getHours() - 1, 18));
-      scrollContainerRef.current.scrollTop = targetHour * ROW_HEIGHT;
+      scrollContainerRef.current.scrollTop = targetHour * ROW_HEIGHT * uiScale();
     }
   }, []);
 
@@ -174,14 +175,14 @@ export const DailyTimeGrid: React.FC<DailyTimeGridProps> = ({
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto max-h-[720px] relative">
         <div
           className="grid grid-cols-[72px_1fr] relative"
-          style={{ height: `${hours.length * ROW_HEIGHT}px` }}
+          style={{ height: u(hours.length * ROW_HEIGHT) }}
         >
           {/* Time Axis Column */}
           <div className="border-r border-slate-200 bg-slate-50/40 text-right pr-3 select-none relative">
             {hours.map((hour, idx) => (
               <div
                 key={hour}
-                style={{ top: `${idx * ROW_HEIGHT - 9}px` }}
+                style={{ top: u(idx * ROW_HEIGHT - 9) }}
                 className="absolute right-3 text-[11px] font-bold text-slate-400 tracking-tight"
               >
                 {formatHour(hour)}
@@ -196,8 +197,8 @@ export const DailyTimeGrid: React.FC<DailyTimeGridProps> = ({
               <div
                 key={hour}
                 style={{
-                  top: `${hIdx * ROW_HEIGHT}px`,
-                  height: `${ROW_HEIGHT}px`,
+                  top: u(hIdx * ROW_HEIGHT),
+                  height: u(ROW_HEIGHT),
                 }}
                 onClick={() => {
                   const hourStr = hour.toString().padStart(2, '0');
@@ -214,7 +215,7 @@ export const DailyTimeGrid: React.FC<DailyTimeGridProps> = ({
             {/* Google Calendar-Style Current Time Red Indicator Line */}
             {isToday && (
               <div
-                style={{ top: `${currentTimeTop}px` }}
+                style={{ top: u(currentTimeTop) }}
                 className="absolute inset-x-0 z-30 flex items-center pointer-events-none"
               >
                 <div className="w-3 h-3 rounded-full bg-red-500 shadow-sm -ml-1.5 ring-2 ring-white" />
@@ -328,8 +329,8 @@ export const DailyTimeGrid: React.FC<DailyTimeGridProps> = ({
                   <div
                     key={ev.event_id}
                     style={{
-                      top: `${top}px`,
-                      height: `${height}px`,
+                      top: u(top),
+                      height: u(height),
                       left: `calc(${leftPercent}% + 4px)`,
                       width: `calc(${widthPercent}% - 8px)`,
                     }}

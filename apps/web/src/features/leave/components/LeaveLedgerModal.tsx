@@ -3,6 +3,7 @@ import { Download, Printer } from 'lucide-react';
 import { leaveExportUrl, useLeaveLedgerQuery } from '../hooks/use-leave';
 import { useAuthenticatedDownload } from '@/shared/hooks/use-authenticated-download';
 import { Btn, Modal, errMessage, fmtDate, fmtDateTime, fmtDays, printTable } from './leave-ui';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 const ENTRY_LABEL: Record<string, string> = {
   OPENING_BALANCE: 'Opening Balance',
@@ -133,12 +134,8 @@ export const LeaveLedgerModal: React.FC<{
           <tbody className="divide-y divide-slate-100">
             {isLoading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-6">
-                  <div className="space-y-2" aria-busy="true" aria-label="Loading ledger">
-                    {[0, 1, 2].map((n) => (
-                      <div key={n} className="h-9 animate-pulse rounded-lg bg-slate-100" />
-                    ))}
-                  </div>
+                <td colSpan={7}>
+                  <SectionLoader label="Loading ledger…" />
                 </td>
               </tr>
             ) : rows.length === 0 ? (

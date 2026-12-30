@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart2, Clock, GitCommitHorizontal, Info, Layers, Loader2, TrendingDown } from 'lucide-react';
+import { Activity, BarChart2, Clock, GitCommitHorizontal, Info, Layers, TrendingDown } from 'lucide-react';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { parseApiError } from '@/shared/utils/api-error';
@@ -30,6 +30,7 @@ import { CreatedVsResolvedChart } from './CreatedVsResolvedChart';
 import { ControlChart } from './ControlChart';
 import { ProjectTimeTrackingReport } from './ProjectTimeTrackingReport';
 import { SprintPicker } from './SprintPicker';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface ProjectReportsViewProps {
   projectId: number;
@@ -334,7 +335,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
         <ProjectTimeTrackingReport projectId={projectId} sprints={sprints} onOpenTask={onOpenTask} />
       ) : loading ? (
         <div className="flex items-center justify-center py-12 text-[#5E6C84]">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading report…
+          <Spinner className="mr-2 h-5 w-5" /> Loading report…
         </div>
       ) : subReport === 'sprint' ? (
         sprints.length === 0 ? (

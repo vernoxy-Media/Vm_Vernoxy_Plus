@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { History, Upload, Download, RotateCcw, AlertCircle, Loader2, RefreshCw, Eye, FileSpreadsheet, FileText, CheckCircle2, ChevronUp, Layers } from 'lucide-react';
+import { History, Upload, Download, RotateCcw, AlertCircle, Eye, FileSpreadsheet, FileText, CheckCircle2, ChevronUp, Layers } from 'lucide-react';
 import { useSalesImportExportControllerHistory, useSalesImportExportControllerUndo, useSalesImportExportControllerGetImport } from '@vernoxy-pulse/api-client';
 
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
@@ -17,6 +17,7 @@ import { unwrapList } from '../utils/response';
 import { getAvatarColor, getInitials } from '../utils/formatters';
 import { useSalesRights } from '../hooks/useSalesRights';
 import type { HistoryItem, ImportJobResponse } from '../types/sales.types';
+import { RefreshIcon, Spinner } from '@/shared/ui/Loader';
 
 const TABS = [
   { id: 'all' as const, label: 'All operations' },
@@ -204,7 +205,7 @@ export const HistoryPage: React.FC = () => {
           title="Refresh"
           className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-[13px] font-semibold text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60"
         >
-          <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+          <RefreshIcon spinning={isFetching} className="h-4 w-4" />
           <span className="hidden sm:inline">Refresh</span>
         </button>
       </div>
@@ -424,7 +425,7 @@ const ExpandedImportDetails: React.FC<{ jobId: string }> = ({ jobId }) => {
   if (isLoading) {
     return (
       <div className="flex items-center gap-2 py-2 text-sm text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+        <Spinner className="h-4 w-4 text-primary" />
         <span>Loading the row breakdown…</span>
       </div>
     );

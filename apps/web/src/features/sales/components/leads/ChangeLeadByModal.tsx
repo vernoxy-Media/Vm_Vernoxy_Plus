@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowRight } from 'lucide-react';
 import {
   useSalesLeadStatusControllerChangeLeadBy,
   useSalesLeadControllerMasters,
@@ -12,6 +12,7 @@ import { getAvatarColor, getInitials } from '../../utils/formatters';
 import { parseApiError } from '../../utils/error';
 import { EMPTY_LEAD_MASTERS } from '../../types/sales.types';
 import type { SalesLeadMastersResponse } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ChangeLeadByModalProps {
   isOpen: boolean;
@@ -142,7 +143,7 @@ export const ChangeLeadByModal: React.FC<ChangeLeadByModalProps> = ({
             disabled={changeMutation.isPending || !selectedEmpId}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 min-h-[44px]"
           >
-            {changeMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            {changeMutation.isPending && <Spinner className="w-4 h-4" />}
             <span>Transfer Lead</span>
           </button>
         </div>

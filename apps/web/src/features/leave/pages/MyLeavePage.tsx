@@ -42,6 +42,7 @@ import {
   fmtDayMonth,
   todayYmd,
 } from '../components/leave-ui';
+import { LoadingText, SectionLoader } from '@/shared/ui/Loader';
 
 const PAGE_SIZE = 20;
 
@@ -262,7 +263,7 @@ export const MyLeavePage: React.FC<MyLeavePageProps> = ({ hideBreadcrumb = false
                   )}
                 </>
               ) : (
-                <span className="text-slate-500">{data ? 'No leave policy assigned' : 'Loading…'}</span>
+                <span className="text-slate-500">{data ? 'No leave policy assigned' : <LoadingText>Loading…</LoadingText>}</span>
               )}
             </div>
           </div>
@@ -387,11 +388,7 @@ export const MyLeavePage: React.FC<MyLeavePageProps> = ({ hideBreadcrumb = false
         </div>
 
         {isLoading ? (
-          <div className="space-y-2 py-2" aria-busy="true" aria-label="Loading requests">
-            {[0, 1, 2].map((n) => (
-              <div key={n} className="h-14 animate-pulse rounded-xl bg-slate-100" />
-            ))}
-          </div>
+          <SectionLoader label="Loading requests…" />
         ) : shownRows.length === 0 ? (
           <div className="py-12 text-center">
             <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">

@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, BellOff, Download, Bell, Check, Crown, ExternalLink, Loader2, LogOut, Pencil, Pin, PinOff, Plus, Search, ShieldOff, UserMinus, X, XCircle } from 'lucide-react';
+import { Archive, BellOff, Download, Bell, Check, Crown, ExternalLink, LogOut, Pencil, Pin, PinOff, Plus, Search, ShieldOff, UserMinus, X, XCircle } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { errorMessage, messengerApi, type MuteChoice } from '../api';
 import { msgKeys, useMessenger } from '../MessengerContext';
 import type { Conversation, ConversationDetail, Message, Person } from '../types';
 import { conversationTitle, formatSize, isMuted, linkHref, linkLabel, presenceLabel, previewKind, tokenize } from '../utils';
 import { FileIcon, Lightbox, Modal, PersonAvatar, downloadMessageFile, useFileUrl } from './parts';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface Props {
   conversation: Conversation;
@@ -167,7 +168,7 @@ export const InfoPanel: React.FC<Props> = ({ conversation: conv, onClose, onOpen
           ))}
         </div>
         <div className="p-3">
-          {loadingFiles && <Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" />}
+          {loadingFiles && <Spinner className="mx-auto h-5 w-5 text-slate-400" />}
           {tab === 'media' && (media.length ? (
             <div className="grid grid-cols-3 gap-1.5">{media.map((m, i) => <MediaTile key={m.message_id} m={m} onOpen={() => setViewer(i)} />)}</div>
           ) : !loadingFiles && <p className="py-4 text-center text-sm text-slate-500">No media shared yet.</p>)}

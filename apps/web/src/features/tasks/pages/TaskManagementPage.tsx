@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LoadingText } from '@/shared/ui/Loader';
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import {
@@ -232,7 +233,7 @@ export const TaskManagementPage: React.FC<{
       {!board ? (
         <div className="flex h-64 items-center justify-center rounded-2xl bg-white border border-slate-200/80">
           <div className="text-sm font-medium text-slate-400">
-            {isBoardError ? 'Could not load tasks. Please try again.' : 'Loading tasks board...'}
+            {isBoardError ? 'Could not load tasks. Please try again.' : <LoadingText>Loading tasks board…</LoadingText>}
           </div>
         </div>
       ) : viewMode === 'kanban' ? (

@@ -7,12 +7,11 @@ import {
   CheckCircle2,
   Coffee,
   AlertCircle,
-  Loader2,
-  RefreshCw,
 } from 'lucide-react';
 import { useEmployeeAttendanceDashboard } from '@/features/attendance/hooks/use-attendance';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { RecentAttendanceRecordsCard } from '@/features/attendance/components/RecentAttendanceRecordsCard';
+import { RefreshIcon, Spinner } from '@/shared/ui/Loader';
 
 interface EmployeeAttendanceTabProps {
   employeeId: number;
@@ -108,7 +107,7 @@ export const EmployeeAttendanceTab: React.FC<EmployeeAttendanceTabProps> = ({
             title="Refresh Attendance Data"
             className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition shadow-2xs disabled:opacity-50"
           >
-            <RefreshCw className={`w-4 h-4 ${isRefetching ? 'animate-spin text-blue-600' : ''}`} />
+            <RefreshIcon spinning={isRefetching} className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -175,7 +174,7 @@ export const EmployeeAttendanceTab: React.FC<EmployeeAttendanceTabProps> = ({
       {/* Main Activity Logs Card */}
       {isLoading ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center flex flex-col items-center justify-center space-y-3">
-          <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+          <Spinner className="w-8 h-8 text-blue-600" />
           <p className="text-xs font-semibold text-slate-600">Loading attendance activity logs...</p>
         </div>
       ) : error ? (

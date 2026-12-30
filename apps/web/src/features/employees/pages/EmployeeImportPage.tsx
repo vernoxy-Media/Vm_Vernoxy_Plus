@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Check, CheckCircle2, Copy, Download, Info, Loader2, Play, RotateCcw } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, CheckCircle2, Copy, Download, Info, Play, RotateCcw } from 'lucide-react';
 import { getAccessToken } from '@vernoxy-pulse/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { AdminLayout } from '@/shared/layouts/AdminLayout';
@@ -9,6 +9,7 @@ import { FileDropzone } from '@/features/data-transfer/components/FileDropzone';
 import { ImportSummary } from '@/features/data-transfer/components/ImportSummary';
 import { IssueTable } from '@/features/data-transfer/components/IssueTable';
 import { buildSetPasswordLink } from '../components/SetPasswordLinkField';
+import { Spinner } from '@/shared/ui/Loader';
 
 const BASE = '/api/v1/employees/import';
 const MAX_ROWS = 100;
@@ -306,7 +307,7 @@ export const EmployeeImportPage: React.FC = () => {
                     onClick={handleCheck}
                     className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-xs font-semibold text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 transition-colors shadow-xs"
                   >
-                    {isChecking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                    {isChecking ? <Spinner className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                     Check the file
                   </button>
                 </div>
@@ -378,7 +379,7 @@ export const EmployeeImportPage: React.FC = () => {
                 onClick={handleImport}
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-xs font-semibold text-white rounded-xl hover:bg-emerald-700 disabled:opacity-50 transition-colors shadow-xs"
               >
-                {isImporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                {isImporting ? <Spinner className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
                 {isImporting
                   ? 'Adding employees…'
                   : `Import ${preview.willCreate} employee${preview.willCreate === 1 ? '' : 's'}${sendWelcomeEmail ? ' and send welcome email' : ' (no email)'}`}

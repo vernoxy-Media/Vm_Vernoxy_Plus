@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { X, Tag, Loader2, AlertCircle } from 'lucide-react';
+import { X, Tag, AlertCircle } from 'lucide-react';
 import type { AttendanceStatus } from '../../types/attendance.types';
 import {
   useCreateAttendanceStatusMutation,
   useUpdateAttendanceStatusMutation,
 } from '../../hooks/use-attendance-settings';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface StatusModalProps {
   status: AttendanceStatus | null;
@@ -253,7 +254,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({ status, isOpen, onClos
               disabled={isPending}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors"
             >
-              {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isPending && <Spinner className="w-3.5 h-3.5" />}
               <span>{isEditing ? 'Save Changes' : 'Create Status'}</span>
             </button>
           </div>

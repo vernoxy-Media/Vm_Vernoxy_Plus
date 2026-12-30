@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Phone, PhoneOff, Mail, MessageSquare, Users, MapPin, Plus, User, Loader2, Timer } from 'lucide-react';
+import { Phone, PhoneOff, Mail, MessageSquare, Users, MapPin, Plus, User, Timer } from 'lucide-react';
 import { formatCallDuration } from '../common/CallDurationInput';
 import { ConversationBodyDto, useSalesActivityControllerLeadConversations, useSalesActivityControllerLogOnLead } from '@vernoxy-pulse/api-client';
 
@@ -8,6 +8,7 @@ import { LogCommunicationModal, type LogCommunicationPayload } from '../common/L
 import { formatDateTimeIST, timeAgo } from '../../utils/date';
 import { unwrapList } from '../../utils/response';
 import type { ConversationItem, SalesContactItem } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ConversationTimelineProps {
   leadId: number;
@@ -97,7 +98,7 @@ export const ConversationTimeline: React.FC<ConversationTimelineProps> = ({
       {/* Timeline List */}
       {isLoading ? (
         <div className="flex items-center justify-center py-8">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          <Spinner className="w-6 h-6 text-primary" />
         </div>
       ) : conversations.length === 0 ? (
         <div className="text-center py-10 px-4 rounded-xl border border-dashed border-gray-200">

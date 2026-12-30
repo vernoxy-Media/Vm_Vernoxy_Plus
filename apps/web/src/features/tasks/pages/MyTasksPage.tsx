@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LoadingText } from '@/shared/ui/Loader';
 import { announceTimerChange } from '@/features/tasks/hooks/use-my-timer';
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import { Bug, CheckSquare, LayoutGrid, Zap } from 'lucide-react';
@@ -253,7 +254,7 @@ export const MyTasksView: React.FC<{ initialTaskId?: number | null; onTaskClosed
       {!board ? (
         <div className="flex h-64 items-center justify-center rounded-2xl bg-white border border-slate-200/80">
           <div className="text-sm font-medium text-slate-400">
-            {isBoardError ? 'Could not load tasks. Please try again.' : 'Loading your tasks...'}
+            {isBoardError ? 'Could not load tasks. Please try again.' : <LoadingText>Loading your tasks…</LoadingText>}
           </div>
         </div>
       ) : viewMode === 'kanban' ? (

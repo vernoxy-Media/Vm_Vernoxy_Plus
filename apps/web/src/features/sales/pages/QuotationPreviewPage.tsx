@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Download, Loader2, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Download, AlertCircle } from 'lucide-react';
 import logoImg from '@/assets/logo.png';
 import {
   downloadQuotationDocxDirect,
@@ -16,6 +16,7 @@ import {
   stripPlaceholders,
 } from '../utils/quotation-print';
 import { parseApiError } from '../utils/error';
+import { Spinner } from '@/shared/ui/Loader';
 
 const PRINT_STYLES = `
 @page {
@@ -307,7 +308,7 @@ export const QuotationPreviewPage: React.FC = () => {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-24 text-sm text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-blue-600" />
+        <Spinner className="mr-2 h-5 w-5 text-blue-600" />
         Loading quotation preview...
       </div>
     );

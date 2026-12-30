@@ -8,7 +8,6 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileText,
-  Loader2,
   Mail,
   MessageSquare,
   MessageSquarePlus,
@@ -63,6 +62,7 @@ import { unwrapList } from '../../utils/response';
 import { formatCurrencyINR, getAvatarColor, getInitials } from '../../utils/formatters';
 import type { FollowUpItem, SalesContactItem, SalesFollowUpItem, SalesCompanyDetailResponse, LeadDetailResponse, LeadListItem, TimelineEntry } from '../../types/sales.types';
 import type { LeadCardAction } from './LeadKanbanCard';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface LeadQuickPanelProps {
   leadId: number;
@@ -181,7 +181,7 @@ const PanelBody: React.FC<LeadQuickPanelProps & { showHeader: boolean }> = ({ le
   if (isLoading || !lead) {
     return (
       <div className="flex h-64 items-center justify-center text-gray-400">
-        <Loader2 className="h-6 w-6 animate-spin" />
+        <Spinner className="h-6 w-6" />
       </div>
     );
   }
@@ -335,7 +335,7 @@ const PanelBody: React.FC<LeadQuickPanelProps & { showHeader: boolean }> = ({ le
                 ) : null}
                 {companyFull?.fields.existing_major_clients && <Row label="Major clients">{companyFull.fields.existing_major_clients}</Row>}
               </dl>
-              {companyLoading && <p className="mt-2 flex items-center gap-2 text-xs text-gray-400"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading company details…</p>}
+              {companyLoading && <p className="mt-2 flex items-center gap-2 text-xs text-gray-400"><Spinner className="h-3.5 w-3.5" /> Loading company details…</p>}
               {companyFull?.fields.google_maps_url && (
                 <a href={companyFull.fields.google_maps_url} target="_blank" rel="noreferrer" className="mt-2 mr-4 inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline">
                   <MapPin className="h-3.5 w-3.5" /> Open map
@@ -370,7 +370,7 @@ const PanelBody: React.FC<LeadQuickPanelProps & { showHeader: boolean }> = ({ le
 
             <Section icon={<FolderKanban className="h-4 w-4" />} title={`Projects${projects.length ? ` (${projects.length})` : ''}`}>
               {projectsLoading ? (
-                <p className="flex items-center gap-2 text-xs text-gray-400"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading projects…</p>
+                <p className="flex items-center gap-2 text-xs text-gray-400"><Spinner className="h-3.5 w-3.5" /> Loading projects…</p>
               ) : projects.length === 0 ? (
                 <p className="rounded-xl bg-gray-50 p-3 text-[13px] text-gray-400">No projects for this company yet.</p>
               ) : (
@@ -776,7 +776,7 @@ const Composer: React.FC<{ leadId: number; locked: boolean; onContactMissing: ()
         disabled={!ready || busy}
         className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        {busy ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />}
         {channel === 'Note' ? 'Save note' : notReceived ? 'Save attempt' : 'Save conversation'}
       </button>
     </section>

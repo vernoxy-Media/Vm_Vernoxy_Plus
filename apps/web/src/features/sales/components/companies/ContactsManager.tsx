@@ -10,9 +10,6 @@ import {
   Phone,
   Mail,
   AlertTriangle,
-  Loader2,
-  
-  
 } from 'lucide-react';
 import {
   useSalesContactControllerAdd,
@@ -27,6 +24,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { getInitials, getAvatarColor } from '../../utils/formatters';
 import { parseApiError } from '../../utils/error';
 import type { SalesContactItem, DuplicateMatchItem } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ContactsManagerProps {
   companyId: number;
@@ -475,7 +473,7 @@ export const ContactsManager: React.FC<ContactsManagerProps> = ({
               disabled={isSaving}
               className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {isSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+              {isSaving && <Spinner className="w-4 h-4" />}
               <span>{editingContact ? 'Update Contact' : 'Add Contact'}</span>
             </button>
           </div>

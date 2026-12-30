@@ -3,15 +3,11 @@ import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Trophy,
-  
   AlertCircle,
-  Loader2,
-  
   Briefcase,
   IndianRupee,
   Lock,
   ExternalLink,
-  
 } from 'lucide-react';
 import {
   useSalesClientControllerForm,
@@ -21,6 +17,7 @@ import {
 import { Modal } from '../common/Modal';
 import { parseApiError } from '../../utils/error';
 import type { ClientFormResponse } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface MarkWonModalProps {
   isOpen: boolean;
@@ -188,7 +185,7 @@ export const MarkWonModal: React.FC<MarkWonModalProps> = ({
 
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
-            <Loader2 className="w-6 h-6 text-primary animate-spin" />
+            <Spinner className="w-6 h-6 text-primary" />
           </div>
         ) : (
           <>
@@ -297,7 +294,7 @@ export const MarkWonModal: React.FC<MarkWonModalProps> = ({
             disabled={convertMutation.isPending || isLoading}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shadow-sm transition-colors min-h-[44px]"
           >
-            {convertMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            {convertMutation.isPending && <Spinner className="w-4 h-4" />}
             <span>Finalize & Convert to Client</span>
           </button>
         </div>

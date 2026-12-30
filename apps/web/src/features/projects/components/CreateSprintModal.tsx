@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+
 import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_INPUT, JBanner, JField, JiraModal } from '@/shared/ui/JiraModal';
 import type { CreateSprintPayload } from '../types';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface CreateSprintModalProps {
   projectId: number;
@@ -74,7 +75,7 @@ export const CreateSprintModal: React.FC<CreateSprintModalProps> = ({ projectSta
         <>
           <button type="button" onClick={onClose} disabled={isSubmitting} className={J_BTN_SUBTLE}>Cancel</button>
           <button type="submit" disabled={isSubmitting} className={J_BTN_PRIMARY}>
-            {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Create
+            {isSubmitting && <Spinner className="h-3.5 w-3.5" />} Create
           </button>
         </>
       }

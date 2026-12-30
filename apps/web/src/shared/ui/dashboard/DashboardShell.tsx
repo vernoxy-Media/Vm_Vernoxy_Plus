@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, DatabaseZap, FilterX, RefreshCw } from 'lucide-react';
+import { PageLoader, RefreshIcon } from '@/shared/ui/Loader';
 
 /**
  * The pieces every dashboard page shares, so Project, Employee and Recruitment look and behave alike:
@@ -33,7 +34,7 @@ export const DashboardHeader: React.FC<{
           disabled={loading}
           className="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-wait disabled:opacity-60"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshIcon spinning={loading} className="h-3.5 w-3.5" />
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       )}
@@ -41,30 +42,7 @@ export const DashboardHeader: React.FC<{
   </div>
 );
 
-export const DashboardSkeleton: React.FC<{ kpis?: number; cards?: number }> = ({ kpis = 4, cards = 6 }) => (
-  <div className="space-y-5 animate-pulse" aria-busy="true" aria-label="Loading dashboard">
-    {kpis > 0 && (
-      <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4">
-        {Array.from({ length: kpis }).map((_, n) => (
-          <div key={n} className="h-[104px] rounded-2xl border border-slate-200/80 bg-white p-4">
-            <div className="h-3 w-1/2 rounded bg-slate-200" />
-            <div className="mt-4 h-7 w-1/3 rounded bg-slate-200" />
-            <div className="mt-3 h-1.5 w-full rounded bg-slate-100" />
-          </div>
-        ))}
-      </div>
-    )}
-    <div className="h-[120px] rounded-2xl border border-slate-200/80 bg-white" />
-    <div className={DASH_GRID}>
-      {Array.from({ length: cards }).map((_, n) => (
-        <div key={n} className="h-[380px] rounded-2xl border border-slate-200/80 bg-white p-5">
-          <div className="h-4 w-1/2 rounded bg-slate-200" />
-          <div className="mt-8 h-52 rounded-xl bg-slate-100" />
-        </div>
-      ))}
-    </div>
-  </div>
-);
+export const DashboardSkeleton: React.FC<{ kpis?: number; cards?: number }> = () => <PageLoader label="Loading dashboard…" />;
 
 export const DashboardError: React.FC<{ title?: string; message: string; onRetry: () => void }> = ({
   title = 'The data could not be loaded',

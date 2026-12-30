@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Palmtree, Plus, Trash2, Loader2, Calendar } from 'lucide-react';
+import { Palmtree, Plus, Trash2, Calendar } from 'lucide-react';
 import {
   useAddHolidayMutation,
   useDeleteHolidayMutation,
 } from '../../hooks/use-attendance-settings';
 import type { AttendanceHoliday } from '../../types/attendance.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface AttendanceHolidaysCardProps {
   holidays: AttendanceHoliday[];
@@ -87,7 +88,7 @@ export const AttendanceHolidaysCard: React.FC<AttendanceHolidaysCardProps> = ({ 
             disabled={addMutation.isPending}
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors shrink-0"
           >
-            {addMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            {addMutation.isPending ? <Spinner className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
             Add Holiday
           </button>
         </div>

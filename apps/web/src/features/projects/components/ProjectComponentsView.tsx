@@ -23,6 +23,7 @@ import {
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
 import { parseApiError } from '@/shared/utils/api-error';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 interface ProjectComponentsViewProps {
   projectId: number;
@@ -201,11 +202,7 @@ export const ProjectComponentsView: React.FC<ProjectComponentsViewProps> = ({
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-12 animate-pulse rounded-[3px] bg-[#F4F5F7]" />
-          ))}
-        </div>
+        <SectionLoader />
       ) : filtered.length === 0 ? (
         <div className="rounded-[3px] border border-dashed border-[#DFE1E6] bg-[#FAFBFC] px-6 py-10 text-center">
           <Layers className="mx-auto h-8 w-8 text-[#97A0AF]" />

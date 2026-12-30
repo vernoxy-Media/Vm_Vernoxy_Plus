@@ -1,6 +1,7 @@
 import React from 'react';
-import { Play, Loader2 } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { FileDropzone } from '@/features/data-transfer/components/FileDropzone';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ImportUploadSectionProps {
   file: File | null;
@@ -85,7 +86,7 @@ export const ImportUploadSection: React.FC<ImportUploadSectionProps> = ({
               onClick={onPreview}
               className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-xs font-semibold text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 transition-colors shadow-xs"
             >
-              {isPreviewing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+              {isPreviewing ? <Spinner className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               Inspect & Preview Spreadsheet
             </button>
           </div>

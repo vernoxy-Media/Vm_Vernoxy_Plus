@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
+
 
 export interface OptionItem {
   value: string | number;
@@ -154,7 +155,7 @@ export const DependentSelect: React.FC<DependentSelectProps> = ({
         </select>
         {isLoading && (
           <div className="absolute right-8 top-1/2 -translate-y-1/2 pointer-events-none">
-            <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
+            <Spinner className="h-4 w-4 text-slate-400" />
           </div>
         )}
       </div>

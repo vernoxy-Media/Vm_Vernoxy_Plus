@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, Check, Building2, Loader2, X } from 'lucide-react';
+import { Search, Check, Building2, X } from 'lucide-react';
 import type {
   AssignableEmployee,
   CreateProjectPayload,
@@ -15,6 +15,7 @@ import { ClientPicker } from './ClientPicker';
 import { TechMultiSelect, joinTech, parseTech } from './TechMultiSelect';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import { cleanProjectKeyInput, projectKeyError, suggestProjectKey } from '../utils/project-key';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface KeyCheck {
   key: string;
@@ -293,7 +294,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
         <>
           <button type="button" onClick={handleClose} disabled={isSubmitting} className={J_BTN_SUBTLE}>Cancel</button>
           <button type="submit" disabled={isSubmitting} className={J_BTN_PRIMARY}>
-            {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {isSubmitting && <Spinner className="h-3.5 w-3.5" />}
             {isEdit ? 'Save' : 'Create'}
           </button>
         </>

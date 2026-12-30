@@ -16,12 +16,12 @@ import {
   Search,
   Edit2,
   Trash2,
-  Loader2,
   AlertCircle,
   X,
   Shield,
   Building2,
 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const SettingsRolesSection: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -289,7 +289,7 @@ export const SettingsRolesSection: React.FC = () => {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-3">
-            <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
+            <Spinner className="w-7 h-7 text-blue-600" />
             <p className="text-xs text-slate-500 font-medium">Loading roles...</p>
           </div>
         ) : error ? (

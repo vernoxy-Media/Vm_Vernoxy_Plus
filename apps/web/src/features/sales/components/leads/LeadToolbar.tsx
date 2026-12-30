@@ -1,7 +1,8 @@
 import React from 'react';
-import { Download, Kanban, LayoutList, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Download, Kanban, LayoutList, Search, SlidersHorizontal, X } from 'lucide-react';
 import { LeadQuickFilters, QuickFilterState } from './LeadQuickFilters';
 import { SortMenu } from './SortMenu';
+import { RefreshIcon } from '@/shared/ui/Loader';
 
 export type LeadViewMode = 'list' | 'kanban';
 
@@ -94,7 +95,7 @@ export const LeadToolbar: React.FC<LeadToolbarProps> = (p) => {
             aria-label="Refresh"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-500 transition hover:bg-gray-50 hover:text-gray-800 disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${p.refreshing ? 'animate-spin' : ''}`} />
+            <RefreshIcon spinning={p.refreshing} className="h-4 w-4" />
           </button>
 
           {/* Board / List */}

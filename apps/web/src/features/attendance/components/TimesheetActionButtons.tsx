@@ -5,7 +5,6 @@ import {
   Coffee,
   Play,
   CheckCircle2,
-  Loader2,
   ChevronDown,
   Utensils,
   User,
@@ -13,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { TodayAttendanceData, BreakOption } from '../types/attendance.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface TimesheetActionButtonsProps {
   today: TodayAttendanceData;
@@ -156,7 +156,7 @@ export const TimesheetActionButtons: React.FC<TimesheetActionButtonsProps> = ({
             }`}
           >
             {isPending ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-600" />
+              <Spinner className="w-3.5 h-3.5 text-slate-600" />
             ) : today.state === 'on_break' ? (
               <Play className="w-3.5 h-3.5 shrink-0 fill-current" />
             ) : null}
@@ -213,7 +213,7 @@ export const TimesheetActionButtons: React.FC<TimesheetActionButtonsProps> = ({
           className={`h-[36px] min-h-[36px] flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-1 disabled:opacity-50 disabled:shadow-none disabled:scale-100 disabled:cursor-not-allowed cursor-pointer ${primaryBtnClass}`}
         >
           {isPending ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <Spinner className="w-3.5 h-3.5" />
           ) : (
             <PrimaryBtnIcon className="w-3.5 h-3.5 shrink-0" />
           )}
@@ -287,7 +287,7 @@ export const TimesheetActionButtons: React.FC<TimesheetActionButtonsProps> = ({
                   disabled={!otherReason.trim() || isPending}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {isPending && <Spinner className="w-3.5 h-3.5" />}
                   <span>Start Break</span>
                 </button>
               </div>

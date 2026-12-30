@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Loader2, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { ChatLogo } from '../components/ChatLogo';
 import { messengerApi } from '../api';
 import { ChatView } from '../components/ChatView';
@@ -11,6 +11,7 @@ import { InfoPanel } from '../components/InfoPanel';
 import { conversationPath, msgKeys, useMessenger } from '../MessengerContext';
 import type { Conversation } from '../types';
 import { conversationRef, conversationSlug } from '../utils';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const MessengerPage: React.FC = () => {
   const { conversationId } = useParams();
@@ -123,7 +124,7 @@ export const MessengerPage: React.FC = () => {
                 <button type="button" onClick={() => navigate('/messenger')} className="rounded-full bg-[color:var(--ac-main,#4F46E5)] px-4 py-2 text-sm font-semibold text-white">Back to chats</button>
               </>
             ) : (
-              <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
+              <Spinner className="h-6 w-6 text-slate-400" />
             )}
           </div>
         )}

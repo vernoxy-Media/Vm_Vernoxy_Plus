@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FolderKanban, Loader2 } from 'lucide-react';
+import { FolderKanban } from 'lucide-react';
 import { J_BTN_PRIMARY, J_BTN_SUBTLE, J_LABEL, JBanner, JiraModal } from '@/shared/ui/JiraModal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
@@ -14,6 +14,7 @@ import { fetchProjectSprints } from '@/features/projects/api/projects.api';
 import { parseApiError } from '@/shared/utils/api-error';
 import { projectApproverNote } from '../utils/task-quick-reopen';
 import { formatMinutesJiraCompact } from './time-tracking-bar.utils';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ConvertQuickTaskModalProps {
   isOpen: boolean;
@@ -119,7 +120,7 @@ export const ConvertQuickTaskModal: React.FC<ConvertQuickTaskModalProps> = ({
             Cancel
           </button>
           <button type="submit" disabled={busy || !numericProjId} className={J_BTN_PRIMARY}>
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderKanban className="h-3.5 w-3.5" />}
+            {busy ? <Spinner className="h-3.5 w-3.5" /> : <FolderKanban className="h-3.5 w-3.5" />}
             Link to project
           </button>
         </>

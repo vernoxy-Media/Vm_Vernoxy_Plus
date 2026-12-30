@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { X, Settings, ShieldCheck, Loader2, Check } from 'lucide-react';
+import { X, Settings, ShieldCheck, Check } from 'lucide-react';
 import {
   usePayrollSettingsQuery,
   useUpdatePayrollSettingsMutation,
   PayrollSettings,
 } from '../hooks/use-payroll';
+import { Spinner } from '@/shared/ui/Loader';
 
 interface PayrollSettingsModalProps {
   isOpen: boolean;
@@ -248,7 +249,7 @@ export const PayrollSettingsModal: React.FC<PayrollSettingsModalProps> = ({
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-50"
             >
               {updateMutation.isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Spinner className="w-4 h-4" />
               ) : (
                 <ShieldCheck className="w-4 h-4" />
               )}

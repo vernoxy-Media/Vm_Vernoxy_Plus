@@ -25,7 +25,6 @@ import {
   ChevronRight,
   AlertCircle,
   X,
-  Loader2,
   Trash2,
   ArrowUpDown,
   ArrowUp,
@@ -36,6 +35,7 @@ import {
   Pencil,
   UserMinus,
 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 const AVATAR_COLORS = [
   'bg-amber-600',
@@ -612,7 +612,7 @@ export const EmployeesPage: React.FC = () => {
         <div className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden flex flex-col">
           {isLoading ? (
             <div className="py-24 flex flex-col items-center justify-center gap-3">
-              <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+              <Spinner className="w-8 h-8 text-blue-600" />
               <p className="text-sm text-slate-500 font-medium">Loading employees...</p>
             </div>
           ) : error ? (
@@ -1157,7 +1157,7 @@ export const EmployeesPage: React.FC = () => {
                   disabled={deleteMutation.isPending}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-xs font-semibold text-white shadow-xs hover:bg-rose-500 disabled:opacity-50 transition-all"
                 >
-                  {deleteMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {deleteMutation.isPending && <Spinner className="w-3.5 h-3.5" />}
                   Delete Employee
                 </button>
               </div>

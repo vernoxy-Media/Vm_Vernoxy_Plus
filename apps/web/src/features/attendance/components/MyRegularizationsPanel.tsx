@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Eye, Search, FileText, AlertTriangle, MoreVertical, Check, X, Loader2, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { Plus, Eye, Search, FileText, AlertTriangle, MoreVertical, Check, X, Clock, CheckCircle2, XCircle } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { parseApiError } from '@/shared/utils/api-error';
 import { approveRegularizationRequest, fetchAttendanceDashboard, fetchEmployeeAttendanceDashboard, fetchRegularizations, rejectRegularizationRequest } from '../api/attendance.api';
@@ -11,6 +11,7 @@ import { AddRegularizationModal } from './AddRegularizationModal';
 import { RegularizationDetailModal } from './RegularizationDetailModal';
 import { Pagination } from '@/shared/ui/Pagination';
 import { RequestedTimes, StatusPill, TypeChip, decisionMessage, formatDay, submittedOn } from './regularization-ui';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 /** The "⋮" menu of a row: opens beside the button and above every other layer, so the table never clips it. */
 const RowMenu: React.FC<{
@@ -397,7 +398,7 @@ export const MyRegularizationsPanel: React.FC<{
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={8} className="py-14 text-center text-slate-400">Loading requests…</td></tr>
+                <tr><td colSpan={8} className="py-14 text-center text-slate-400"><LoadingText>Loading requests…</LoadingText></td></tr>
               ) : rows.length === 0 ? (
                 <tr><td colSpan={8} className="py-14 text-center text-slate-400">No regularization requests found.</td></tr>
               ) : (
@@ -431,7 +432,7 @@ export const MyRegularizationsPanel: React.FC<{
         {/* cards on phones */}
         <ul className="divide-y divide-slate-100 md:hidden">
           {isLoading ? (
-            <li className="py-12 text-center text-sm text-slate-400">Loading requests…</li>
+            <li className="py-12 text-center text-sm text-slate-400"><LoadingText>Loading requests…</LoadingText></li>
           ) : rows.length === 0 ? (
             <li className="py-12 text-center text-sm text-slate-400">No regularization requests found.</li>
           ) : (
@@ -525,7 +526,7 @@ export const MyRegularizationsPanel: React.FC<{
                   onClick={confirmDecision}
                   className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-60 cursor-pointer ${decision.kind === 'approve' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                 >
-                  {deciding && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {deciding && <Spinner className="h-4 w-4" />}
                   {decision.kind === 'approve' ? 'Approve' : 'Reject'}
                 </button>
               </div>

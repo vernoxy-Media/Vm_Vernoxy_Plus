@@ -21,7 +21,6 @@ import {
   Eye,
   Edit2,
   Trash2,
-  Loader2,
   AlertCircle,
   ChevronDown,
   Users,
@@ -32,6 +31,7 @@ import {
   FileText,
   FilterX,
 } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 const initials = (name: string) =>
   name
@@ -174,7 +174,7 @@ export const CompaniesListPage: React.FC = () => {
               onClick={() => setShowExportMenu(!showExportMenu)}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-[13px] font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
             >
-              {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4 text-slate-500" />}
+              {isExporting ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4 text-slate-500" />}
               Export
               <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
             </button>
@@ -332,7 +332,7 @@ export const CompaniesListPage: React.FC = () => {
       {/* Content */}
       {isLoading ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-24">
-          <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+          <Spinner className="h-7 w-7 text-blue-600" />
           <p className="text-sm font-medium text-slate-500">Loading companies...</p>
         </div>
       ) : error ? (

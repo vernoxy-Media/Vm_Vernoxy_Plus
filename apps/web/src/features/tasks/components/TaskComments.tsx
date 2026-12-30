@@ -3,7 +3,6 @@ import {
   ArrowDownUp,
   Bot,
   CornerDownRight,
-  Loader2,
   Paperclip,
   Pencil,
   SmilePlus,
@@ -24,6 +23,7 @@ import type {
   TaskMentionableEmployee,
 } from '../api/task-comments.api';
 import { tokenizeCommentMentions } from '../utils/task-activity';
+import { Spinner } from '@/shared/ui/Loader';
 
 const QUICK_EMOJIS = ['👍', '🎉', '👀', '❤️', '🚀', '👏'] as const;
 
@@ -386,7 +386,7 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
             onClick={handleSubmit}
             className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[3px] bg-[color:var(--ac-main,#0052CC)] px-3 text-[13px] font-medium text-white hover:bg-[color:var(--ac-hover,#0065FF)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {busy && <Spinner className="h-3.5 w-3.5" />}
             {submitLabel}
           </button>
         </div>
@@ -736,7 +736,7 @@ export const TaskComments: React.FC<TaskCommentsProps> = ({
 
       {loading ? (
         <div className="flex items-center justify-center py-6 text-[13px] text-[#5E6C84]">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading comments…
+          <Spinner className="mr-2 h-4 w-4" /> Loading comments…
         </div>
       ) : ordered.length === 0 ? (
         <p className="rounded-[3px] bg-[#F4F5F7] px-3 py-6 text-center text-[13px] text-[#5E6C84]">

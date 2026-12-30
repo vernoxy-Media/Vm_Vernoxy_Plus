@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Loader2, Plus, X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
@@ -8,6 +8,7 @@ import { parseApiError } from '@/shared/utils/api-error';
 import { createQuickTaskApi, fetchAccessibleProjects } from '../api/task-reopen-quick.api';
 import { findDefaultTaskIssueTypeId } from '../utils/issue-type';
 import { createProjectTask } from '@/features/projects/api/projects.api';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface QuickCreateInlineProps {
   /** Lock to a specific project & optional sprint (Backlog/Sprint mode). Omit on My Tasks for optional project selection. */
@@ -268,7 +269,7 @@ export const QuickCreateInline: React.FC<QuickCreateInlineProps> = ({
             disabled={busy || !title.trim()}
             className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[3px] bg-[#0052CC] px-3 text-[12px] font-medium text-white hover:bg-[#0065FF] disabled:opacity-50"
           >
-            {busy && <Loader2 className="h-3 w-3 animate-spin" />} Create
+            {busy && <Spinner className="h-3 w-3" />} Create
           </button>
         </div>
       </div>

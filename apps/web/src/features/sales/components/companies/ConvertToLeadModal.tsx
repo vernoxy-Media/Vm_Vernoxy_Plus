@@ -6,7 +6,8 @@ import { Modal } from '../common/Modal';
 import { PersonPicker } from '../common/PersonPicker';
 import { parseApiError } from '../../utils/error';
 import type { ConvertToLeadFormResponse, ConvertToLeadBodyDto } from '../../types/sales.types';
-import { UserPlus, Building2, User, AlertCircle, ExternalLink, Loader2, Check, Phone } from 'lucide-react';
+import { UserPlus, Building2, User, AlertCircle, ExternalLink, Check, Phone } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ConvertToLeadModalProps {
   isOpen: boolean;
@@ -115,7 +116,7 @@ export const ConvertToLeadModal: React.FC<ConvertToLeadModalProps> = ({ isOpen, 
         title={!selectedServiceFits.length ? 'Choose at least one service fit' : undefined}
         className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {convertMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+        {convertMutation.isPending ? <Spinner className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
         Create lead
       </button>
     </>
@@ -139,7 +140,7 @@ export const ConvertToLeadModal: React.FC<ConvertToLeadModalProps> = ({ isOpen, 
     >
       {isFormLoading ? (
         <div className="flex flex-col items-center justify-center space-y-3 p-10">
-          <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+          <Spinner className="h-7 w-7 text-blue-600" />
           <p className="text-sm text-slate-500">Getting the form ready…</p>
         </div>
       ) : existingLeadConflict ? (

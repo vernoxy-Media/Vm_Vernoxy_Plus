@@ -1,7 +1,7 @@
 import { useOpenTabInView } from '../hooks/use-open-tab-in-view';
 import React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bell, Fingerprint, Loader2, MapPin, TimerOff, ArrowLeft, Calendar, CalendarDays, Clock, Users } from 'lucide-react';
+import { Bell, Fingerprint, MapPin, TimerOff, ArrowLeft, Calendar, CalendarDays, Clock, Users } from 'lucide-react';
 import { AdminLayout } from '@/shared/layouts/AdminLayout';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useAttendanceSettingsQuery } from '../hooks/use-attendance-settings';
@@ -15,6 +15,7 @@ import { PenaltyCard, RemindersCard, RequestRulesCard } from '../components/sett
 import { OfficesCard } from '../components/settings/OfficesCard';
 import { DevicesCard } from '../components/settings/DevicesCard';
 import { Tag, ClipboardCheck, HelpCircle, ShieldCheck } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 const SettingsRequestTypesSection = React.lazy(() =>
   import('@/features/settings/sections/SettingsRequestTypesSection').then((m) => ({ default: m.SettingsRequestTypesSection }))
@@ -117,7 +118,7 @@ export const AttendanceSettingsPage: React.FC = () => {
 
         {isLoading ? (
           <div className="py-24 flex flex-col items-center justify-center gap-3 bg-white rounded-3xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.10)]">
-            <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+            <Spinner className="w-8 h-8 text-blue-600" />
             <span className="text-xs text-slate-500 font-medium">Loading attendance configuration...</span>
           </div>
         ) : error || !data ? (

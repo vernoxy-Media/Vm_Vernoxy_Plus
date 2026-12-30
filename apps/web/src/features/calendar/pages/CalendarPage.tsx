@@ -651,7 +651,7 @@ export const CalendarPage: React.FC = () => {
         <button type="button" onClick={() => setRailOpen(true)} aria-label="Open calendars" className="order-1 -ml-1 rounded-full p-2 text-slate-600 hover:bg-slate-100 sm:order-1 lg:hidden">
           <CalendarDays className="h-5 w-5" />
         </button>
-        <h1 className="order-2 min-w-0 flex-1 truncate text-xl font-normal text-slate-800 sm:order-4 sm:text-[22px]">
+        <h1 className="order-2 min-w-0 flex-1 truncate text-xl font-normal text-slate-800 sm:order-4 sm:min-w-[11rem] sm:text-[22px]">
           <span className="sm:hidden">{viewMode === 'month' ? currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : titleRange}</span>
           <span className="hidden sm:inline">{titleRange}</span>
         </h1>
@@ -740,7 +740,7 @@ export const CalendarPage: React.FC = () => {
               }`}
             >
               <SlidersHorizontal className="h-4 w-4" />
-              <span className="hidden sm:inline">Filters</span>
+              <span className="hidden sm:inline lg:hidden min-[1440px]:inline">Filters</span>
               {activeFilterCount > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold text-white">{activeFilterCount}</span>}
             </button>
           )}
@@ -753,7 +753,7 @@ export const CalendarPage: React.FC = () => {
             }`}
           >
             <SummaryIcon className="h-4 w-4" />
-            <span className="hidden sm:inline">Summary</span>
+            <span className="hidden sm:inline lg:hidden min-[1440px]:inline">Summary</span>
           </button>
 
           </div>

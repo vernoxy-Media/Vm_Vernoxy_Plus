@@ -4,6 +4,7 @@ import { Modal } from '../common/Modal';
 import { useReceivedCalls, type ReceivedCallRecord, type SalesReportFilters } from '../../hooks/useSalesReport';
 import { parseApiError } from '../../utils/error';
 import { fmtDateTime, secondaryBtn } from '../campaigns/campaign-ui';
+import { LoadingText } from '@/shared/ui/Loader';
 
 interface Props {
   /** The chosen outcome, or null when the popup is closed. */
@@ -45,7 +46,7 @@ export const ReceivedCallsModal: React.FC<Props> = ({ outcome, filters, canChoos
       }
     >
       {isLoading ? (
-        <p className="py-6 text-center text-sm text-gray-500">Loading…</p>
+        <p className="py-6 text-center text-sm text-gray-500"><LoadingText>Loading…</LoadingText></p>
       ) : isError ? (
         <p role="alert" className="py-6 text-center text-sm text-rose-600">
           {parseApiError(error).message}

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, AlertCircle, Loader2 } from 'lucide-react';
+import { AlertTriangle, AlertCircle } from 'lucide-react';
 import { useSalesClientControllerReverse } from '@vernoxy-pulse/api-client';
 
 import { Modal } from '../common/Modal';
 import { parseApiError, } from '../../utils/error';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ReverseConversionModalProps {
   isOpen: boolean;
@@ -131,7 +132,7 @@ export const ReverseConversionModal: React.FC<ReverseConversionModalProps> = ({
             disabled={reverseMutation.isPending || !reason.trim()}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 shadow-sm transition-colors min-h-[44px]"
           >
-            {reverseMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            {reverseMutation.isPending && <Spinner className="w-4 h-4" />}
             <span>Reverse to Qualified Lead</span>
           </button>
         </div>

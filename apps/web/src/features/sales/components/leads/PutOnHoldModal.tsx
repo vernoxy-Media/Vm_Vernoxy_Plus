@@ -1,11 +1,7 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  
-  
   AlertCircle,
-  Loader2,
-  
   Phone,
   Mail,
   MessageSquare,
@@ -17,6 +13,7 @@ import { Modal } from '../common/Modal';
 import { istInputToIso, toInputDateTimeIST } from '../../utils/date';
 import { parseApiError } from '../../utils/error';
 import type { SalesFollowUpType } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface PutOnHoldModalProps {
   isOpen: boolean;
@@ -196,7 +193,7 @@ export const PutOnHoldModal: React.FC<PutOnHoldModalProps> = ({
             disabled={holdMutation.isPending}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 shadow-sm transition-colors min-h-[44px]"
           >
-            {holdMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            {holdMutation.isPending && <Spinner className="w-4 h-4" />}
             <span>Put On Hold</span>
           </button>
         </div>

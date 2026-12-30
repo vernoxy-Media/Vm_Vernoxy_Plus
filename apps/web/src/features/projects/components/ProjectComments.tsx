@@ -1,8 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowDownUp, CheckSquare, ChevronDown, Loader2, MessageSquare, Paperclip, Search } from 'lucide-react';
+import { ArrowDownUp, CheckSquare, ChevronDown, MessageSquare, Paperclip, Search } from 'lucide-react';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
 import { AttachmentList, ATTACH_ACCEPT, FILES_ONLY_TEXT, MAX_FILES, PendingFiles, fileProblem } from './DiscussionFiles';
+import { Spinner } from '@/shared/ui/Loader';
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const Avatar: React.FC<{ name: string; id?: number; src?: string | null; size?: number }> = ({ name, id = 0, src, size = 32 }) => (
@@ -267,7 +268,7 @@ export const ProjectComments: React.FC<ProjectCommentsProps> = ({ heading = 'Dis
               {error && <p role="alert" className="mt-2 rounded-[3px] bg-[#FFEBE6] px-2.5 py-1.5 text-[13px] text-[#BF2600]">{error}</p>}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button type="button" disabled={(!text.trim() && files.length === 0) || busy} onClick={submit} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] bg-[color:var(--ac-main,#0052CC)] px-3 text-[14px] font-medium text-white transition hover:bg-[color:var(--ac-hover,#0065FF)] disabled:cursor-not-allowed disabled:opacity-50">
-                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save
+                  {busy && <Spinner className="h-3.5 w-3.5" />} Save
                 </button>
                 <button type="button" onClick={cancel} className="h-8 cursor-pointer rounded-[3px] px-3 text-[14px] font-medium text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]">Cancel</button>
                 {onUploadFile && (

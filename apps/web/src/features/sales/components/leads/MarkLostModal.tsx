@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  
   AlertCircle,
-  Loader2,
   AlertTriangle,
 } from 'lucide-react';
 import {
@@ -15,6 +13,7 @@ import { Modal } from '../common/Modal';
 import { parseApiError } from '../../utils/error';
 import { EMPTY_LEAD_MASTERS } from '../../types/sales.types';
 import type { SalesLeadMastersResponse } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface MarkLostModalProps {
   isOpen: boolean;
@@ -166,7 +165,7 @@ export const MarkLostModal: React.FC<MarkLostModalProps> = ({
             disabled={lostMutation.isPending || (reason === 'Other' && !note.trim())}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 shadow-sm transition-colors min-h-[44px]"
           >
-            {lostMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            {lostMutation.isPending && <Spinner className="w-4 h-4" />}
             <span>Confirm Lost</span>
           </button>
         </div>

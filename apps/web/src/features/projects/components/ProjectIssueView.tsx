@@ -11,7 +11,6 @@ import {
   Equal,
   FolderKanban,
   History,
-  Loader2,
   MoreHorizontal,
   Pause,
   Pencil,
@@ -111,6 +110,7 @@ import {
   type AutomationRuleItem,
 } from '../api/automation.api';
 import type { DiscussionAttachment, ProjectDiscussionItem, ProjectMember } from '../types';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 /* ───────────────────────────── Jira vocabulary ───────────────────────────── */
 
@@ -1021,7 +1021,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
                   <Pencil className="h-3.5 w-3.5" /> Edit
                 </button>
               )}
-              {busy && <Loader2 className="h-4 w-4 animate-spin text-[#5E6C84]" />}
+              {busy && <Spinner className="h-4 w-4 text-[#5E6C84]" />}
             </div>
 
             {error && <p role="alert" className="mt-3 rounded-[3px] bg-[#FFEBE6] px-3 py-2 text-[13px] text-[#BF2600] shadow-[inset_3px_0_0_#DE350B]">{error}</p>}
@@ -1965,7 +1965,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
             </div>
             <div className="mt-3 space-y-2">
               {manualLoading ? (
-                <p className="text-[13px] text-[#5E6C84]">Loading manual rules…</p>
+                <p className="text-[13px] text-[#5E6C84]"><LoadingText>Loading manual rules…</LoadingText></p>
               ) : manualRules.length === 0 ? (
                 <p className="text-[13px] text-[#5E6C84]">
                   No enabled manual automation rules for this project.
@@ -2101,7 +2101,7 @@ const DueDateRow: React.FC<{
         {err && <p role="alert" className="text-[12px] text-[#BF2600]">{err}</p>}
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" disabled={busy} onClick={() => save(draft || null)} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[3px] bg-[color:var(--ac-main,#0052CC)] px-2.5 text-[13px] font-medium text-white hover:bg-[color:var(--ac-hover,#0065FF)] disabled:opacity-50">
-            {busy && <Loader2 className="h-3 w-3 animate-spin" />} Save
+            {busy && <Spinner className="h-3 w-3" />} Save
           </button>
           {current && (
             <button type="button" disabled={busy} onClick={() => save(null)} className="h-7 cursor-pointer rounded-[3px] px-2 text-[13px] font-medium text-[#BF2600] hover:bg-[#FFEBE6] disabled:opacity-50">Clear</button>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, Repeat, X } from 'lucide-react';
+import { Repeat, X } from 'lucide-react';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { parseApiError } from '@/shared/utils/api-error';
 import {
@@ -12,6 +12,7 @@ import {
   formatRecurrenceSummaryText,
   previewNextRecurrenceDates,
 } from '../utils/recurrence-preview';
+import { Spinner } from '@/shared/ui/Loader';
 
 const JIRA_SELECT_BTN =
   'h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-2 text-[14px] text-[#172B4D] hover:bg-[#EBECF0]';
@@ -337,7 +338,7 @@ export const RepeatTaskModal: React.FC<{
               disabled={busy}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] bg-[#0052CC] px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-[#0747A6] disabled:opacity-50"
             >
-              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {busy && <Spinner className="h-3.5 w-3.5" />}
               Save schedule
             </button>
           </div>

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { AlertTriangle, XCircle, Loader2 } from 'lucide-react';
+import { AlertTriangle, XCircle } from 'lucide-react';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface IssueItem {
   row_number: number;
@@ -138,7 +139,7 @@ export const IssueTable: React.FC<IssueTableProps> = ({
             onClick={onLoadMore}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50"
           >
-            {isLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {isLoadingMore && <Spinner className="w-3.5 h-3.5" />}
             Load More Issues
           </button>
         </div>

@@ -11,7 +11,6 @@ import {
   Building2,
   AlertTriangle,
   Layers,
-  Loader2,
   PauseCircle,
   Inbox,
   Phone,
@@ -31,6 +30,7 @@ import { ReceivedCallsModal } from '../components/reports/ReceivedCallsModal';
 import { CompanyCallReport } from '../components/reports/CompanyCallReport';
 import { useSalesReport, type SalesReportFilters } from '../hooks/useSalesReport';
 import type { SalesReportCountRow, SalesReportResponse } from '../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -301,7 +301,7 @@ export const SalesReportsPage: React.FC = () => {
             onClick={handleExportExcel}
             className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-[13px] font-semibold text-white shadow-sm shadow-blue-600/25 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {exportingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+            {exportingExcel ? <Spinner className="h-4 w-4" /> : <FileSpreadsheet className="h-4 w-4" />}
             Export Excel
           </button>
           <button
@@ -371,7 +371,7 @@ export const SalesReportsPage: React.FC = () => {
 
       {isLoading ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-24">
-          <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+          <Spinner className="h-7 w-7 text-blue-600" />
           <p className="text-sm font-medium text-slate-500">Building the report...</p>
         </div>
       ) : isError || !report || !t || !calls ? (

@@ -3,7 +3,6 @@ import {
   AlertCircle,
   Download,
   ArrowLeft,
-  Loader2,
   SkipForward,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -23,6 +22,7 @@ import type {
   ImportCheckResponse,
   ImportConfirmResponse,
 } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface Step3CheckImportProps {
   checkData: ImportCheckResponse;
@@ -394,7 +394,7 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
           disabled={!canImport || confirmMutation.isPending || checkMutation.isPending}
           className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shadow-md transition-all min-h-[44px]"
         >
-          {(confirmMutation.isPending || checkMutation.isPending) && <Loader2 className="w-4 h-4 animate-spin" />}
+          {(confirmMutation.isPending || checkMutation.isPending) && <Spinner className="w-4 h-4" />}
           <span>{importButtonLabel}</span>
         </button>
       </div>

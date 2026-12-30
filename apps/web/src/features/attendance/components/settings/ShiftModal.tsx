@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { X, Clock, Loader2, Sparkles, AlertCircle, Calendar } from 'lucide-react';
+import { X, Clock, Sparkles, AlertCircle, Calendar } from 'lucide-react';
 import type { AttendanceShift } from '../../types/attendance.types';
 import {
   useCreateShiftMutation,
   useUpdateShiftMutation,
 } from '../../hooks/use-attendance-settings';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ShiftModalProps {
   shift: AttendanceShift | null; // null for creating new
@@ -501,7 +502,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({ shift, isOpen, onClose }
               disabled={isPending}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors"
             >
-              {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isPending && <Spinner className="w-3.5 h-3.5" />}
               <span>{isEditing ? 'Save Changes' : 'Create Shift'}</span>
             </button>
           </div>

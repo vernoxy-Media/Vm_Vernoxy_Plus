@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Building2, Download, Loader2, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Building2, Download, Search } from 'lucide-react';
 import {
   companyCallExportUrl,
   useCompanyCalls,
@@ -12,6 +12,7 @@ import { downloadSalesFile } from '../../utils/download';
 import { parseApiError } from '../../utils/error';
 import { CompanyCallHistoryModal } from './CompanyCallHistoryModal';
 import { fmtCallDate } from './format';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 const PAGE_SIZE = 20;
 
@@ -94,7 +95,7 @@ export const CompanyCallReport: React.FC<{ filters: SalesReportFilters; isAdmin:
             disabled={exporting || rows.length === 0}
             className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {exporting ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />}
             Export Excel
           </button>
         </div>
@@ -107,7 +108,7 @@ export const CompanyCallReport: React.FC<{ filters: SalesReportFilters; isAdmin:
       )}
 
       {isLoading ? (
-        <p className="py-10 text-center text-sm text-slate-500">Loading…</p>
+        <p className="py-10 text-center text-sm text-slate-500"><LoadingText>Loading…</LoadingText></p>
       ) : isError ? (
         <p role="alert" className="py-10 text-center text-sm text-rose-600">
           {parseApiError(error).message}

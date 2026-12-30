@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Banknote, CalendarRange, Loader2 } from 'lucide-react';
+import { Banknote, CalendarRange } from 'lucide-react';
 import { ReimbursementRow, errorText, fieldErrors, useAddToPayroll, useDraftPayrollRuns, useExpenseLookups, useRecordPayment, useReimbursements } from '../hooks/use-expenses';
 import { ClaimReviewModal } from '../components/ClaimReviewModal';
 import { Banner, ClaimStatusBadge, FieldError, MONTHS, Modal, btn, fmtDate, inputCls, inr, todayIST } from '../components/expense-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** Section 8: pay approved claims back, directly or with salary (Accounts or Admin). */
 export const ReimbursementsPage: React.FC = () => {
@@ -94,7 +95,7 @@ export const ReimbursementsPage: React.FC = () => {
 
       {isLoading ? (
         <div className="flex h-48 items-center justify-center text-[#6B778C]">
-          <Loader2 className="h-5 w-5 animate-spin" />
+          <Spinner className="h-5 w-5" />
         </div>
       ) : error ? (
         <Banner>{errorText(error)}</Banner>
@@ -243,7 +244,7 @@ const PayModal: React.FC<{
             Cancel
           </button>
           <button type="button" className={btn.primary} disabled={pay.isPending} onClick={submit}>
-            {pay.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Mark as Reimbursed
+            {pay.isPending && <Spinner className="h-4 w-4" />} Mark as Reimbursed
           </button>
         </>
       }
@@ -322,7 +323,7 @@ const PayrollModal: React.FC<{ open: boolean; claims: ReimbursementRow[]; onClos
               }
             }}
           >
-            {add.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Add
+            {add.isPending && <Spinner className="h-4 w-4" />} Add
           </button>
         </>
       }
@@ -333,7 +334,7 @@ const PayrollModal: React.FC<{ open: boolean; claims: ReimbursementRow[]; onClos
           Payroll Month<span className="text-rose-500">*</span>
         </label>
         {isLoading ? (
-          <Loader2 className="h-4 w-4 animate-spin text-[#6B778C]" />
+          <Spinner className="h-4 w-4 text-[#6B778C]" />
         ) : runs.length ? (
           <select className={inputCls} value={runId} onChange={(e) => setRunId(e.target.value)}>
             <option value="">Select a Draft run</option>

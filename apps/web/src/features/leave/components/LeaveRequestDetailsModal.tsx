@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, AlertCircle, Info, Paperclip, ExternalLink, Loader2 } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Info, Paperclip, ExternalLink } from 'lucide-react';
 import {
   useAdminCancelLeaveMutation,
   useApproveLeaveRequestMutation,
@@ -23,6 +23,7 @@ import {
   fmtDays,
   fmtWeekday,
 } from './leave-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 type Pending = null | 'approve' | 'reject' | 'agree' | 'keep' | 'cancel' | 'withdraw' | 'request_cancel';
 
@@ -214,7 +215,7 @@ export const LeaveRequestDetailsModal: React.FC<{ requestId: number | null; onCl
     >
       {isLoading && (
         <div className="py-12 flex justify-center text-slate-400">
-          <Loader2 className="w-5 h-5 animate-spin" />
+          <Spinner className="w-5 h-5" />
         </div>
       )}
       {error && <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700">{errMessage(error)}</div>}

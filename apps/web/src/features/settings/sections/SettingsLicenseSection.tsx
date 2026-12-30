@@ -13,7 +13,6 @@ import {
   ShieldCheck,
   Sliders,
   CheckCircle2,
-  RefreshCw,
 } from 'lucide-react';
 import {
   useLicenseSettingsQuery,
@@ -42,6 +41,7 @@ import {
   LicenseReason,
 } from '@/features/license/hooks/use-license-settings';
 import { useEmployeeOptionsQuery } from '@/features/organization/hooks/use-organization';
+import { LoadingText, Spinner } from '@/shared/ui/Loader';
 
 type ActiveTab = 'categories' | 'vendors' | 'revoke_reasons' | 'discontinue_reasons' | 'managers' | 'rules';
 
@@ -566,7 +566,7 @@ export const SettingsLicenseSection: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {isLoadingCategories ? (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-slate-400">Loading categories...</td>
+                    <td colSpan={4} className="py-8 text-center text-slate-400"><LoadingText>Loading categories...</LoadingText></td>
                   </tr>
                 ) : filteredCategories.length === 0 ? (
                   <tr>
@@ -657,7 +657,7 @@ export const SettingsLicenseSection: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {isLoadingVendors ? (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center text-slate-400">Loading vendors...</td>
+                    <td colSpan={3} className="py-8 text-center text-slate-400"><LoadingText>Loading vendors...</LoadingText></td>
                   </tr>
                 ) : filteredVendors.length === 0 ? (
                   <tr>
@@ -748,7 +748,7 @@ export const SettingsLicenseSection: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {isLoadingRevoke ? (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-slate-400">Loading reasons...</td>
+                    <td colSpan={4} className="py-8 text-center text-slate-400"><LoadingText>Loading reasons...</LoadingText></td>
                   </tr>
                 ) : filteredRevokeReasons.length === 0 ? (
                   <tr>
@@ -840,7 +840,7 @@ export const SettingsLicenseSection: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {isLoadingDiscontinue ? (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-slate-400">Loading reasons...</td>
+                    <td colSpan={4} className="py-8 text-center text-slate-400"><LoadingText>Loading reasons...</LoadingText></td>
                   </tr>
                 ) : filteredDiscontinueReasons.length === 0 ? (
                   <tr>
@@ -969,7 +969,7 @@ export const SettingsLicenseSection: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {isLoadingManagers ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">Loading managers...</td>
+                      <td colSpan={5} className="py-8 text-center text-slate-400"><LoadingText>Loading managers...</LoadingText></td>
                     </tr>
                   ) : filteredManagers.length === 0 ? (
                     <tr>
@@ -1167,7 +1167,7 @@ export const SettingsLicenseSection: React.FC = () => {
                 className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl flex items-center gap-2 shadow-xs transition cursor-pointer"
               >
                 {updateSettingsMut.isPending ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <Spinner className="w-3.5 h-3.5" />
                 ) : (
                   <Save className="w-3.5 h-3.5" />
                 )}

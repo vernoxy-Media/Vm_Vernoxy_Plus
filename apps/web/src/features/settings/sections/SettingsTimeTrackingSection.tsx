@@ -6,6 +6,7 @@ import {
   useUpdateTimeTrackingSettings,
 } from '@/features/tasks/api/time-tracking-settings.api';
 import { formatJiraDuration } from '@/shared/utils/duration-format';
+import { LoadingText } from '@/shared/ui/Loader';
 
 export const SettingsTimeTrackingSection: React.FC = () => {
   const { config, isLoading } = useTimeTrackingSettings();
@@ -164,7 +165,7 @@ export const SettingsTimeTrackingSection: React.FC = () => {
         </div>
 
         {historyLoading ? (
-          <p className="text-xs text-[#5E6C84]">Loading change log...</p>
+          <p className="text-xs text-[#5E6C84]"><LoadingText>Loading change log...</LoadingText></p>
         ) : history.length === 0 ? (
           <p className="text-xs text-[#5E6C84]">No changes recorded yet.</p>
         ) : (

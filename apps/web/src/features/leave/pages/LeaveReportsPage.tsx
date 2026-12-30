@@ -13,6 +13,7 @@ import { useAuthenticatedDownload } from '@/shared/hooks/use-authenticated-downl
 import { SearchableSelect } from '@/shared/ui/SearchableSelect';
 import { LeaveRequestDetailsModal } from '../components/LeaveRequestDetailsModal';
 import { PaidTag, errMessage, fmtDays, printTable, todayYmd } from '../components/leave-ui';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 const REPORTS = [
   { id: 'summary', label: 'Summary' },
@@ -208,14 +209,7 @@ export const LeaveReportsPage: React.FC = () => {
 
       {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{errMessage(error)}</p>}
       {isLoading && !data && (
-        <div className="space-y-3" aria-busy="true" aria-label="Loading report">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {[0, 1, 2, 3].map((n) => (
-              <div key={n} className="h-[104px] animate-pulse rounded-2xl bg-slate-100" />
-            ))}
-          </div>
-          <div className="h-56 animate-pulse rounded-2xl bg-slate-100" />
-        </div>
+        <SectionLoader label="Loading report…" />
       )}
 
       {data && (

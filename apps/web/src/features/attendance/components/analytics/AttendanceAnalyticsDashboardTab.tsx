@@ -22,6 +22,7 @@ import { RegularizedAttendanceKpiCard } from './RegularizedAttendanceKpiCard';
 import { EmployeesMostEarlyExitsTable } from './EmployeesMostEarlyExitsTable';
 import { WeeklyHoursHeatmapCalendar } from './WeeklyHoursHeatmapCalendar';
 import { DailyBreakTrendsChart } from './DailyBreakTrendsChart';
+import { PageLoader, RefreshIcon } from '@/shared/ui/Loader';
 
 /**
  * The five numbers at the top. Every class is written out in full so Tailwind can see it.
@@ -49,28 +50,7 @@ const shortDate = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
-const Skeleton: React.FC = () => (
-  <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading attendance analytics">
-    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 xl:grid-cols-5">
-      {[0, 1, 2, 3, 4].map((n) => (
-        <div key={n} className={`h-[118px] rounded-2xl border border-slate-200/80 bg-white p-4 ${n === 4 ? 'col-span-2 sm:col-span-1' : ''}`}>
-          <div className="h-3 w-1/2 rounded bg-slate-200" />
-          <div className="mt-4 h-7 w-1/3 rounded bg-slate-200" />
-          <div className="mt-4 h-1.5 w-full rounded bg-slate-100" />
-        </div>
-      ))}
-    </div>
-    <div className="h-[170px] rounded-2xl border border-slate-200/80 bg-white" />
-    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 min-[1600px]:grid-cols-3">
-      {[0, 1, 2, 3, 4, 5].map((n) => (
-        <div key={n} className="h-[380px] rounded-2xl border border-slate-200/80 bg-white p-5">
-          <div className="h-4 w-1/2 rounded bg-slate-200" />
-          <div className="mt-8 h-52 rounded-xl bg-slate-100" />
-        </div>
-      ))}
-    </div>
-  </div>
-);
+const Skeleton: React.FC = () => <PageLoader label="Loading attendance analytics…" />;
 
 export const AttendanceAnalyticsDashboardTab: React.FC = () => {
   const {
@@ -127,7 +107,7 @@ export const AttendanceAnalyticsDashboardTab: React.FC = () => {
           disabled={isLoading}
           className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-wait disabled:opacity-60 sm:self-auto"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          <RefreshIcon spinning={isLoading} className="h-3.5 w-3.5" />
           {isLoading ? 'Loading…' : 'Refresh'}
         </button>
       </div>

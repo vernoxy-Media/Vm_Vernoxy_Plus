@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { FolderKanban, Loader2, AlertCircle } from 'lucide-react';
+import { FolderKanban, AlertCircle } from 'lucide-react';
 import {
   useQuotationProjects,
   type QuotationProjectOptionDto,
 } from '../../hooks/useQuotations';
 import { renderRichQuotationHtml } from '../../utils/quotation-print';
 import { parseApiError } from '../../utils/error';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const ClientProjectOverviewSection: React.FC<{ clientId: number }> = ({ clientId }) => {
   const {
@@ -85,7 +86,7 @@ export const ClientProjectOverviewSection: React.FC<{ clientId: number }> = ({ c
 
       {isLoading ? (
         <div className="flex items-center justify-center py-8 text-xs text-slate-500">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin text-blue-600" />
+          <Spinner className="mr-2 h-4 w-4 text-blue-600" />
           Loading client projects...
         </div>
       ) : isError ? (

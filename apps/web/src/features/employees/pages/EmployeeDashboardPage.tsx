@@ -4,7 +4,6 @@ import {
   Users,
   Plus,
   RefreshCw,
-  Loader2,
   AlertTriangle,
   ShieldCheck,
 } from 'lucide-react';
@@ -30,6 +29,7 @@ import { MultipleDepartmentWaffleChart } from '../components/dashboard/MultipleD
 import { ReportingManagerLollipopChart } from '../components/dashboard/ReportingManagerLollipopChart';
 import { MonthlyMovementComboChart } from '../components/dashboard/MonthlyMovementComboChart';
 import { TenureDistributionChart } from '../components/dashboard/TenureDistributionChart';
+import { RefreshIcon, Spinner } from '@/shared/ui/Loader';
 
 export const EmployeeDashboardPage: React.FC = () => {
   // Global Filters State (all default to All, search empty)
@@ -112,7 +112,7 @@ export const EmployeeDashboardPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer disabled:opacity-50"
               title="Refresh dashboard data"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-blue-600' : ''}`} />
+              <RefreshIcon spinning={isFetching} className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
@@ -151,7 +151,7 @@ export const EmployeeDashboardPage: React.FC = () => {
         {/* Dashboard Content */}
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-28 rounded-2xl border border-slate-200 bg-white shadow-2xs">
-            <Loader2 className="w-8 h-8 text-blue-600 animate-spin mb-3" />
+            <Spinner className="w-8 h-8 text-blue-600 mb-3" />
             <p className="text-sm font-semibold text-slate-800">Loading Employee Management Dashboard...</p>
             <p className="text-xs text-slate-400 mt-1">Aggregating workforce strength, tenure, and department assignments</p>
           </div>

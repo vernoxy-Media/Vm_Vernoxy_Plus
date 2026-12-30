@@ -11,7 +11,6 @@ import {
   Utensils,
   User,
   MessageSquare,
-  Loader2,
   LogIn,
   LogOut,
 } from 'lucide-react';
@@ -20,6 +19,7 @@ import type { WorkMode } from '../api/attendance.api';
 import type { RequestKind, RequestPolicy } from '../types/work-requests.types';
 import { KIND_LABEL } from '../utils/work-requests';
 import { PanelCard } from './AttendanceMetricsOverview';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface AttendanceActionsCardProps {
   today: TodayAttendanceData;
@@ -164,7 +164,7 @@ export const AttendanceActionsCard: React.FC<AttendanceActionsCardProps> = ({
       title="Still working? This opens today again. The time since you clocked out is counted as a break."
       className={accentBtn}
     >
-      {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
+      {isPending ? <Spinner className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
       Resume work
     </button>
   ) : isWorking && confirmOut ? (
@@ -192,7 +192,7 @@ export const AttendanceActionsCard: React.FC<AttendanceActionsCardProps> = ({
       onClick={() => (isWorking ? setConfirmOut(true) : onPunchIn())}
       className={isWorking ? redBtn : accentBtn}
     >
-      {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : isWorking ? <LogOut className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
+      {isPending ? <Spinner className="h-4 w-4" /> : isWorking ? <LogOut className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
       {isWorking ? 'Web Clock-out' : 'Web Clock-in'}
     </button>
   );

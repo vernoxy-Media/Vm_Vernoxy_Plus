@@ -3,6 +3,7 @@ import { Save, Users } from 'lucide-react';
 import { useAssignCompanies, useCampaignWorkload, useSetTargets } from '../../hooks/useCampaigns';
 import { parseApiError } from '../../utils/error';
 import { cardCls, inputCls, primaryBtn, secondaryBtn } from './campaign-ui';
+import { LoadingText } from '@/shared/ui/Loader';
 
 interface Props {
   campaignId: number;
@@ -60,7 +61,7 @@ export const AssignPanel: React.FC<Props> = ({ campaignId, disabled, onShowUnass
 
   const togglePick = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
-  if (isLoading) return <p className="py-8 text-center text-sm text-gray-500">Loading…</p>;
+  if (isLoading) return <p className="py-8 text-center text-sm text-gray-500"><LoadingText>Loading…</LoadingText></p>;
   if (isError) return <p role="alert" className="py-8 text-center text-sm text-rose-600">{parseApiError(error).message}</p>;
 
   return (

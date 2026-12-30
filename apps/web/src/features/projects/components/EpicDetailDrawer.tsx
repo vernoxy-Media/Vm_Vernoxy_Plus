@@ -13,6 +13,7 @@ import { IssueTypeIcon } from '@/features/tasks/components/IssueTypeIcon';
 import { StoryPointsBadge } from '@/features/tasks/components/StoryPointsBadge';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
+import { LoadingText } from '@/shared/ui/Loader';
 
 const STAGE_LOZENGE: Record<string, { label: string; cls: string }> = {
   assigned: { label: 'To Do', cls: 'bg-[#DFE1E6] text-[#42526E]' },
@@ -146,7 +147,7 @@ export const EpicDetailDrawer: React.FC<EpicDetailDrawerProps> = ({
         {/* Body */}
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {isLoading || !detail ? (
-            <div className="py-12 text-center text-[13px] text-[#5E6C84]">Loading epic…</div>
+            <div className="py-12 text-center text-[13px] text-[#5E6C84]"><LoadingText>Loading epic…</LoadingText></div>
           ) : (
             <>
               <div>

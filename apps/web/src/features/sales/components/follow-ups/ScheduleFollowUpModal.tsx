@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Building2, Loader2, Mail, MapPin, MessageSquare, Phone, Search, UserPlus, Users, X } from 'lucide-react';
+import { AlertCircle, Building2, Mail, MapPin, MessageSquare, Phone, Search, UserPlus, Users, X } from 'lucide-react';
 import { customFetch, useSalesContactControllerList, useSalesFollowUpControllerSchedule, useSalesLeadControllerMasters } from '@vernoxy-pulse/api-client';
 
 import { useAuth } from '@/features/auth/context/AuthContext';
@@ -11,6 +11,7 @@ import { istInputToIso, toInputDateTimeIST } from '../../utils/date';
 import { parseApiError } from '../../utils/error';
 import { unwrapList } from '../../utils/response';
 import type { SalesContactItem, SalesFollowUpType, SalesLeadMastersResponse } from '../../types/sales.types';
+import { Spinner } from '@/shared/ui/Loader';
 
 export interface ScheduleFollowUpModalProps {
   isOpen: boolean;
@@ -365,7 +366,7 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
             disabled={scheduleMutation.isPending || noContacts}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 min-h-[44px]"
           >
-            {scheduleMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+            {scheduleMutation.isPending && <Spinner className="w-4 h-4" />}
             <span>Schedule Follow-up</span>
           </button>
         </div>

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarHeart, PartyPopper } from 'lucide-react';
 import { fetchCalendarHolidays } from '@/features/calendar/api/calendar.api';
+import { SectionLoader } from '@/shared/ui/Loader';
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -85,10 +86,7 @@ export const UpcomingHolidays: React.FC<{ limit?: number; className?: string }> 
       </div>
 
       {isLoading ? (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-          <div className="h-48 animate-pulse rounded-2xl bg-slate-100" />
-          <div className="h-48 animate-pulse rounded-2xl bg-slate-100" />
-        </div>
+        <SectionLoader />
       ) : !next ? (
         <div className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-200 p-5 text-sm text-slate-500">
           <PartyPopper className="h-5 w-5 text-slate-400" />

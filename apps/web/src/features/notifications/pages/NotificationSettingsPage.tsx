@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { Bell, CheckCircle2, Mail } from 'lucide-react';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { parseApiError } from '@/shared/utils/api-error';
 import {
@@ -9,6 +9,7 @@ import {
   type EmailDigestMode,
   type NotificationPreferenceRow,
 } from '../api/notification-preferences.api';
+import { SectionLoader, Spinner } from '@/shared/ui/Loader';
 
 const JIRA_SELECT_BTN =
   'h-8 w-full rounded-[3px] border-2 border-[#DFE1E6] bg-[#FAFBFC] px-2 text-[14px] text-[#172B4D] hover:bg-[#EBECF0]';
@@ -80,7 +81,7 @@ export const NotificationSettingsPage: React.FC = () => {
         <div className="flex items-center gap-2 text-[13px]">
           {saving && (
             <span className="inline-flex items-center gap-1 text-[#5E6C84]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving…
+              <Spinner className="h-3.5 w-3.5" /> Saving…
             </span>
           )}
           {savedBanner && !saving && (
@@ -122,10 +123,7 @@ export const NotificationSettingsPage: React.FC = () => {
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">
-          <div className="h-12 animate-pulse rounded-[3px] bg-[#F4F5F7]" />
-          <div className="h-12 animate-pulse rounded-[3px] bg-[#F4F5F7]" />
-        </div>
+        <SectionLoader />
       ) : (
         <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
           <table className="w-full border-collapse text-left text-[14px]">

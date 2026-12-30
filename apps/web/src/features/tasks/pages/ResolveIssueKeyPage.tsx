@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+
 import { resolveIssueKeyApi } from '../api/clone-move-convert.api';
+import { Spinner } from '@/shared/ui/Loader';
 
 /** Resolves /issues/:key (current, legacy TSK-, or moved task_key_history key) and redirects to the issue. */
 export const ResolveIssueKeyPage: React.FC = () => {
@@ -45,7 +46,7 @@ export const ResolveIssueKeyPage: React.FC = () => {
 
   return (
     <div className="flex min-h-[50vh] items-center justify-center text-[#5E6C84]">
-      <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Opening {key}…
+      <Spinner className="mr-2 h-5 w-5" /> Opening {key}…
     </div>
   );
 };

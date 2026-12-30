@@ -10,7 +10,6 @@ import {
   Search,
   Settings,
   BarChart3,
-  Loader2,
   X,
   Play,
   ChevronRight,
@@ -49,6 +48,7 @@ import { SearchableSelect } from '@/shared/ui/SearchableSelect';
 import { Pagination } from '@/shared/ui/Pagination';
 import { RowActionsMenu } from '@/shared/ui/RowActionsMenu';
 import { Badge, PRIORITY_TONE, STATUS_TONE, initials } from '../components/complaint-ui';
+import { Spinner } from '@/shared/ui/Loader';
 
 export const ComplaintsManagementPage: React.FC = (): React.ReactElement => {
   const { user } = useAuth();
@@ -560,7 +560,7 @@ export const ComplaintsManagementPage: React.FC = (): React.ReactElement => {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center gap-3 py-24">
-            <Loader2 className="h-7 w-7 animate-spin text-indigo-600" />
+            <Spinner className="h-7 w-7 text-indigo-600" />
             <p className="text-sm font-medium text-slate-500">Loading complaints...</p>
           </div>
         ) : allRows.length === 0 ? (
@@ -937,7 +937,7 @@ export const ComplaintsManagementPage: React.FC = (): React.ReactElement => {
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-5xl w-full max-h-[90vh] overflow-y-auto">
             {isLoadingDetail ? (
               <div className="p-16 text-center text-slate-400">
-                <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
+                <Spinner className="w-6 h-6 mx-auto mb-2 text-indigo-600" />
                 <p className="text-xs font-medium">Loading complaint details...</p>
               </div>
             ) : isErrorDetail || !detail ? (

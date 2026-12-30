@@ -37,6 +37,7 @@ import { useDebounce } from '../hooks/useDebounce';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { getAvatarColor, getInitials } from '../utils/formatters';
 import { parseApiError } from '../utils/error';
+import { RefreshIcon } from '@/shared/ui/Loader';
 
 const PAGE_SIZE = 12;
 
@@ -227,7 +228,7 @@ export const ClientsListPage: React.FC = () => {
               aria-label="Refresh"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-500 transition hover:bg-gray-50 hover:text-gray-800 disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+              <RefreshIcon spinning={isFetching} className="h-4 w-4" />
             </button>
           </div>
         </div>

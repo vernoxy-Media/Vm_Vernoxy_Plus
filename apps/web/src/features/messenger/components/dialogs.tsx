@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, CheckCheck, Loader2, Search, Users } from 'lucide-react';
+import { Check, CheckCheck, Search, Users } from 'lucide-react';
 import { errorMessage, messengerApi } from '../api';
 import { useMessenger } from '../MessengerContext';
 import type { Conversation, Message, Person } from '../types';
 import { DELETE_WINDOW_MINUTES } from '../types';
 import { conversationTitle, withinMinutes } from '../utils';
 import { Modal, PersonAvatar } from './parts';
+import { Spinner } from '@/shared/ui/Loader';
 
 const btn = 'rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -142,7 +143,7 @@ export const InfoDialog: React.FC<{ message: Message; conversation: Conversation
         <p className="rounded-xl bg-[color:var(--ac-50,#e0e7ff)] p-3 text-sm text-slate-800">{message.body ?? message.file?.name}</p>
         <p className="text-xs text-slate-500">Sent {new Date(message.created_at).toLocaleString()}</p>
         {isLoading ? (
-          <Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" />
+          <Spinner className="mx-auto h-5 w-5 text-slate-400" />
         ) : (
           <>
             {section(conversation.kind === 'group' ? 'Read by' : 'Read', <CheckCheck className="h-4 w-4 text-sky-500" />, read)}
@@ -271,7 +272,7 @@ export const NewChatModal: React.FC<{
             <label className="relative block">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, ID, department" aria-label="Search employees" className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-9 text-base focus:border-indigo-500 sm:text-sm focus:outline-none" />
-              {isFetching && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />}
+              {isFetching && <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />}
             </label>
           </div>
           <ul className="px-2 pb-3">

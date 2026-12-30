@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { Spinner } from '@/shared/ui/Loader';
 import {
   CheckCircle2,
   Clock,
@@ -131,7 +132,7 @@ export const CalendarKpiCards: React.FC<CalendarKpiCardsProps> = ({
               <div>
                 <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">{c.label}</p>
                 <h3 className="text-2xl font-black text-slate-800 mt-1">
-                  {isLoading ? <span className="animate-pulse text-slate-300">...</span> : c.value}
+                  {isLoading ? <Spinner className="h-5 w-5 text-blue-600" /> : c.value}
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">{c.subtext}</p>
               </div>
@@ -211,7 +212,7 @@ export const CalendarKpiCards: React.FC<CalendarKpiCardsProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className={`text-xl font-extrabold leading-none tracking-tight sm:text-2xl ${c.textColor}`}>
-                {isLoading ? <span className="animate-pulse text-slate-300">...</span> : c.value}
+                {isLoading ? <Spinner className="h-5 w-5 text-blue-600" /> : c.value}
               </h3>
               <p className="mt-1 truncate text-[11px] font-semibold text-slate-600">{c.label}</p>
               <p className="hidden truncate text-[11px] text-slate-400 sm:block">{c.subtext}</p>

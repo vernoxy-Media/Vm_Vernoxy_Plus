@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import {
   listAutomationAuditLogs,
@@ -13,6 +13,7 @@ import {
   formatRunTime,
   triggerTypeLabel,
 } from '../../utils/automation';
+import { RefreshIcon } from '@/shared/ui/Loader';
 
 interface AutomationAuditLogViewProps {
   projectId: number;
@@ -100,7 +101,7 @@ export const AutomationAuditLogView: React.FC<AutomationAuditLogViewProps> = ({
             aria-label="Refresh audit log"
             className="inline-flex h-8 items-center gap-1.5 rounded-[3px] border border-[#DFE1E6] bg-white px-2.5 text-[13px] font-medium text-[#42526E] hover:bg-[#F4F5F7]"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+            <RefreshIcon spinning={isFetching} className="h-3.5 w-3.5" />
             <span>Refresh</span>
           </button>
         </div>

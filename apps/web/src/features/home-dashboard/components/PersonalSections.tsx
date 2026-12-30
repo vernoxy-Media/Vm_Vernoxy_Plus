@@ -1,4 +1,5 @@
 import React from 'react';
+import { SectionLoader } from '@/shared/ui/Loader';
 import { Link } from 'react-router-dom';
 import {
   AlertOctagon,
@@ -274,7 +275,7 @@ export const LeaveCard: React.FC<{ data: HomeDashboardData }> = ({ data }) => {
   return (
     <Panel title="My Leave" icon={Plane} to={r.total > 0 ? '/leave' : undefined} linkLabel="View requests">
       {!leave ? (
-        <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+        <SectionLoader className="py-4" />
       ) : !leave.employee.has_policy ? (
         <p className="text-xs text-amber-700">No leave policy is assigned to you yet.</p>
       ) : (

@@ -3,9 +3,10 @@ import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Eye, EyeOff, Loader2, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { Eye, EyeOff, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import { AuthLayout } from '@/shared/layouts/AuthLayout';
+import { Spinner } from '@/shared/ui/Loader';
 
 const resetSchema = z
   .object({
@@ -244,7 +245,7 @@ export const ResetPasswordPage: React.FC = () => {
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Spinner className="mr-2 h-4 w-4" />
                 Resetting password...
               </>
             ) : (
