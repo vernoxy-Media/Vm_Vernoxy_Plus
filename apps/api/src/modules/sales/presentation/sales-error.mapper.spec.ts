@@ -51,8 +51,10 @@ describe('mapSalesErrorToHttpException', () => {
   });
 
   it('hides the detail of an unexpected error behind a 500', () => {
-    const e = mapSalesErrorToHttpException(new Error('database password is hunter2'));
+    const original = new Error('database password is hunter2');
+    const e = mapSalesErrorToHttpException(original);
     expect(e.getStatus()).toBe(500);
     expect(JSON.stringify(body(e))).not.toContain('hunter2');
+    expect(e.cause).toBe(original); // kept for the server log
   });
 });

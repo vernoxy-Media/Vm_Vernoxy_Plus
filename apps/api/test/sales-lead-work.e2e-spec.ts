@@ -289,20 +289,17 @@ describe('Sales - contacts, conversations, notes and lead status actions (e2e)',
   // ------------------------------------------------------------- status actions ----
 
   describe('Qualify, Hold, Lost, Reopen, Change Lead By', () => {
-    it('Qualify Lead: the checklist says what is missing; it passes once it is all there', async () => {
+    it('Qualify Lead: the checklist shows what is missing but does not stop it; a wrong service or a stranger does', async () => {
       const t = await newLead('Qualify');
       const q0 = await api().get(`/api/v1/sales/leads/${t.leadId}/qualification`).set(as(kishan)).expect(200);
-      expect(q0.body).toMatchObject({ status: 'New', complete: false, can_qualify: false, allowed_actions: ['lost'] });
+      expect(q0.body).toMatchObject({ status: 'New', complete: false, can_qualify: true, allowed_actions: ['qualify', 'hold', 'lost'] });
       expect(q0.body.items.filter((i: { done: boolean }) => i.done).map((i: { key: string }) => i.key)).toEqual(['service_fit']);
-
-      const early = await api().post(`/api/v1/sales/leads/${t.leadId}/qualify`).set(as(kishan)).send({}).expect(409);
-      expect(early.body.code).toBe('INVALID_TRANSITION');
 
       await logConv(t.leadId, kishan, {}, t.person.person_id).expect(201);
       await api().post(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(kishan)).send({ note_type: 'Requirement', note: 'CRM' }).expect(201);
-      const missing = await api().post(`/api/v1/sales/leads/${t.leadId}/qualify`).set(as(kishan)).send({}).expect(422);
-      expect(missing.body.code).toBe('QUALIFICATION_INCOMPLETE');
-      expect(missing.body.errors.map((e: { field: string }) => e.field)).toEqual(['budget', 'readiness']);
+      const half = await api().get(`/api/v1/sales/leads/${t.leadId}/qualification`).set(as(kishan)).expect(200);
+      expect(half.body).toMatchObject({ complete: false, can_qualify: true });
+      expect(half.body.items.filter((i: { done: boolean }) => !i.done).map((i: { key: string }) => i.key)).toEqual(['budget', 'readiness']);
       await api().post(`/api/v1/sales/leads/${t.leadId}/qualify`).set(as(dhruv)).send({}).expect(403);
 
       await api().post(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(kishan)).send({ note_type: 'Budget', note: '3 lakh' }).expect(201);
@@ -313,16 +310,25 @@ describe('Sales - contacts, conversations, notes and lead status actions (e2e)',
       expect(bad.body.errors[0].field).toBe('service_fit');
       const ok = await api().post(`/api/v1/sales/leads/${t.leadId}/qualify`).set(as(kishan)).send({ service_fit: ['CRM / ERP Software'] }).expect(200);
       expect(ok.body).toMatchObject({ from: 'Contacted', to: 'Qualified', lead: { status: 'Qualified', service_fit: ['CRM / ERP Software'] } });
+      const twice = await api().post(`/api/v1/sales/leads/${t.leadId}/qualify`).set(as(kishan)).send({}).expect(409);
+      expect(twice.body.code).toBe('INVALID_TRANSITION');
+
+      const bare = await newLead('QualifyBare');
+      const skipped = await api().post(`/api/v1/sales/leads/${bare.leadId}/qualify`).set(as(kishan)).send({}).expect(200);
+      expect(skipped.body).toMatchObject({ from: 'New', to: 'Qualified' });
     });
 
-    it('Put On Hold needs a check-back date, creates the follow-up, and Reopen returns to the previous status', async () => {
+    it('Put On Hold works from any open status, with or without a check-back date; Reopen returns to the previous status', async () => {
       const t = await newLead('Hold');
-      await api().post(`/api/v1/sales/leads/${t.leadId}/hold`).set(as(kishan)).send({ follow_up_on: hoursFromNow(48) }).expect(409); // New cannot be put on hold
+      const undated = await newLead('HoldNoDate');
+      const plain = await api().post(`/api/v1/sales/leads/${undated.leadId}/hold`).set(as(kishan)).send({}).expect(200);
+      expect(plain.body).toMatchObject({ from: 'New', to: 'On Hold' });
+      expect(await prisma.crm_follow_ups.count({ where: { lead_id: undated.leadId } })).toBe(0);
+      await api().post(`/api/v1/sales/leads/${undated.leadId}/hold`).set(as(kishan)).send({}).expect(409); // already on hold
+
       await logConv(t.leadId, kishan, {}, t.person.person_id).expect(201);
       await prisma.leads.update({ where: { lead_id: t.leadId }, data: { lead_stage: 'Qualified' } });
 
-      const none = await api().post(`/api/v1/sales/leads/${t.leadId}/hold`).set(as(kishan)).send({}).expect(400);
-      expect(none.body.errors[0]).toMatchObject({ field: 'follow_up_on', message: 'Please fill this field.' });
       await api().post(`/api/v1/sales/leads/${t.leadId}/hold`).set(as(kishan)).send({ follow_up_on: hoursFromNow(-72) }).expect(400);
 
       const held = await api().post(`/api/v1/sales/leads/${t.leadId}/hold`).set(as(kishan)).send({ follow_up_on: hoursFromNow(72), reason: 'Waiting for budget approval' }).expect(200);
