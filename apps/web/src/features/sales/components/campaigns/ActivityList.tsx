@@ -3,7 +3,7 @@ import type { CampaignActivity } from '../../types/campaign.types';
 import { ACTIVITY_ICON, Lozenge, fmtDateTime, linkCls } from './campaign-ui';
 
 /** The history as a timeline, newest first. */
-export const ActivityList: React.FC<{ items: CampaignActivity[]; onOpenCompany?: (campaignCompanyId: number) => void }> = ({ items, onOpenCompany }) => (
+export const ActivityList: React.FC<{ items: CampaignActivity[]; onOpenCompany?: (campaignCompanyId: number) => void; onOpenEmail?: (emailId: number) => void }> = ({ items, onOpenCompany, onOpenEmail }) => (
   <ol>
     {items.map((a, i) => {
       const { icon: Icon, cls } = ACTIVITY_ICON[a.type];
@@ -26,6 +26,9 @@ export const ActivityList: React.FC<{ items: CampaignActivity[]; onOpenCompany?:
               </button>
             )}
             <p className="whitespace-pre-line break-words text-[#42526E]">{a.description}</p>
+            {onOpenEmail && a.type === 'Email' && (
+              <button type="button" className={`${linkCls} cursor-pointer max-sm:py-2`} onClick={() => onOpenEmail(Number(a.key.replace('email-', '')))}>View email</button>
+            )}
           </div>
         </li>
       );

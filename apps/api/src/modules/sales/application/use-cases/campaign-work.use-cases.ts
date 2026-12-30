@@ -10,9 +10,9 @@ import {
 } from '../../domain/services/campaign-work.service';
 import { SalesActor } from '../ports/sales-access-policy.port';
 import { CalendarFollowUpEvent, SalesCalendarPort } from '../ports/sales-calendar.port';
-import { CampaignCompanyContext, SalesCampaignRepositoryPort } from '../ports/sales-campaign.repository.port';
+import { SalesCampaignRepositoryPort } from '../ports/sales-campaign.repository.port';
 import { MeetingContext, SalesCampaignWorkRepositoryPort } from '../ports/sales-campaign-work.repository.port';
-import { canManageCampaign } from './campaign-access';
+import { canManageCampaign, openCampaignCompany, requireActiveCampaign } from './campaign-access';
 
 export interface ScheduleMeetingInput extends MeetingInput {
   contact_id?: number | null;
@@ -35,22 +35,6 @@ export class CampaignWorkUseCases {
 
   // ------------------------------------------------------------ guards ----
 
-  /** The company in the campaign, when this person manages the campaign or has the company assigned. */
-  private async mustOpen(campaignId: number, campaignCompanyId: number, actor: SalesActor): Promise<CampaignCompanyContext & { manages: boolean }> {
-    const ctx = await this.campaigns.getCampaignCompany(campaignId, campaignCompanyId);
-    if (!ctx) throw new NotFoundSalesError('This company is not in the campaign.', 'CAMPAIGN_COMPANY_NOT_FOUND');
-    const manages = canManageCampaign(actor, ctx.manager_emp_id);
-    if (!manages && ctx.campaign_status === 'Draft') throw new NotFoundSalesError('This campaign was not found.', 'CAMPAIGN_NOT_FOUND');
-    if (!manages && ctx.assigned_to !== actor.emp_id) throw new ForbiddenSalesError('This company is assigned to someone else.');
-    return { ...ctx, manages };
-  }
-
-  private mustBeActive(ctx: CampaignCompanyContext, what: string) {
-    if (ctx.campaign_status !== 'Active') {
-      throw new ConflictSalesError(`This campaign is ${ctx.campaign_status.toLowerCase()}, so ${what} now.`, 'CAMPAIGN_NOT_ACTIVE');
-    }
-  }
-
   /** Whoever manages the campaign sees all of it; an employee sees the companies assigned to them. */
   private async campaignView(campaignId: number, actor: SalesActor): Promise<{ manages: boolean }> {
     const c = await this.campaigns.getCampaign(campaignId);
@@ -64,7 +48,7 @@ export class CampaignWorkUseCases {
   // ----------------------------------------------------- company panel ----
 
   async company(campaignId: number, campaignCompanyId: number, actor: SalesActor) {
-    const ctx = await this.mustOpen(campaignId, campaignCompanyId, actor);
+    const ctx = await openCampaignCompany(this.campaigns, campaignId, campaignCompanyId, actor);
     const [company, profile, contacts, meetings, activities, other] = await Promise.all([
       this.campaigns.getCampaignCompanyRow(campaignId, campaignCompanyId),
       this.work.companyProfile(ctx.company_id),
@@ -105,8 +89,8 @@ export class CampaignWorkUseCases {
   }
 
   async scheduleMeeting(campaignId: number, campaignCompanyId: number, body: ScheduleMeetingInput, actor: SalesActor, now = new Date()) {
-    const ctx = await this.mustOpen(campaignId, campaignCompanyId, actor);
-    this.mustBeActive(ctx, 'meetings cannot be scheduled');
+    const ctx = await openCampaignCompany(this.campaigns, campaignId, campaignCompanyId, actor);
+    requireActiveCampaign(ctx, 'meetings cannot be scheduled');
     const errors = validateMeeting(body, now);
 
     let contactName = ctx.contact_person;
@@ -209,8 +193,8 @@ export class CampaignWorkUseCases {
   // -------------------------------------------------------- follow-ups ----
 
   async followUp(campaignId: number, campaignCompanyId: number, body: { action: 'schedule' | 'complete'; follow_up_on?: Date; note?: string }, actor: SalesActor, now = new Date()) {
-    const ctx = await this.mustOpen(campaignId, campaignCompanyId, actor);
-    this.mustBeActive(ctx, 'follow-ups cannot be changed');
+    const ctx = await openCampaignCompany(this.campaigns, campaignId, campaignCompanyId, actor);
+    requireActiveCampaign(ctx, 'follow-ups cannot be changed');
     const errors = validateFollowUp(body, now);
     if (errors.length) throw new FieldValidationError(errors);
     const note = clean(body.note);

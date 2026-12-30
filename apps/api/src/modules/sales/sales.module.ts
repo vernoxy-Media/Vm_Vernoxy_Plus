@@ -112,6 +112,19 @@ import { SALES_DOCUMENT_FILE_PORT_TOKEN, SALES_DOCUMENT_REPOSITORY_PORT_TOKEN, S
 import { DocumentUseCases } from './application/use-cases/document.use-cases';
 import { PrismaSalesDocumentRepository } from './infrastructure/persistence/prisma-sales-document.repository';
 import { AttachmentSalesDocumentFileAdapter } from './infrastructure/adapters/attachment-sales-document-file.adapter';
+import {
+  MAIL_SERVER_PORT_TOKEN, MAILBOX_SECRET_PORT_TOKEN, MailboxSecretPort, MailServerPort, SALES_CAMPAIGN_EMAIL_REPOSITORY_PORT_TOKEN, SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN,
+  SALES_MAILBOX_REPOSITORY_PORT_TOKEN, SalesCampaignEmailRepositoryPort, SalesEmailTemplateRepositoryPort, SalesMailboxRepositoryPort,
+} from './application/ports/sales-email.port';
+import { CampaignEmailUseCases } from './application/use-cases/campaign-email.use-cases';
+import { EmailTemplateUseCases } from './application/use-cases/email-template.use-cases';
+import { MailboxUseCases } from './application/use-cases/mailbox.use-cases';
+import { PrismaSalesCampaignEmailRepository } from './infrastructure/persistence/prisma-sales-campaign-email.repository';
+import { PrismaSalesEmailTemplateRepository } from './infrastructure/persistence/prisma-sales-email-template.repository';
+import { PrismaSalesMailboxRepository } from './infrastructure/persistence/prisma-sales-mailbox.repository';
+import { AesMailboxSecretAdapter } from './infrastructure/adapters/aes-mailbox-secret.adapter';
+import { SmtpMailServerAdapter } from './infrastructure/adapters/smtp-mail-server.adapter';
+import { MyMailboxController, SalesCampaignEmailController, SalesEmailTemplateController } from './presentation/controllers/sales-email.controller';
 import { SalesDocumentController } from './presentation/controllers/sales-document.controller';
 import { SalesCampaignAccessController, SalesCampaignController } from './presentation/controllers/sales-campaign.controller';
 import {
@@ -161,6 +174,9 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     SalesCampaignAccessController,
     SalesCampaignController,
     SalesDocumentController,
+    MyMailboxController,
+    SalesEmailTemplateController,
+    SalesCampaignEmailController,
     QuotationTemplateController,
     QuotationController,
     LeadQuotationController,
@@ -188,6 +204,38 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
       provide: DocumentUseCases,
       inject: [SALES_DOCUMENT_REPOSITORY_PORT_TOKEN, SALES_DOCUMENT_FILE_PORT_TOKEN],
       useFactory: (repo: SalesDocumentRepositoryPort, files: SalesDocumentFilePort) => new DocumentUseCases(repo, files),
+    },
+    { provide: SALES_MAILBOX_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesMailboxRepository },
+    { provide: SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesEmailTemplateRepository },
+    { provide: SALES_CAMPAIGN_EMAIL_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesCampaignEmailRepository },
+    { provide: MAILBOX_SECRET_PORT_TOKEN, useClass: AesMailboxSecretAdapter },
+    { provide: MAIL_SERVER_PORT_TOKEN, useClass: SmtpMailServerAdapter },
+    {
+      provide: MailboxUseCases,
+      inject: [SALES_MAILBOX_REPOSITORY_PORT_TOKEN, MAILBOX_SECRET_PORT_TOKEN, MAIL_SERVER_PORT_TOKEN],
+      useFactory: (repo: SalesMailboxRepositoryPort, secret: MailboxSecretPort, server: MailServerPort) => new MailboxUseCases(repo, secret, server),
+    },
+    {
+      provide: EmailTemplateUseCases,
+      inject: [SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN],
+      useFactory: (repo: SalesEmailTemplateRepositoryPort) => new EmailTemplateUseCases(repo),
+    },
+    {
+      provide: CampaignEmailUseCases,
+      inject: [
+        SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SALES_CAMPAIGN_EMAIL_REPOSITORY_PORT_TOKEN, SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN,
+        SALES_MAILBOX_REPOSITORY_PORT_TOKEN, MailboxUseCases, MAIL_SERVER_PORT_TOKEN, SALES_DOCUMENT_FILE_PORT_TOKEN,
+      ],
+      useFactory: (
+        campaigns: SalesCampaignRepositoryPort,
+        work: SalesCampaignWorkRepositoryPort,
+        emails: SalesCampaignEmailRepositoryPort,
+        templates: SalesEmailTemplateRepositoryPort,
+        people: SalesMailboxRepositoryPort,
+        mailbox: MailboxUseCases,
+        server: MailServerPort,
+        files: SalesDocumentFilePort,
+      ) => new CampaignEmailUseCases(campaigns, work, emails, templates, people, mailbox, server, files, Number(process.env.MAILBOX_DAILY_LIMIT) || 200),
     },
     { provide: SALES_ACCESS_POLICY_PORT_TOKEN, useClass: PrismaSalesAccessPolicyAdapter },
     { provide: SALES_LEAD_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesLeadRepository },

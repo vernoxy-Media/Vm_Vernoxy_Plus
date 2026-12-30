@@ -92,6 +92,8 @@ export const SALES_DOCUMENT_REPOSITORY_PORT_TOKEN = Symbol('SalesDocumentReposit
 /** Keeps the bytes of a file, and makes the small picture shown in the list. */
 export interface SalesDocumentFilePort {
   save(fileName: string, buffer: Buffer): Promise<string>;
+  /** Null when the file is not in the storage. */
+  read(fileUrl: string): Promise<Buffer | null>;
   /** Null when no picture can be made; a document is never refused for that. */
   thumbnail(buffer: Buffer): Promise<Buffer | null>;
 }

@@ -35,6 +35,8 @@ const STATUS_TONE: Record<string, Tone> = {
   Pending: 'grey', Connected: 'blue', 'Not Received': 'red', Interested: 'green', 'Not Interested': 'grey',
   // meeting; "Completed" is shared with the campaign status
   Scheduled: 'blue', Rescheduled: 'yellow', Completed: 'green', Cancelled: 'grey', 'No Show': 'red',
+  // email
+  Sending: 'yellow', Sent: 'green', Failed: 'red', Bounced: 'red',
   // the other lines of the history
   'Not received': 'red', 'Not interested': 'grey', 'Call back later': 'yellow', 'Needs more information': 'blue', Assigned: 'blue', Reassigned: 'purple', Unassigned: 'grey',
 };
@@ -66,6 +68,7 @@ export const ChannelIcons: React.FC<{ type: string; labels?: boolean }> = ({ typ
 
 export const ACTIVITY_ICON: Record<ActivityType, { icon: LucideIcon; cls: string }> = {
   Call: { icon: Phone, cls: 'bg-[#DEEBFF] text-[#0747A6]' },
+  Email: { icon: Mail, cls: 'bg-[#E6FCFF] text-[#006380]' },
   Meeting: { icon: CalendarCheck, cls: 'bg-[#EAE6FF] text-[#403294]' },
   'Follow-up': { icon: CalendarClock, cls: 'bg-[#FFF0B3] text-[#7A4A00]' },
   Status: { icon: Flag, cls: 'bg-[#E3FCEF] text-[#006644]' },

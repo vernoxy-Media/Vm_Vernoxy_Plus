@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { Avatar } from '@/shared/ui/Avatar';
-import { User, LogOut, ChevronDown, Bell } from 'lucide-react';
+import { User, LogOut, ChevronDown, Bell, Mail } from 'lucide-react';
 
 export interface UserMenuProps {
   compact?: boolean;
@@ -125,6 +125,20 @@ export const UserMenu: React.FC<UserMenuProps> = ({ compact = false }) => {
             >
               <Bell className="w-4 h-4 text-slate-400 group-hover:text-blue-600 transition-colors" />
               <span>Notifications</span>
+            </button>
+
+            {/* Email account option */}
+            <button
+              type="button"
+              id="user-menu-email-option"
+              onClick={() => {
+                setIsOpen(false);
+                navigate('/settings/email');
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-[13px] font-medium text-slate-700 hover:text-blue-600 hover:bg-blue-50/60 transition-colors cursor-pointer group"
+            >
+              <Mail className="w-4 h-4 text-slate-400 group-hover:text-blue-600 transition-colors" />
+              <span>Email account</span>
             </button>
 
             {/* Logout option */}

@@ -7,13 +7,15 @@ import { useAssignCompanies, useCampaignCompany, useCampaignFollowUp } from '../
 import { useCampaignAccess } from '../../hooks/useCampaignAccess';
 import { parseApiError } from '../../utils/error';
 import { ACTIVITY_TYPES, type CampaignCompanyDetail, type CampaignMeeting, type MeetingAction } from '../../types/campaign.types';
+import { ComposeEmailModal } from '../emails/ComposeEmailModal';
+import { EmailViewModal } from '../emails/EmailViewModal';
 import { ActivityList } from './ActivityList';
 import { LogCallModal } from './LogCallModal';
 import { MeetingCard } from './MeetingCard';
 import { FollowUpModal, ScheduleMeetingModal, UpdateMeetingModal } from './MeetingModals';
 import { CallingStatusPill, LoadError, Notice, Tabs, cardCls, fmtDateTime, inputCls, isDueByToday, linkCls, primaryBtn, secondaryBtn } from './campaign-ui';
 
-type Doing = { kind: 'call' | 'meeting' | 'follow-up' } | { kind: 'update'; meeting: CampaignMeeting; action: MeetingAction } | null;
+type Doing = { kind: 'call' | 'email' | 'meeting' | 'follow-up' } | { kind: 'view-email'; emailId: number } | { kind: 'update'; meeting: CampaignMeeting; action: MeetingAction } | null;
 
 interface Props {
   campaignId: number;
@@ -30,6 +32,7 @@ interface Props {
 export const CompanyPanel: React.FC<Props> = ({ campaignId, campaignCompanyId, employees, reasons, onClose }) => {
   const { data, isLoading, isError, error, refetch } = useCampaignCompany(campaignId, campaignCompanyId);
   const [doing, setDoing] = useState<Doing>(null);
+  const [sent, setSent] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const busy = doing !== null;
 
@@ -82,23 +85,29 @@ export const CompanyPanel: React.FC<Props> = ({ campaignId, campaignCompanyId, e
             ) : (
               <>
                 <div className="order-last flex shrink-0 gap-2 border-t border-[#DFE1E6] bg-white px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:order-none md:border-b md:border-t-0 md:px-6 md:pb-2.5">
-                  <button type="button" className={`${primaryBtn} max-md:flex-1`} disabled={!canCall} onClick={() => setDoing({ kind: 'call' })}>
+                  <button type="button" className={`${primaryBtn} max-md:h-12 max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs`} disabled={!canCall} onClick={() => setDoing({ kind: 'call' })}>
                     <PhoneCall className="h-4 w-4" /> Log call
                   </button>
-                  <button type="button" className={`${secondaryBtn} max-md:flex-1`} disabled={!active} onClick={() => setDoing({ kind: 'meeting' })} aria-label="Schedule meeting">
+                  <button type="button" className={`${secondaryBtn} max-md:h-12 max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs`} disabled={!active} onClick={() => { setSent(null); setDoing({ kind: 'email' }); }} aria-label="Send email">
+                    <Mail className="h-4 w-4" /> <span className="md:hidden">Email</span><span className="hidden md:inline">Send email</span>
+                  </button>
+                  <button type="button" className={`${secondaryBtn} max-md:h-12 max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs`} disabled={!active} onClick={() => setDoing({ kind: 'meeting' })} aria-label="Schedule meeting">
                     <CalendarCheck className="h-4 w-4" /> <span className="md:hidden">Meeting</span><span className="hidden md:inline">Schedule meeting</span>
                   </button>
-                  <button type="button" className={`${secondaryBtn} max-md:flex-1`} disabled={!active} onClick={() => setDoing({ kind: 'follow-up' })}>
+                  <button type="button" className={`${secondaryBtn} max-md:h-12 max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs`} disabled={!active} onClick={() => setDoing({ kind: 'follow-up' })}>
                     <CalendarClock className="h-4 w-4" /> Follow-up
                   </button>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   <div className="grid gap-5 px-4 py-4 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(15rem,19rem)]">
                     <div className="space-y-4 md:order-last">
-                      {!active && <Notice tone="info">The campaign is {data.campaign.status.toLowerCase()}, so new calls, meetings and follow-ups are off.</Notice>}
+                      {!active && <Notice tone="info">The campaign is {data.campaign.status.toLowerCase()}, so new calls, emails, meetings and follow-ups are off.</Notice>}
                       <Details data={data} campaignId={campaignId} employees={employees} />
                     </div>
-                    <History data={data} onMeeting={(meeting, action) => setDoing({ kind: 'update', meeting, action })} />
+                    <div className="min-w-0 space-y-4">
+                      {sent && <Notice tone="ok">{sent}</Notice>}
+                      <History data={data} onMeeting={(meeting, action) => setDoing({ kind: 'update', meeting, action })} onEmail={(emailId) => setDoing({ kind: 'view-email', emailId })} />
+                    </div>
                   </div>
                 </div>
               </>
@@ -110,6 +119,8 @@ export const CompanyPanel: React.FC<Props> = ({ campaignId, campaignCompanyId, e
       {data && c && (
         <>
           <LogCallModal isOpen={doing?.kind === 'call'} onClose={done} campaignId={campaignId} company={c} reasons={reasons} />
+          {doing?.kind === 'email' && <ComposeEmailModal campaignId={campaignId} campaignCompanyId={c.campaign_company_id} companyName={c.company_name} onClose={done} onSent={setSent} />}
+          {doing?.kind === 'view-email' && <EmailViewModal campaignId={campaignId} campaignCompanyId={c.campaign_company_id} emailId={doing.emailId} onClose={done} />}
           {doing?.kind === 'meeting' && <ScheduleMeetingModal campaignId={campaignId} company={c} contacts={data.contacts} employees={data.can_manage ? employees : []} onClose={done} />}
           {doing?.kind === 'follow-up' && <FollowUpModal campaignId={campaignId} company={c} onClose={done} />}
           {doing?.kind === 'update' && <UpdateMeetingModal meeting={doing.meeting} action={doing.action} onClose={done} />}
@@ -121,7 +132,7 @@ export const CompanyPanel: React.FC<Props> = ({ campaignId, campaignCompanyId, e
 
 // ---------------------------------------------------------- left side ----
 
-const History: React.FC<{ data: CampaignCompanyDetail; onMeeting: (m: CampaignMeeting, a: MeetingAction) => void }> = ({ data, onMeeting }) => {
+const History: React.FC<{ data: CampaignCompanyDetail; onMeeting: (m: CampaignMeeting, a: MeetingAction) => void; onEmail: (emailId: number) => void }> = ({ data, onMeeting, onEmail }) => {
   const [show, setShow] = useState<string>('All');
   const others = data.other_interactions;
   const activities = show === 'All' ? data.activities : data.activities.filter((a) => a.type === show);
@@ -143,11 +154,11 @@ const History: React.FC<{ data: CampaignCompanyDetail; onMeeting: (m: CampaignMe
       <section aria-label="Activity">
         <h3 className="mb-1 text-sm font-semibold text-[#172B4D]">Activity</h3>
         {data.activities.length === 0 ? (
-          <p className="py-6 text-center text-sm text-[#5E6C84]">Nothing has happened yet. Log the first call to start the history.</p>
+          <p className="py-6 text-center text-sm text-[#5E6C84]">Nothing has happened yet. Log a call or send an email to start the history.</p>
         ) : (
           <>
             <Tabs label="Kind of activity" tabs={tabs} value={show} onChange={setShow} />
-            <div className="pt-4"><ActivityList items={activities} /></div>
+            <div className="pt-4"><ActivityList items={activities} onOpenEmail={onEmail} /></div>
           </>
         )}
       </section>

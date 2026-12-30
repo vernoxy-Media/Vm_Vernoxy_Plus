@@ -186,6 +186,7 @@ export interface WorkloadRow {
   daily_whatsapp_target: number;
   daily_meeting_target: number;
   meetings_today: number;
+  emails_today: number;
   calls_today: number;
 }
 
@@ -215,6 +216,7 @@ export interface MyCampaignStats {
   daily_whatsapp_target: number;
   daily_meeting_target: number;
   meetings_today: number;
+  emails_today: number;
   calls_today: number;
 }
 
@@ -362,7 +364,7 @@ export interface UserCall {
 
 // ------------------------------------------------ company panel and history ----
 
-export const ACTIVITY_TYPES = ['Call', 'Meeting', 'Follow-up', 'Status', 'Assignment'] as const;
+export const ACTIVITY_TYPES = ['Call', 'Email', 'Meeting', 'Follow-up', 'Status', 'Assignment'] as const;
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];
 
 export interface CampaignActivity {

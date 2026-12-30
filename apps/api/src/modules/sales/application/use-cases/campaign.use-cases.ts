@@ -80,6 +80,7 @@ export interface WorkloadRow {
   daily_meeting_target: number;
   calls_today: number;
   meetings_today: number;
+  emails_today: number;
 }
 
 const clampPage = (page?: number) => Math.max(1, page ?? 1);
@@ -357,6 +358,7 @@ export class CampaignUseCases {
           daily_meeting_target: target.get(emp_id)?.daily_meeting_target ?? 0,
           calls_today: s?.calls_today ?? 0,
           meetings_today: s?.meetings_today ?? 0,
+          emails_today: s?.emails_today ?? 0,
         };
       })
       .sort((a, b) => b.assigned - a.assigned || a.name.localeCompare(b.name));
@@ -439,6 +441,8 @@ export class CampaignUseCases {
         calls_today: sum((s) => s.calls_today),
         daily_target: sum((s) => s.daily_target),
         meetings_today: sum((s) => s.meetings_today),
+        emails_today: sum((s) => s.emails_today),
+        daily_email_target: sum((s) => s.daily_email_target),
         daily_meeting_target: sum((s) => s.daily_meeting_target),
       },
       campaigns: stats.map((s) => ({

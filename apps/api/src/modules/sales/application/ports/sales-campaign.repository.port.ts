@@ -130,6 +130,8 @@ export interface EmployeeCampaignStats {
   calls_today: number;
   /** Meetings this person scheduled today */
   meetings_today: number;
+  /** Emails that really went out today; failed ones never count */
+  emails_today: number;
 }
 
 /** Daily targets of one employee; a channel that is left out keeps its value. */

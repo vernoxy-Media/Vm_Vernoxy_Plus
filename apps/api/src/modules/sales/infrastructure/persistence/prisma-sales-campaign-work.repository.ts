@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
+import { EMAIL_STATUS } from './prisma-sales-campaign-email.repository';
 import {
   ActivityRow,
   CampaignCompanyProfile,
@@ -55,15 +56,17 @@ export class PrismaSalesCampaignWorkRepository implements SalesCampaignWorkRepos
   async otherInteractions(companyId: number, campaignId: number) {
     return this.prisma.$queryRaw<OtherInteractionRow[]>(sql`
       SELECT m.communication_id, m.type, m.communication_date AS at, m.what_discussed, m.outcome, e.name AS emp_name,
-             COALESCE(kc.name, gc.name) AS campaign_name
+             COALESCE(kc.name, gc.name, mc.name) AS campaign_name
         FROM crm_communications m
         LEFT JOIN employees e ON e.emp_id = m.created_by
         LEFT JOIN crm_campaign_calls k ON k.communication_id = m.communication_id
         LEFT JOIN crm_campaigns kc ON kc.campaign_id = k.campaign_id
         LEFT JOIN crm_campaign_meetings g ON g.communication_id = m.communication_id
         LEFT JOIN crm_campaigns gc ON gc.campaign_id = g.campaign_id
+        LEFT JOIN crm_campaign_emails ce ON ce.communication_id = m.communication_id
+        LEFT JOIN crm_campaigns mc ON mc.campaign_id = ce.campaign_id
        WHERE m.company_id = ${companyId} AND m.deleted_at IS NULL
-         AND k.campaign_id IS DISTINCT FROM ${campaignId} AND g.campaign_id IS DISTINCT FROM ${campaignId}
+         AND k.campaign_id IS DISTINCT FROM ${campaignId} AND g.campaign_id IS DISTINCT FROM ${campaignId} AND ce.campaign_id IS DISTINCT FROM ${campaignId}
        ORDER BY m.communication_date DESC, m.communication_id DESC LIMIT 20`);
   }
 
@@ -90,6 +93,10 @@ export class PrismaSalesCampaignWorkRepository implements SalesCampaignWorkRepos
         UNION ALL
         SELECT 'act-' || x.activity_id, x.activity_type, x.campaign_company_id, x.company_id, x.emp_id, x.description, x.status, x.occurred_at, x.activity_id
           FROM crm_campaign_activities x WHERE x.campaign_id = ${scope.campaign_id}
+        UNION ALL
+        SELECT 'email-' || m.email_id, 'Email', m.campaign_company_id, m.company_id, m.sent_by, m.subject || ' (to ' || m.to_email || ')' || COALESCE(E'\\n' || m.error, ''),
+               ${EMAIL_STATUS}, COALESCE(m.sent_at, m.created_at), m.email_id
+          FROM crm_campaign_emails m WHERE m.campaign_id = ${scope.campaign_id}
       ) a
       LEFT JOIN crm_campaign_companies cc ON cc.campaign_company_id = a.campaign_company_id
       LEFT JOIN companies co ON co.company_id = a.company_id

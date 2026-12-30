@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { openCloudinaryRawFile } from '../../../../core/utils/cloudinary-raw-file';
-import { uploadRoot } from './storage-root';
+import { findStoredFile, uploadRoot } from './storage-root';
 
 /** A stored path that starts with this lives in Cloudinary; every other path is a file on the local disk. */
 export const CLOUD_URL_PREFIX = 'cld:';
@@ -60,6 +60,13 @@ export class AttachmentFileStore {
     const diskName = `${Date.now()}_${safe}`;
     await fs.promises.writeFile(path.resolve(dir, diskName), buffer);
     return `/files/attachments/${entityType}/${entityId}/${diskName}`;
+  }
+
+  /** The whole file, wherever it is kept; null when it cannot be found. */
+  async read(fileUrl: string): Promise<Buffer | null> {
+    if (fileUrl.startsWith(CLOUD_URL_PREFIX)) return this.readCloud(fileUrl);
+    const onDisk = findStoredFile(fileUrl.replace(/^\/files\/attachments\//, 'attachments/').replace(/^[/\\]+/, ''));
+    return onDisk ? fs.promises.readFile(onDisk) : null;
   }
 
   /** The whole file when it is in Cloudinary, or null when it is not there (or Cloudinary is not set up). */

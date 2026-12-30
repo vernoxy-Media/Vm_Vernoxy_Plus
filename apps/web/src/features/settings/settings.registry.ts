@@ -35,6 +35,7 @@ import {
   Map as MapIcon,
   PhoneOff,
   Files,
+  Mail,
   Trash2,
   Building,
   Palette,
@@ -187,6 +188,9 @@ const SettingsCountriesSection = React.lazy(() =>
   import('./sections/SettingsCountriesSection').then((m) => ({ default: m.SettingsCountriesSection }))
 );
 
+const SettingsEmailTemplatesSection = React.lazy(() =>
+  import('./sections/SettingsEmailTemplatesSection').then((m) => ({ default: m.SettingsEmailTemplatesSection }))
+);
 const SettingsDocumentCategoriesSection = React.lazy(() =>
   import('./sections/SettingsDocumentCategoriesSection').then((m) => ({ default: m.SettingsDocumentCategoriesSection }))
 );
@@ -365,6 +369,16 @@ export const SETTINGS_SECTIONS: SettingsSectionConfig[] = [
     isVisible: (user) => Boolean(user?.access?.can_manage_organization),
     group: 'Sales',
     subgroup: 'Locations',
+  },
+  {
+    id: 'email-templates',
+    label: 'Email Templates',
+    path: '/admin/settings/email-templates',
+    icon: Mail,
+    component: SettingsEmailTemplatesSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Sales',
+    subgroup: 'Leads & follow-ups',
   },
   {
     id: 'document-categories',

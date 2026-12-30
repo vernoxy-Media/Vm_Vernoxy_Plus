@@ -19,6 +19,8 @@ export const LARGE_BODY_ROUTES = [
   /^\/api\/v1\/payroll\/[^/]+\/[^/]+\/slips/,
 ];
 
+const EMAIL_BODY_ROUTES = [/^\/api\/v1\/sales\/email-templates/, /^\/api\/v1\/sales\/campaigns\/\d+\/companies\/\d+\/emails/];
+
 export function configureApp(app: INestApplication, env?: EnvConfig): void {
   (app.getHttpAdapter().getInstance() as express.Application).set('trust proxy', true);
 
@@ -35,6 +37,8 @@ export function configureApp(app: INestApplication, env?: EnvConfig): void {
   app.use('/api/v1/messenger', express.json({ limit: '256kb' }));
   // Quotation photos and document templates travel inside the JSON, and imports and exports can list many rows.
   app.use(LARGE_BODY_ROUTES, express.json({ limit: '10mb' }));
+  // The text of an email
+  app.use(EMAIL_BODY_ROUTES, express.json({ limit: '512kb' }));
   app.use(express.json({ limit: '10kb' }));
   app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 
