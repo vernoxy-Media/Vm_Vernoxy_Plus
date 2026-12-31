@@ -48,6 +48,8 @@ import {
   Bug,
   Handshake,
   GitBranch,
+  Lock,
+  Network,
 } from 'lucide-react';
 import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import type { MeResponseDto } from '@vernoxy-pulse/api-client';
@@ -116,6 +118,9 @@ const SettingsLicenseSection = React.lazy(() =>
 );
 const SettingsClientLoginsSection = React.lazy(() =>
   import('./sections/SettingsClientLoginsSection').then((m) => ({ default: m.SettingsClientLoginsSection }))
+);
+const SettingsNetworkAccessSection = React.lazy(() =>
+  import('./sections/SettingsNetworkAccessSection').then((m) => ({ default: m.SettingsNetworkAccessSection }))
 );
 const SettingsResetDataSection = React.lazy(() =>
   import('./sections/SettingsResetDataSection').then((m) => ({ default: m.SettingsResetDataSection }))
@@ -692,6 +697,17 @@ export const SETTINGS_SECTIONS: SettingsSectionConfig[] = [
     group: 'Clients',
   },
 
+  // ── Security ──────────────────────────────────────
+  {
+    id: 'network-access',
+    label: 'Network access',
+    path: '/admin/settings/network-access',
+    icon: Network,
+    component: SettingsNetworkAccessSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Security',
+  },
+
   // ── Test data (QA) ─────────────────────────────────
   {
     id: 'reset-data',
@@ -816,5 +832,6 @@ export const SETTINGS_MAIN_GROUPS: SettingsMainGroup[] = [
   { id: 'Knowledge Base', name: 'Knowledge Base', icon: BookOpen },
   { id: 'Performance', name: 'Performance', icon: Award },
   { id: 'Clients', name: 'Clients', icon: Building },
+  { id: 'Security', name: 'Security', icon: Lock },
   { id: 'Test data', name: 'Test data', icon: Trash2 },
 ];

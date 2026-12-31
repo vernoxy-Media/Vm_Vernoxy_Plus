@@ -7,6 +7,7 @@ import * as fs from 'fs';
 const cookieParser = require('cookie-parser');
 import { GlobalExceptionFilter } from './core/filters/global-exception.filter';
 import { createValidationException } from './core/filters/validation-exception.factory';
+import { FileAccessService } from './modules/auth/public-api';
 import { EnvConfig } from './core/config/env.config';
 import { gzipResponses } from './core/http/gzip.middleware';
 
@@ -60,13 +61,15 @@ export function configureApp(app: INestApplication, env?: EnvConfig): void {
   const storageCandidate2 = path.resolve(__dirname, '../../..', 'storage');
   const storagePath = fs.existsSync(storageCandidate1) ? storageCandidate1 : storageCandidate2;
   if (fs.existsSync(storagePath)) {
-    app.use('/files', express.static(storagePath));
-    app.use('/api/v1/files', express.static(storagePath));
+    // Only for a signed-in employee on an allowed network; profile photos have their own signed links
+    const files = app.get(FileAccessService, { strict: false }).protect(express.static(storagePath));
+    app.use('/files', files);
+    app.use('/api/v1/files', files);
   }
 
   // Global REST API prefix /api/v1, excluding .well-known and files
   app.setGlobalPrefix('api/v1', {
-    exclude: ['\\.well-known/(.*)', 'files/(.*)'],
+    exclude: ['\\.well-known/(.*)', 'files/(.*)', 'api/v1/files/(.*)'],
   });
 
   // Global Validation Pipe with whitelist & forbidNonWhitelisted

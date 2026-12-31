@@ -2,6 +2,27 @@ import { getAccessToken, setAccessToken, broadcastLogout } from './token-storage
 
 let refreshPromise: Promise<string | null> | null = null;
 
+/** The API's answer when somebody may not use the app from this network (see the auth module's network rule). */
+export const NETWORK_BLOCKED_CODE = 'NETWORK_ACCESS_BLOCKED';
+export const NETWORK_BLOCKED_EVENT = 'pulse:network-blocked';
+
+interface ProblemBody {
+  code?: string;
+  detail?: string;
+}
+
+/** Set while the session cannot be restored because of the network: the person is blocked, not signed out. */
+let blockedProblem: ProblemBody | null = null;
+
+/** Tells the app to show the "office network only" screen. */
+export function announceNetworkBlocked(problem?: ProblemBody) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(NETWORK_BLOCKED_EVENT, { detail: { message: problem?.detail } }));
+  }
+}
+
+const isBlocked = (body: unknown): body is ProblemBody => (body as ProblemBody | null)?.code === NETWORK_BLOCKED_CODE;
+
 export async function restoreSession(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
 
@@ -16,8 +37,14 @@ export async function restoreSession(): Promise<string | null> {
         credentials: 'include',
       });
 
+      blockedProblem = null;
       if (!res.ok) {
         setAccessToken(null);
+        const body: unknown = res.status === 403 ? await res.json().catch(() => null) : null;
+        if (isBlocked(body)) {
+          blockedProblem = body;
+          announceNetworkBlocked(body);
+        }
         return null;
       }
 
@@ -55,6 +82,12 @@ function isTokenExpired(token: string): boolean {
   }
 }
 
+/** The access token, renewed first when it is missing or about to run out. */
+export async function getFreshAccessToken(): Promise<string | null> {
+  const token = getAccessToken();
+  return token && !isTokenExpired(token) ? token : restoreSession();
+}
+
 export async function customFetch<T>(
   url: string,
   options: RequestInit = {},
@@ -72,6 +105,8 @@ export async function customFetch<T>(
     const restored = await restoreSession();
     if (restored) {
       token = restored;
+    } else if (blockedProblem) {
+      throw blockedProblem;
     }
   }
 
@@ -117,6 +152,8 @@ export async function customFetch<T>(
       }
 
       return (await readBody(retryResponse)) as T;
+    } else if (blockedProblem) {
+      throw blockedProblem;
     } else {
       broadcastLogout();
     }
@@ -133,6 +170,8 @@ export async function customFetch<T>(
     } catch {
       errorData = { message: response.statusText, status: response.status };
     }
+    // The sign-in page shows its own message
+    if (!isAuthRoute && isBlocked(errorData)) announceNetworkBlocked(errorData);
     throw errorData;
   }
 

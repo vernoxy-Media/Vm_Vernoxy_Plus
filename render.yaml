@@ -49,6 +49,8 @@ services:
         sync: false
       - key: FILE_URL_SECRET           # 32+ characters
         sync: false
+      - key: WEB_PROXY_SECRET          # 32+ characters, the SAME value as WEB_PROXY_SECRET on Vercel. It proves that a visitor address came from the web app; blocking outside the office cannot be turned on without it
+        sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

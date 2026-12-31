@@ -14,6 +14,9 @@ import {
   EmployeeAuthRepository,
   Clock,
 } from '../../application/ports/auth.ports';
+import { NetworkAccessService } from '../../application/services/network-access.service';
+import { NetworkBlockedAuthException } from '../../application/errors/auth.errors';
+import { resolveClientNetwork } from '../http/client-network';
 
 export interface AuthenticatedUser {
   emp_id: number;
@@ -24,6 +27,12 @@ export interface AuthenticatedUser {
   role_name: string;
   dep_id: number;
   must_change_password: boolean;
+  is_admin?: boolean;
+}
+
+/** The 403 the web app recognises by its code and answers with the "office network only" screen. */
+export function networkBlockedHttp(err: NetworkBlockedAuthException): ForbiddenException {
+  return new ForbiddenException({ statusCode: 403, error: 'Forbidden', message: err.message, code: err.code });
 }
 
 declare global {
@@ -47,6 +56,8 @@ export class JwtAuthGuard implements CanActivate {
     private readonly employeeRepo: EmployeeAuthRepository,
     @Inject(AUTH_TOKENS.Clock)
     private readonly clock: Clock,
+    @Inject(NetworkAccessService)
+    private readonly networkAccess: NetworkAccessService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -92,6 +103,16 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Employee is inactive or not found');
     }
 
+    try {
+      await this.networkAccess.assertAllowed(
+        { empId, ip: resolveClientNetwork(request).ip, sessionId, action: `${request.method} ${request.path}` },
+        auth.network,
+      );
+    } catch (err) {
+      if (err instanceof NetworkBlockedAuthException) throw networkBlockedHttp(err);
+      throw err;
+    }
+
     const mustChangePassword = Boolean(auth.must_change_password);
 
     request.user = {
@@ -103,6 +124,7 @@ export class JwtAuthGuard implements CanActivate {
       role_name: emp.role_name,
       dep_id: emp.dep_id,
       must_change_password: mustChangePassword,
+      is_admin: auth.network.is_admin,
     };
 
     // If must_change_password is true, only allow GET /auth/me, POST /auth/password/change, and POST /auth/logout

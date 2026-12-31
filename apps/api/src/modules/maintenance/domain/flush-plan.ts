@@ -10,6 +10,7 @@ export const MASTER_TABLES: ReadonlySet<string> = new Set([
   'customer_types',
   'pipeline_stages',
   'app_settings',
+  'network_access_settings',
   'attendance_statuses',
   'attendance_shifts',
   'attendance_punch_locations',
@@ -39,6 +40,7 @@ export const MASTER_TABLES: ReadonlySet<string> = new Set([
  * so a flush never empties them, not even together with the master data.
  */
 export const SINGLETON_SETTINGS: ReadonlySet<string> = new Set([
+  'network_access_settings',
   'leave_general_settings',
   'expense_general_settings',
   'complaint_settings',

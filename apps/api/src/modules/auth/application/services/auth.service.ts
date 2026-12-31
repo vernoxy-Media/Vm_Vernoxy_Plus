@@ -9,6 +9,8 @@ import {
   MailPort,
   Clock,
 } from '../ports/auth.ports';
+import type { EmployeeWithAuth } from '../ports/auth.ports';
+import { NetworkAccessService } from './network-access.service';
 import { PasswordHasher } from '../../domain/ports/password-hasher.port';
 import {
   generate6DigitOtp,
@@ -44,7 +46,6 @@ export interface LoginResult {
   masked_email: string;
   expires_in_seconds: number;
   resend_available_in_seconds: number;
-  otp_code?: string;
 }
 
 export interface VerifyLoginResult {
@@ -52,6 +53,7 @@ export interface VerifyLoginResult {
   token_type: string;
   expires_in: number;
   raw_refresh_token: string;
+  session_id: string;
   must_change_password: boolean;
   user: {
     emp_id: number;
@@ -64,6 +66,7 @@ export interface RefreshResult {
   access_token: string;
   expires_in: number;
   raw_refresh_token: string;
+  session_id: string;
 }
 
 export interface MeResult {
@@ -102,6 +105,7 @@ export class AuthService {
     private readonly otpCodeService: OtpCodeService,
     private readonly mailPort: MailPort,
     private readonly clock: Clock,
+    private readonly networkAccess: NetworkAccessService,
   ) {}
 
   async login(
@@ -143,6 +147,11 @@ export class AuthService {
     // Password valid -> reset failed attempts and record last login
     await this.employeeRepo.resetFailedAttemptsAndSetLastLogin(emp.emp_id, this.clock.now());
 
+    return this.sendLoginCode(emp, clientIp, userAgent);
+  }
+
+  /** Emails a sign-in code; verifyLoginOtp finishes the login. Call only after the password was correct. */
+  private async sendLoginCode(emp: EmployeeWithAuth, clientIp?: string, userAgent?: string): Promise<LoginResult> {
     // Check hourly cap (max 5 per hour)
     const oneHourAgo = new Date(this.clock.now().getTime() - 3600_000);
     const countLastHour = await this.otpRepo.countCodesInLastHour(emp.emp_id, 'login_2fa', oneHourAgo);
@@ -193,10 +202,9 @@ export class AuthService {
 
     return {
       challenge_id: otpId,
-      masked_email: emp.email,
+      masked_email: maskEmail(emp.email),
       expires_in_seconds: OTP_EXPIRY_SECONDS,
       resend_available_in_seconds: OTP_RESEND_COOLDOWN_SECONDS,
-      otp_code: code,
     };
   }
 
@@ -205,7 +213,8 @@ export class AuthService {
     password: string,
     clientIp?: string,
     userAgent?: string,
-  ): Promise<VerifyLoginResult> {
+    networkIp: string | null = null,
+  ): Promise<VerifyLoginResult | LoginResult> {
     const normalizedEmail = email.trim().toLowerCase();
     const identifierHash = crypto.createHash('sha256').update(normalizedEmail).digest('hex');
 
@@ -236,8 +245,14 @@ export class AuthService {
       throw new UnauthorizedAuthException(GENERIC_AUTH_ERROR_MESSAGE);
     }
 
+    await this.networkAccess.assertAllowed({ empId: emp.emp_id, ip: networkIp, action: 'Sign in' });
+
     // Password valid -> reset failed attempts and record last login
     await this.employeeRepo.resetFailedAttemptsAndSetLastLogin(emp.emp_id, this.clock.now());
+
+    if (await this.networkAccess.needsAdminCode(Boolean(emp.is_admin), networkIp)) {
+      return this.sendLoginCode(emp, clientIp, userAgent);
+    }
 
     // Issue session immediately (no OTP)
     const rawRefreshToken = generateRawRefreshToken();
@@ -271,6 +286,7 @@ export class AuthService {
       token_type: 'Bearer',
       expires_in: expiresIn,
       raw_refresh_token: rawRefreshToken,
+      session_id: session.session_id,
       must_change_password: emp.credentials?.must_change_password ?? false,
       user: {
         emp_id: emp.emp_id,
@@ -285,6 +301,7 @@ export class AuthService {
     code: string,
     clientIp?: string,
     userAgent?: string,
+    networkIp: string | null = null,
   ): Promise<VerifyLoginResult> {
     const otp = await this.otpRepo.findById(challengeId);
     if (!otp || otp.purpose !== 'login_2fa' || otp.voided_at !== null || otp.consumed_at !== null || isOtpExpired(otp.expires_at, this.clock.now())) {
@@ -323,6 +340,8 @@ export class AuthService {
       throw new UnauthorizedAuthException('Invalid or expired code');
     }
 
+    await this.networkAccess.assertAllowed({ empId: emp.emp_id, ip: networkIp, action: 'Sign in' });
+
     // Issue session
     const rawRefreshToken = generateRawRefreshToken();
     const refreshHash = hashRefreshToken(rawRefreshToken);
@@ -355,6 +374,7 @@ export class AuthService {
       token_type: 'Bearer',
       expires_in: expiresIn,
       raw_refresh_token: rawRefreshToken,
+      session_id: session.session_id,
       must_change_password: emp.credentials?.must_change_password ?? false,
       user: {
         emp_id: emp.emp_id,
@@ -438,10 +458,9 @@ export class AuthService {
 
     return {
       challenge_id: newOtpId,
-      masked_email: emp.email,
+      masked_email: maskEmail(emp.email),
       expires_in_seconds: OTP_EXPIRY_SECONDS,
       resend_available_in_seconds: OTP_RESEND_COOLDOWN_SECONDS,
-      otp_code: newCode,
     };
   }
 
@@ -449,6 +468,7 @@ export class AuthService {
     rawRefreshToken: string,
     clientIp?: string,
     userAgent?: string,
+    networkIp: string | null = null,
   ): Promise<RefreshResult> {
     if (!rawRefreshToken) {
       throw new UnauthorizedAuthException('Refresh token missing');
@@ -506,6 +526,9 @@ export class AuthService {
       throw new UnauthorizedAuthException('Employee inactive');
     }
 
+    // Before the token is rotated, so the same session works again back in the office
+    await this.networkAccess.assertAllowed({ empId: emp.emp_id, ip: networkIp, sessionId: session.session_id, action: 'Open the app' });
+
     const newRawToken = generateRawRefreshToken();
     const newHash = hashRefreshToken(newRawToken);
 
@@ -528,6 +551,7 @@ export class AuthService {
       access_token: accessToken,
       expires_in: expiresIn,
       raw_refresh_token: newRawToken,
+      session_id: session.session_id,
     };
   }
 
@@ -648,7 +672,7 @@ export class AuthService {
     email: string,
     clientIp?: string,
     userAgent?: string,
-  ): Promise<{ message: string; otp_code?: string }> {
+  ): Promise<{ message: string }> {
     const normalizedEmail = email.trim().toLowerCase();
     const identifierHash = crypto.createHash('sha256').update(normalizedEmail).digest('hex');
 
@@ -690,7 +714,8 @@ export class AuthService {
       this.clock.now(),
     );
 
-    await this.mailPort.sendOtp(emp.email, code, 'password_reset');
+    // Not awaited: a slow or failing mail server must not show which emails are registered. The mail adapter logs a failure.
+    void this.mailPort.sendOtp(emp.email, code, 'password_reset').catch(() => undefined);
 
     await this.authEventRepo.createEvent({
       emp_id: emp.emp_id,
@@ -699,10 +724,7 @@ export class AuthService {
       user_agent: userAgent,
     });
 
-    return {
-      message: 'If the email is registered, a password reset code has been sent.',
-      otp_code: code,
-    };
+    return { message: 'If the email is registered, a password reset code has been sent.' };
   }
 
   async resetPassword(

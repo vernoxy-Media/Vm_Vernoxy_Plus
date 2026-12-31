@@ -1,3 +1,5 @@
+import type { NetworkAccessState } from '../../domain/services/network-access.rules';
+
 export interface Clock {
   now(): Date;
 }
@@ -100,6 +102,8 @@ export interface RequestAuthRecord {
   role_name: string;
   dep_id: number;
   must_change_password: boolean;
+  /** The input of the office network rule; comes with this query so the guard needs no second one. */
+  network: NetworkAccessState;
 }
 
 export interface EmployeeAuthRepository {

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { getAccessToken } from '@vernoxy-pulse/api-client';
+import { announceNetworkBlocked, getFreshAccessToken } from '@vernoxy-pulse/api-client';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
 interface SocketContextValue {
@@ -35,7 +35,6 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    const token = getAccessToken();
     const socketUrl =
       import.meta.env.VITE_API_URL ||
       (window.location.port === '5173'
@@ -43,7 +42,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : window.location.origin);
 
     const s = io(socketUrl, {
-      auth: { token },
+      // Asked again on every reconnect: the token of the first connection has run out after 15 minutes
+      auth: (send) => void getFreshAccessToken().then((token) => send({ token })),
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 20,
       reconnectionDelay: 1000,
@@ -63,6 +63,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       console.log('[Socket] Disconnected:', reason);
       setIsConnected(false);
     });
+
+    s.on('network:blocked', () => announceNetworkBlocked());
 
     s.on('connect_error', (err) => {
       console.warn('[Socket] Connection error:', err.message);
