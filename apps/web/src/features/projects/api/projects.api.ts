@@ -142,6 +142,11 @@ export async function fetchMyBugs(employeeId?: string): Promise<MyBugItem[]> {
   return customFetch<MyBugItem[]>(`${BASE_URL}/my-bugs${employeeId ? `?employee_id=${encodeURIComponent(employeeId)}` : ''}`);
 }
 
+/** The project a bug is in. Notifications know only the bug, and a project manager's own list does not hold every bug they review. */
+export async function fetchBugLocation(bugId: number): Promise<{ bug_id: number; project_id: number }> {
+  return customFetch<{ bug_id: number; project_id: number }>(`${BASE_URL}/bug-location/${bugId}`);
+}
+
 /** Clients to choose from when creating or editing a project. */
 export async function fetchClientOptions(): Promise<ClientOption[]> {
   return customFetch<ClientOption[]>(`${BASE_URL}/client-options`);
