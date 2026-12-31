@@ -37,7 +37,7 @@ export class LocalDiskStorageAdapter implements FileStoragePort, OnModuleInit {
       'import-reports': path.resolve(this.storageRootDir, 'archive/import-reports'),
     };
 
-    this.fileUrlSecret = process.env.FILE_URL_SECRET || 'vernoxy-pulse-file-url-secret-minimum-32-chars-long';
+    this.fileUrlSecret = process.env.FILE_URL_SECRET || '';
     this.defaultTtlSeconds = Number(process.env.FILE_URL_TTL_SECONDS) || 3600;
   }
 
