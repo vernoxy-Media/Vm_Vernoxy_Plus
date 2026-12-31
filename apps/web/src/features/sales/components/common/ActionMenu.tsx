@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { u, uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { MoreVertical, type LucideIcon } from 'lucide-react';
 
@@ -39,7 +40,8 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ items, label = 'More act
     const height = menu.current?.offsetHeight ?? items.length * 44 + 16;
     const below = window.innerHeight - r.bottom;
     const top = below < height + 12 && r.top > height + 12 ? r.top - height - 6 : r.bottom + 6;
-    const left = Math.min(Math.max(8, r.right - MENU_WIDTH), window.innerWidth - MENU_WIDTH - 8);
+    const width = MENU_WIDTH * uiScale();
+    const left = Math.min(Math.max(8, r.right - width), window.innerWidth - width - 8);
     setPos({ top, left });
   }, [open, items.length]);
 
@@ -97,7 +99,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ items, label = 'More act
           <div
             ref={menu}
             role="menu"
-            style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: MENU_WIDTH, visibility: pos ? 'visible' : 'hidden' }}
+            style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: u(MENU_WIDTH), visibility: pos ? 'visible' : 'hidden' }}
             className="fixed z-[110] overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-100"
           >
             {items.map((item, i) => {

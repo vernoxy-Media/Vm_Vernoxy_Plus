@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { CalendarCheck, CalendarClock, Check, ExternalLink, Mail, Phone, PhoneCall, X } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { SectionLoader } from '@/shared/ui/Loader';
 import { useAssignCompanies, useCampaignCompany, useCampaignFollowUp } from '../../hooks/useCampaigns';
 import { useCampaignAccess } from '../../hooks/useCampaignAccess';
@@ -9,13 +10,15 @@ import { parseApiError } from '../../utils/error';
 import { ACTIVITY_TYPES, type CampaignCompanyDetail, type CampaignMeeting, type MeetingAction } from '../../types/campaign.types';
 import { ComposeEmailModal } from '../emails/ComposeEmailModal';
 import { EmailViewModal } from '../emails/EmailViewModal';
+import { ComposeWhatsAppModal } from '../whatsapp/ComposeWhatsAppModal';
+import { WhatsAppViewModal } from '../whatsapp/WhatsAppViewModal';
 import { ActivityList } from './ActivityList';
 import { LogCallModal } from './LogCallModal';
 import { MeetingCard } from './MeetingCard';
 import { FollowUpModal, ScheduleMeetingModal, UpdateMeetingModal } from './MeetingModals';
 import { CallingStatusPill, LoadError, Notice, Tabs, cardCls, fmtDateTime, inputCls, isDueByToday, linkCls, primaryBtn, secondaryBtn } from './campaign-ui';
 
-type Doing = { kind: 'call' | 'email' | 'meeting' | 'follow-up' } | { kind: 'view-email'; emailId: number } | { kind: 'update'; meeting: CampaignMeeting; action: MeetingAction } | null;
+type Doing = { kind: 'call' | 'email' | 'whatsapp' | 'meeting' | 'follow-up' } | { kind: 'view-email'; emailId: number } | { kind: 'view-whatsapp'; messageId: number } | { kind: 'update'; meeting: CampaignMeeting; action: MeetingAction } | null;
 
 interface Props {
   campaignId: number;
@@ -91,6 +94,9 @@ export const CompanyPanel: React.FC<Props> = ({ campaignId, campaignCompanyId, e
                   <button type="button" className={`${secondaryBtn} max-md:h-12 max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs`} disabled={!active} onClick={() => { setSent(null); setDoing({ kind: 'email' }); }} aria-label="Send email">
                     <Mail className="h-4 w-4" /> <span className="md:hidden">Email</span><span className="hidden md:inline">Send email</span>
                   </button>
+                  <button type="button" className={`${secondaryBtn} max-md:h-12 max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs`} disabled={!active} onClick={() => { setSent(null); setDoing({ kind: 'whatsapp' }); }}>
+                    <WhatsAppIcon className="h-4 w-4" aria-hidden="true" /> WhatsApp
+                  </button>
                   <button type="button" className={`${secondaryBtn} max-md:h-12 max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs`} disabled={!active} onClick={() => setDoing({ kind: 'meeting' })} aria-label="Schedule meeting">
                     <CalendarCheck className="h-4 w-4" /> <span className="md:hidden">Meeting</span><span className="hidden md:inline">Schedule meeting</span>
                   </button>
@@ -101,12 +107,12 @@ export const CompanyPanel: React.FC<Props> = ({ campaignId, campaignCompanyId, e
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   <div className="grid gap-5 px-4 py-4 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(15rem,19rem)]">
                     <div className="space-y-4 md:order-last">
-                      {!active && <Notice tone="info">The campaign is {data.campaign.status.toLowerCase()}, so new calls, emails, meetings and follow-ups are off.</Notice>}
+                      {!active && <Notice tone="info">The campaign is {data.campaign.status.toLowerCase()}, so new calls, emails, WhatsApp messages, meetings and follow-ups are off.</Notice>}
                       <Details data={data} campaignId={campaignId} employees={employees} />
                     </div>
                     <div className="min-w-0 space-y-4">
                       {sent && <Notice tone="ok">{sent}</Notice>}
-                      <History data={data} onMeeting={(meeting, action) => setDoing({ kind: 'update', meeting, action })} onEmail={(emailId) => setDoing({ kind: 'view-email', emailId })} />
+                      <History data={data} onMeeting={(meeting, action) => setDoing({ kind: 'update', meeting, action })} onEmail={(emailId) => setDoing({ kind: 'view-email', emailId })} onWhatsApp={(messageId) => setDoing({ kind: 'view-whatsapp', messageId })} />
                     </div>
                   </div>
                 </div>
@@ -121,6 +127,8 @@ export const CompanyPanel: React.FC<Props> = ({ campaignId, campaignCompanyId, e
           <LogCallModal isOpen={doing?.kind === 'call'} onClose={done} campaignId={campaignId} company={c} reasons={reasons} />
           {doing?.kind === 'email' && <ComposeEmailModal campaignId={campaignId} campaignCompanyId={c.campaign_company_id} companyName={c.company_name} onClose={done} onSent={setSent} />}
           {doing?.kind === 'view-email' && <EmailViewModal campaignId={campaignId} campaignCompanyId={c.campaign_company_id} emailId={doing.emailId} onClose={done} />}
+          {doing?.kind === 'whatsapp' && <ComposeWhatsAppModal campaignId={campaignId} campaignCompanyId={c.campaign_company_id} companyName={c.company_name} onClose={done} onSent={setSent} />}
+          {doing?.kind === 'view-whatsapp' && <WhatsAppViewModal campaignId={campaignId} campaignCompanyId={c.campaign_company_id} messageId={doing.messageId} onClose={done} />}
           {doing?.kind === 'meeting' && <ScheduleMeetingModal campaignId={campaignId} company={c} contacts={data.contacts} employees={data.can_manage ? employees : []} onClose={done} />}
           {doing?.kind === 'follow-up' && <FollowUpModal campaignId={campaignId} company={c} onClose={done} />}
           {doing?.kind === 'update' && <UpdateMeetingModal meeting={doing.meeting} action={doing.action} onClose={done} />}
@@ -132,7 +140,7 @@ export const CompanyPanel: React.FC<Props> = ({ campaignId, campaignCompanyId, e
 
 // ---------------------------------------------------------- left side ----
 
-const History: React.FC<{ data: CampaignCompanyDetail; onMeeting: (m: CampaignMeeting, a: MeetingAction) => void; onEmail: (emailId: number) => void }> = ({ data, onMeeting, onEmail }) => {
+const History: React.FC<{ data: CampaignCompanyDetail; onMeeting: (m: CampaignMeeting, a: MeetingAction) => void; onEmail: (emailId: number) => void; onWhatsApp: (messageId: number) => void }> = ({ data, onMeeting, onEmail, onWhatsApp }) => {
   const [show, setShow] = useState<string>('All');
   const others = data.other_interactions;
   const activities = show === 'All' ? data.activities : data.activities.filter((a) => a.type === show);
@@ -154,11 +162,11 @@ const History: React.FC<{ data: CampaignCompanyDetail; onMeeting: (m: CampaignMe
       <section aria-label="Activity">
         <h3 className="mb-1 text-sm font-semibold text-[#172B4D]">Activity</h3>
         {data.activities.length === 0 ? (
-          <p className="py-6 text-center text-sm text-[#5E6C84]">Nothing has happened yet. Log a call or send an email to start the history.</p>
+          <p className="py-6 text-center text-sm text-[#5E6C84]">Nothing has happened yet. Log a call, or send an email or a WhatsApp message, to start the history.</p>
         ) : (
           <>
             <Tabs label="Kind of activity" tabs={tabs} value={show} onChange={setShow} />
-            <div className="pt-4"><ActivityList items={activities} onOpenEmail={onEmail} /></div>
+            <div className="pt-4"><ActivityList items={activities} onOpenEmail={onEmail} onOpenWhatsApp={onWhatsApp} /></div>
           </>
         )}
       </section>

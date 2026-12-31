@@ -9,6 +9,7 @@ import { Pagination } from '../components/common/Pagination';
 import { EmptyState } from '../components/common/EmptyState';
 import { CAMPAIGN_CHANNELS, CAMPAIGN_STATUSES, type Campaign } from '../types/campaign.types';
 import { EmailTemplates } from '../components/emails/EmailTemplates';
+import { WhatsAppTemplates } from '../components/whatsapp/WhatsAppTemplates';
 import { MyWork } from '../components/campaigns/MyWork';
 import { UserPerformanceReport } from '../components/campaigns/UserPerformanceReport';
 import {
@@ -17,14 +18,14 @@ import {
 
 const PAGE_SIZE = 10;
 
-type Tab = 'campaigns' | 'my-work' | 'report' | 'templates';
+type Tab = 'campaigns' | 'my-work' | 'report' | 'templates' | 'whatsapp-templates';
 
 export const CampaignsPage: React.FC = () => {
   const { isAdmin, isSales, canManage } = useCampaignAccess();
   const [params, setParams] = useSearchParams();
 
   const tabs: { id: Tab; label: string }[] = canManage
-    ? [{ id: 'campaigns', label: 'Campaigns' }, ...(isSales ? [{ id: 'my-work' as const, label: 'My work' }] : []), { id: 'report', label: 'Report' }, { id: 'templates', label: 'Email templates' }]
+    ? [{ id: 'campaigns', label: 'Campaigns' }, ...(isSales ? [{ id: 'my-work' as const, label: 'My work' }] : []), { id: 'report', label: 'Report' }, { id: 'templates', label: 'Email templates' }, { id: 'whatsapp-templates', label: 'WhatsApp templates' }]
     : [{ id: 'my-work', label: 'My work' }, { id: 'report', label: 'My report' }];
   const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0].id;
 
@@ -47,6 +48,7 @@ export const CampaignsPage: React.FC = () => {
       {tab === 'campaigns' && <CampaignList />}
       {tab === 'my-work' && <MyWork />}
       {tab === 'templates' && <EmailTemplates />}
+      {tab === 'whatsapp-templates' && <WhatsAppTemplates />}
       {tab === 'report' && (canManage ? <TeamReport /> : <UserPerformanceReport title="" mine />)}
     </div>
   );

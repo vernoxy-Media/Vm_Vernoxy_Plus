@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { File as FileIcon, FileText, Film, Image as ImageIcon, Mail, MessageCircle, Upload, type LucideIcon } from 'lucide-react';
+import { File as FileIcon, FileText, Film, Image as ImageIcon, Mail, Upload, type LucideIcon } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { useDocumentFile } from '../../hooks/useDocuments';
 import type { DocumentAvailability, DocumentFileType, DocumentMasters, SalesDocument } from '../../types/document.types';
 import { formatBytes } from '../../utils/document-file';
@@ -26,7 +27,7 @@ export const DocumentThumb: React.FC<{ doc: SalesDocument }> = ({ doc }) => {
 
 export const AvailableFor: React.FC<{ value: DocumentAvailability }> = ({ value }) => (
   <span className="inline-flex flex-wrap gap-1">
-    {([['Email', Mail], ['WhatsApp', MessageCircle]] as const).filter(([c]) => value === 'Both' || value === c).map(([c, Icon]) => (
+    {([['Email', Mail], ['WhatsApp', WhatsAppIcon]] as const).filter(([c]) => value === 'Both' || value === c).map(([c, Icon]) => (
       <span key={c} className="inline-flex items-center gap-1 rounded-[3px] bg-[#F4F5F7] px-1.5 py-0.5 text-xs text-[#42526E]">
         <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {c}
       </span>

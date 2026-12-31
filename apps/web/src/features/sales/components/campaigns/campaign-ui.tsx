@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowRightLeft, CalendarCheck, CalendarClock, Flag, Mail, MessageCircle, Phone, type LucideIcon } from 'lucide-react';
+import { ArrowRightLeft, CalendarCheck, CalendarClock, Flag, Mail, Phone, type LucideIcon } from 'lucide-react';
+import { WhatsAppGlyph, WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { parseApiError } from '../../utils/error';
 import { splitChannels, type ActivityType, type CallingStatus, type CampaignChannel } from '../../types/campaign.types';
 
@@ -37,6 +38,8 @@ const STATUS_TONE: Record<string, Tone> = {
   Scheduled: 'blue', Rescheduled: 'yellow', Completed: 'green', Cancelled: 'grey', 'No Show': 'red',
   // email
   Sending: 'yellow', Sent: 'green', Failed: 'red', Bounced: 'red',
+  // WhatsApp and its templates
+  Delivered: 'green', Read: 'blue', Replied: 'purple', Approved: 'green', Rejected: 'red',
   // the other lines of the history
   'Not received': 'red', 'Not interested': 'grey', 'Call back later': 'yellow', 'Needs more information': 'blue', Assigned: 'blue', Reassigned: 'purple', Unassigned: 'grey',
 };
@@ -50,7 +53,7 @@ export const Lozenge: React.FC<{ status: string; tone?: Tone }> = ({ status, ton
 export const CampaignStatusPill: React.FC<{ status: string }> = ({ status }) => <Lozenge status={status} />;
 export const CallingStatusPill: React.FC<{ status: CallingStatus }> = ({ status }) => <Lozenge status={status} />;
 
-export const CHANNEL_ICON: Record<CampaignChannel, LucideIcon> = { Calling: Phone, Meeting: CalendarCheck, Email: Mail, WhatsApp: MessageCircle };
+export const CHANNEL_ICON: Record<CampaignChannel, LucideIcon> = { Calling: Phone, Meeting: CalendarCheck, Email: Mail, WhatsApp: WhatsAppIcon };
 
 export const ChannelIcons: React.FC<{ type: string; labels?: boolean }> = ({ type, labels = false }) => (
   <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -69,6 +72,7 @@ export const ChannelIcons: React.FC<{ type: string; labels?: boolean }> = ({ typ
 export const ACTIVITY_ICON: Record<ActivityType, { icon: LucideIcon; cls: string }> = {
   Call: { icon: Phone, cls: 'bg-[#DEEBFF] text-[#0747A6]' },
   Email: { icon: Mail, cls: 'bg-[#E6FCFF] text-[#006380]' },
+  WhatsApp: { icon: WhatsAppGlyph, cls: 'bg-[#25D366] text-white' },
   Meeting: { icon: CalendarCheck, cls: 'bg-[#EAE6FF] text-[#403294]' },
   'Follow-up': { icon: CalendarClock, cls: 'bg-[#FFF0B3] text-[#7A4A00]' },
   Status: { icon: Flag, cls: 'bg-[#E3FCEF] text-[#006644]' },

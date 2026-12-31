@@ -28,12 +28,12 @@ export interface SalesMailboxRepositoryPort {
 }
 export const SALES_MAILBOX_REPOSITORY_PORT_TOKEN = Symbol('SalesMailboxRepositoryPort');
 
-/** Locks and opens the stored mailbox password. */
+/** Locks and opens the stored mailbox passwords and the keys of WhatsApp. */
 export interface MailboxSecretPort {
   readonly ready: boolean;
-  seal(text: string, empId: number): string;
+  seal(text: string, owner: number | 'whatsapp'): string;
   /** Null when it cannot be opened any more, for example after the key was changed. */
-  open(sealed: string, empId: number): string | null;
+  open(sealed: string, owner: number | 'whatsapp'): string | null;
 }
 export const MAILBOX_SECRET_PORT_TOKEN = Symbol('MailboxSecretPort');
 

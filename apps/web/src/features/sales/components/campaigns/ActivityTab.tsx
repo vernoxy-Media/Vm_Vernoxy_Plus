@@ -63,7 +63,7 @@ export const ActivityTab: React.FC<{
       ) : isError || !data ? (
         <LoadError error={error} onRetry={() => refetch()} />
       ) : total === 0 ? (
-        <EmptyState icon={History} title={filtered ? 'No activity matches' : 'No activity yet'} description={filtered ? 'Change the filters to see more.' : 'Calls, meetings, follow-ups and assignments appear here as they happen.'} />
+        <EmptyState icon={History} title={filtered ? 'No activity matches' : 'No activity yet'} description={filtered ? 'Change the filters to see more.' : 'Calls, emails, WhatsApp messages, meetings, follow-ups and assignments appear here as they happen.'} />
       ) : (
         <div className={cardCls}>
           <div className="p-3 sm:p-4"><ActivityList items={data.items} onOpenCompany={onOpenCompany} /></div>

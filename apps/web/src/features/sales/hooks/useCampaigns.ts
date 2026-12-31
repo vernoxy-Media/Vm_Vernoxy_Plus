@@ -159,6 +159,8 @@ export function useCampaignCompany(id: number, campaignCompanyId: number) {
   return useQuery<CampaignCompanyDetail>({
     queryKey: [...KEY, 'company', id, campaignCompanyId],
     queryFn: () => customFetch<CampaignCompanyDetail>(`${BASE}/${id}/companies/${campaignCompanyId}`),
+    // "Delivered" and "Read" come some seconds after sending
+    refetchInterval: (q) => (q.state.data?.activities.some((a) => a.type === 'WhatsApp' && (a.status === 'Sending' || a.status === 'Sent') && Date.now() - Date.parse(a.at) < 10 * 60_000) ? 15_000 : false),
   });
 }
 

@@ -49,6 +49,7 @@ import {
   Handshake,
   GitBranch,
 } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import type { MeResponseDto } from '@vernoxy-pulse/api-client';
 
 const SettingsIndustriesSection = React.lazy(() =>
@@ -190,6 +191,12 @@ const SettingsCountriesSection = React.lazy(() =>
 
 const SettingsEmailTemplatesSection = React.lazy(() =>
   import('./sections/SettingsEmailTemplatesSection').then((m) => ({ default: m.SettingsEmailTemplatesSection }))
+);
+const SettingsWhatsAppTemplatesSection = React.lazy(() =>
+  import('./sections/SettingsWhatsAppSections').then((m) => ({ default: m.SettingsWhatsAppTemplatesSection }))
+);
+const SettingsWhatsAppBusinessSection = React.lazy(() =>
+  import('./sections/SettingsWhatsAppSections').then((m) => ({ default: m.SettingsWhatsAppBusinessSection }))
 );
 const SettingsDocumentCategoriesSection = React.lazy(() =>
   import('./sections/SettingsDocumentCategoriesSection').then((m) => ({ default: m.SettingsDocumentCategoriesSection }))
@@ -376,6 +383,26 @@ export const SETTINGS_SECTIONS: SettingsSectionConfig[] = [
     path: '/admin/settings/email-templates',
     icon: Mail,
     component: SettingsEmailTemplatesSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Sales',
+    subgroup: 'Leads & follow-ups',
+  },
+  {
+    id: 'whatsapp-templates',
+    label: 'WhatsApp Templates',
+    path: '/admin/settings/whatsapp-templates',
+    icon: WhatsAppIcon,
+    component: SettingsWhatsAppTemplatesSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Sales',
+    subgroup: 'Leads & follow-ups',
+  },
+  {
+    id: 'whatsapp-business',
+    label: 'WhatsApp Business',
+    path: '/admin/settings/whatsapp-business',
+    icon: WhatsAppIcon,
+    component: SettingsWhatsAppBusinessSection,
     isVisible: (user) => Boolean(user?.access?.can_manage_organization),
     group: 'Sales',
     subgroup: 'Leads & follow-ups',

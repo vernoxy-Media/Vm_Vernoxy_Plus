@@ -63,7 +63,7 @@ services:
         sync: false
       - key: SMTP_PASS                 # Brevo: an SMTP key (starts with xsmtpsib-)
         sync: false
-      - key: MAILBOX_SECRET            # 32+ random characters; encrypts the mailbox passwords of employees. Sending needs port 465 open, which Render's free plan blocks
+      - key: MAILBOX_SECRET            # 32+ random characters; encrypts the mailbox passwords of employees and the WhatsApp keys. Sending needs port 465 open, which Render's free plan blocks
         sync: false
       - key: GOOGLE_MAPS_API_KEY       # optional: Google Geocoding API key. With it the attendance address is read like Google Maps; without it OpenStreetMap is used
         sync: false

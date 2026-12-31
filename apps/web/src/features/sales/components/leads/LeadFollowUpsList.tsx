@@ -4,7 +4,6 @@ import {
   Plus,
   Phone,
   Mail,
-  MessageSquare,
   Users,
   MapPin,
   CheckCircle2,
@@ -13,6 +12,7 @@ import {
   AlertTriangle,
   UserRoundCog,
 } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { customFetch, useSalesFollowUpControllerForLead } from '@vernoxy-pulse/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -117,7 +117,7 @@ export const LeadFollowUpsList: React.FC<LeadFollowUpsListProps> = ({
       case 'email':
         return <Mail className="w-4 h-4 text-purple-600" />;
       case 'whatsapp':
-        return <MessageSquare className="w-4 h-4 text-emerald-600" />;
+        return <WhatsAppIcon className="w-4 h-4" />;
       case 'meeting':
         return <Users className="w-4 h-4 text-amber-600" />;
       case 'site visit':

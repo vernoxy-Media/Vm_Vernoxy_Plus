@@ -4,9 +4,9 @@ import {
   AlertCircle,
   Phone,
   Mail,
-  MessageSquare,
   Users,
 } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { useSalesLeadStatusControllerHold } from '@vernoxy-pulse/api-client';
 
 import { Modal } from '../common/Modal';
@@ -155,7 +155,7 @@ export const PutOnHoldModal: React.FC<PutOnHoldModalProps> = ({
             {[
               { type: 'Call' as const, label: 'Call', icon: Phone },
               { type: 'Email' as const, label: 'Email', icon: Mail },
-              { type: 'WhatsApp' as const, label: 'WhatsApp', icon: MessageSquare },
+              { type: 'WhatsApp' as const, label: 'WhatsApp', icon: WhatsAppIcon },
               { type: 'Meeting' as const, label: 'Meeting', icon: Users },
             ].map((opt) => {
               const Icon = opt.icon;

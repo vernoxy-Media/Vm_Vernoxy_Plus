@@ -455,6 +455,11 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
           FROM crm_campaign_emails m
          WHERE m.status = 'Sent' AND m.sent_at >= ${DAY_START}
          GROUP BY m.campaign_id, m.sent_by
+      ), whatsapp_today AS (
+        SELECT w.campaign_id, w.sent_by AS emp_id, count(*)::int AS n
+          FROM crm_campaign_whatsapp w
+         WHERE w.status IN ('Sent', 'Delivered', 'Read') AND w.sent_at >= ${DAY_START}
+         GROUP BY w.campaign_id, w.sent_by
       )
       SELECT cc.campaign_id, c.name AS campaign_name, c.status AS campaign_status, cc.assigned_to AS emp_id, e.name AS emp_name,
              count(*)::int AS assigned,
@@ -473,7 +478,8 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
              COALESCE(t.daily_meeting_target, 0)::int AS daily_meeting_target,
              COALESCE(td.n, 0)::int AS calls_today,
              COALESCE(mt.n, 0)::int AS meetings_today,
-             COALESCE(em.n, 0)::int AS emails_today
+             COALESCE(em.n, 0)::int AS emails_today,
+             COALESCE(wt.n, 0)::int AS whatsapp_today
         FROM crm_campaign_companies cc
         JOIN crm_campaigns c ON c.campaign_id = cc.campaign_id AND c.deleted_at IS NULL
         JOIN employees e ON e.emp_id = cc.assigned_to
@@ -481,9 +487,10 @@ export class PrismaSalesCampaignRepository implements SalesCampaignRepositoryPor
         LEFT JOIN today td ON td.campaign_id = cc.campaign_id AND td.emp_id = cc.assigned_to
         LEFT JOIN meet_today mt ON mt.campaign_id = cc.campaign_id AND mt.emp_id = cc.assigned_to
         LEFT JOIN email_today em ON em.campaign_id = cc.campaign_id AND em.emp_id = cc.assigned_to
+        LEFT JOIN whatsapp_today wt ON wt.campaign_id = cc.campaign_id AND wt.emp_id = cc.assigned_to
         ${MEETING_LATERAL}
        WHERE ${and(conds)}
-       GROUP BY cc.campaign_id, c.name, c.status, c.created_at, cc.assigned_to, e.name, t.daily_target, t.daily_email_target, t.daily_whatsapp_target, t.daily_meeting_target, td.n, mt.n, em.n
+       GROUP BY cc.campaign_id, c.name, c.status, c.created_at, cc.assigned_to, e.name, t.daily_target, t.daily_email_target, t.daily_whatsapp_target, t.daily_meeting_target, td.n, mt.n, em.n, wt.n
        ORDER BY c.created_at DESC, e.name`);
   }
 

@@ -1,7 +1,7 @@
 import { FieldError } from '../errors/sales.errors';
 
 /** What the activity history of a campaign can hold. */
-export const ACTIVITY_TYPES = ['Call', 'Email', 'Meeting', 'Follow-up', 'Status', 'Assignment'] as const;
+export const ACTIVITY_TYPES = ['Call', 'Email', 'WhatsApp', 'Meeting', 'Follow-up', 'Status', 'Assignment'] as const;
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];
 
 export const MEETING_TYPES = ['Online', 'Offline'] as const;

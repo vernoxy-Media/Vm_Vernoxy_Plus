@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { EMAIL_STATUS } from './prisma-sales-campaign-email.repository';
+import { WHATSAPP_ERROR, WHATSAPP_STATUS } from './prisma-sales-whatsapp.repository';
 import {
   ActivityRow,
   CampaignCompanyProfile,
@@ -56,7 +57,7 @@ export class PrismaSalesCampaignWorkRepository implements SalesCampaignWorkRepos
   async otherInteractions(companyId: number, campaignId: number) {
     return this.prisma.$queryRaw<OtherInteractionRow[]>(sql`
       SELECT m.communication_id, m.type, m.communication_date AS at, m.what_discussed, m.outcome, e.name AS emp_name,
-             COALESCE(kc.name, gc.name, mc.name) AS campaign_name
+             COALESCE(kc.name, gc.name, mc.name, wc.name) AS campaign_name
         FROM crm_communications m
         LEFT JOIN employees e ON e.emp_id = m.created_by
         LEFT JOIN crm_campaign_calls k ON k.communication_id = m.communication_id
@@ -65,8 +66,11 @@ export class PrismaSalesCampaignWorkRepository implements SalesCampaignWorkRepos
         LEFT JOIN crm_campaigns gc ON gc.campaign_id = g.campaign_id
         LEFT JOIN crm_campaign_emails ce ON ce.communication_id = m.communication_id
         LEFT JOIN crm_campaigns mc ON mc.campaign_id = ce.campaign_id
+        LEFT JOIN crm_campaign_whatsapp cw ON cw.communication_id = m.communication_id
+        LEFT JOIN crm_campaigns wc ON wc.campaign_id = cw.campaign_id
        WHERE m.company_id = ${companyId} AND m.deleted_at IS NULL
          AND k.campaign_id IS DISTINCT FROM ${campaignId} AND g.campaign_id IS DISTINCT FROM ${campaignId} AND ce.campaign_id IS DISTINCT FROM ${campaignId}
+         AND cw.campaign_id IS DISTINCT FROM ${campaignId}
        ORDER BY m.communication_date DESC, m.communication_id DESC LIMIT 20`);
   }
 
@@ -97,6 +101,13 @@ export class PrismaSalesCampaignWorkRepository implements SalesCampaignWorkRepos
         SELECT 'email-' || m.email_id, 'Email', m.campaign_company_id, m.company_id, m.sent_by, m.subject || ' (to ' || m.to_email || ')' || COALESCE(E'\\n' || m.error, ''),
                ${EMAIL_STATUS}, COALESCE(m.sent_at, m.created_at), m.email_id
           FROM crm_campaign_emails m WHERE m.campaign_id = ${scope.campaign_id}
+        UNION ALL
+        SELECT 'whatsapp-' || w.message_id, 'WhatsApp', w.campaign_company_id, w.company_id, w.sent_by, COALESCE(NULLIF(w.body, ''), 'A file') || ' (to +' || w.to_phone || ')' || COALESCE(E'\\n' || ${WHATSAPP_ERROR}, ''),
+               ${WHATSAPP_STATUS}, COALESCE(w.sent_at, w.created_at), w.message_id
+          FROM crm_campaign_whatsapp w WHERE w.campaign_id = ${scope.campaign_id}
+        UNION ALL
+        SELECT 'reply-' || COALESCE(r.message_id, 0) || '-' || r.reply_id, 'WhatsApp', r.campaign_company_id, r.company_id, NULL, r.body, 'Replied', r.received_at, r.reply_id
+          FROM crm_campaign_whatsapp_replies r WHERE r.campaign_id = ${scope.campaign_id}
       ) a
       LEFT JOIN crm_campaign_companies cc ON cc.campaign_company_id = a.campaign_company_id
       LEFT JOIN companies co ON co.company_id = a.company_id
@@ -104,7 +115,7 @@ export class PrismaSalesCampaignWorkRepository implements SalesCampaignWorkRepos
       WHERE ${and(conds)}`;
     const [items, total] = await Promise.all([
       this.prisma.$queryRaw<ActivityRow[]>(sql`
-        SELECT a.key, a.type, a.campaign_company_id, co.name AS company_name, a.emp_id, e.name AS emp_name, a.description, a.status, a.at
+        SELECT a.key, a.type, a.campaign_company_id, co.name AS company_name, a.emp_id, CASE WHEN a.status = 'Replied' THEN (SELECT r.from_name FROM crm_campaign_whatsapp_replies r WHERE r.reply_id = a.ord) ELSE e.name END AS emp_name, a.description, a.status, a.at
         ${from} ORDER BY a.at DESC, a.ord DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`),
       this.prisma.$queryRaw<{ n: number }[]>(sql`SELECT count(*)::int AS n ${from}`),
     ]);

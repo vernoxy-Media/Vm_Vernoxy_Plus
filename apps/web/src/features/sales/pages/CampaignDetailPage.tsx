@@ -255,7 +255,7 @@ const ManagerOverview: React.FC<{ detail: CampaignDetailAdmin }> = ({ detail }) 
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr>{['Employee', 'Companies called', 'Calls today', 'Emails today', 'Meetings today', 'Due'].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr>
+                  <tr>{['Employee', 'Companies called', 'Calls today', 'Emails today', 'WhatsApp today', 'Meetings today', 'Due'].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr>
                 </thead>
                 <tbody className="divide-y divide-[#EBECF0]">
                   {team.map((w) => (
@@ -267,6 +267,7 @@ const ManagerOverview: React.FC<{ detail: CampaignDetailAdmin }> = ({ detail }) 
                       </td>
                       <td className={tdCls}>{w.calls_today}{w.daily_target > 0 && ` / ${w.daily_target}`}</td>
                       <td className={tdCls}>{w.emails_today}{w.daily_email_target > 0 && ` / ${w.daily_email_target}`}</td>
+                      <td className={tdCls}>{w.whatsapp_today}{w.daily_whatsapp_target > 0 && ` / ${w.daily_whatsapp_target}`}</td>
                       <td className={tdCls}>{w.meetings_today}{w.daily_meeting_target > 0 && ` / ${w.daily_meeting_target}`}</td>
                       <td className={`${tdCls} ${w.follow_ups_due > 0 ? 'font-semibold !text-[#BF2600]' : ''}`}>{w.follow_ups_due}</td>
                     </tr>
@@ -302,8 +303,9 @@ const EmployeeOverview: React.FC<{ campaign: Campaign; mine: MyCampaignStats }> 
       <div className="space-y-4">
         {mine.daily_target > 0 && <TodayBar label="Calls today" done={mine.calls_today} target={mine.daily_target} />}
         {mine.daily_email_target > 0 && <TodayBar label="Emails sent today" done={mine.emails_today} target={mine.daily_email_target} />}
+        {mine.daily_whatsapp_target > 0 && <TodayBar label="WhatsApp messages today" done={mine.whatsapp_today} target={mine.daily_whatsapp_target} />}
         {mine.daily_meeting_target > 0 && <TodayBar label="Meetings scheduled today" done={mine.meetings_today} target={mine.daily_meeting_target} />}
-        {mine.daily_target === 0 && mine.daily_email_target === 0 && mine.daily_meeting_target === 0 && <p className={`${cardCls} p-3 text-sm text-[#5E6C84]`}>No daily target has been set for you in this campaign.</p>}
+        {mine.daily_target === 0 && mine.daily_email_target === 0 && mine.daily_whatsapp_target === 0 && mine.daily_meeting_target === 0 && <p className={`${cardCls} p-3 text-sm text-[#5E6C84]`}>No daily target has been set for you in this campaign.</p>}
       </div>
       <About campaign={campaign} />
     </div>

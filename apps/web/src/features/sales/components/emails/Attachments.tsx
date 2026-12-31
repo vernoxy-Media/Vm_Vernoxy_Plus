@@ -3,6 +3,7 @@ import { Paperclip, Search, X } from 'lucide-react';
 import { SectionLoader } from '@/shared/ui/Loader';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDocumentList } from '../../hooks/useDocuments';
+import type { SalesDocument } from '../../types/document.types';
 import type { EmailDocumentRef } from '../../types/email.types';
 import { formatBytes } from '../../utils/document-file';
 import { LoadError, inputCls, primaryBtn, secondaryBtn } from '../campaigns/campaign-ui';
@@ -37,14 +38,26 @@ export const Attachments: React.FC<{ value: EmailDocumentRef[]; onChange: (docs:
   );
 };
 
-const DocumentPicker: React.FC<{ chosen: EmailDocumentRef[]; onPick: (docs: EmailDocumentRef[]) => void; onClose: () => void }> = ({ chosen, onPick, onClose }) => {
+interface PickerProps {
+  chosen: EmailDocumentRef[];
+  onPick: (docs: EmailDocumentRef[]) => void;
+  onClose: () => void;
+  channel?: 'Email' | 'WhatsApp';
+  /** Only one document, as on WhatsApp. */
+  single?: boolean;
+  /** Another reason why a file cannot be chosen here. */
+  problem?: (fileName: string) => string | null;
+}
+
+export const DocumentPicker: React.FC<PickerProps> = ({ chosen, onPick, onClose, channel = 'Email', single = false, problem }) => {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [picked, setPicked] = useState(chosen);
   const q = useDebounce(search.trim(), 300);
-  const { data, isLoading, isError, error, refetch } = useDocumentList({ q: q || undefined, channel: 'Email', is_active: true, page, limit: 10 });
+  const { data, isLoading, isError, error, refetch } = useDocumentList({ q: q || undefined, channel, is_active: true, page, limit: 10 });
   const items = data?.items ?? [];
-  const toggle = (d: EmailDocumentRef) => setPicked((l) => (l.some((x) => x.document_id === d.document_id) ? l.filter((x) => x.document_id !== d.document_id) : [...l, d]));
+  const toggle = (d: EmailDocumentRef) => setPicked((l) => (l.some((x) => x.document_id === d.document_id) ? l.filter((x) => x.document_id !== d.document_id) : single ? [d] : [...l, d]));
+  const refused = (d: SalesDocument) => (channel === 'Email' ? d.email_problem : d.whatsapp_problem) ?? problem?.(d.current.file_name) ?? null;
 
   return (
     <Modal
@@ -52,7 +65,7 @@ const DocumentPicker: React.FC<{ chosen: EmailDocumentRef[]; onPick: (docs: Emai
       onClose={onClose}
       size="lg"
       title="Document Catalogue"
-      subtitle="Choose one or more documents to attach."
+      subtitle={single ? 'Choose one document to attach.' : 'Choose one or more documents to attach.'}
       footer={
         <>
           <button type="button" className={secondaryBtn} onClick={onClose}>Cancel</button>
@@ -65,18 +78,18 @@ const DocumentPicker: React.FC<{ chosen: EmailDocumentRef[]; onPick: (docs: Emai
         <input className={`${inputCls} !pl-8`} placeholder="Search name or category" aria-label="Search the catalogue" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
       </div>
       {isLoading ? <SectionLoader /> : isError ? <LoadError error={error} onRetry={() => void refetch()} /> : items.length === 0 ? (
-        <p className="py-8 text-center text-sm text-[#5E6C84]">{q ? 'No documents match.' : 'There are no documents for email in the catalogue yet.'}</p>
+        <p className="py-8 text-center text-sm text-[#5E6C84]">{q ? 'No documents match.' : `There are no documents for ${channel === 'Email' ? 'email' : 'WhatsApp'} in the catalogue yet.`}</p>
       ) : (
         <ul className="divide-y divide-[#EBECF0] rounded-[3px] border border-[#DFE1E6]">
           {items.map((d) => (
             <li key={d.document_id}>
-              <label className={`flex items-center gap-3 px-3 py-2.5 ${d.email_problem ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-[#F4F5F7]'}`}>
-                <input type="checkbox" className="h-4 w-4 shrink-0" aria-label={d.name} disabled={d.email_problem !== null} checked={picked.some((x) => x.document_id === d.document_id)} onChange={() => toggle({ document_id: d.document_id, name: d.name, file_name: d.current.file_name, file_size: d.current.file_size })} />
+              <label className={`flex items-center gap-3 px-3 py-2.5 ${refused(d) ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-[#F4F5F7]'}`}>
+                <input type="checkbox" className="h-4 w-4 shrink-0" aria-label={d.name} disabled={refused(d) !== null} checked={picked.some((x) => x.document_id === d.document_id)} onChange={() => toggle({ document_id: d.document_id, name: d.name, file_name: d.current.file_name, file_size: d.current.file_size })} />
                 <DocumentThumb doc={d} />
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-sm font-medium text-[#172B4D]">{d.name}</span>
                   <span className="block text-xs text-[#5E6C84]">{d.category} · {d.current.file_type} · {formatBytes(d.current.file_size)}</span>
-                  {d.email_problem && <span className="block text-xs text-[#974F0C]">{d.email_problem}</span>}
+                  {refused(d) && <span className="block text-xs text-[#974F0C]">{refused(d)}</span>}
                 </span>
               </label>
             </li>

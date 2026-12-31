@@ -28,7 +28,7 @@ import { LeadRow } from '../components/leads/LeadRow';
 import { LeadKanbanBoard } from '../components/leads/LeadKanbanBoard';
 import { LeadSummaryStrip } from '../components/leads/LeadSummaryStrip';
 import { LeadToolbar } from '../components/leads/LeadToolbar';
-import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useMediaQuery, useRoomFor } from '../hooks/useMediaQuery';
 import { MarkLostModal } from '../components/leads/MarkLostModal';
 import { ExportModal } from '../components/export/ExportModal';
 import { QuotationSetupModal } from '../components/quotations/QuotationSetupModal';
@@ -83,7 +83,7 @@ export const LeadsListPage: React.FC = () => {
   const { canExport } = useSalesRights();
 
   const isMobile = useMediaQuery('(max-width: 767px)');
-  const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const isDesktop = useRoomFor(1024);
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
   const [quotationLead, setQuotationLead] = useState<LeadListItem | null>(null);
   const refreshAll = () => queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/api/v1/sales/leads') });

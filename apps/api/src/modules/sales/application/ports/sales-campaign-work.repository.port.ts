@@ -23,7 +23,8 @@ export interface ActivityRow {
   type: ActivityType;
   campaign_company_id: number | null;
   company_name: string | null;
-  emp_id: number;
+  /** Empty for a reply of the customer; the name is then the contact. */
+  emp_id: number | null;
   emp_name: string | null;
   description: string;
   status: string | null;
