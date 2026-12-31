@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 
 /** False on the first paint, true right after: lets bars and rings animate in from zero. */
 function useMounted() {
@@ -211,13 +212,13 @@ export const Donut: React.FC<{ data: ChartDatum[]; centerLabel: string; unit?: s
 
   return (
     <div className="flex flex-col items-center">
-      <div className="relative flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+      <div className="relative flex shrink-0 items-center justify-center" style={{ width: u(size), height: u(size) }}>
         {active && (
           <div className="pointer-events-none absolute -top-9 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] text-white shadow-xl">
             <span className="font-semibold">{active.label}</span> · {active.value} {unit} <span className="text-slate-400">({pct(active.value)}%)</span>
           </div>
         )}
-        <svg width={size} height={size} className="-rotate-90" role="img" aria-label={`${centerLabel}: ${total}`}>
+        <svg viewBox={`0 0 ${size} ${size}`} style={{ width: u(size), height: u(size) }} className="-rotate-90" role="img" aria-label={`${centerLabel}: ${total}`}>
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#f1f5f9" strokeWidth={stroke} />
           {visible.map((d) => {
             const len = (d.value / total) * c;

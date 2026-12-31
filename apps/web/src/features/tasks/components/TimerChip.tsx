@@ -87,7 +87,7 @@ export const TimerChip: React.FC = () => {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
-            <span className="hidden max-w-[110px] truncate font-mono text-xs font-bold xl:inline">{code}</span>
+            <span className="hidden max-w-[110px] truncate font-mono text-xs font-bold 2xl:inline">{code}</span>
             {timer.as_tester && (
               <span className="hidden rounded bg-violet-100 px-1 text-[10px] font-bold text-violet-700 xl:inline">QA</span>
             )}

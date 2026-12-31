@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Info, BarChart2, X } from 'lucide-react';
 import {
   AttendanceSummaryBucket,
@@ -168,7 +169,7 @@ export const MonthlyAttendanceSummaryChart: React.FC<MonthlyAttendanceSummaryCha
           <div
             className={`flex h-full items-end px-1 pt-2 gap-1.5`}
             // A year fits inside the card; only a range of several years scrolls sideways
-            style={{ minWidth: buckets.length > 24 ? buckets.length * 28 : undefined }}
+            style={{ minWidth: buckets.length > 24 ? u(buckets.length * 28) : undefined }}
           >
             {buckets.map((b) => {
               const heightPercent = Math.max((b.totalRecords / maxTotal) * 100, 4);

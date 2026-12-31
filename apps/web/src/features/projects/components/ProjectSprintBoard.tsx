@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { u } from '@/shared/utils/ui-scale';
+import { roomFor, u } from '@/shared/utils/ui-scale';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
@@ -1282,7 +1282,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
               ? 'bg-[#DEEBFF]/40'
               : 'bg-white'
         } ${depth > 0 ? 'border-b border-[#DFE1E6] last:border-b-0' : ''}`}
-        style={{ paddingLeft: depth ? 40 : undefined }}
+        style={{ paddingLeft: depth ? u(40) : undefined }}
       >
         {depth === 0 && (
           <input
@@ -1578,7 +1578,7 @@ export const ProjectSprintBoard: React.FC<ProjectSprintBoardProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+                if (typeof window !== 'undefined' && !roomFor(1280)) {
                   setMobileEpicsOpen(true);
                 } else {
                   setEpicsPanelOpen((o) => !o);

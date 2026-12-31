@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { u, uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { useQueries } from '@tanstack/react-query';
 import {
@@ -117,8 +118,8 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
   const openHover = (record: DayRecord, el: HTMLElement) => {
     window.clearTimeout(hoverTimer.current);
     const r = el.getBoundingClientRect();
-    const w = 272;
-    const h = 120 + 46 * Math.max(1, (record.breaks || []).filter((b) => b.ended_at).length + 1);
+    const w = 272 * uiScale();
+    const h = (120 + 46 * Math.max(1, (record.breaks || []).filter((b) => b.ended_at).length + 1)) * uiScale();
     const x = r.left - w - 8 >= 8 ? r.left - w - 8 : Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
     const y = Math.max(8, Math.min(window.innerHeight - h - 8, r.top - 24));
     setHover({ record, x, y });
@@ -569,7 +570,8 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
                                 }}
                                 onMouseEnter={(e) => {
                                   const r = e.currentTarget.getBoundingClientRect();
-                                  setMapFor({ record, x: Math.max(8, Math.min(window.innerWidth - 328, r.left - 150)), y: r.top - 196 < 8 ? r.bottom + 6 : r.top - 196 });
+                                  const k = uiScale();
+                                  setMapFor({ record, x: Math.max(8, Math.min(window.innerWidth - 320 * k - 8, r.left - 150 * k)), y: r.top - 196 * k < 8 ? r.bottom + 6 : r.top - 196 * k });
                                 }}
                                 onMouseLeave={() => setMapFor(null)}
                                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition cursor-pointer ${record.location_check === 'outside' ? 'bg-rose-50 text-rose-600 hover:bg-rose-100' : record.location_check === 'inside' ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-sky-50 text-sky-700 hover:bg-sky-100'}`}
@@ -634,7 +636,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
         createPortal(
           <div
             data-att-pop
-            style={{ left: hover.x, top: hover.y, width: 272 }}
+            style={{ left: hover.x, top: hover.y, width: u(272) }}
             onMouseEnter={keepHover}
             onMouseLeave={closeHover}
             className="fixed z-50 rounded-lg border border-[#E4E8EF] bg-white p-3.5 text-xs shadow-xl animate-in fade-in"
@@ -677,7 +679,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
 
       {mapFor?.record.latitude != null && mapFor.record.longitude != null &&
         createPortal(
-          <div style={{ left: mapFor.x, top: mapFor.y, width: 320 }} className="pointer-events-none fixed z-50 overflow-hidden rounded-lg border border-[#E4E8EF] bg-white shadow-xl">
+          <div style={{ left: mapFor.x, top: mapFor.y, width: u(320) }} className="pointer-events-none fixed z-50 overflow-hidden rounded-lg border border-[#E4E8EF] bg-white shadow-xl">
             <iframe
               title="Punch location"
               className="h-44 w-full"

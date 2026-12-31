@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Info, PieChart } from 'lucide-react';
 import { AttendanceStatusCountItem } from './attendance-analytics.types';
 
@@ -74,7 +75,7 @@ export const AttendanceStatusDonutChart: React.FC<AttendanceStatusDonutChartProp
               </div>
             </div>
           )}
-          <svg width={size} height={size} className="transform -rotate-90 overflow-visible">
+          <svg viewBox={`0 0 ${size} ${size}`} style={{ width: u(size), height: u(size) }} className="transform -rotate-90 overflow-visible">
             <circle
               cx={size / 2}
               cy={size / 2}

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -109,8 +110,8 @@ export const MessageBubble: React.FC<Props> = (p) => {
   const openMenu = () => {
     const r = bubbleRef.current?.getBoundingClientRect();
     if (r && window.innerWidth >= 640) {
-      const width = 264;
-      const height = Math.min(430, window.innerHeight - 16);
+      const width = 264 * uiScale();
+      const height = Math.min(430 * uiScale(), window.innerHeight - 16);
       const left = Math.min(Math.max(8, p.mine ? r.right - width : r.left), window.innerWidth - width - 8);
       const top = Math.min(Math.max(8, r.top + 28), window.innerHeight - height - 8);
       setPos({ top, left });

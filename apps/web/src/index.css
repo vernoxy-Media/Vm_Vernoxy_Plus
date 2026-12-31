@@ -240,19 +240,21 @@ body {
   .hol-shine::after { animation: none; display: none; }
 }
 
-/* Screen scale: a laptop shows the app as a desktop does. postcss-screen-scale.js writes every size as a multiple of --u.
-   - A 1920px display at 125% or 150% scaling is 1536px or 1280px wide: 80% cancels the scaling, so it reads like 100%.
-   - Other laptops (1366 or 1440 wide, or a Mac) get 90%: smaller would be hard to read there.
-   Phones, tablets, wide screens and print are not touched. */
+/* Screen scale: a laptop shows the app exactly as a 1920px desktop does, only smaller. postcss-screen-scale.js writes every
+   size as a multiple of --u, and @laptop-scales becomes one rule per laptop screen width: scale = screen width / 1920.
+   So 1920 at 125% or 150%, 1366, 1440 and every MacBook show the same picture.
+   Phones, tablets, small windows, screens of 1920px and more, and print are not touched. */
 :root {
   --ui-scale: 1;
   --u: calc(0.0625rem * var(--ui-scale));
+  /* No text gets smaller than this, unless it was written smaller */
+  --min-font: 9px;
 }
-@media screen and (min-width: 1024px) and (max-width: 1700px) and (pointer: fine) {
-  :root { --ui-scale: 0.9; }
-}
-@media screen and (min-width: 1024px) and (max-width: 1700px) and (pointer: fine) and (min-resolution: 1.2dppx) and (max-resolution: 1.8dppx) {
-  :root { --ui-scale: 0.8; }
+@laptop-scales;
+/* A drawing scales as a whole through its viewBox, so the texts and shapes inside it keep the sizes they were drawn with */
+:where(svg[viewBox] > *) {
+  --u: 0.0625rem;
+  --min-font: 0px;
 }
 /* A document that will be printed (salary slip, letter, quotation) is previewed at its real size */
 :where(.true-size) {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Bookmark, Bug, Check, GitBranch } from 'lucide-react';
 import { getIssueTypeMeta } from '../utils/issue-type';
 
@@ -24,15 +25,15 @@ export const IssueTypeIcon: React.FC<IssueTypeIconProps> = ({
 
   const renderGlyph = () => {
     if (meta.code === 'story') {
-      return <Bookmark style={{ width: iconPx, height: iconPx }} className="fill-white text-white" strokeWidth={2.5} />;
+      return <Bookmark style={{ width: u(iconPx), height: u(iconPx) }} className="fill-white text-white" strokeWidth={2.5} />;
     }
     if (meta.code === 'bug') {
-      return <Bug style={{ width: iconPx, height: iconPx }} className="text-white" strokeWidth={2.5} />;
+      return <Bug style={{ width: u(iconPx), height: u(iconPx) }} className="text-white" strokeWidth={2.5} />;
     }
     if (meta.code === 'subtask') {
-      return <GitBranch style={{ width: iconPx, height: iconPx }} className="text-white" strokeWidth={2.8} />;
+      return <GitBranch style={{ width: u(iconPx), height: u(iconPx) }} className="text-white" strokeWidth={2.8} />;
     }
-    return <Check style={{ width: iconPx, height: iconPx }} className="text-white" strokeWidth={3.5} />;
+    return <Check style={{ width: u(iconPx), height: u(iconPx) }} className="text-white" strokeWidth={3.5} />;
   };
 
   return (
@@ -42,7 +43,7 @@ export const IssueTypeIcon: React.FC<IssueTypeIconProps> = ({
     >
       <span
         aria-label={meta.label}
-        style={{ width: size, height: size, backgroundColor: meta.color }}
+        style={{ width: u(size), height: u(size), backgroundColor: meta.color }}
         className="inline-flex shrink-0 items-center justify-center rounded-[3px] text-white"
       >
         {renderGlyph()}

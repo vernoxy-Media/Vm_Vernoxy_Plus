@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { roomFor } from '@/shared/utils/ui-scale';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { Sidebar } from './Sidebar';
@@ -62,7 +63,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
   const showMenu = () => {
     // On a big screen the app menu already stands on the left, so the button folds it
-    if (!workspace && window.matchMedia('(min-width: 1024px)').matches) toggleCollapsed();
+    if (!workspace && roomFor(1024)) toggleCollapsed();
     else setIsDrawerOpen(true);
   };
 

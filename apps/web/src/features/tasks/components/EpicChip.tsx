@@ -1,4 +1,5 @@
 import React from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Zap } from 'lucide-react';
 import { epicBadgeColors, readableOn } from '../utils/epic';
 
@@ -12,10 +13,10 @@ export const EpicIcon: React.FC<{ color?: string | null; size?: number; title?: 
   return (
     <span
       title={title}
-      style={{ width: size, height: size, backgroundColor: dot }}
+      style={{ width: u(size), height: u(size), backgroundColor: dot }}
       className="inline-flex shrink-0 items-center justify-center rounded-[3px] text-white"
     >
-      <Zap style={{ width: iconPx, height: iconPx }} className="fill-white text-white" strokeWidth={2.5} />
+      <Zap style={{ width: u(iconPx), height: u(iconPx) }} className="fill-white text-white" strokeWidth={2.5} />
     </span>
   );
 };

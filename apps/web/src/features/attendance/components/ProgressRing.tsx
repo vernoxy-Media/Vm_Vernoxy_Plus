@@ -1,4 +1,5 @@
 import React from 'react';
+import { u } from '@/shared/utils/ui-scale';
 
 export interface ProgressRingProps {
   progress: number; // 0 to 1
@@ -32,14 +33,13 @@ export const ProgressRing: React.FC<ProgressRingProps> = ({
   return (
     <div
       className="relative flex items-center justify-center select-none"
-      style={{ width: size, height: size }}
+      style={{ width: u(size), height: u(size) }}
       aria-hidden="true"
     >
       <svg
-        width={size}
-        height={size}
+        viewBox={`0 0 ${size} ${size}`}
         className="transform -rotate-90 drop-shadow-xs"
-        style={{ transformOrigin: '50% 50%' }}
+        style={{ width: u(size), height: u(size), transformOrigin: '50% 50%' }}
       >
         <defs>
           <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">

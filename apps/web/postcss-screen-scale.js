@@ -1,20 +1,72 @@
 /**
  * Turns every size in the built CSS (rem, and px above a hairline) into a multiple of `--u`, one unit that is 1px on a
  * desktop and a little less on a laptop (see "Screen scale" in src/index.css). The whole app scales together that way,
- * whether a class says `h-9` or `h-[36px]`, while vh/vw, breakpoints and positions measured in code stay true.
+ * whether a class says `h-9` or `h-[36px]`, while vh/vw and positions measured in code stay true.
  * CSS `zoom` was not used because it shortens 100vh and moves menus that are placed from measured positions.
  */
 const SKIP = /^(border(-(top|right|bottom|left|inline|block))?(-width)?|box-shadow|filter|backdrop-filter|-webkit-backdrop-filter|outline.*|text-decoration.*|text-underline-offset|background-image|content|transition.*|animation.*)$/;
-const LENGTH = /(?<![\w.#-])(-?)(\d*\.?\d+)(rem|px)\b/g;
-/** No text gets smaller than this on a laptop, unless it was written smaller. */
-const MIN_FONT = 10;
-
 const round = (n) => Number(n.toFixed(4));
+const LENGTH = /(?<![\w.#-])(-?)(\d*\.?\d+)(rem|px)\b/g;
+/** The design is drawn for a screen this wide. A laptop shows the same picture, scaled to its own width. */
+const DESKTOP = 1920;
+/** In a window narrower than this the app shows its tablet or phone layout, at normal size. */
+const MIN_WINDOW = 768;
+/**
+ * Laptop screens by their width in CSS px, which is what the system's scaling leaves: 1920 at 150% is 1280, 2560 at 150% is
+ * 1706, 1366 at 150% is 910, and a MacBook is 1280 to 1728. Every screen uses the step at or just below its own width.
+ * `device-width` is the screen and not the window, so making the window narrower does not shrink the text.
+ */
+const STEPS = [910, 960, 1024, 1066, 1092, 1152, 1200, 1280, 1366, 1440, 1470, 1512, 1536, 1600, 1680, 1706, 1728, 1800, 1860];
+const LAPTOPS = STEPS.map((from, i) => {
+  const to = STEPS[i + 1] ?? DESKTOP;
+  // Below 1280 only with the system's scaling on: an old 1024px screen at 100% has no room for the desktop picture
+  const sharp = from < 1280 ? ' and (min-resolution: 1.2dppx)' : '';
+  return {
+    scale: Math.max(from / DESKTOP, 0.5),
+    media: `screen and (pointer: fine) and (min-device-width: ${from}px) and (max-device-width: ${to - 0.02}px)${sharp}`,
+  };
+});
+/** The window width at which a laptop reaches a breakpoint of the desktop layout. */
+const reach = (px, scale) => Math.max(MIN_WINDOW, Math.ceil(px * scale));
+
+/** The rules that set --ui-scale and --min-font, in place of `@laptop-scales` in index.css. */
+const scaleCss = () =>
+  [
+    ...LAPTOPS.map((l) => `@media ${l.media} and (min-width: ${MIN_WINDOW}px) { :root { --ui-scale: ${round(l.scale)}; } }`),
+    // At 100% system scaling a pixel is a real pixel, and text under 9 of them cannot be read
+    `@media screen and (pointer: fine) and (min-device-width: 1280px) and (max-device-width: 1439.98px) and (max-resolution: 1.19dppx) and (min-width: ${MIN_WINDOW}px) { :root { --ui-scale: 0.75; } }`,
+    '@media screen and (min-resolution: 1.2dppx) { :root { --min-font: 8px; } }',
+    '@media screen and (min-resolution: 1.45dppx) { :root { --min-font: 7px; } }',
+    '@media screen and (min-resolution: 1.7dppx) { :root { --min-font: 6px; } }',
+  ].join('\n');
+
+/** A laptop also gets the layout (columns, labels) of the desktop, so breakpoints above a tablet are reached sooner there. */
+const laptopMedia = (params) => {
+  const min = /^\(min-width:\s*(\d+)px\)$/.exec(params);
+  const below = /^not all and \(min-width:\s*(\d+)px\)$/.exec(params);
+  const px = Number((min ?? below)?.[1]);
+  if (!px || px <= MIN_WINDOW) return null;
+  if (min) return [params, ...LAPTOPS.map((l) => `${l.media} and (min-width: ${reach(px, l.scale)}px)`)].join(', ');
+  const under = `(max-width: ${px - 0.02}px)`;
+  return [
+    `(max-width: ${MIN_WINDOW - 0.02}px)`,
+    `${under} and (pointer: coarse)`,
+    `${under} and (pointer: none)`,
+    `${under} and (min-device-width: ${DESKTOP}px)`,
+    `${under} and (max-device-width: ${STEPS[0] - 0.02}px)`,
+    `${under} and (max-device-width: 1279.98px) and (max-resolution: 1.19dppx)`,
+    ...LAPTOPS.filter((l) => reach(px, l.scale) > MIN_WINDOW).map((l) => `${l.media} and (max-width: ${reach(px, l.scale) - 0.02}px)`),
+  ].join(', ');
+};
 
 export default function screenScale() {
   return {
     postcssPlugin: 'screen-scale',
-    OnceExit(root) {
+    OnceExit(root, { parse }) {
+      root.walkAtRules('laptop-scales', (rule) => rule.replaceWith(parse(scaleCss()).nodes));
+      root.walkAtRules('media', (rule) => {
+        rule.params = laptopMedia(rule.params) ?? rule.params;
+      });
       root.walkDecls((decl) => {
         const { prop, value } = decl;
         if (SKIP.test(prop) || value.includes('url(')) return;
@@ -25,7 +77,7 @@ export default function screenScale() {
           const px = Number(num) * (unit === 'rem' ? 16 : 1);
           if (px === 0 || (unit === 'px' && px <= 2)) return all;
           const scaled = `calc(${sign}${round(px)} * var(--u))`;
-          return prop === 'font-size' && !sign ? `max(${Math.min(px, MIN_FONT)}px, ${scaled})` : scaled;
+          return prop === 'font-size' && !sign ? `max(min(${round(px)}px, var(--min-font)), ${scaled})` : scaled;
         });
       });
     },

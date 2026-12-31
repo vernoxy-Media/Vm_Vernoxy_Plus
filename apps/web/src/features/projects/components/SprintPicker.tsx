@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import type { SprintItem } from '../types';
@@ -64,12 +65,12 @@ export const SprintPicker: React.FC<SprintPickerProps> = ({ sprints, value, onCh
     if (!r) return;
     const below = window.innerHeight - r.bottom - 12;
     const up = below < 240 && r.top > below;
-    const left = Math.min(r.left, window.innerWidth - 336);
+    const left = Math.min(r.left, window.innerWidth - 328 * uiScale() - 8);
     setPos({
       left: Math.max(8, left),
       top: up ? undefined : r.bottom + 4,
       bottom: up ? window.innerHeight - r.top + 4 : undefined,
-      maxHeight: Math.min(400, Math.max(200, up ? r.top - 12 : below)),
+      maxHeight: Math.min(400 * uiScale(), Math.max(200, up ? r.top - 12 : below)),
     });
   };
 

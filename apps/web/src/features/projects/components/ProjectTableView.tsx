@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { ExternalLink } from 'lucide-react';
 import { Pagination } from '@/shared/ui/Pagination';
 import type { ProjectItem, ProjectStatus } from '../types';
@@ -37,7 +38,7 @@ const isOverdue = (p: ProjectItem) =>
 const Tile: React.FC<{ project: ProjectItem; size?: number }> = ({ project, size = 32 }) => (
   <span
     aria-hidden
-    style={{ width: size, height: size }}
+    style={{ width: u(size), height: u(size) }}
     className={`flex shrink-0 items-center justify-center rounded-[3px] text-[14px] font-bold text-white ${tone(project.project_id)}`}
   >
     {(project.project_name.trim()[0] || 'P').toUpperCase()}

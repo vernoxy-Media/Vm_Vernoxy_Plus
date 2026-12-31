@@ -1,4 +1,5 @@
 import React from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { Lock, Star, X } from 'lucide-react';
 import { StarRating } from './StarRating';
@@ -64,7 +65,7 @@ export const StarsValue: React.FC<{ value: number | null | undefined; size?: num
     <span className="inline-flex items-center gap-1">
       <span className="inline-flex">
         {[1, 2, 3, 4, 5].map((i) => (
-          <Star key={i} style={{ width: size, height: size }} className={i <= full ? 'fill-amber-400 text-amber-500' : 'fill-slate-100 text-slate-300'} />
+          <Star key={i} style={{ width: u(size), height: u(size) }} className={i <= full ? 'fill-amber-400 text-amber-500' : 'fill-slate-100 text-slate-300'} />
         ))}
       </span>
       <span className="font-bold text-slate-800">{one(value)}</span>

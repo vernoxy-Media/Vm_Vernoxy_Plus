@@ -1,4 +1,5 @@
 import React from 'react';
+import { u } from '@/shared/utils/ui-scale';
 
 /**
  * The colour code of a leave type comes from master data. Every class is written out in full so Tailwind can see it;
@@ -33,8 +34,8 @@ export const BalanceRing: React.FC<{
   const circumference = 2 * Math.PI * radius;
   const left = total > 0 ? Math.max(0, Math.min(1, value / total)) : 0;
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={label}>
-      <svg viewBox="0 0 64 64" width={size} height={size} className="-rotate-90">
+    <div className="relative shrink-0" style={{ width: u(size), height: u(size) }} role="img" aria-label={label}>
+      <svg viewBox="0 0 64 64" style={{ width: u(size), height: u(size) }} className="-rotate-90">
         <circle cx="32" cy="32" r={radius} fill="none" strokeWidth="6" className="stroke-slate-100" />
         <circle
           cx="32"

@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, CornerDownLeft } from 'lucide-react';
 
@@ -58,7 +59,7 @@ export const SuggestInput = React.forwardRef<HTMLInputElement, SuggestInputProps
         width: r.width,
         top: up ? undefined : r.bottom + 6,
         bottom: up ? window.innerHeight - r.top + 6 : undefined,
-        maxHeight: Math.min(288, Math.max(140, up ? above : below)),
+        maxHeight: Math.min(288 * uiScale(), Math.max(140, up ? above : below)),
       });
     };
 
