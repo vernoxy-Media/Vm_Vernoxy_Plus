@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { u, uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { MoreVertical, type LucideIcon } from 'lucide-react';
 
@@ -39,7 +40,8 @@ export const RowActionsMenu: React.FC<RowActionsMenuProps> = ({ actions, label =
     const height = menuRef.current?.offsetHeight ?? actions.length * 40 + 12;
     const below = r.bottom + 6;
     const top = below + height > window.innerHeight - 8 ? Math.max(8, r.top - height - 6) : below;
-    const left = Math.min(Math.max(8, r.right - MENU_WIDTH), window.innerWidth - MENU_WIDTH - 8);
+    const width = MENU_WIDTH * uiScale();
+    const left = Math.min(Math.max(8, r.right - width), window.innerWidth - width - 8);
     setPos({ top, left });
   }, [open, actions.length]);
 
@@ -91,7 +93,7 @@ export const RowActionsMenu: React.FC<RowActionsMenuProps> = ({ actions, label =
           <div
             ref={menuRef}
             role="menu"
-            style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: MENU_WIDTH }}
+            style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: u(MENU_WIDTH) }}
             className="fixed z-[70] origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 animate-in fade-in zoom-in-95 duration-100"
           >
             {actions.map((a) => {

@@ -147,6 +147,10 @@ async function dragBy(page: Page, x: number, y: number, dx: number) {
   await page.mouse.up();
 }
 
+/** `days` on the Weeks scale: 12 px a day on a desktop, less on a laptop, where the whole app is drawn smaller. */
+const weekDays = (page: Page, days: number) =>
+  page.evaluate((n) => n * 12 * (Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1), days);
+
 /** A bar re-renders while data loads: wait for it, then read where it is. */
 async function box(l: import('@playwright/test').Locator) {
   await expect(l).toBeVisible();
@@ -188,7 +192,7 @@ test.describe('Jira timeline (roadmap)', () => {
     // Drag the whole bar 3 days to the right
     const b1 = (await box(blocker));
     const saved1 = page.waitForResponse((r) => r.url().includes(`/api/v1/admin/tasks/${s.blockerId}`) && r.request().method() === 'PATCH');
-    await dragBy(page, b1.x + b1.width / 2, b1.y + b1.height / 2, 36);
+    await dragBy(page, b1.x + b1.width / 2, b1.y + b1.height / 2, await weekDays(page, 3));
     expect((await saved1).ok()).toBeTruthy();
     await expect.poll(() => taskDates(s.blockerId)).toEqual(['2027-01-08', '2027-01-13']);
     // The bar did not open the issue: still on the timeline
@@ -197,7 +201,7 @@ test.describe('Jira timeline (roadmap)', () => {
     // Pull the right edge of the blocked issue 2 days out
     const b2 = (await box(blocked.locator('[data-handle="end"]')));
     const saved2 = page.waitForResponse((r) => r.url().includes(`/api/v1/admin/tasks/${s.blockedId}`) && r.request().method() === 'PATCH');
-    await dragBy(page, b2.x + b2.width / 2, b2.y + b2.height / 2, 24);
+    await dragBy(page, b2.x + b2.width / 2, b2.y + b2.height / 2, await weekDays(page, 2));
     const r2 = await saved2;
     expect(r2.ok()).toBeTruthy();
     await expect.poll(() => taskDates(s.blockedId)).toEqual(['2027-01-15', '2027-01-22']);
@@ -205,7 +209,7 @@ test.describe('Jira timeline (roadmap)', () => {
     // Pull the left edge in 1 day
     const b3 = (await box(blocked.locator('[data-handle="start"]')));
     const saved3 = page.waitForResponse((r) => r.url().includes(`/api/v1/admin/tasks/${s.blockedId}`) && r.request().method() === 'PATCH');
-    await dragBy(page, b3.x + b3.width / 2, b3.y + b3.height / 2, 12);
+    await dragBy(page, b3.x + b3.width / 2, b3.y + b3.height / 2, await weekDays(page, 1));
     expect((await saved3).ok()).toBeTruthy();
     await expect.poll(() => taskDates(s.blockedId)).toEqual(['2027-01-16', '2027-01-22']);
 
@@ -213,7 +217,7 @@ test.describe('Jira timeline (roadmap)', () => {
     const epic = page.locator(`[data-bar-key="e:${s.epicId}"]`);
     const e1 = (await box(epic));
     const saved4 = page.waitForResponse((r) => r.url().includes(`/epics/${s.epicId}`) && r.request().method() === 'PATCH');
-    await dragBy(page, e1.x + e1.width / 2, e1.y + e1.height / 2, 24);
+    await dragBy(page, e1.x + e1.width / 2, e1.y + e1.height / 2, await weekDays(page, 2));
     expect((await saved4).ok()).toBeTruthy();
     await expect.poll(() => epicDates(s.epicId)).toEqual(['2027-01-06', '2027-01-26']);
 

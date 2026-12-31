@@ -18,6 +18,7 @@ export class PrismaSalesAccessPolicyAdapter implements SalesAccessPolicyPort {
         deleted_at: true,
         roles_employees_role_idToroles: { select: { is_admin: true } },
         departments_employees_dep_idTodepartments: { select: { name: true } },
+        sales_user_rights_sales_user_rights_emp_idToemployees: { select: { can_manage_campaigns: true } },
       },
     });
     if (!emp || emp.deleted_at !== null || emp.status !== 'Active') return null;
@@ -28,6 +29,7 @@ export class PrismaSalesAccessPolicyAdapter implements SalesAccessPolicyPort {
       emp_id: empId,
       is_admin: isAdmin,
       is_sales: dept.trim().toLowerCase().startsWith('sales'),
+      can_manage_campaigns: isAdmin || emp.sales_user_rights_sales_user_rights_emp_idToemployees?.can_manage_campaigns === true,
     };
   }
 }

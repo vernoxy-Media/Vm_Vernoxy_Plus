@@ -140,7 +140,16 @@ const BUG_FLOW: Record<string, string[]> = {
 };
 
 /** Fields the Project Manager may edit: Additional, Tech-Stack and Deployment Details (BFD 2.8). */
+/** What the Project Manager may change. The lead of the project stays with the Admin, and the status has its own endpoint. */
 const PM_EDITABLE = [
+  'project_name',
+  'project_type',
+  'category',
+  'other_category',
+  'start_date',
+  'deadline',
+  'description',
+  'member_ids',
   'client_name',
   'lead_received_date',
   'project_approved_date',
@@ -356,13 +365,18 @@ export class ProjectsController {
     const role = await this.access.assertManager(id, user.emp_id);
     let input: any = dto;
     if (!role.isAdmin) {
-      // The Project Manager can edit only Additional, Tech-Stack and Deployment Details.
+      if (dto.project_manager_id !== undefined && dto.project_manager_id !== role.project.project_manager_id) {
+        throw new ForbiddenException('Only the Admin can hand the project over to another Project Manager.');
+      }
+      if (dto.project_status !== undefined && dto.project_status !== role.project.project_status) {
+        throw new BadRequestException('Change the status from the status menu of the project.');
+      }
       input = Object.fromEntries(Object.entries(dto).filter(([k]) => PM_EDITABLE.includes(k)));
     }
-    if (role.isAdmin && dto.category && dto.category !== role.project.category) {
+    if (dto.category && dto.category !== role.project.category) {
       await this.assertValidCategory(dto.category);
     }
-    const membersChanging = role.isAdmin && Boolean(dto.member_ids || dto.project_manager_id);
+    const membersChanging = Boolean(dto.member_ids || dto.project_manager_id);
     const before = membersChanging ? await this.access.memberIds(id) : [];
     const updated = await this.updateProjectUseCase.execute(id, input, user.emp_id, role.isAdmin);
     if (membersChanging) {

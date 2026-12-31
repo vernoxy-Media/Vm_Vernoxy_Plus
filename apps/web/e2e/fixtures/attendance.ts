@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 dotenv.config({ path: path.resolve(ROOT, '.env.test'), override: true });
 
 const PASSWORD = 'PlaywrightReg1!';
-const SHOTS = path.join(ROOT, 'logs/attendance-shots');
+export const SHOTS = path.join(ROOT, 'logs/attendance-shots');
 /** A run slowed down for a person to watch (PW_SLOW_MO) gets more time */
 export const SLOW = Number(process.env.PW_SLOW_MO) ? 4 : 1;
 export const SIZES = { desktop: { width: 1440, height: 900 }, tablet: { width: 820, height: 1180 }, phone: { width: 390, height: 844 } };
@@ -94,7 +94,11 @@ export async function seedPeople(prefix: string, names: { admin: string; manager
     login: async (page, who) => {
       await page.context().clearCookies();
       await page.goto('/login');
-      await page.evaluate(() => localStorage.clear());
+      await page.evaluate(() => {
+        localStorage.clear();
+        // In a visible browser the offer to turn on notifications covers the end of the side menu
+        localStorage.setItem('pulse:desktop-notifications:dismissed', '1');
+      });
       await page.goto('/login');
       await page.fill('#email', email[who]);
       await page.fill('#password', PASSWORD);

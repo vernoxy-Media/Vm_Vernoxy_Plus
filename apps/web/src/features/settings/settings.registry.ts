@@ -34,6 +34,8 @@ import {
   Compass,
   Map as MapIcon,
   PhoneOff,
+  Files,
+  Mail,
   Trash2,
   Building,
   Palette,
@@ -47,6 +49,7 @@ import {
   Handshake,
   GitBranch,
 } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import type { MeResponseDto } from '@vernoxy-pulse/api-client';
 
 const SettingsIndustriesSection = React.lazy(() =>
@@ -186,6 +189,18 @@ const SettingsCountriesSection = React.lazy(() =>
   import('./sections/SettingsCountriesSection').then((m) => ({ default: m.SettingsCountriesSection }))
 );
 
+const SettingsEmailTemplatesSection = React.lazy(() =>
+  import('./sections/SettingsEmailTemplatesSection').then((m) => ({ default: m.SettingsEmailTemplatesSection }))
+);
+const SettingsWhatsAppTemplatesSection = React.lazy(() =>
+  import('./sections/SettingsWhatsAppSections').then((m) => ({ default: m.SettingsWhatsAppTemplatesSection }))
+);
+const SettingsWhatsAppBusinessSection = React.lazy(() =>
+  import('./sections/SettingsWhatsAppSections').then((m) => ({ default: m.SettingsWhatsAppBusinessSection }))
+);
+const SettingsDocumentCategoriesSection = React.lazy(() =>
+  import('./sections/SettingsDocumentCategoriesSection').then((m) => ({ default: m.SettingsDocumentCategoriesSection }))
+);
 const SettingsCallNotReceivedReasonsSection = React.lazy(() =>
   import('./sections/SettingsCallNotReceivedReasonsSection').then((m) => ({ default: m.SettingsCallNotReceivedReasonsSection }))
 );
@@ -361,6 +376,46 @@ export const SETTINGS_SECTIONS: SettingsSectionConfig[] = [
     isVisible: (user) => Boolean(user?.access?.can_manage_organization),
     group: 'Sales',
     subgroup: 'Locations',
+  },
+  {
+    id: 'email-templates',
+    label: 'Email Templates',
+    path: '/admin/settings/email-templates',
+    icon: Mail,
+    component: SettingsEmailTemplatesSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Sales',
+    subgroup: 'Leads & follow-ups',
+  },
+  {
+    id: 'whatsapp-templates',
+    label: 'WhatsApp Templates',
+    path: '/admin/settings/whatsapp-templates',
+    icon: WhatsAppIcon,
+    component: SettingsWhatsAppTemplatesSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Sales',
+    subgroup: 'Leads & follow-ups',
+  },
+  {
+    id: 'whatsapp-business',
+    label: 'WhatsApp Business',
+    path: '/admin/settings/whatsapp-business',
+    icon: WhatsAppIcon,
+    component: SettingsWhatsAppBusinessSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Sales',
+    subgroup: 'Leads & follow-ups',
+  },
+  {
+    id: 'document-categories',
+    label: 'Document Categories',
+    path: '/admin/settings/document-categories',
+    icon: Files,
+    component: SettingsDocumentCategoriesSection,
+    isVisible: (user) => Boolean(user?.access?.can_manage_organization),
+    group: 'Sales',
+    subgroup: 'Leads & follow-ups',
   },
   {
     id: 'call-not-received-reasons',

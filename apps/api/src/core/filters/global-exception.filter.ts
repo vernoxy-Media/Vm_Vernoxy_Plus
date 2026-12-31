@@ -101,9 +101,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     }
 
     if (status >= 500) {
+      // A module that hides an unexpected error behind a plain 500 passes the real one along as `cause`.
+      const cause = exception instanceof HttpException && exception.cause instanceof Error ? exception.cause : exception;
       this.logger.error(
-        `[${request.method}] ${request.url} - Error: ${exception instanceof Error ? exception.message : 'Unknown error'}`,
-        exception instanceof Error ? exception.stack : undefined,
+        `[${request.method}] ${request.url} - Error: ${cause instanceof Error ? cause.message : 'Unknown error'}`,
+        cause instanceof Error ? cause.stack : undefined,
       );
     }
 

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Building2, Mail, MapPin, MessageSquare, Phone, Search, UserPlus, Users, X } from 'lucide-react';
+import { AlertCircle, Building2, Mail, MapPin, Phone, Search, UserPlus, Users, X } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { customFetch, useSalesContactControllerList, useSalesFollowUpControllerSchedule, useSalesLeadControllerMasters } from '@vernoxy-pulse/api-client';
 
 import { useAuth } from '@/features/auth/context/AuthContext';
@@ -182,7 +183,7 @@ export const ScheduleFollowUpModal: React.FC<ScheduleFollowUpModalProps> = ({
   const typeOptions: Array<{ type: SalesFollowUpType; label: string; icon: React.ElementType }> = [
     { type: 'Call', label: 'Call', icon: Phone },
     { type: 'Email', label: 'Email', icon: Mail },
-    { type: 'WhatsApp', label: 'WhatsApp', icon: MessageSquare },
+    { type: 'WhatsApp', label: 'WhatsApp', icon: WhatsAppIcon },
     { type: 'Meeting', label: 'Meeting', icon: Users },
     { type: 'Site Visit', label: 'Site Visit', icon: MapPin },
   ];

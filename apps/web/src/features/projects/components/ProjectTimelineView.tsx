@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { u } from '@/shared/utils/ui-scale';
+import { u, uiScale } from '@/shared/utils/ui-scale';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bug, CalendarDays, ChevronDown, ChevronRight, Inbox } from 'lucide-react';
 import type { ProjectBugItem, ProjectItem, ProjectTaskItem, SprintItem } from '../types';
@@ -199,7 +199,8 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
 
   const total = max - min + 1;
   const scale: Scale = chosen ?? (total <= 45 ? 'day' : total <= 150 ? 'week' : total <= 400 ? 'month' : 'quarter');
-  const px = SCALES[scale];
+  const k = uiScale();
+  const px = SCALES[scale] * k;
   const width = total * px;
   const x = (d: number) => (d - min) * px;
 
@@ -391,7 +392,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
           </span>
         )}
         {w <= 70 && label && (
-          <span className="pointer-events-none absolute top-1/2 z-[2] -translate-y-1/2 truncate text-[12px] font-medium text-[#42526E]" style={{ left: x(bar.start) + Math.max(w, 10) + 6, maxWidth: 240 }}>
+          <span className="pointer-events-none absolute top-1/2 z-[2] -translate-y-1/2 truncate text-[12px] font-medium text-[#42526E]" style={{ left: x(bar.start) + Math.max(w, 10) + 6, maxWidth: u(240) }}>
             {label}
           </span>
         )}
@@ -454,10 +455,10 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({ projec
             {/* Header: months and days */}
             <div className="flex border-b border-[#DFE1E6] bg-[#FAFBFC]">
               <div className={`sticky left-0 z-10 flex shrink-0 items-end border-r border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-[12px] font-semibold text-[#5E6C84] ${LABEL_W}`}>Work</div>
-              <div className="relative" style={{ width, height: 52 }}>
+              <div className="relative" style={{ width, height: u(52) }}>
                 {months.map((m) => (
                   <div key={m.label + m.from} className="absolute top-0 flex h-6 items-center overflow-hidden whitespace-nowrap border-l border-[#DFE1E6] px-2 text-[12px] font-semibold text-[#42526E]" style={{ left: x(m.from), width: (m.to - m.from + 1) * px }}>
-                    {(m.to - m.from + 1) * px > 70 ? m.label : ''}
+                    {(m.to - m.from + 1) * px > 70 * k ? m.label : ''}
                   </div>
                 ))}
                 {ticks.map((t) => (

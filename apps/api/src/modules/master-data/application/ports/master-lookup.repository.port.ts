@@ -16,6 +16,9 @@ export interface MasterLookupItem {
   created_at: string;
   parent_id: number | null;
   parent_label: string | null;
+  /** Only a Nature of Business has one; null means it fits every industry. */
+  industry_id: number | null;
+  industry_name: string | null;
 }
 
 export interface CreateMasterLookupInput {
@@ -25,6 +28,7 @@ export interface CreateMasterLookupInput {
   sort_order?: number;
   is_active?: boolean;
   parent_id?: number | null;
+  industry_id?: number | null;
   actor_id?: number;
 }
 
@@ -35,6 +39,7 @@ export interface UpdateMasterLookupInput {
   sort_order?: number;
   is_active?: boolean;
   parent_id?: number | null;
+  industry_id?: number | null;
   actor_id?: number;
 }
 
@@ -45,6 +50,8 @@ export interface MasterLookupRepositoryPort {
   create(input: CreateMasterLookupInput): Promise<MasterLookupItem>;
   update(input: UpdateMasterLookupInput): Promise<MasterLookupItem>;
   delete(id: number, actorId?: number): Promise<void>;
+  /** Is this an industry that can be picked (not deleted)? */
+  industryExists(industryId: number): Promise<boolean>;
   /** How many live rows list this one as their parent (cities of a state). */
   countChildren(id: number): Promise<number>;
 }

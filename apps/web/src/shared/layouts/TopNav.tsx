@@ -23,6 +23,8 @@ const ICON_BUTTON =
 const ROW = 'flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] text-[#172B4D] hover:bg-[#F4F5F7] focus-visible:bg-[#F4F5F7] focus-visible:outline-none';
 
 /** On a phone a running timer takes the place of the logo (home is in the menu too). */
+/** In a window under 1536px the running timer needs the place of these two menus; the side menu has the same pages. */
+const WIDE_MENU = 'hidden xl:flex group-has-[[data-testid^=timer-chip]]/nav:max-2xl:hidden';
 const ROOM_FOR_TIMER = 'group-has-[[data-testid^=timer-chip]]/nav:max-[430px]:hidden';
 
 interface MenuLink {
@@ -206,7 +208,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenu, inProject }) => {
         </NavMenu>
         <NavMenu label="Projects" active={at('/projects') && !onProjectDashboard}>{() => <ProjectsMenu />}</NavMenu>
         <NavMenu label="Filters" active={at('/issues')}>{() => <FiltersMenu />}</NavMenu>
-        <NavMenu label="Dashboards" active={(at('/dashboard', '/sales/dashboard') && !onAdminPage) || onProjectDashboard} className="hidden xl:flex">
+        <NavMenu label="Dashboards" active={(at('/dashboard', '/sales/dashboard') && !onAdminPage) || onProjectDashboard} className={WIDE_MENU}>
           {() => (
             <Links
               links={[
@@ -217,7 +219,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenu, inProject }) => {
             />
           )}
         </NavMenu>
-        <NavMenu label="Teams" active={at('/attendance', '/leave', '/messenger', '/performance', '/knowledge-base') && !onAdminPage} className="hidden xl:flex">
+        <NavMenu label="Teams" active={at('/attendance', '/leave', '/messenger', '/performance', '/knowledge-base') && !onAdminPage} className={WIDE_MENU}>
           {() => (
             <Links
               links={[

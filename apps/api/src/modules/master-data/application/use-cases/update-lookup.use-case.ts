@@ -1,6 +1,6 @@
 import { MasterLookupRepositoryPort, MasterLookupItem } from '../ports/master-lookup.repository.port';
 import { ValidationDomainError, NotFoundDomainError } from '../../domain/errors/master-data.errors';
-import { LOOKUP_PARENT_RULES } from './create-lookup.use-case';
+import { LOOKUP_PARENT_RULES, assertLookupIndustry } from './create-lookup.use-case';
 
 export interface UpdateLookupInput {
   id: number;
@@ -9,6 +9,7 @@ export interface UpdateLookupInput {
   sort_order?: number;
   is_active?: boolean;
   parent_id?: number | null;
+  industry_id?: number | null;
   actor_id: number;
 }
 
@@ -36,6 +37,8 @@ export class UpdateLookupUseCase {
       }
     }
 
+    await assertLookupIndustry(this.repo, existing.lookup_type, input.industry_id);
+
     return this.repo.update({
       id: input.id,
       label: input.label,
@@ -43,6 +46,7 @@ export class UpdateLookupUseCase {
       sort_order: input.sort_order,
       is_active: input.is_active,
       parent_id: input.parent_id,
+      industry_id: input.industry_id,
       actor_id: input.actor_id,
     });
   }

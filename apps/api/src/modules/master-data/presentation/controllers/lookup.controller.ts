@@ -45,6 +45,8 @@ function toDto(item: MasterLookupItem): MasterLookupItemDto {
     created_at: item.created_at,
     parent_id: item.parent_id,
     parent_label: item.parent_label,
+    industry_id: item.industry_id,
+    industry_name: item.industry_name,
   };
 }
 
@@ -106,6 +108,7 @@ export class LookupController {
         sort_order: body.sort_order,
         is_active: body.is_active,
         parent_id: body.parent_id,
+        industry_id: body.industry_id,
         actor_id: req.user!.emp_id,
       });
       return toDto(item);
@@ -131,6 +134,7 @@ export class LookupController {
         sort_order: body.sort_order,
         is_active: body.is_active,
         parent_id: body.parent_id,
+        industry_id: body.industry_id,
         actor_id: req.user!.emp_id,
       });
       return toDto(item);

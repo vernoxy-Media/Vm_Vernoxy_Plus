@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 
@@ -32,8 +33,8 @@ function usePopover(open: boolean, close: () => void) {
     const up = below < 240 && above > below;
     setPlace(
       up
-        ? { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6, maxHeight: Math.min(340, above) }
-        : { left: r.left, width: r.width, top: r.bottom + 6, maxHeight: Math.min(340, Math.max(160, below)) },
+        ? { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6, maxHeight: Math.min(340 * uiScale(), above) }
+        : { left: r.left, width: r.width, top: r.bottom + 6, maxHeight: Math.min(340 * uiScale(), Math.max(160, below)) },
     );
   }, []);
 

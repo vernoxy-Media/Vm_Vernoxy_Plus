@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowUpRight, Ban, Building2, CalendarClock, CheckCircle2, Mail, MapPin, MessageSquare, Phone, RotateCcw, User, UserRoundCog, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Ban, Building2, CalendarClock, CheckCircle2, Mail, MapPin, Phone, RotateCcw, User, UserRoundCog, Users, XCircle } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { ActionMenu, type ActionMenuItem } from '../common/ActionMenu';
 import { FollowUpFlagBadge } from '../common/FollowUpFlagBadge';
 import { formatDateTimeIST } from '../../utils/date';
@@ -23,7 +24,7 @@ export interface FollowUpRowProps {
 const CHANNELS: Record<string, { Icon: typeof Phone; tile: string }> = {
   call: { Icon: Phone, tile: 'bg-blue-50 text-blue-600' },
   email: { Icon: Mail, tile: 'bg-violet-50 text-violet-600' },
-  whatsapp: { Icon: MessageSquare, tile: 'bg-emerald-50 text-emerald-600' },
+  whatsapp: { Icon: WhatsAppIcon, tile: 'bg-emerald-50 text-emerald-600' },
   meeting: { Icon: Users, tile: 'bg-amber-50 text-amber-600' },
   'site visit': { Icon: MapPin, tile: 'bg-rose-50 text-rose-600' },
 };

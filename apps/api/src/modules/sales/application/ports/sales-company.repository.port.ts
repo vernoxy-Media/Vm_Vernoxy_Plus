@@ -133,6 +133,8 @@ export interface DeleteBlockers {
 export interface SalesMasters {
   industries: Array<{ id: number; name: string; parent_id: number | null }>;
   nature_of_business: string[];
+  /** Nature of business -> the industries it belongs to. One that is not here is offered for every industry. */
+  nature_industry_map: Record<string, string[]>;
   designation: string[];
   gidc_names: string[];
   /** Every area, whichever GIDC it belongs to. */

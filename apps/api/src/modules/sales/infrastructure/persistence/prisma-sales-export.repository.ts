@@ -236,7 +236,7 @@ export class PrismaSalesExportRepository implements SalesExportRepositoryPort {
     };
     const out: Array<ExportRow & { at: Date }> = [
       ...comms.map((c) => ({ ...base(c.lead_id), kind: 'Conversation', type: c.type, at: c.communication_date, text: c.what_discussed, outcome: c.outcome, by: c.created_by !== null ? em.get(c.created_by) ?? null : null })),
-      ...notes.map((n) => ({ ...base(n.lead_id), kind: 'Note', type: n.note_type, at: n.created_at, text: n.note, outcome: null, by: n.created_by !== null ? em.get(n.created_by) ?? null : null })),
+      ...notes.map((n) => ({ ...base(n.lead_id as number), kind: 'Note', type: n.note_type, at: n.created_at, text: n.note, outcome: null, by: n.created_by !== null ? em.get(n.created_by) ?? null : null })),
     ];
     return out.sort((a, b) => a.at.getTime() - b.at.getTime());
   }

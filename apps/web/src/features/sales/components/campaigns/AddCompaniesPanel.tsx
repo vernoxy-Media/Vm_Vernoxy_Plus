@@ -105,12 +105,12 @@ export const AddCompaniesPanel: React.FC<Props> = ({ campaignId, disabled, defau
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="sm:col-span-2 xl:col-span-1">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="col-span-2 lg:col-span-1">
           <label className={labelCls} htmlFor="cs-q">Company name</label>
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-            <input id="cs-q" className={`${inputCls} pl-9`} placeholder="Name or code" value={search} onChange={(e) => change(() => setSearch(e.target.value))} />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B778C]" />
+            <input id="cs-q" className={`${inputCls} !pl-8`} placeholder="Name or code" value={search} onChange={(e) => change(() => setSearch(e.target.value))} />
           </div>
         </div>
         <div>
@@ -166,22 +166,22 @@ export const AddCompaniesPanel: React.FC<Props> = ({ campaignId, disabled, defau
             <option value="no">Not contacted</option>
           </select>
         </div>
-        <div className="flex items-end gap-3">
-          <label className="flex h-10 items-center gap-2 text-sm text-gray-700">
+        <div className="col-span-2 flex flex-wrap items-center gap-x-3 lg:col-span-1 lg:items-end">
+          <label className="flex h-10 items-center gap-2 text-sm text-[#42526E]">
             <input type="checkbox" className="h-4 w-4 rounded border-gray-300" checked={hideAdded} onChange={(e) => change(() => setHideAdded(e.target.checked))} />
             Hide companies already added
           </label>
-          <button type="button" className="mb-2.5 text-sm text-gray-500 underline" onClick={clearFilters}>
+          <button type="button" className="cursor-pointer py-2 text-sm text-[#5E6C84] underline" onClick={clearFilters}>
             Clear filters
           </button>
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 rounded-xl bg-gray-50 p-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-gray-700" aria-live="polite">
+      <div className="flex flex-col gap-2 rounded-[3px] bg-[#F4F5F7] p-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-[#42526E]" aria-live="polite">
           <span className="font-semibold">{total.toLocaleString('en-IN')}</span> {total === 1 ? 'company matches' : 'companies match'}
           {selected.length > 0 && <span> · <span className="font-semibold text-blue-700">{selected.length} selected</span></span>}
-          {isFetching && <span className="text-gray-400"> · updating…</span>}
+          {isFetching && <span className="text-[#6B778C]"> · updating…</span>}
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={secondaryBtn} onClick={addSelected} disabled={disabled || selected.length === 0 || add.isPending}>
@@ -198,7 +198,7 @@ export const AddCompaniesPanel: React.FC<Props> = ({ campaignId, disabled, defau
       {message && (
         <div
           role={message.tone === 'error' ? 'alert' : 'status'}
-          className={`rounded-xl border px-3 py-2 text-sm ${message.tone === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}
+          className={`rounded-[3px] border px-3 py-2 text-sm ${message.tone === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}
         >
           {message.text}
         </div>
@@ -207,14 +207,14 @@ export const AddCompaniesPanel: React.FC<Props> = ({ campaignId, disabled, defau
       {isLoading ? (
         <TableSkeleton rows={8} columns={6} />
       ) : isError ? (
-        <p role="alert" className="rounded-xl border border-rose-200 bg-white p-6 text-center text-sm text-rose-600">{parseApiError(error).message}</p>
+        <p role="alert" className="rounded-[3px] border border-rose-200 bg-white p-6 text-center text-sm text-rose-600">{parseApiError(error).message}</p>
       ) : items.length === 0 ? (
         <EmptyState icon={Search} title="No companies found" description="Change the filters to see more companies from the Company Database." />
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        <div className="overflow-hidden rounded-[3px] border border-[#DFE1E6] bg-white">
           <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+            <thead className="border-b-2 border-[#DFE1E6] text-xs font-semibold text-[#5E6C84]">
               <tr>
                 <th className="w-10 px-3 py-3">
                   <input type="checkbox" aria-label="Select all on this page" className="h-4 w-4 rounded border-gray-300" checked={allOnPage} onChange={toggleAll} disabled={disabled || selectable.length === 0} />
@@ -227,9 +227,9 @@ export const AddCompaniesPanel: React.FC<Props> = ({ campaignId, disabled, defau
                 <th className="px-3 py-3">Contacted</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-[#EBECF0]">
               {items.map((c) => (
-                <tr key={c.company_id} className={c.in_campaign ? 'bg-gray-50/70 text-gray-400' : 'hover:bg-gray-50/60'}>
+                <tr key={c.company_id} className={c.in_campaign ? 'bg-[#F4F5F7]/70 text-[#6B778C]' : 'hover:bg-[#F4F5F7]'}>
                   <td className="px-3 py-3">
                     <input
                       type="checkbox"
@@ -241,7 +241,7 @@ export const AddCompaniesPanel: React.FC<Props> = ({ campaignId, disabled, defau
                     />
                   </td>
                   <td className="px-3 py-3">
-                    <div className={`font-semibold ${c.in_campaign ? '' : 'text-gray-900'}`}>{c.name}</div>
+                    <div className={`font-semibold ${c.in_campaign ? '' : 'text-[#172B4D]'}`}>{c.name}</div>
                     <div className="text-xs">{[c.company_code, c.contact_person, c.mobile].filter(Boolean).join(' · ')}</div>
                   </td>
                   <td className="px-3 py-3">{[c.city, c.state].filter(Boolean).join(', ') || '-'}</td>

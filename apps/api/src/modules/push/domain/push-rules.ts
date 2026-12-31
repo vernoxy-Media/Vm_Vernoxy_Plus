@@ -77,6 +77,8 @@ export function notificationLink(kind: string, entityId?: number | null, entityT
   if (kind.startsWith('project_') || type === 'PROJECT') return withId('/projects');
   if (kind.startsWith('calendar_') || type === 'CALENDAR_EVENT') return '/calendar';
   if (kind.startsWith('follow_up') || kind === 'lead_assigned' || type === 'FOLLOW_UP') return '/sales/follow-ups';
+  if (kind === 'whatsapp_template') return '/sales/campaigns?tab=whatsapp-templates';
+  if (type === 'CRM_CAMPAIGN') return withId('/sales/campaigns') + (id ? '?tab=activity' : '');
   if (kind === 'client_converted' || type === 'LEAD') return withId('/sales/leads');
   if (kind.startsWith('leave_') || type === 'LEAVE_REQUEST') return LEAVE_APPROVER_KINDS.has(kind) ? '/leave?tab=management' : '/leave';
   if (kind.startsWith('expense_') || type === 'EXPENSE_CLAIM') return EXPENSE_APPROVER_KINDS.has(kind) ? '/expense?tab=claims' : '/expense';

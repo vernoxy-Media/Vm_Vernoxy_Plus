@@ -23,7 +23,7 @@ import {
   validateConversation,
   validateNote,
 } from '../../domain/services/activity-validator.service';
-import { canEditEntry, resolveAssignee } from '../../domain/services/lead-workflow.service';
+import { canEditEntry, canWorkOnLead, resolveAssignee } from '../../domain/services/lead-workflow.service';
 import { cleanText } from '../../domain/services/sales-normalization.service';
 import { MSG } from '../../domain/services/company-validator.service';
 
@@ -302,8 +302,26 @@ export class LeadActivityUseCases {
     return this.addNoteTo(lead, input, actor, now);
   }
 
+  /**
+   * "Add Note" on Company Details. Same rule as a logged communication: with an open lead the note belongs to that
+   * lead (and still shows on the company). Without one, or when the lead is somebody else's, it stays on the company.
+   */
+  async addCompanyNote(companyId: number, input: { note_type?: string | null; note?: string | null; is_pinned?: boolean }, actor: SalesActor, now = new Date()) {
+    const company = await this.repo.getCompanyForLog(companyId);
+    if (!company) throw new NotFoundSalesError('Company not found', 'COMPANY_NOT_FOUND', 'id');
+    const lead = company.open_lead;
+    const ownLead = lead !== null && canWorkOnLead({ lead_by_id: lead.lead_by_id }, actor);
+    return this.addNoteTo({ lead_id: ownLead ? lead.lead_id : null, company_id: company.company_id }, input, actor, now);
+  }
+
+  async listCompanyNotes(companyId: number, actor: SalesActor, now = new Date()) {
+    if (!(await this.repo.getCompanyForLog(companyId))) throw new NotFoundSalesError('Company not found', 'COMPANY_NOT_FOUND', 'id');
+    const notes = await this.repo.listCompanyNotes(companyId);
+    return notes.map((n) => ({ ...n, editable: canEditEntry({ created_by: n.created_by_id, created_at: n.created_at }, actor, now) }));
+  }
+
   private async addNoteTo(
-    lead: LeadWorkContext,
+    lead: { lead_id: number | null; company_id: number },
     input: { note_type?: string | null; note?: string | null; is_pinned?: boolean },
     actor: SalesActor,
     now: Date,
@@ -325,8 +343,9 @@ export class LeadActivityUseCases {
   async editNote(noteId: number, patch: { note_type?: string | null; note?: string | null; is_pinned?: boolean }, actor: SalesActor, now = new Date()) {
     const current = await this.repo.getNote(noteId);
     if (!current) throw new NotFoundSalesError('Note not found', 'NOTE_NOT_FOUND', 'id');
-    const lead = assertLeadFound(await this.repo.getLeadForWork(current.lead_id));
-    assertNotLocked(lead);
+    // A note on the company itself has no lead, so there is no lead lock or lead owner to check
+    const lead = current.lead_id !== null ? assertLeadFound(await this.repo.getLeadForWork(current.lead_id)) : null;
+    if (lead) assertNotLocked(lead);
 
     const textChange = patch.note !== undefined || patch.note_type !== undefined;
     if (textChange) {
@@ -342,7 +361,7 @@ export class LeadActivityUseCases {
       });
       if (errors.length > 0) throw new FieldValidationError(errors);
     }
-    if (patch.is_pinned !== undefined) assertCanWork(lead, actor);
+    if (patch.is_pinned !== undefined && lead) assertCanWork(lead, actor);
 
     const updated = await this.repo.updateNote(
       noteId,

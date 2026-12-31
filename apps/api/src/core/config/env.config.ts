@@ -38,6 +38,15 @@ export const envSchema = z.object({
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
   MAIL_FROM: z.string().min(1).default('no-reply@vernoxy.com'),
+  // The mail server employees connect their own mailbox to; without MAILBOX_SECRET connecting is switched off
+  MAILBOX_SECRET: z.string().min(32, 'MAILBOX_SECRET must be at least 32 characters').or(z.literal('')).optional(),
+  MAILBOX_SMTP_HOST: z.string().min(1).default('smtp.hostinger.com'),
+  MAILBOX_SMTP_PORT: z.coerce.number().positive().default(465),
+  MAILBOX_IMAP_HOST: z.string().default('imap.hostinger.com'),
+  MAILBOX_IMAP_PORT: z.coerce.number().positive().default(993),
+  MAILBOX_DAILY_LIMIT: z.coerce.number().int().positive().default(200),
+  // The WhatsApp Business Platform of Meta. The keys are entered by the Admin in the app and encrypted with MAILBOX_SECRET
+  WHATSAPP_API_URL: z.string().url().default('https://graph.facebook.com/v27.0'),
   WEB_ORIGIN: z.string().min(1).default('http://localhost:5173'),
   COOKIE_SECURE: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(false),
   STORAGE_DRIVER: z.enum(['local', 'cloudinary']).default('local'),

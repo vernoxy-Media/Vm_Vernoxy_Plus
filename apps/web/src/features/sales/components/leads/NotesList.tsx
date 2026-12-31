@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   FileText,
   Pin,
@@ -8,8 +9,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import {
-  useSalesActivityControllerNotes,
-  useSalesActivityControllerAddNote,
+  customFetch,
   useSalesActivityControllerEditNote,
 } from '@vernoxy-pulse/api-client';
 
@@ -20,18 +20,35 @@ import { unwrapList } from '../../utils/response';
 import type { NoteItem, NoteType } from '../../types/sales.types';
 import { Spinner } from '@/shared/ui/Loader';
 
-export interface NotesListProps {
-  leadId: number;
-}
+/** Notes of a lead, or of a company (its own notes and those of its leads). */
+export type NotesListProps = (
+  | { leadId: number; companyId?: undefined }
+  | { companyId: number; leadId?: undefined }
+) & {
+  /** Set to open the "Add Note" popup from a button elsewhere on the page. */
+  addOpen?: boolean;
+  onAddOpenChange?: (open: boolean) => void;
+};
 
-export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
+export const NotesList: React.FC<NotesListProps> = ({ leadId, companyId, addOpen, onAddOpenChange }) => {
   const queryClient = useQueryClient();
 
-  const { data: notesRaw, isLoading } = useSalesActivityControllerNotes(leadId, {
-    query: {
-      enabled: Boolean(leadId),
-    },
+  const forCompany = companyId !== undefined;
+  const ownerUrl = forCompany ? `/api/v1/sales/companies/${companyId}` : `/api/v1/sales/leads/${leadId}`;
+  const notesUrl = `${ownerUrl}/notes`;
+  const { data: notesRaw, isLoading, isError, refetch } = useQuery({
+    queryKey: [notesUrl],
+    queryFn: () => customFetch<NoteItem[]>(notesUrl),
+    enabled: Boolean(leadId ?? companyId),
   });
+  const refresh = (leadOfNote?: number | null) => {
+    for (const key of [notesUrl, ownerUrl, `${ownerUrl}/history`]) queryClient.invalidateQueries({ queryKey: [key] });
+    // A note of a lead, changed from the company page, also shows on that lead
+    if (forCompany && leadOfNote) {
+      const lead = `/api/v1/sales/leads/${leadOfNote}`;
+      for (const key of [lead, `${lead}/notes`]) queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
 
   const notes: NoteItem[] = unwrapList<NoteItem>(notesRaw);
 
@@ -43,7 +60,10 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
   const [isPinned, setIsPinned] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const addMutation = useSalesActivityControllerAddNote();
+  const addMutation = useMutation({
+    mutationFn: (data: { note_type: NoteType; note: string; is_pinned: boolean }) =>
+      customFetch<NoteItem>(notesUrl, { method: 'POST', body: JSON.stringify(data) }),
+  });
   const editMutation = useSalesActivityControllerEditNote();
 
   const handleOpenAdd = () => {
@@ -54,6 +74,13 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
     setErrorMessage(null);
     setModalOpen(true);
   };
+
+  useEffect(() => {
+    if (!addOpen) return;
+    handleOpenAdd();
+    onAddOpenChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addOpen]);
 
   const handleOpenEdit = (note: NoteItem) => {
     setEditingNote(note);
@@ -72,8 +99,7 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
           is_pinned: !note.is_pinned,
         },
       });
-      queryClient.invalidateQueries({ queryKey: [`/api/v1/sales/leads/${leadId}/notes`] });
-      queryClient.invalidateQueries({ queryKey: [`/api/v1/sales/leads/${leadId}`] });
+      refresh(note.lead_id);
     } catch (err: unknown) {
       const parsed = parseApiError(err);
       alert(parsed.message || 'Failed to update pin status');
@@ -90,7 +116,9 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
     }
 
     try {
+      let saved: { lead_id: number | null };
       if (editingNote) {
+        saved = editingNote;
         await editMutation.mutateAsync({
           id: editingNote.note_id,
           data: {
@@ -100,18 +128,10 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
           },
         });
       } else {
-        await addMutation.mutateAsync({
-          id: leadId,
-          data: {
-            note_type: type,
-            note: text.trim(),
-            is_pinned: isPinned,
-          },
-        });
+        saved = await addMutation.mutateAsync({ note_type: type, note: text.trim(), is_pinned: isPinned });
       }
 
-      queryClient.invalidateQueries({ queryKey: [`/api/v1/sales/leads/${leadId}/notes`] });
-      queryClient.invalidateQueries({ queryKey: [`/api/v1/sales/leads/${leadId}`] });
+      refresh(saved.lead_id);
       setModalOpen(false);
     } catch (err: unknown) {
       const parsed = parseApiError(err);
@@ -140,9 +160,11 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-gray-100">
         <div>
-          <h3 className="text-base font-semibold text-gray-900">Notes & Criteria ({notes.length})</h3>
+          <h3 className="text-base font-semibold text-gray-900">{forCompany ? 'Notes' : 'Notes & Criteria'} ({notes.length})</h3>
           <p className="text-xs text-gray-500">
-            Categorized notes for General observations, Requirements, Budget, and Readiness.
+            {forCompany
+              ? 'Notes of this company, and of its leads.'
+              : 'Categorized notes for General observations, Requirements, Budget, and Readiness.'}
           </p>
         </div>
 
@@ -161,12 +183,21 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
         <div className="flex items-center justify-center py-8">
           <Spinner className="w-6 h-6 text-primary" />
         </div>
+      ) : isError ? (
+        <div className="text-center py-8 text-sm text-gray-600">
+          <p>Could not load the notes.</p>
+          <button type="button" onClick={() => refetch()} className="mt-2 text-xs font-semibold text-primary hover:underline">
+            Try again
+          </button>
+        </div>
       ) : notes.length === 0 ? (
         <div className="text-center py-10 px-4 rounded-xl border border-dashed border-gray-200">
           <FileText className="w-8 h-8 text-gray-400 mx-auto mb-2" />
           <p className="text-sm font-semibold text-gray-800">No notes recorded yet</p>
           <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1 mb-4">
-            Document important insights, budget figures, and readiness timelines to help qualify the deal.
+            {forCompany
+              ? 'Write down anything worth remembering about this company.'
+              : 'Document important insights, budget figures, and readiness timelines to help qualify the deal.'}
           </p>
           <button
             type="button"
@@ -189,7 +220,7 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`px-2 py-0.5 rounded-full text-2xs font-semibold border ${getTypeStyle(
                       item.note_type,
@@ -197,6 +228,14 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
                   >
                     {item.note_type}
                   </span>
+                  {forCompany && item.lead_id && (
+                    <Link
+                      to={`/sales/leads/${item.lead_id}`}
+                      className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-2xs font-semibold text-blue-700 hover:underline"
+                    >
+                      {item.lead_code ?? 'Lead'}
+                    </Link>
+                  )}
                   {item.is_pinned && (
                     <span className="inline-flex items-center gap-0.5 text-2xs font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
                       <Pin className="w-2.5 h-2.5 fill-amber-600 text-amber-600" />
@@ -219,18 +258,20 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
                     <Pin className={`w-3.5 h-3.5 ${item.is_pinned ? 'fill-amber-600' : ''}`} />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(item)}
-                    title="Edit note"
-                    className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md transition-colors"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
+                  {item.editable !== false && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(item)}
+                      title="Edit note"
+                      className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md transition-colors"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <p className="text-xs text-gray-800 whitespace-pre-line leading-relaxed">
+              <p className="text-xs text-gray-800 whitespace-pre-line break-words leading-relaxed">
                 {item.note}
               </p>
 
@@ -247,7 +288,7 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
       <Modal
         isOpen={modalOpen}
         onClose={() => !isSaving && setModalOpen(false)}
-        title={editingNote ? 'Edit Note' : 'Add Lead Note'}
+        title={editingNote ? 'Edit Note' : forCompany ? 'Add Company Note' : 'Add Lead Note'}
         size="md"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -264,7 +305,7 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
           {/* Type Selector */}
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Note Category</label>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(['General', 'Requirement', 'Budget', 'Readiness'] as NoteType[]).map((t) => (
                 <button
                   key={t}
@@ -306,7 +347,7 @@ export const NotesList: React.FC<NotesListProps> = ({ leadId }) => {
                 className="w-4 h-4 rounded text-primary focus:ring-primary/20 border-gray-300 cursor-pointer"
               />
               <span className="text-xs font-medium text-gray-700">
-                Pin this note to the top of Lead Details
+                Pin this note to the top
               </span>
             </label>
           </div>

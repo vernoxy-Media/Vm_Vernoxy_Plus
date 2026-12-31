@@ -6,8 +6,12 @@ export interface CampaignSummary {
   campaign_type: string;
   target_cities: string[];
   target_state: string | null;
+  target_country: string | null;
   industry_id: number | null;
   industry_name: string | null;
+  /** The person who manages the campaign: the chosen manager, or its creator. */
+  manager_emp_id: number | null;
+  manager_name: string | null;
   start_date: string;
   end_date: string;
   objective: string | null;
@@ -24,6 +28,8 @@ export interface CampaignListFilter {
   q?: string;
   type?: string;
   city?: string;
+  country?: string;
+  industry_id?: number;
   emp_id?: number;
   start_from?: string;
   end_to?: string;
@@ -35,6 +41,9 @@ export interface CampaignWrite {
   campaign_type: string;
   target_cities: string[];
   target_state: string | null;
+  target_country: string | null;
+  /** Undefined leaves the manager as it is. */
+  manager_id?: number | null;
   industry_id: number | null;
   start_date: string;
   end_date: string;
@@ -113,8 +122,41 @@ export interface EmployeeCampaignStats {
   follow_ups_due: number;
   meetings_scheduled: number;
   meetings_completed: number;
+  /** Calls per day */
   daily_target: number;
+  daily_email_target: number;
+  daily_whatsapp_target: number;
+  daily_meeting_target: number;
   calls_today: number;
+  /** Meetings this person scheduled today */
+  meetings_today: number;
+  /** Emails that really went out today; failed ones never count */
+  emails_today: number;
+  /** WhatsApp messages accepted today; failed ones never count */
+  whatsapp_today: number;
+}
+
+/** Daily targets of one employee; a channel that is left out keeps its value. */
+export interface CampaignTargetInput {
+  emp_id: number;
+  daily_target?: number;
+  daily_email_target?: number;
+  daily_whatsapp_target?: number;
+  daily_meeting_target?: number;
+}
+
+export interface CampaignTargetRow {
+  emp_id: number;
+  daily_target: number;
+  daily_email_target: number;
+  daily_whatsapp_target: number;
+  daily_meeting_target: number;
+}
+
+/** Which campaigns a person who is not the Admin may see: the ones with companies given to them and, for a Campaign Manager, the ones they manage. */
+export interface CampaignScope {
+  emp_id: number;
+  manages: boolean;
 }
 
 export interface CampaignEmployee {
@@ -125,9 +167,12 @@ export interface CampaignEmployee {
 export interface CampaignMasters {
   industries: { industry_id: number; name: string }[];
   customer_types: { customer_type_id: number; name: string }[];
+  countries: string[];
   states: string[];
   cities: string[];
   employees: CampaignEmployee[];
+  /** People who can be made the manager of a campaign: Admins and holders of the "Can manage campaigns" right. */
+  managers: CampaignEmployee[];
   not_received_reasons: string[];
 }
 
@@ -136,7 +181,9 @@ export interface CampaignCompanyContext {
   campaign_id: number;
   campaign_name: string;
   campaign_status: string;
+  manager_emp_id: number | null;
   company_id: number;
+  company_name: string;
   assigned_to: number | null;
   contact_person: string | null;
 }
@@ -186,6 +233,8 @@ export interface UserPerformanceScope {
   from?: string;
   to?: string;
   emp_id?: number;
+  /** Only the campaigns this person manages. */
+  manager_emp_id?: number;
   /** Hide campaigns still in Draft (used for a Sales user's own view). */
   exclude_draft?: boolean;
 }
@@ -230,7 +279,7 @@ export interface UserCallRow {
 }
 
 export interface SalesCampaignRepositoryPort {
-  listCampaigns(filter: CampaignListFilter, page: number, limit: number, scopeEmpId: number | null): Promise<{ items: CampaignSummary[]; total: number }>;
+  listCampaigns(filter: CampaignListFilter, page: number, limit: number, scope: CampaignScope | null): Promise<{ items: CampaignSummary[]; total: number }>;
   getCampaign(id: number): Promise<CampaignSummary | null>;
   createCampaign(data: CampaignWrite, actorEmpId: number): Promise<number>;
   updateCampaign(id: number, data: Partial<CampaignWrite>, actorEmpId: number): Promise<void>;
@@ -244,15 +293,16 @@ export interface SalesCampaignRepositoryPort {
 
   listCampaignCompanies(campaignId: number, filter: CampaignCompanyFilter, page: number, limit: number): Promise<{ items: CampaignCompanyRow[]; total: number }>;
   unassignedIds(campaignId: number): Promise<number[]>;
-  /** emp_id null puts the companies back to "not assigned". Returns how many rows changed. */
+  /** emp_id null puts the companies back to "not assigned". Every change goes into the activity history. Returns how many rows changed. */
   assign(campaignId: number, plan: { emp_id: number | null; campaign_company_ids: number[] }[], actorEmpId: number): Promise<number>;
-  setTargets(campaignId: number, targets: { emp_id: number; daily_target: number }[], actorEmpId: number): Promise<void>;
-  listTargets(campaignId: number): Promise<{ emp_id: number; daily_target: number }[]>;
+  setTargets(campaignId: number, targets: CampaignTargetInput[], actorEmpId: number): Promise<void>;
+  listTargets(campaignId: number): Promise<CampaignTargetRow[]>;
 
   /** Per employee and campaign numbers. Narrow with a campaign, an employee, or leave both out for everything. */
-  employeeStats(scope: { campaign_id?: number; emp_id?: number; exclude_draft?: boolean }): Promise<EmployeeCampaignStats[]>;
+  employeeStats(scope: { campaign_id?: number; emp_id?: number; manager_emp_id?: number; exclude_draft?: boolean }): Promise<EmployeeCampaignStats[]>;
   unassignedCount(campaignId: number): Promise<number>;
-  adminOverview(): Promise<AdminOverviewKpis>;
+  /** Totals of every campaign, or of the ones one person manages. */
+  adminOverview(managerEmpId?: number): Promise<AdminOverviewKpis>;
   /** User-wise calling summary for the date range. */
   userPerformance(scope: UserPerformanceScope): Promise<UserPerformanceRow[]>;
   /** Every call one user made in the range, newest first, with the result and what was discussed. */
@@ -265,6 +315,7 @@ export interface SalesCampaignRepositoryPort {
   listCalls(campaignCompanyId: number): Promise<CampaignCallRow[]>;
   getCampaignCompanyRow(campaignId: number, campaignCompanyId: number): Promise<CampaignCompanyRow | null>;
   isEligibleEmployee(empId: number): Promise<boolean>;
+  isEligibleManager(empId: number): Promise<boolean>;
 }
 
 export const SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN = Symbol('SalesCampaignRepositoryPort');

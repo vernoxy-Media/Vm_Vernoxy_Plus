@@ -15,8 +15,8 @@ import {
   SalesDomainError,
 } from '../domain/errors/sales.errors';
 
-function problem(status: HttpStatus, title: string, code: string, detail: string, extra: Record<string, unknown> = {}) {
-  return new HttpException({ type: 'about:blank', title, status, code, detail, ...extra }, status);
+function problem(status: HttpStatus, title: string, code: string, detail: string, extra: Record<string, unknown> = {}, cause?: unknown) {
+  return new HttpException({ type: 'about:blank', title, status, code, detail, ...extra }, status, { cause });
 }
 
 /** Maps sales domain errors to RFC 7807 problem responses (same shape as the CRM module). */
@@ -84,5 +84,6 @@ export function mapSalesErrorToHttpException(error: unknown): HttpException {
   if (error instanceof SalesDomainError) {
     return problem(HttpStatus.UNPROCESSABLE_ENTITY, 'Unprocessable Entity', error.code, error.message);
   }
-  return problem(HttpStatus.INTERNAL_SERVER_ERROR, 'Internal Server Error', 'INTERNAL_ERROR', 'Unexpected error');
+  // The person sees only "Unexpected error"; the cause is for the server log (GlobalExceptionFilter).
+  return problem(HttpStatus.INTERNAL_SERVER_ERROR, 'Internal Server Error', 'INTERNAL_ERROR', 'Unexpected error', {}, error);
 }

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../core/prisma/prisma.module';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AuthModule } from '../auth/auth.module';
+import { AttachmentsModule } from '../attachments/public-api';
 import { NotificationsModule, CreateNotificationUseCase } from '../notifications/public-api';
 import { CalendarModule } from '../calendar/public-api';
 import {
@@ -103,7 +104,38 @@ import { PrismaSalesDashboardRepository } from './infrastructure/persistence/pri
 import { SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SalesCampaignRepositoryPort } from './application/ports/sales-campaign.repository.port';
 import { PrismaSalesCampaignRepository } from './infrastructure/persistence/prisma-sales-campaign.repository';
 import { CampaignUseCases } from './application/use-cases/campaign.use-cases';
-import { SalesCampaignController } from './presentation/controllers/sales-campaign.controller';
+import { SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SalesCampaignWorkRepositoryPort } from './application/ports/sales-campaign-work.repository.port';
+import { PrismaSalesCampaignWorkRepository } from './infrastructure/persistence/prisma-sales-campaign-work.repository';
+import { CampaignWorkUseCases } from './application/use-cases/campaign-work.use-cases';
+import { CampaignAccessGuard } from './presentation/guards/campaign-access.guard';
+import { SALES_DOCUMENT_FILE_PORT_TOKEN, SALES_DOCUMENT_REPOSITORY_PORT_TOKEN, SalesDocumentFilePort, SalesDocumentRepositoryPort } from './application/ports/sales-document.repository.port';
+import { DocumentUseCases } from './application/use-cases/document.use-cases';
+import { PrismaSalesDocumentRepository } from './infrastructure/persistence/prisma-sales-document.repository';
+import { AttachmentSalesDocumentFileAdapter } from './infrastructure/adapters/attachment-sales-document-file.adapter';
+import {
+  MAIL_SERVER_PORT_TOKEN, MAILBOX_SECRET_PORT_TOKEN, MailboxSecretPort, MailServerPort, SALES_CAMPAIGN_EMAIL_REPOSITORY_PORT_TOKEN, SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN,
+  SALES_MAILBOX_REPOSITORY_PORT_TOKEN, SalesCampaignEmailRepositoryPort, SalesEmailTemplateRepositoryPort, SalesMailboxRepositoryPort,
+} from './application/ports/sales-email.port';
+import { CampaignEmailUseCases } from './application/use-cases/campaign-email.use-cases';
+import { EmailTemplateUseCases } from './application/use-cases/email-template.use-cases';
+import { MailboxUseCases } from './application/use-cases/mailbox.use-cases';
+import { PrismaSalesCampaignEmailRepository } from './infrastructure/persistence/prisma-sales-campaign-email.repository';
+import { PrismaSalesEmailTemplateRepository } from './infrastructure/persistence/prisma-sales-email-template.repository';
+import { PrismaSalesMailboxRepository } from './infrastructure/persistence/prisma-sales-mailbox.repository';
+import { AesMailboxSecretAdapter } from './infrastructure/adapters/aes-mailbox-secret.adapter';
+import { SmtpMailServerAdapter } from './infrastructure/adapters/smtp-mail-server.adapter';
+import { MyMailboxController, SalesCampaignEmailController, SalesEmailTemplateController } from './presentation/controllers/sales-email.controller';
+import { SALES_WHATSAPP_REPOSITORY_PORT_TOKEN, SALES_WHATSAPP_TEMPLATE_REPOSITORY_PORT_TOKEN, SalesWhatsAppRepositoryPort, SalesWhatsAppTemplateRepositoryPort, WHATSAPP_SERVER_PORT_TOKEN, WhatsAppServerPort } from './application/ports/sales-whatsapp.port';
+import { CampaignWhatsAppUseCases } from './application/use-cases/campaign-whatsapp.use-cases';
+import { WhatsAppAccountUseCases } from './application/use-cases/whatsapp-account.use-cases';
+import { WhatsAppTemplateUseCases } from './application/use-cases/whatsapp-template.use-cases';
+import { WhatsAppWebhookUseCases } from './application/use-cases/whatsapp-webhook.use-cases';
+import { PrismaSalesWhatsAppRepository } from './infrastructure/persistence/prisma-sales-whatsapp.repository';
+import { PrismaSalesWhatsAppTemplateRepository } from './infrastructure/persistence/prisma-sales-whatsapp-template.repository';
+import { MetaWhatsAppServerAdapter } from './infrastructure/adapters/meta-whatsapp-server.adapter';
+import { SalesCampaignWhatsAppController, SalesWhatsAppAccountController, SalesWhatsAppTemplateController, WhatsAppWebhookController } from './presentation/controllers/sales-whatsapp.controller';
+import { SalesDocumentController } from './presentation/controllers/sales-document.controller';
+import { SalesCampaignAccessController, SalesCampaignController } from './presentation/controllers/sales-campaign.controller';
 import {
   QUOTATION_TEMPLATE_REPOSITORY_PORT_TOKEN,
   QuotationTemplateRepositoryPort,
@@ -133,7 +165,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
 });
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, CalendarModule, DataTransferModule, StorageModule, ProjectsModule],
+  imports: [PrismaModule, AuthModule, NotificationsModule, CalendarModule, DataTransferModule, StorageModule, ProjectsModule, AttachmentsModule],
   controllers: [
     SalesCompanyController,
     SalesLeadController,
@@ -148,7 +180,16 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     SalesReportController,
     SalesImportExportController,
     SalesDashboardController,
+    SalesCampaignAccessController,
     SalesCampaignController,
+    SalesDocumentController,
+    MyMailboxController,
+    SalesEmailTemplateController,
+    SalesCampaignEmailController,
+    SalesWhatsAppAccountController,
+    SalesWhatsAppTemplateController,
+    SalesCampaignWhatsAppController,
+    WhatsAppWebhookController,
     QuotationTemplateController,
     QuotationController,
     LeadQuotationController,
@@ -164,6 +205,89 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
       useFactory: (repo: SalesCampaignRepositoryPort) => new CampaignUseCases(repo),
     },
     { provide: SALES_COMPANY_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesCompanyRepository },
+    { provide: SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesCampaignWorkRepository },
+    {
+      provide: CampaignWorkUseCases,
+      inject: [SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SALES_CALENDAR_PORT_TOKEN],
+      useFactory: (campaigns: SalesCampaignRepositoryPort, work: SalesCampaignWorkRepositoryPort, calendar: SalesCalendarPort) => new CampaignWorkUseCases(campaigns, work, calendar),
+    },
+    { provide: SALES_DOCUMENT_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesDocumentRepository },
+    { provide: SALES_DOCUMENT_FILE_PORT_TOKEN, useClass: AttachmentSalesDocumentFileAdapter },
+    {
+      provide: DocumentUseCases,
+      inject: [SALES_DOCUMENT_REPOSITORY_PORT_TOKEN, SALES_DOCUMENT_FILE_PORT_TOKEN],
+      useFactory: (repo: SalesDocumentRepositoryPort, files: SalesDocumentFilePort) => new DocumentUseCases(repo, files),
+    },
+    { provide: SALES_MAILBOX_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesMailboxRepository },
+    { provide: SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesEmailTemplateRepository },
+    { provide: SALES_CAMPAIGN_EMAIL_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesCampaignEmailRepository },
+    { provide: MAILBOX_SECRET_PORT_TOKEN, useClass: AesMailboxSecretAdapter },
+    { provide: MAIL_SERVER_PORT_TOKEN, useClass: SmtpMailServerAdapter },
+    {
+      provide: MailboxUseCases,
+      inject: [SALES_MAILBOX_REPOSITORY_PORT_TOKEN, MAILBOX_SECRET_PORT_TOKEN, MAIL_SERVER_PORT_TOKEN],
+      useFactory: (repo: SalesMailboxRepositoryPort, secret: MailboxSecretPort, server: MailServerPort) => new MailboxUseCases(repo, secret, server),
+    },
+    {
+      provide: EmailTemplateUseCases,
+      inject: [SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN],
+      useFactory: (repo: SalesEmailTemplateRepositoryPort) => new EmailTemplateUseCases(repo),
+    },
+    {
+      provide: CampaignEmailUseCases,
+      inject: [
+        SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SALES_CAMPAIGN_EMAIL_REPOSITORY_PORT_TOKEN, SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN,
+        SALES_MAILBOX_REPOSITORY_PORT_TOKEN, MailboxUseCases, MAIL_SERVER_PORT_TOKEN, SALES_DOCUMENT_FILE_PORT_TOKEN,
+      ],
+      useFactory: (
+        campaigns: SalesCampaignRepositoryPort,
+        work: SalesCampaignWorkRepositoryPort,
+        emails: SalesCampaignEmailRepositoryPort,
+        templates: SalesEmailTemplateRepositoryPort,
+        people: SalesMailboxRepositoryPort,
+        mailbox: MailboxUseCases,
+        server: MailServerPort,
+        files: SalesDocumentFilePort,
+      ) => new CampaignEmailUseCases(campaigns, work, emails, templates, people, mailbox, server, files, Number(process.env.MAILBOX_DAILY_LIMIT) || 200),
+    },
+    { provide: SALES_WHATSAPP_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesWhatsAppRepository },
+    { provide: SALES_WHATSAPP_TEMPLATE_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesWhatsAppTemplateRepository },
+    { provide: WHATSAPP_SERVER_PORT_TOKEN, useClass: MetaWhatsAppServerAdapter },
+    {
+      provide: WhatsAppAccountUseCases,
+      inject: [SALES_WHATSAPP_REPOSITORY_PORT_TOKEN, MAILBOX_SECRET_PORT_TOKEN, WHATSAPP_SERVER_PORT_TOKEN],
+      useFactory: (repo: SalesWhatsAppRepositoryPort, secret: MailboxSecretPort, server: WhatsAppServerPort) => new WhatsAppAccountUseCases(repo, secret, server),
+    },
+    {
+      provide: WhatsAppTemplateUseCases,
+      inject: [SALES_WHATSAPP_TEMPLATE_REPOSITORY_PORT_TOKEN, SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN, SALES_DOCUMENT_FILE_PORT_TOKEN, WhatsAppAccountUseCases, WHATSAPP_SERVER_PORT_TOKEN],
+      useFactory: (repo: SalesWhatsAppTemplateRepositoryPort, documents: SalesEmailTemplateRepositoryPort, files: SalesDocumentFilePort, account: WhatsAppAccountUseCases, server: WhatsAppServerPort) =>
+        new WhatsAppTemplateUseCases(repo, documents, files, account, server),
+    },
+    {
+      provide: CampaignWhatsAppUseCases,
+      inject: [
+        SALES_CAMPAIGN_REPOSITORY_PORT_TOKEN, SALES_CAMPAIGN_WORK_REPOSITORY_PORT_TOKEN, SALES_WHATSAPP_REPOSITORY_PORT_TOKEN, SALES_WHATSAPP_TEMPLATE_REPOSITORY_PORT_TOKEN,
+        SALES_EMAIL_TEMPLATE_REPOSITORY_PORT_TOKEN, SALES_MAILBOX_REPOSITORY_PORT_TOKEN, SALES_DOCUMENT_FILE_PORT_TOKEN, WhatsAppAccountUseCases, WHATSAPP_SERVER_PORT_TOKEN,
+      ],
+      useFactory: (
+        campaigns: SalesCampaignRepositoryPort,
+        work: SalesCampaignWorkRepositoryPort,
+        messages: SalesWhatsAppRepositoryPort,
+        templates: SalesWhatsAppTemplateRepositoryPort,
+        documents: SalesEmailTemplateRepositoryPort,
+        people: SalesMailboxRepositoryPort,
+        files: SalesDocumentFilePort,
+        account: WhatsAppAccountUseCases,
+        server: WhatsAppServerPort,
+      ) => new CampaignWhatsAppUseCases(campaigns, work, messages, templates, documents, people, files, account, server),
+    },
+    {
+      provide: WhatsAppWebhookUseCases,
+      inject: [WhatsAppAccountUseCases, SALES_WHATSAPP_REPOSITORY_PORT_TOKEN, SALES_WHATSAPP_TEMPLATE_REPOSITORY_PORT_TOKEN, CampaignWhatsAppUseCases, SALES_NOTIFIER_PORT_TOKEN],
+      useFactory: (account: WhatsAppAccountUseCases, messages: SalesWhatsAppRepositoryPort, templates: SalesWhatsAppTemplateRepositoryPort, sending: CampaignWhatsAppUseCases, notifier: SalesNotifierPort) =>
+        new WhatsAppWebhookUseCases(account, messages, templates, sending, notifier),
+    },
     { provide: SALES_ACCESS_POLICY_PORT_TOKEN, useClass: PrismaSalesAccessPolicyAdapter },
     { provide: SALES_LEAD_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesLeadRepository },
     { provide: SALES_REPORT_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesReportRepository },
@@ -189,6 +313,7 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     { provide: SALES_RIGHTS_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesRightsRepository },
     { provide: SALES_IMPORT_TEMPLATE_PORT_TOKEN, useClass: ExcelJsSalesImportTemplateAdapter },
     SalesAccessGuard,
+    CampaignAccessGuard,
     CronSecretGuard,
     useCase(CreateSalesCompanyUseCase),
     useCase(UpdateSalesCompanyUseCase),

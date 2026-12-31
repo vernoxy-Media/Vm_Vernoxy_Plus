@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
-import { AlertCircle, CheckCircle2, Mail, MapPin, MessageSquare, Phone, PhoneOff, Users } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Mail, MapPin, Phone, PhoneOff, Users } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { Modal } from './Modal';
 import { istInputToIso, toInputDateTimeIST } from '../../utils/date';
 import { parseApiError } from '../../utils/error';
@@ -16,7 +17,7 @@ type Channel = (typeof CHANNELS)[number];
 const ICONS: Record<Channel, React.ReactNode> = {
   Call: <Phone className="h-4 w-4 text-blue-600" />,
   Email: <Mail className="h-4 w-4 text-purple-600" />,
-  WhatsApp: <MessageSquare className="h-4 w-4 text-emerald-600" />,
+  WhatsApp: <WhatsAppIcon className="h-4 w-4" />,
   Meeting: <Users className="h-4 w-4 text-amber-600" />,
   'Site Visit': <MapPin className="h-4 w-4 text-rose-600" />,
 };

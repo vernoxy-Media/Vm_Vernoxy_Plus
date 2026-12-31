@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Camera, Upload, Trash2, X } from 'lucide-react';
 import { Avatar } from '@/shared/ui/Avatar';
 
@@ -113,7 +114,7 @@ export const PhotoPicker: React.FC<PhotoPickerProps> = ({
       <div className="relative group shrink-0">
         <div
           className="w-28 h-28 rounded-2xl border border-gray-200 bg-gray-50 flex items-center justify-center overflow-hidden shadow-sm"
-          style={{ width: 112, height: 112 }}
+          style={{ width: u(112), height: u(112) }}
         >
           {activePhotoUrl ? (
             <img

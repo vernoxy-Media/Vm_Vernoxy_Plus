@@ -34,6 +34,7 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchSavedFilters } from '@/features/tasks/api/issue-search.api';
 import { serializeIssueSearchParams } from '@/features/tasks/utils/issue-search-params';
 import { useSalesRights } from '@/features/sales/hooks/useSalesRights';
+import { useCampaignAccess } from '@/features/sales/hooks/useCampaignAccess';
 import { useFollowUpCounters } from '@/features/sales/hooks/useFollowUpCounters';
 import { useAssignedCandidatesCountQuery } from '@/features/recruitment/hooks/use-recruitment';
 import { buildAdminNav, exact, navEntry as entry, salesIcon, starts, type NavEntry } from './admin-nav';
@@ -55,6 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, isMobile 
   const { totalUnread: messengerUnread } = useMessenger();
   const location = useLocation();
   const { canAccessSales, isAdmin, canImport, canExport } = useSalesRights();
+  const { canOpen: canOpenCampaigns } = useCampaignAccess();
   const { totalDueCount } = useFollowUpCounters();
   // An employee who is not an Admin sees Recruitment only when the Admin assigned candidates to them
   const isOrgAdminUser = Boolean(user?.access?.can_manage_organization);
@@ -146,6 +148,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, isMobile 
     groups.push({
       label: 'Sales',
       entries: salesLinks.map((c) => entry(c.name, c.path, salesIcon(c.idKey), c.isActive, c.idKey, c.badge)),
+    });
+  }
+
+  // A project manager who runs campaigns gets only the campaign pages of Sales
+  if (canOpenCampaigns && !canAccessSales) {
+    groups.push({
+      label: 'Sales',
+      entries: [
+        entry('Campaign Management', '/sales/campaigns', salesIcon('sales-campaigns'), starts('/sales/campaigns'), 'sales-campaigns'),
+        entry('Document Catalogue', '/sales/documents', salesIcon('sales-documents'), starts('/sales/documents'), 'sales-documents'),
+      ],
     });
   }
 

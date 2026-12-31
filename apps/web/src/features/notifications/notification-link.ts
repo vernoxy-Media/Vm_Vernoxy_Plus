@@ -54,6 +54,8 @@ export function notificationPath(n: NotificationTarget): string | null {
   if (kind.startsWith('project_') || type === 'PROJECT') return withId('/projects', id);
   if (kind.startsWith('calendar_') || type === 'CALENDAR_EVENT') return '/calendar';
   if (kind.startsWith('follow_up') || kind === 'lead_assigned' || type === 'FOLLOW_UP') return '/sales/follow-ups';
+  if (kind === 'whatsapp_template') return '/sales/campaigns?tab=whatsapp-templates';
+  if (type === 'CRM_CAMPAIGN') return withId('/sales/campaigns', id) + (id ? '?tab=activity' : '');
   if (kind === 'client_converted' || type === 'LEAD') return withId('/sales/leads', id);
 
   if (kind.startsWith('leave_') || type === 'LEAVE_REQUEST') {

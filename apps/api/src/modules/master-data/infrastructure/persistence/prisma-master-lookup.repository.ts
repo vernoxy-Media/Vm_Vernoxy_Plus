@@ -25,6 +25,12 @@ export function codeFromLabel(text: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
+/** The names shown beside a row: its parent and its industry. */
+const ITEM_INCLUDE = {
+  parent: { select: { label: true } },
+  industries: { select: { name: true, deleted_at: true } },
+} satisfies Prisma.master_lookupInclude;
+
 @Injectable()
 export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
@@ -72,7 +78,7 @@ export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort 
         { sort_order: 'asc' },
         { label: 'asc' },
       ],
-      include: { parent: { select: { label: true } } },
+      include: ITEM_INCLUDE,
     });
 
     return rows.map((r) => this.toItem(r));
@@ -81,7 +87,7 @@ export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort 
   async getById(id: number): Promise<MasterLookupItem | null> {
     const row = await this.prisma.master_lookup.findFirst({
       where: { lookup_id: id, deleted_at: null },
-      include: { parent: { select: { label: true } } },
+      include: ITEM_INCLUDE,
     });
     if (!row) return null;
     return this.toItem(row);
@@ -106,10 +112,10 @@ export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort 
     // a child may repeat a name under another parent (Phase I of two GIDCs, a city name used in two states)
     {
       const sameName = await this.prisma.master_lookup.findFirst({
-        where: { lookup_type: input.lookup_type, parent_id: input.parent_id ?? null, deleted_at: null, label: { equals: input.label.trim(), mode: 'insensitive' } },
+        where: { lookup_type: input.lookup_type, parent_id: input.parent_id ?? null, industry_id: input.industry_id ?? null, deleted_at: null, label: { equals: input.label.trim(), mode: 'insensitive' } },
         select: { label: true },
       });
-      if (sameName) throw new ConflictException(`"${sameName.label}" already exists${input.parent_id ? ' under this parent' : ' in this list'}.`);
+      if (sameName) throw new ConflictException(`"${sameName.label}" already exists${input.parent_id ? ' under this parent' : input.industry_id ? ' for this industry' : ' in this list'}.`);
     }
 
     // The code must be free. Deleted rows still hold their code, so they count too.
@@ -157,10 +163,11 @@ export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort 
           sort_order: sortOrder,
           is_active: input.is_active ?? true,
           parent_id: input.parent_id ?? null,
+          industry_id: input.industry_id ?? null,
           created_by: actor,
           updated_by: actor,
         },
-        include: { parent: { select: { label: true } } },
+        include: ITEM_INCLUDE,
       });
       return this.toItem(row);
     } catch (err) {
@@ -181,12 +188,13 @@ export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort 
     if (input.sort_order !== undefined) data.sort_order = input.sort_order;
     if (input.is_active !== undefined) data.is_active = input.is_active;
     if (input.parent_id !== undefined) data.parent_id = input.parent_id;
+    if (input.industry_id !== undefined) data.industry_id = input.industry_id;
 
     try {
       const row = await this.prisma.master_lookup.update({
         where: { lookup_id: input.id },
         data,
-        include: { parent: { select: { label: true } } },
+        include: ITEM_INCLUDE,
       });
       return this.toItem(row);
     } catch (err) {
@@ -195,6 +203,10 @@ export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort 
       }
       throw err;
     }
+  }
+
+  async industryExists(industryId: number): Promise<boolean> {
+    return (await this.prisma.industries.count({ where: { industry_id: industryId, deleted_at: null } })) > 0;
   }
 
   async countChildren(id: number): Promise<number> {
@@ -224,7 +236,11 @@ export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort 
     created_at: Date;
     parent_id: number | null;
     parent?: { label: string } | null;
+    industry_id: number | null;
+    industries?: { name: string; deleted_at: Date | null } | null;
   }): MasterLookupItem {
+    // A link to an industry that was deleted later counts as no link
+    const industry = row.industries && !row.industries.deleted_at ? row.industries : null;
     return {
       id: row.lookup_id,
       lookup_type: row.lookup_type,
@@ -235,6 +251,8 @@ export class PrismaMasterLookupRepository implements MasterLookupRepositoryPort 
       created_at: row.created_at.toISOString(),
       parent_id: row.parent_id,
       parent_label: row.parent?.label ?? null,
+      industry_id: industry ? row.industry_id : null,
+      industry_name: industry?.name ?? null,
     };
   }
 }

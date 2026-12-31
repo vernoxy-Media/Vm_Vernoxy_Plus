@@ -12,7 +12,7 @@ export interface Notice {
   kind: string;
   title: string;
   body: string;
-  entity_type: 'LEAD' | 'COMPANY' | 'FOLLOW_UP' | null;
+  entity_type: 'LEAD' | 'COMPANY' | 'FOLLOW_UP' | 'CRM_CAMPAIGN' | null;
   entity_id: number | null;
   created_by?: number | null;
 }

@@ -45,6 +45,27 @@ export function useIndustriesQuery(params?: {
   });
 }
 
+/** Every active industry, for a dropdown. The list endpoint gives at most 100 at a time. */
+export function useActiveIndustriesQuery(enabled = true) {
+  return useQuery({
+    queryKey: ['industries', 'all-active'],
+    queryFn: async () => {
+      const items: ListIndustriesResponseDto['items'] = [];
+      let cursor: string | number | null | undefined;
+      do {
+        const page = await customFetch<ListIndustriesResponseDto>(
+          `/api/v1/industries?is_active=true&limit=100${cursor ? `&cursor=${cursor}` : ''}`,
+        );
+        items.push(...page.items);
+        cursor = page.next_cursor as string | number | null | undefined;
+      } while (cursor);
+      return items;
+    },
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 export function useIndustryOptionsQuery(parentId?: number) {
   return useQuery({
     queryKey: ['industry-options', parentId],

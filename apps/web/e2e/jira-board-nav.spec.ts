@@ -324,6 +324,7 @@ test.describe('Jira-style navigation and board', () => {
     ['phone', 390, 844, 2],
     ['tablet', 820, 1180, 1],
     ['small-laptop', 1024, 700, 1],
+    ['small-window', 1280, 700, 1], // on a desktop, so at normal size
     ['laptop-150', 1280, 593, 1.5],
     ['laptop-1366', 1366, 657, 1],
     ['laptop-125', 1536, 730, 1.25],
@@ -332,7 +333,7 @@ test.describe('Jira-style navigation and board', () => {
   ] as const) {
     test(`fits ${name} (${width}px)`, async ({ browser, baseURL }) => {
       const phone = width < 1000;
-      const ctx = await browser.newContext({ baseURL, viewport: { width, height }, deviceScaleFactor: scale, hasTouch: phone, isMobile: phone });
+      const ctx = await browser.newContext({ baseURL, viewport: { width, height }, ...(name.startsWith('laptop') && { screen: { width, height } }), deviceScaleFactor: scale, hasTouch: phone, isMobile: phone });
       const page = await ctx.newPage();
       await login(page, s.email);
       await caption(page, `Screen ${width} × ${height}`);

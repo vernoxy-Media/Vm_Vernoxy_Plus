@@ -382,6 +382,8 @@ describe('Sales - Follow-ups (e2e)', () => {
   describe('Complete', () => {
     const complete = (id: number, who: number, body: Record<string, unknown>) =>
       api().post(`/api/v1/sales/follow-ups/${id}/complete`).set(as(who)).send(body);
+    /** Every completed call says whether it was received and how long it lasted. */
+    const received = { call_status: 'Received', call_duration_seconds: 208 };
 
     it('records what happened as a conversation, marks it Completed, takes it off the Calendar, and the first conversation makes a New lead Contacted', async () => {
       const t = await newLead('Done');
@@ -410,12 +412,12 @@ describe('Sales - Follow-ups (e2e)', () => {
       const t = await newLead('DoneBad');
       const f = (await schedule(t.leadId, kishan, inMin(30)).expect(201)).body;
       const empty = await complete(f.follow_up_id, kishan, {}).expect(400);
-      expect(empty.body.errors.map((e: { field: string }) => e.field)).toEqual(['outcome', 'what_happened', 'next_step.action']);
-      const future = await complete(f.follow_up_id, kishan, { done_on: iso(inMin(3 * 24 * 60)), outcome: 'Interested', what_happened: 'x', next_step: { action: 'none' } }).expect(400);
+      expect(empty.body.errors.map((e: { field: string }) => e.field)).toEqual(['outcome', 'what_happened', 'next_step.action', 'call_status', 'call_duration_seconds']);
+      const future = await complete(f.follow_up_id, kishan, { ...received, done_on: iso(inMin(3 * 24 * 60)), outcome: 'Interested', what_happened: 'x', next_step: { action: 'none' } }).expect(400);
       expect(future.body.errors[0].field).toBe('done_on');
-      const before = await complete(f.follow_up_id, kishan, { done_on: iso(inMin(-10 * 24 * 60)), outcome: 'Interested', what_happened: 'x', next_step: { action: 'none' } }).expect(400);
+      const before = await complete(f.follow_up_id, kishan, { ...received, done_on: iso(inMin(-10 * 24 * 60)), outcome: 'Interested', what_happened: 'x', next_step: { action: 'none' } }).expect(400);
       expect(before.body.errors[0].field).toBe('done_on');
-      const noNext = await complete(f.follow_up_id, kishan, { outcome: 'Interested', what_happened: 'x', next_step: { action: 'schedule' } }).expect(400);
+      const noNext = await complete(f.follow_up_id, kishan, { ...received, outcome: 'Interested', what_happened: 'x', next_step: { action: 'schedule' } }).expect(400);
       expect(noNext.body.errors.map((e: { field: string }) => e.field)).toEqual(['next_step.follow_up_on']);
       expect((await prisma.crm_follow_ups.findUniqueOrThrow({ where: { follow_up_id: f.follow_up_id } })).status).toBe('Pending');
       expect(await prisma.crm_communications.count({ where: { lead_id: t.leadId } })).toBe(0);
@@ -426,7 +428,7 @@ describe('Sales - Follow-ups (e2e)', () => {
       const f = (await schedule(t.leadId, kishan, inMin(30)).expect(201)).body;
       const at = inMin(5 * 24 * 60);
       const res = await complete(f.follow_up_id, kishan, {
-        outcome: 'Needs more information', what_happened: 'Asked for references',
+        ...received, outcome: 'Needs more information', what_happened: 'Asked for references',
         next_step: { action: 'schedule', follow_up_on: iso(at), type: 'Email', assigned_to: dhruv, purpose: 'Send references' },
       }).expect(200);
       const next = res.body.next_step.follow_up;
@@ -437,22 +439,17 @@ describe('Sales - Follow-ups (e2e)', () => {
       expect(await prisma.notifications.count({ where: { recipient_id: dhruv, kind: 'follow_up_assigned', entity_id: next.follow_up_id } })).toBe(1);
     });
 
-    it('next step "Qualify lead": runs the checklist; when it fails NOTHING is saved (all or nothing); when it passes the lead is Qualified', async () => {
+    it('next step "Qualify lead": when it fails NOTHING is saved (all or nothing); when it passes the lead is Qualified', async () => {
       const t = await newLead('Qual');
       await prisma.leads.update({ where: { lead_id: t.leadId }, data: { lead_stage: 'Contacted' } });
-      await api().post(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(kishan)).send({ note_type: 'Requirement', note: 'CRM' }).expect(201);
       const f = (await schedule(t.leadId, kishan, inMin(30)).expect(201)).body;
 
-      const fail = await complete(f.follow_up_id, kishan, { outcome: 'Interested', what_happened: 'Great call', next_step: { action: 'qualify' } }).expect(422);
-      expect(fail.body.code).toBe('QUALIFICATION_INCOMPLETE');
-      // The conversation of this very follow-up is already counted (it is saved in the same transaction), so only the notes are missing.
-      expect(fail.body.errors.map((e: { field: string }) => e.field).sort()).toEqual(['budget', 'readiness']);
+      const fail = await complete(f.follow_up_id, kishan, { ...received, outcome: 'Interested', what_happened: 'Great call', next_step: { action: 'qualify', service_fit: ['Teleportation'] } }).expect(400);
+      expect(fail.body.errors.map((e: { field: string }) => e.field)).toEqual(['service_fit']);
       expect((await prisma.crm_follow_ups.findUniqueOrThrow({ where: { follow_up_id: f.follow_up_id } })).status).toBe('Pending'); // still open
       expect(await prisma.crm_communications.count({ where: { lead_id: t.leadId } })).toBe(0); // no half-saved conversation
 
-      await api().post(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(kishan)).send({ note_type: 'Budget', note: '3 lakh' }).expect(201);
-      await api().post(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(kishan)).send({ note_type: 'Readiness', note: 'April' }).expect(201);
-      const ok = await complete(f.follow_up_id, kishan, { outcome: 'Interested', what_happened: 'Great call', next_step: { action: 'qualify' } }).expect(200);
+      const ok = await complete(f.follow_up_id, kishan, { ...received, outcome: 'Interested', what_happened: 'Great call', next_step: { action: 'qualify' } }).expect(200);
       expect(ok.body.next_step.transition).toEqual({ from: 'Contacted', to: 'Qualified' });
       expect((await leadRow(t.leadId)).lead_stage).toBe('Qualified');
     });
@@ -461,19 +458,19 @@ describe('Sales - Follow-ups (e2e)', () => {
       const h = await newLead('HoldStep');
       await prisma.leads.update({ where: { lead_id: h.leadId }, data: { lead_stage: 'Contacted' } });
       const hf = (await schedule(h.leadId, kishan, inMin(30)).expect(201)).body;
-      const noDate = await complete(hf.follow_up_id, kishan, { outcome: 'Call back later', what_happened: 'Busy', next_step: { action: 'hold' } }).expect(400);
-      expect(noDate.body.errors[0].field).toBe('follow_up_on');
+      const past = await complete(hf.follow_up_id, kishan, { ...received, outcome: 'Call back later', what_happened: 'Busy', next_step: { action: 'hold', follow_up_on: iso(inMin(-3 * 24 * 60)) } }).expect(400);
+      expect(past.body.errors[0].field).toBe('follow_up_on');
       expect((await prisma.crm_follow_ups.findUniqueOrThrow({ where: { follow_up_id: hf.follow_up_id } })).status).toBe('Pending');
-      const held = await complete(hf.follow_up_id, kishan, { outcome: 'Call back later', what_happened: 'Busy', next_step: { action: 'hold', follow_up_on: iso(inMin(10 * 24 * 60)), reason: 'Budget freeze' } }).expect(200);
+      const held = await complete(hf.follow_up_id, kishan, { ...received, outcome: 'Call back later', what_happened: 'Busy', next_step: { action: 'hold', follow_up_on: iso(inMin(10 * 24 * 60)), reason: 'Budget freeze' } }).expect(200);
       expect(held.body.next_step.transition).toEqual({ from: 'Contacted', to: 'On Hold' });
       expect(await prisma.crm_follow_ups.count({ where: { lead_id: h.leadId, status: 'Pending' } })).toBe(1); // the check-back follow-up
 
       const l = await newLead('LostStep');
       const lf1 = (await schedule(l.leadId, kishan, inMin(30)).expect(201)).body;
       const lf2 = (await schedule(l.leadId, kishan, inMin(2 * 24 * 60)).expect(201)).body;
-      const bad = await complete(lf1.follow_up_id, kishan, { outcome: 'Not interested', what_happened: 'No budget', next_step: { action: 'lost', lost_reason: 'Mood' } }).expect(400);
+      const bad = await complete(lf1.follow_up_id, kishan, { ...received, outcome: 'Not interested', what_happened: 'No budget', next_step: { action: 'lost', lost_reason: 'Mood' } }).expect(400);
       expect(bad.body.errors[0].field).toBe('reason');
-      const lost = await complete(lf1.follow_up_id, kishan, { outcome: 'Not interested', what_happened: 'No budget', next_step: { action: 'lost', lost_reason: 'Budget too low', note: 'Half the price' } }).expect(200);
+      const lost = await complete(lf1.follow_up_id, kishan, { ...received, outcome: 'Not interested', what_happened: 'No budget', next_step: { action: 'lost', lost_reason: 'Budget too low', note: 'Half the price' } }).expect(200);
       expect(lost.body.next_step.transition).toEqual({ from: 'Contacted', to: 'Lost' });
       expect((await prisma.crm_follow_ups.findUniqueOrThrow({ where: { follow_up_id: lf1.follow_up_id } })).status).toBe('Completed'); // not cancelled
       expect((await prisma.crm_follow_ups.findUniqueOrThrow({ where: { follow_up_id: lf2.follow_up_id } })).status).toBe('Cancelled');
@@ -482,8 +479,8 @@ describe('Sales - Follow-ups (e2e)', () => {
     it('a company-level follow-up has no lead steps; and a finished follow-up cannot be completed again', async () => {
       const t = await newLead('Closed');
       const f = (await schedule(t.leadId, kishan, inMin(30)).expect(201)).body;
-      await complete(f.follow_up_id, kishan, { outcome: 'Interested', what_happened: 'ok', next_step: { action: 'none' } }).expect(200);
-      const again = await complete(f.follow_up_id, kishan, { outcome: 'Interested', what_happened: 'ok', next_step: { action: 'none' } }).expect(409);
+      await complete(f.follow_up_id, kishan, { ...received, outcome: 'Interested', what_happened: 'ok', next_step: { action: 'none' } }).expect(200);
+      const again = await complete(f.follow_up_id, kishan, { ...received, outcome: 'Interested', what_happened: 'ok', next_step: { action: 'none' } }).expect(409);
       expect(again.body.code).toBe('FOLLOW_UP_CLOSED');
 
       const ct = await prisma.customer_types.findFirstOrThrow({ where: { name: 'Prospect' } });
@@ -492,9 +489,9 @@ describe('Sales - Follow-ups (e2e)', () => {
       const p = await prisma.persons.create({ data: { name: 'Ravi', mobile: phone(91) } });
       await prisma.company_persons.create({ data: { company_id: co.company_id, person_id: p.person_id, is_primary: true } });
       const cf = (await api().post('/api/v1/sales/follow-ups').set(as(kishan)).send({ company_id: co.company_id, follow_up_on: iso(inMin(30)), type: 'Call' }).expect(201)).body;
-      const lead = await complete(cf.follow_up_id, kishan, { outcome: 'Interested', what_happened: 'ok', next_step: { action: 'qualify' } }).expect(400);
+      const lead = await complete(cf.follow_up_id, kishan, { ...received, outcome: 'Interested', what_happened: 'ok', next_step: { action: 'qualify' } }).expect(400);
       expect(lead.body.errors[0].message).toMatch(/only available for a lead/);
-      await complete(cf.follow_up_id, kishan, { outcome: 'Interested', what_happened: 'Met the owner', next_step: { action: 'none' } }).expect(200);
+      await complete(cf.follow_up_id, kishan, { ...received, outcome: 'Interested', what_happened: 'Met the owner', next_step: { action: 'none' } }).expect(200);
       const conv = await prisma.crm_communications.findFirstOrThrow({ where: { company_id: co.company_id } });
       expect(conv).toMatchObject({ lead_id: null, what_discussed: 'Met the owner' }); // belongs to the company
     });
@@ -545,7 +542,7 @@ describe('Sales - Follow-ups (e2e)', () => {
       const r = await prisma.notifications.findMany({ where: { kind: 'follow_up_reminder', entity_id: f.follow_up_id } });
       expect(r).toHaveLength(1);
       expect(r[0]).toMatchObject({ recipient_id: kishan });
-      expect(r[0].body).toBe(`Follow-up in 1 hour: Call JobRemind Contact, JobRemind ${run}.`);
+      expect(r[0].body).toMatch(new RegExp(`^Follow-up in 4\\d minutes: Call JobRemind Contact, JobRemind ${run}\\.$`)); // the real time left
       expect(await prisma.notifications.count({ where: { kind: 'follow_up_reminder', entity_id: far.follow_up_id } })).toBe(0); // more than an hour away
 
       await api().post(`/api/v1/sales/follow-ups/${f.follow_up_id}/reschedule`).set(as(kishan)).send({ follow_up_on: iso(inMin(50)), reason: 'moved' }).expect(200);

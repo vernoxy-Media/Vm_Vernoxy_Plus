@@ -54,6 +54,18 @@ export class SalesActivityController {
     return run(() => this.activity.listCompanyCommunications(id, q.page ?? 1, q.limit ?? DEFAULT_LIMIT, actor));
   }
 
+  @Get('companies/:id/notes')
+  @ApiOperation({ summary: 'Notes of a company and of its leads: pinned first, then newest first' })
+  companyNotes(@Param('id', ParseIntPipe) id: number, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.activity.listCompanyNotes(id, actor));
+  }
+
+  @Post('companies/:id/notes')
+  @ApiOperation({ summary: '"Add Note" on a company. Belongs to the open lead when there is one the user works on, else to the company.' })
+  addCompanyNote(@Param('id', ParseIntPipe) id: number, @Body() body: NoteBodyDto, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.activity.addCompanyNote(id, body, actor));
+  }
+
   @Get('companies/:id/history')
   @ApiOperation({ summary: 'Company History tab: every change, who and when' })
   companyHistory(@Param('id', ParseIntPipe) id: number, @Query() q: PageQueryDto) {

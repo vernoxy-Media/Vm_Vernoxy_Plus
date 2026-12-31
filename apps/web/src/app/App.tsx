@@ -18,6 +18,7 @@ import { AppLayout } from '@/shared/layouts/AppLayout';
 
 // Sales CRM Feature imports
 import { SalesRoute } from '@/features/sales/components/common/SalesRoute';
+import { CampaignRoute } from '@/features/sales/components/campaigns/CampaignRoute';
 import { PageLoader } from '@/shared/ui/Loader';
 
 /* Each page is its own download: the app opens after the shell and the page you asked for, not after all 50 pages. */
@@ -82,6 +83,8 @@ const SalesDashboardPage = lazy(() => import('@/features/sales/pages/SalesDashbo
 const CampaignsPage = lazy(() => import('@/features/sales/pages/CampaignsPage').then((m) => ({ default: m.CampaignsPage })));
 const CampaignFormPage = lazy(() => import('@/features/sales/pages/CampaignFormPage').then((m) => ({ default: m.CampaignFormPage })));
 const CampaignDetailPage = lazy(() => import('@/features/sales/pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
+const EmailAccountPage = lazy(() => import('@/features/sales/pages/EmailAccountPage').then((m) => ({ default: m.EmailAccountPage })));
+const DocumentsPage = lazy(() => import('@/features/sales/pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 const QuotationTemplatesListPage = lazy(() => import('@/features/sales/pages/QuotationTemplatesListPage').then((m) => ({ default: m.QuotationTemplatesListPage })));
 const QuotationTemplateFormPage = lazy(() => import('@/features/sales/pages/QuotationTemplateFormPage').then((m) => ({ default: m.QuotationTemplateFormPage })));
 const QuotationFormPage = lazy(() => import('@/features/sales/pages/QuotationFormPage').then((m) => ({ default: m.QuotationFormPage })));
@@ -432,6 +435,16 @@ export const App: React.FC = () => {
                   <ProtectedRoute>
                     <AppLayout fluid>
                       <ResolveIssueKeyPage />
+                    </AppLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/settings/email"
+                element={
+                  <ProtectedRoute>
+                    <AppLayout>
+                      <EmailAccountPage />
                     </AppLayout>
                   </ProtectedRoute>
                 }
@@ -854,41 +867,51 @@ export const App: React.FC = () => {
               <Route
                 path="/sales/campaigns"
                 element={
-                  <SalesRoute>
+                  <CampaignRoute>
                     <AppLayout fluid>
                       <CampaignsPage />
                     </AppLayout>
-                  </SalesRoute>
+                  </CampaignRoute>
+                }
+              />
+              <Route
+                path="/sales/documents"
+                element={
+                  <CampaignRoute>
+                    <AppLayout fluid>
+                      <DocumentsPage />
+                    </AppLayout>
+                  </CampaignRoute>
                 }
               />
               <Route
                 path="/sales/campaigns/new"
                 element={
-                  <SalesRoute requireAdmin>
+                  <CampaignRoute manage>
                     <AppLayout fluid>
                       <CampaignFormPage />
                     </AppLayout>
-                  </SalesRoute>
+                  </CampaignRoute>
                 }
               />
               <Route
                 path="/sales/campaigns/:id/edit"
                 element={
-                  <SalesRoute requireAdmin>
+                  <CampaignRoute manage>
                     <AppLayout fluid>
                       <CampaignFormPage />
                     </AppLayout>
-                  </SalesRoute>
+                  </CampaignRoute>
                 }
               />
               <Route
                 path="/sales/campaigns/:id"
                 element={
-                  <SalesRoute>
+                  <CampaignRoute>
                     <AppLayout fluid>
                       <CampaignDetailPage />
                     </AppLayout>
-                  </SalesRoute>
+                  </CampaignRoute>
                 }
               />
               <Route

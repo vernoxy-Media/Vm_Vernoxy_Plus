@@ -1,4 +1,5 @@
 import React from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Avatar } from '@/shared/ui/Avatar';
 
 export interface AssigneeSummary {
@@ -48,7 +49,7 @@ export const AvatarStack: React.FC<AvatarStackProps> = ({
       {remaining > 0 && (
         <div
           className="relative z-0 flex items-center justify-center rounded-full bg-slate-200 text-slate-700 font-semibold text-xs ring-2 ring-white select-none shrink-0"
-          style={{ width: size, height: size }}
+          style={{ width: u(size), height: u(size) }}
           title={`${remaining} more assignees`}
         >
           +{remaining}

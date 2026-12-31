@@ -37,6 +37,8 @@ interface CreateProjectModalProps {
   employees: AssignableEmployee[];
   initialData?: ProjectItem | null;
   mode?: 'create' | 'edit';
+  /** False for the Project Manager: the lead stays with the Admin and the status has its own menu. */
+  canChangeLead?: boolean;
 }
 
 export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
@@ -46,6 +48,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
   employees,
   initialData,
   mode = 'create',
+  canChangeLead = true,
 }) => {
   const { data: projectTypeLookups = [] } = useLookupsQuery('project_type');
   const { data: categoryLookups = [] } = useLookupsQuery('service_fit');
@@ -249,16 +252,15 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     try {
       setIsSubmitting(true);
 
-      const payload: CreateProjectPayload = {
+      const payload = {
         project_name: projectName.trim(),
         ...(mode !== 'edit' ? { project_key: projectKey } : {}),
         project_type: projectType,
         category,
         other_category: category === 'other' ? otherCategory.trim() : undefined,
-        project_status: projectStatus,
+        ...(canChangeLead ? { project_status: projectStatus, project_manager_id: Number(projectManagerId) } : {}),
         start_date: startDate,
         deadline,
-        project_manager_id: Number(projectManagerId),
         member_ids: selectedMemberIds,
         client_name: clientName.trim() || undefined,
         tech_frontend: joinTech(techFrontend),
@@ -266,7 +268,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
         tech_cloud: joinTech(techCloud),
         tech_database: joinTech(techDatabase),
         description: description.trim() || undefined,
-      };
+      } as CreateProjectPayload;
 
       await onSubmit(payload);
       handleClose();
@@ -372,8 +374,8 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <JField label="Project lead" required htmlFor="project-manager" error={errors.manager}>
-          <select id="project-manager" value={projectManagerId} onChange={(e) => setProjectManagerId(e.target.value ? Number(e.target.value) : '')} className={J_INPUT}>
+        <JField label="Project lead" required htmlFor="project-manager" error={errors.manager} hint={canChangeLead ? undefined : 'Only the Admin can hand the project over.'}>
+          <select id="project-manager" disabled={!canChangeLead} value={projectManagerId} onChange={(e) => setProjectManagerId(e.target.value ? Number(e.target.value) : '')} className={J_INPUT}>
             <option value="">Select a project manager</option>
             {employees.map((emp) => (
               <option key={emp.emp_id} value={emp.emp_id}>
@@ -382,12 +384,15 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             ))}
           </select>
         </JField>
-        <JField label={isEdit ? 'Status' : 'Initial status'} required htmlFor="project-status">
-          <select id="project-status" value={projectStatus} onChange={(e) => setProjectStatus(e.target.value as ProjectStatus)} className={J_INPUT}>
+        <JField label={isEdit ? 'Status' : 'Initial status'} required htmlFor="project-status" hint={canChangeLead ? undefined : 'Change it from the status menu of the project.'}>
+          <select id="project-status" disabled={!canChangeLead} value={projectStatus} onChange={(e) => setProjectStatus(e.target.value as ProjectStatus)} className={J_INPUT}>
             <option value="new">New</option>
             <option value="planning">Planning</option>
             <option value="in_progress">In Progress</option>
             <option value="on_hold">On Hold</option>
+            {!['new', 'planning', 'in_progress', 'on_hold'].includes(projectStatus) && (
+              <option value={projectStatus}>{projectStatus.charAt(0).toUpperCase() + projectStatus.slice(1)}</option>
+            )}
           </select>
         </JField>
       </div>

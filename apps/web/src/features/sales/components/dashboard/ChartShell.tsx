@@ -1,4 +1,5 @@
 import React, { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { u, uiScale } from '@/shared/utils/ui-scale';
 import { Info, type LucideIcon } from 'lucide-react';
 
 /* ------------------------------------------------------------------ */
@@ -40,7 +41,7 @@ export const ChartTooltip: React.FC<{ tip: TipState<unknown> | null; children: R
       style={{
         left: tip.x,
         top: Math.max(tip.y, 48),
-        transform: `translate(${tip.flip ? 'calc(-100% - 14px)' : '14px'}, -50%)`,
+        transform: `translate(${tip.flip ? `calc(-100% - ${u(14)})` : u(14)}, -50%)`,
       }}
     >
       {children}
@@ -269,7 +270,11 @@ export const TrendSvg: React.FC<{
   onHover: (i: number, e: React.MouseEvent) => void;
   alwaysShowMarkers?: boolean;
 }> = ({ labels, series, height = 200, hoverIndex, onHover, alwaysShowMarkers }) => {
-  const [wrapRef, width] = useMeasuredWidth();
+  const [wrapRef, measured] = useMeasuredWidth();
+  // Drawn at desktop size and scaled as a whole, texts included
+  const k = uiScale();
+  const width = measured / k;
+  const axisFont = Math.max(10, 9 / (k * window.devicePixelRatio));
   const gid = useId().replace(/:/g, '');
 
   const padL = 34;
@@ -295,7 +300,7 @@ export const TrendSvg: React.FC<{
   return (
     <div ref={wrapRef} className="w-full">
       {width > 0 && (
-        <svg width={width} height={height} className="block overflow-visible">
+        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: measured, height: u(height) }} className="block overflow-visible">
           <defs>
             {series
               .filter((s) => s.area)
@@ -317,7 +322,7 @@ export const TrendSvg: React.FC<{
                 stroke={t === 0 ? '#e2e8f0' : '#f1f5f9'}
                 strokeDasharray={t === 0 ? undefined : '4 4'}
               />
-              <text x={padL - 8} y={y(t) + 3.5} textAnchor="end" className="fill-slate-400 text-[10px] tabular-nums">
+              <text x={padL - 8} y={y(t) + 3.5} textAnchor="end" fontSize={axisFont} className="fill-slate-400 tabular-nums">
                 {t}
               </text>
             </g>
@@ -326,7 +331,7 @@ export const TrendSvg: React.FC<{
           {labels.map(
             (l, i) =>
               i % labelStep === 0 && (
-                <text key={i} x={x(i)} y={height - 6} textAnchor="middle" className="fill-slate-400 text-[10px]">
+                <text key={i} x={x(i)} y={height - 6} textAnchor="middle" fontSize={axisFont} className="fill-slate-400">
                   {l}
                 </text>
               ),

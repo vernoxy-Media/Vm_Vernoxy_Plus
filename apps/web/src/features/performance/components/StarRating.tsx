@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Star } from 'lucide-react';
 
 interface StarRatingProps {
@@ -52,7 +53,7 @@ export const StarRating: React.FC<StarRatingProps> = ({
               aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
             >
               <Star
-                style={{ width: size, height: size }}
+                style={{ width: u(size), height: u(size) }}
                 className={`${
                   isFilled
                     ? 'fill-amber-400 text-amber-500 stroke-amber-500 stroke-[1.5]'

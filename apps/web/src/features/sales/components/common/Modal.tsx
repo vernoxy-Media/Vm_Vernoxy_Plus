@@ -32,6 +32,10 @@ export const Modal: React.FC<ModalProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // With one window over another, Escape closes only the top one
+        const open = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+        if (open[open.length - 1] !== modalRef.current?.closest('[role="dialog"]')) return;
+        e.stopImmediatePropagation();
         onClose();
       }
     };

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { PieChart } from 'lucide-react';
 import { US02LeadStatusOverview } from '../../types/sales-dashboard.types';
 import { ChartCard, ChartTooltip, TipRow, TipTitle, useChartTooltip } from './ChartShell';
@@ -64,7 +65,7 @@ export const LeadStatusDonutChart: React.FC<LeadStatusDonutChartProps> = ({ data
     >
       <div className="flex flex-col items-center justify-center gap-6 sm:flex-row sm:gap-8">
         <div className="relative flex shrink-0 items-center justify-center">
-          <svg width={size} height={size} className="-rotate-90">
+          <svg viewBox={`0 0 ${size} ${size}`} style={{ width: u(size), height: u(size) }} className="-rotate-90">
             <circle cx={size / 2} cy={size / 2} r={radius} fill="transparent" stroke="#f1f5f9" strokeWidth={stroke} />
             {total > 0 &&
               segments.map(({ s, offset, len }) =>

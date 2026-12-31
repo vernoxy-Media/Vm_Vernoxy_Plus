@@ -22,6 +22,7 @@ import {
   
   Layers,
   History,
+  StickyNote,
 } from 'lucide-react';
 import {
   useSalesCompanyControllerGet,
@@ -36,6 +37,7 @@ import { companiesListUrl } from '../utils/companies-list-url';
 import { NextFollowUpButton } from '../components/follow-ups/NextFollowUpButton';
 import { CompanyPrevNext } from '../components/companies/CompanyPrevNext';
 import { LeadFollowUpsList, companyFollowUpsKey } from '../components/leads/LeadFollowUpsList';
+import { NotesList } from '../components/leads/NotesList';
 import { ConvertToLeadModal } from '../components/companies/ConvertToLeadModal';
 import { ScheduleFollowUpModal } from '../components/follow-ups/ScheduleFollowUpModal';
 import { WebsiteQualityBadge } from '../components/common/WebsiteQualityBadge';
@@ -70,6 +72,7 @@ export const CompanyDetailPage: React.FC = () => {
   // Modals
   const [convertToLeadOpen, setConvertToLeadOpen] = useState(false);
   const [logCommunicationOpen, setLogCommunicationOpen] = useState(false);
+  const [addNoteOpen, setAddNoteOpen] = useState(false);
   const [scheduleFollowUpOpen, setScheduleFollowUpOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -271,6 +274,16 @@ export const CompanyDetailPage: React.FC = () => {
             >
               <Phone className="w-4 h-4 text-gray-500" />
               <span>Log Communication</span>
+            </button>
+
+            {/* Add Note Button */}
+            <button
+              type="button"
+              onClick={() => setAddNoteOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 shadow-2xs transition-colors min-h-[40px]"
+            >
+              <StickyNote className="w-4 h-4 text-gray-500" />
+              <span>Add Note</span>
             </button>
 
             {/* Schedule Follow-up Button */}
@@ -643,6 +656,9 @@ export const CompanyDetailPage: React.FC = () => {
           <LeadFollowUpsList companyId={companyId} companyName={f.name} contacts={company.contacts || []} />
         </div>
       </div>
+
+      {/* Row 5: Notes of the company and of its leads */}
+      <NotesList companyId={companyId} addOpen={addNoteOpen} onAddOpenChange={setAddNoteOpen} />
 
       {/* Convert to Lead Modal */}
       <ConvertToLeadModal

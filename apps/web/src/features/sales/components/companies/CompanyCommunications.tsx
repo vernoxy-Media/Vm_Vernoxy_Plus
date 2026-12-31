@@ -2,7 +2,8 @@ import { companyFollowUpsKey } from '../leads/LeadFollowUpsList';
 import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch } from '@vernoxy-pulse/api-client';
-import { Mail, MapPin, MessageSquare, Phone, PhoneOff, Plus, Timer, User, Users } from 'lucide-react';
+import { Mail, MapPin, Phone, PhoneOff, Plus, Timer, User, Users } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { formatCallDuration } from '../common/CallDurationInput';
 import { LogCommunicationModal, type LogCommunicationPayload } from '../common/LogCommunicationModal';
 import { formatDateTimeIST, timeAgo } from '../../utils/date';
@@ -24,7 +25,7 @@ const iconFor = (c: ConversationItem) => {
     case 'email':
       return <Mail className="h-4 w-4 text-purple-600" />;
     case 'whatsapp':
-      return <MessageSquare className="h-4 w-4 text-emerald-600" />;
+      return <WhatsAppIcon className="h-4 w-4" />;
     case 'meeting':
       return <Users className="h-4 w-4 text-amber-600" />;
     case 'site visit':

@@ -15,9 +15,9 @@ function repo(over: Partial<SalesRightsRepositoryPort> = {}): jest.Mocked<SalesR
 }
 
 describe('SalesRightsUseCases', () => {
-  it('gives the Admin both rights without asking the database', async () => {
+  it('gives the Admin every right without asking the database', async () => {
     const r = repo();
-    expect(await new SalesRightsUseCases(r).me(admin)).toEqual({ can_import: true, can_export: true });
+    expect(await new SalesRightsUseCases(r).me(admin)).toEqual({ can_import: true, can_export: true, can_manage_campaigns: true });
     expect(r.get).not.toHaveBeenCalled();
   });
 
@@ -51,7 +51,7 @@ describe('SalesRightsUseCases', () => {
   });
 
   it('saves the rights and returns the person', async () => {
-    const saved: SalesUserRights = { emp_id: 9, name: 'Meera', is_admin: false, can_import: true, can_export: false };
+    const saved: SalesUserRights = { emp_id: 9, name: 'Meera', is_admin: false, is_sales: true, is_project_manager: false, can_import: true, can_export: false, can_manage_campaigns: false };
     const r = repo({ set: jest.fn().mockResolvedValue(saved) });
     expect(await new SalesRightsUseCases(r).set(admin, 9, { can_import: true })).toBe(saved);
     expect(r.set).toHaveBeenCalledWith(9, { can_import: true }, 1);

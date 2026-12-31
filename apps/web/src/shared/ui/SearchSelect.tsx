@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 
@@ -95,10 +96,10 @@ export const SearchSelect = React.forwardRef<HTMLButtonElement, SearchSelectProp
       const up = below < 260 && above > below;
       setPos({
         left: r.left,
-        width: Math.max(r.width, 220),
+        width: Math.max(r.width, 220 * uiScale()),
         top: up ? undefined : r.bottom + 6,
         bottom: up ? window.innerHeight - r.top + 6 : undefined,
-        maxHeight: Math.min(340, Math.max(180, up ? above : below)),
+        maxHeight: Math.min(340 * uiScale(), Math.max(180, up ? above : below)),
       });
     };
 

@@ -9,6 +9,7 @@ export interface CreateLookupInput {
   sort_order?: number;
   is_active?: boolean;
   parent_id?: number | null;
+  industry_id?: number | null;
   actor_id: number;
 }
 
@@ -19,6 +20,19 @@ export const LOOKUP_PARENT_RULES: Record<string, string> = {
   city: 'state',
   state: 'country',
 };
+
+/** The lists whose rows can belong to an Industry. */
+export const LOOKUPS_WITH_INDUSTRY = ['nature_of_business'];
+
+export async function assertLookupIndustry(repo: MasterLookupRepositoryPort, lookupType: string, industryId?: number | null): Promise<void> {
+  if (!industryId) return;
+  if (!LOOKUPS_WITH_INDUSTRY.includes(lookupType)) {
+    throw new ValidationDomainError('This list is not linked to industries', 'VALIDATION_ERROR', 'industry_id');
+  }
+  if (!(await repo.industryExists(industryId))) {
+    throw new ValidationDomainError('Pick a valid industry', 'VALIDATION_ERROR', 'industry_id');
+  }
+}
 
 export class CreateLookupUseCase {
   constructor(private readonly repo: MasterLookupRepositoryPort) {}
@@ -48,6 +62,8 @@ export class CreateLookupUseCase {
       }
     }
 
+    await assertLookupIndustry(this.repo, input.lookup_type, input.industry_id);
+
     return this.repo.create({
       lookup_type: input.lookup_type,
       label: trimmedLabel,
@@ -55,6 +71,7 @@ export class CreateLookupUseCase {
       sort_order: input.sort_order,
       is_active: input.is_active,
       parent_id: input.parent_id,
+      industry_id: input.industry_id,
       actor_id: input.actor_id,
     });
   }

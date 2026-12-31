@@ -70,7 +70,10 @@ export interface UpdateCommunicationData {
 
 export interface NoteRecord {
   note_id: number;
-  lead_id: number;
+  /** Null when the note belongs to the company only. */
+  lead_id: number | null;
+  lead_code: string | null;
+  company_id: number | null;
   note_type: string;
   note: string;
   is_pinned: boolean;
@@ -131,10 +134,12 @@ export interface SalesWorkRepositoryPort {
   listCommunications(q: { lead_id?: number; company_id?: number; page: number; limit: number }): Promise<Paged<CommunicationRecord>>;
 
   // ---- notes ----
-  createNote(data: { lead_id: number; company_id: number; note_type: string; note: string; is_pinned: boolean; actor_emp_id: number }): Promise<NoteRecord>;
+  createNote(data: { lead_id: number | null; company_id: number; note_type: string; note: string; is_pinned: boolean; actor_emp_id: number }): Promise<NoteRecord>;
   getNote(noteId: number): Promise<NoteRecord | null>;
   updateNote(noteId: number, patch: { note_type?: string; note?: string; is_pinned?: boolean }, actorEmpId: number): Promise<NoteRecord>;
   listNotes(leadId: number): Promise<NoteRecord[]>;
+  /** Notes written on the company and on any of its leads. */
+  listCompanyNotes(companyId: number): Promise<NoteRecord[]>;
 
   // ---- status actions ----
   getQualificationFacts(leadId: number, tx?: unknown): Promise<QualificationFacts>;

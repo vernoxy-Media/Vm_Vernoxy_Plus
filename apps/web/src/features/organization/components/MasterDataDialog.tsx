@@ -43,10 +43,13 @@ export const MasterDataDialog: React.FC<MasterDataDialogProps> = ({
   const [formValues, setFormValues] = useState<Record<string, unknown>>(initialValues);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  // Pages build initialValues on every render. Compare what is in it, so a list that finishes loading (or a save that
+  // fails) never wipes what the user has typed.
+  const initialKey = JSON.stringify(initialValues);
   useEffect(() => {
-    setFormValues(initialValues);
+    setFormValues(JSON.parse(initialKey) as Record<string, unknown>);
     setLocalError(null);
-  }, [initialValues, isOpen]);
+  }, [initialKey, isOpen]);
 
   if (!isOpen) return null;
 

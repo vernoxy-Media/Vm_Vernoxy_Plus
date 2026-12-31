@@ -1,4 +1,5 @@
 import React from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import type { KpiTone } from '@/shared/ui/dashboard/DashboardShell';
@@ -294,7 +295,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowTo, minWidth = 520 }: {
   if (rows.length === 0) return <EmptyLine />;
   return (
     <div className="-mx-4 overflow-x-auto px-4 sm:-mx-5 sm:px-5">
-      <table className="w-full text-left text-xs" style={{ minWidth }}>
+      <table className="w-full text-left text-xs" style={{ minWidth: u(minWidth) }}>
         <thead>
           <tr className="border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-400">
             {columns.map((c) => (

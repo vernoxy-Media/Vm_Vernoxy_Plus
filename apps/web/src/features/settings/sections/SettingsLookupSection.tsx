@@ -6,12 +6,13 @@ import {
   useCreateLookupMutation,
   useUpdateLookupMutation,
   useDeleteLookupMutation,
+  useActiveIndustriesQuery,
 } from '@/features/organization/hooks/use-master-data';
 import { MasterDataPage, MasterDataColumn } from '@/features/organization/components/MasterDataPage';
 import { MasterDataDialog, MasterDataFormField } from '@/features/organization/components/MasterDataDialog';
 
 /** A lookup row can belong to another one (a GIDC Area belongs to a GIDC). The API sends the link. */
-type LookupRow = MasterLookupItemDto & { parent_id?: number | null; parent_label?: string | null };
+type LookupRow = MasterLookupItemDto & { parent_id?: number | null; parent_label?: string | null; industry_id?: number | null; industry_name?: string | null };
 
 interface SettingsLookupSectionProps {
   /** Set when each row belongs to a row of another list, such as an area to its GIDC. */
@@ -28,6 +29,8 @@ interface SettingsLookupSectionProps {
   codeHelp?: string;
   /** Ask only for the name: the code is made from it and the row goes to the end of the list (both are hidden in the table too) */
   nameOnly?: boolean;
+  /** Each row can belong to an Industry (Nature of Business) */
+  linkIndustry?: boolean;
   /** A short list needs no search box */
   hideSearch?: boolean;
 }
@@ -44,6 +47,7 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
   codeHelp,
   nameOnly = false,
   hideSearch = false,
+  linkIndustry = false,
 }) => {
   const [search, setSearch] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -55,6 +59,8 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
   // Same query key as the list itself when there is no parent, so nothing extra is fetched
   const { data: parentItems = [] } = useAdminLookupsQuery(parent?.lookupType ?? lookupType);
 
+  const { data: industries = [] } = useActiveIndustriesQuery(linkIndustry);
+
   const createMutation = useCreateLookupMutation(lookupType);
   const updateMutation = useUpdateLookupMutation(lookupType);
   const deleteMutation = useDeleteLookupMutation(lookupType);
@@ -63,7 +69,8 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
     (item) =>
       item.label.toLowerCase().includes(search.toLowerCase()) ||
       item.code.toLowerCase().includes(search.toLowerCase()) ||
-      (item.parent_label ?? '').toLowerCase().includes(search.toLowerCase()),
+      (item.parent_label ?? '').toLowerCase().includes(search.toLowerCase()) ||
+      (item.industry_name ?? '').toLowerCase().includes(search.toLowerCase()),
   );
 
   const handleOpenAdd = () => {
@@ -99,6 +106,7 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
             sort_order: values.sort_order ? Number(values.sort_order) : undefined,
             is_active: Boolean(values.is_active),
             ...(parent ? { parent_id: values.parent_id ? Number(values.parent_id) : null } : {}),
+            ...(linkIndustry ? { industry_id: values.industry_id ? Number(values.industry_id) : null } : {}),
           } as UpdateLookupDto,
         });
       } else {
@@ -107,6 +115,7 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
           code: values.code ? (values.code as string).trim() : undefined,
           sort_order: values.sort_order ? Number(values.sort_order) : undefined,
           ...(parent && values.parent_id ? { parent_id: Number(values.parent_id) } : {}),
+          ...(linkIndustry && values.industry_id ? { industry_id: Number(values.industry_id) } : {}),
         } as CreateLookupDto);
       }
       setIsDialogOpen(false);
@@ -116,7 +125,26 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
     }
   };
 
+  // The industry of the row being edited stays in the list even when it was switched off later
+  const linked = editingItem as LookupRow | null;
+  const industryOptions = industries.map((i) => ({ value: i.industry_id, label: i.name }));
+  if (linked?.industry_id && !industryOptions.some((o) => o.value === linked.industry_id)) {
+    industryOptions.unshift({ value: linked.industry_id, label: linked.industry_name ?? 'Current industry' });
+  }
+
   const dialogFields: MasterDataFormField[] = [
+    ...(linkIndustry
+      ? [
+          {
+            name: 'industry_id',
+            label: 'Industry',
+            type: 'select' as const,
+            placeholder: 'All industries',
+            options: industryOptions,
+            helpText: 'It is offered on the company form when this industry is chosen. Leave "All industries" when it fits every one.',
+          },
+        ]
+      : []),
     ...(parent
       ? [
           {
@@ -136,7 +164,7 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
       label: 'Display Name',
       type: 'text',
       required: true,
-      placeholder: 'e.g. Bug Fix, Meeting, Internal',
+      placeholder: linkIndustry ? 'e.g. Manufacturer, Trader, Exporter' : 'e.g. Bug Fix, Meeting, Internal',
     },
     ...(nameOnly
       ? []
@@ -192,6 +220,22 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
                 <span className="inline-flex whitespace-nowrap rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 ring-1 ring-blue-100">{label}</span>
               ) : (
                 <span className="inline-flex whitespace-nowrap rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">Any {parent.label}</span>
+              );
+            },
+          },
+        ]
+      : []),
+    ...(linkIndustry
+      ? [
+          {
+            key: 'industry',
+            header: 'Industry',
+            render: (item: MasterLookupItemDto) => {
+              const name = (item as LookupRow).industry_name;
+              return name ? (
+                <span className="inline-flex whitespace-nowrap rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 ring-1 ring-blue-100">{name}</span>
+              ) : (
+                <span className="inline-flex whitespace-nowrap rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">All industries</span>
               );
             },
           },
@@ -266,12 +310,13 @@ export const SettingsLookupSection: React.FC<SettingsLookupSectionProps> = ({
           editingItem
             ? {
                 parent_id: String((editingItem as LookupRow).parent_id ?? ''),
+                industry_id: String((editingItem as LookupRow).industry_id ?? ''),
                 label: editingItem.label,
                 code: editingItem.code,
                 sort_order: String(editingItem.sort_order),
                 is_active: editingItem.is_active,
               }
-            : { parent_id: '', label: '', code: '', sort_order: '' }
+            : { parent_id: '', industry_id: '', label: '', code: '', sort_order: '' }
         }
         isEdit={Boolean(editingItem)}
         isPending={createMutation.isPending || updateMutation.isPending}

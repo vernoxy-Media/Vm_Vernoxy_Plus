@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { u } from '@/shared/utils/ui-scale';
 import { useNavigate } from 'react-router-dom';
 import { Info, PieChart, ArrowUpRight } from 'lucide-react';
 import {
@@ -83,7 +84,7 @@ export const ProjectStatusDonutChart: React.FC<ProjectStatusDonutChartProps> = (
               </div>
             </div>
           )}
-          <svg width={size} height={size} className="transform -rotate-90">
+          <svg viewBox={`0 0 ${size} ${size}`} style={{ width: u(size), height: u(size) }} className="transform -rotate-90">
             <circle
               cx={size / 2}
               cy={size / 2}

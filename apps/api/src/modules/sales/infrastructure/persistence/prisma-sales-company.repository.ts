@@ -610,14 +610,18 @@ export class PrismaSalesCompanyRepository implements SalesCompanyRepositoryPort 
       return [...fromMaster, ...extras];
     };
 
-    const [industries, nature, designation, gidcNames, areaRows, quality, source, fit, states, countries, cities] =
+    const [industries, natureRows, designation, gidcNames, areaRows, quality, source, fit, states, countries, cities] =
       await Promise.all([
         this.prisma.industries.findMany({
           where: { deleted_at: null, is_active: true },
           orderBy: { name: 'asc' },
           select: { industry_id: true, name: true, parent_id: true },
         }),
-        lookup('nature_of_business'),
+        this.prisma.master_lookup.findMany({
+          where: { lookup_type: 'nature_of_business', deleted_at: null, is_active: true },
+          orderBy: [{ sort_order: 'asc' }, { label: 'asc' }],
+          select: { label: true, industries: { select: { name: true, deleted_at: true } } },
+        }),
         lookup('designation'),
         lookup('gidc_name'),
         this.prisma.master_lookup.findMany({
@@ -652,6 +656,14 @@ export class PrismaSalesCompanyRepository implements SalesCompanyRepositoryPort 
       });
     const [stateCountryMap, cityStateMap, createdByUsers] = await Promise.all([linkRows('state'), linkRows('city'), creators()]);
 
+    // The same name may be kept under several industries; a row without an industry makes it common to all of them
+    const nature = [...new Set(natureRows.map((r) => r.label))];
+    const natureIndustryMap: Record<string, string[]> = {};
+    for (const label of nature) {
+      const names = natureRows.filter((r) => r.label === label).map((r) => (r.industries && !r.industries.deleted_at ? r.industries.name : null));
+      if (names.every((n): n is string => n !== null)) natureIndustryMap[label] = names;
+    }
+
     const gidcAreas = areaRows.map((r) => r.label).filter((label, i, all) => all.indexOf(label) === i);
     const gidcAreaMap: Record<string, string[]> = {};
     const gidcCommonAreas: string[] = [];
@@ -666,6 +678,7 @@ export class PrismaSalesCompanyRepository implements SalesCompanyRepositoryPort 
     return {
       industries: industries.map((i) => ({ id: i.industry_id, name: i.name, parent_id: i.parent_id })),
       nature_of_business: nature,
+      nature_industry_map: natureIndustryMap,
       designation,
       gidc_names: gidcNames,
       gidc_areas: gidcAreas,

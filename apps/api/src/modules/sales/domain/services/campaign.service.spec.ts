@@ -32,7 +32,7 @@ describe('campaign form', () => {
   });
 
   it('rejects an unknown type or status', () => {
-    expect(fields(validateCampaign({ ...good, campaign_type: 'SMS', status: 'Done' }, { partial: false }))).toEqual(['campaign_type', 'status']);
+    expect(fields(validateCampaign({ ...good, campaign_type: 'Calling + SMS', status: 'Done' }, { partial: false }))).toEqual(['campaign_type', 'status']);
   });
 
   it('on update checks only what was sent', () => {

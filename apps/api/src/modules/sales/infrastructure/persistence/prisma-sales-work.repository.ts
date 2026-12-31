@@ -41,7 +41,7 @@ const COMM_INCLUDE = {
 
 type CommRow = Prisma.crm_communicationsGetPayload<{ include: typeof COMM_INCLUDE }>;
 
-const NOTE_INCLUDE = { employees: { select: { emp_id: true, name: true } } } satisfies Prisma.crm_lead_notesInclude;
+const NOTE_INCLUDE = { employees: { select: { emp_id: true, name: true } }, leads: { select: { lead_code: true } } } satisfies Prisma.crm_lead_notesInclude;
 type NoteRow = Prisma.crm_lead_notesGetPayload<{ include: typeof NOTE_INCLUDE }>;
 
 @Injectable()
@@ -280,18 +280,18 @@ export class PrismaSalesWorkRepository implements SalesWorkRepositoryPort {
 
   private toNote(r: NoteRow): NoteRecord {
     return {
-      note_id: r.note_id, lead_id: r.lead_id, note_type: r.note_type, note: r.note, is_pinned: r.is_pinned,
+      note_id: r.note_id, lead_id: r.lead_id, lead_code: r.leads?.lead_code ?? null, company_id: r.company_id, note_type: r.note_type, note: r.note, is_pinned: r.is_pinned,
       created_by: person(r.employees), created_by_id: r.created_by, created_at: r.created_at, updated_at: r.updated_at,
     };
   }
 
-  async createNote(d: { lead_id: number; company_id: number; note_type: string; note: string; is_pinned: boolean; actor_emp_id: number }): Promise<NoteRecord> {
+  async createNote(d: { lead_id: number | null; company_id: number; note_type: string; note: string; is_pinned: boolean; actor_emp_id: number }): Promise<NoteRecord> {
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.crm_lead_notes.create({
         data: { lead_id: d.lead_id, company_id: d.company_id, note_type: d.note_type, note: d.note, is_pinned: d.is_pinned, created_by: d.actor_emp_id },
         include: NOTE_INCLUDE,
       });
-      await this.log(tx, 'LEAD', d.lead_id, 'NOTE_ADDED', `${d.note_type} note added`, d.actor_emp_id, { note_id: row.note_id, note_type: d.note_type });
+      await this.log(tx, d.lead_id !== null ? 'LEAD' : 'COMPANY', d.lead_id ?? d.company_id, 'NOTE_ADDED', `${d.note_type} note added`, d.actor_emp_id, { note_id: row.note_id, note_type: d.note_type });
       return this.toNote(row);
     });
   }
@@ -306,7 +306,7 @@ export class PrismaSalesWorkRepository implements SalesWorkRepositoryPort {
       const before = await tx.crm_lead_notes.findFirstOrThrow({ where: { note_id: noteId, deleted_at: null } });
       const row = await tx.crm_lead_notes.update({ where: { note_id: noteId }, data: { ...patch, updated_at: new Date() }, include: NOTE_INCLUDE });
       const pinOnly = patch.is_pinned !== undefined && patch.note === undefined && patch.note_type === undefined;
-      await this.log(tx, 'LEAD', before.lead_id, pinOnly ? (patch.is_pinned ? 'NOTE_PINNED' : 'NOTE_UNPINNED') : 'NOTE_EDITED',
+      await this.log(tx, before.lead_id !== null ? 'LEAD' : 'COMPANY', before.lead_id ?? (before.company_id as number), pinOnly ? (patch.is_pinned ? 'NOTE_PINNED' : 'NOTE_UNPINNED') : 'NOTE_EDITED',
         pinOnly ? `Note ${patch.is_pinned ? 'pinned' : 'unpinned'}` : `${before.note_type} note edited`, actorEmpId,
         { note_id: noteId, ...(pinOnly ? {} : { changes: { note: { from: before.note, to: row.note }, note_type: { from: before.note_type, to: row.note_type } } }) });
       return this.toNote(row);
@@ -316,6 +316,15 @@ export class PrismaSalesWorkRepository implements SalesWorkRepositoryPort {
   async listNotes(leadId: number): Promise<NoteRecord[]> {
     const rows = await this.prisma.crm_lead_notes.findMany({
       where: { lead_id: leadId, deleted_at: null }, include: NOTE_INCLUDE,
+      orderBy: [{ is_pinned: 'desc' }, { created_at: 'desc' }, { note_id: 'desc' }],
+    });
+    return rows.map((r) => this.toNote(r));
+  }
+
+  async listCompanyNotes(companyId: number): Promise<NoteRecord[]> {
+    const rows = await this.prisma.crm_lead_notes.findMany({
+      where: { deleted_at: null, OR: [{ company_id: companyId }, { leads: { is: { company_id: companyId, deleted_at: null } } }] },
+      include: NOTE_INCLUDE,
       orderBy: [{ is_pinned: 'desc' }, { created_at: 'desc' }, { note_id: 'desc' }],
     });
     return rows.map((r) => this.toNote(r));

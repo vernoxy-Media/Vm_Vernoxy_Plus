@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { uiScale } from '@/shared/utils/ui-scale';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, RotateCcw, Search, SlidersHorizontal, Users, X } from 'lucide-react';
 import type { AssignableEmployee } from '../api/calendar.api';
@@ -69,11 +70,11 @@ export const CalendarFilterBar: React.FC<CalendarFilterBarProps> = ({
   const openEmployees = () => {
     const r = dropdownRef.current?.getBoundingClientRect();
     if (r && window.innerWidth >= 640) {
-      const width = Math.min(320, window.innerWidth - 16);
+      const width = Math.min(320 * uiScale(), window.innerWidth - 16);
       const left = Math.min(Math.max(8, r.left), window.innerWidth - width - 8);
       const below = window.innerHeight - r.bottom - 12;
-      const top = below >= 260 ? r.bottom + 4 : Math.max(8, r.top - Math.min(420, r.top - 16) - 4);
-      setPlace({ top, left, width, maxHeight: below >= 260 ? Math.min(420, below) : Math.min(420, r.top - 16) });
+      const top = below >= 260 ? r.bottom + 4 : Math.max(8, r.top - Math.min(420 * uiScale(), r.top - 16) - 4);
+      setPlace({ top, left, width, maxHeight: below >= 260 ? Math.min(420 * uiScale(), below) : Math.min(420 * uiScale(), r.top - 16) });
     } else setPlace(null); // phones: a sheet from the bottom
     setEmployeesOpen(true);
   };

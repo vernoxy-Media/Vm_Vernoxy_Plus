@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Phone, PhoneOff, Mail, MessageSquare, Users, MapPin, Plus, User, Timer } from 'lucide-react';
+import { Phone, PhoneOff, Mail, Users, MapPin, Plus, User, Timer } from 'lucide-react';
+import { WhatsAppIcon } from '@/shared/ui/WhatsAppIcon';
 import { formatCallDuration } from '../common/CallDurationInput';
 import { ConversationBodyDto, useSalesActivityControllerLeadConversations, useSalesActivityControllerLogOnLead } from '@vernoxy-pulse/api-client';
 
@@ -62,7 +63,7 @@ export const ConversationTimeline: React.FC<ConversationTimelineProps> = ({
       case 'email':
         return <Mail className="w-4 h-4 text-purple-600" />;
       case 'whatsapp':
-        return <MessageSquare className="w-4 h-4 text-emerald-600" />;
+        return <WhatsAppIcon className="w-4 h-4" />;
       case 'meeting':
         return <Users className="w-4 h-4 text-amber-600" />;
       case 'site visit':

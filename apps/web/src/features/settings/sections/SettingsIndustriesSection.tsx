@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { IndustryListItemDto } from '@vernoxy-pulse/api-client';
 import {
   useIndustriesQuery,
-  useIndustryOptionsQuery,
   useCreateIndustryMutation,
   useUpdateIndustryMutation,
   useDeleteIndustryMutation,
@@ -15,8 +14,6 @@ import { useCursorPaging } from '../useCursorPaging';
 
 export const SettingsIndustriesSection: React.FC = () => {
   const [search, setSearch] = useState('');
-  const [level, setLevel] = useState<'top' | 'sub'>('top');
-  const [parentId, setParentId] = useState<number | undefined>(undefined);
   const [statusFilter, setStatusFilter] = useState<boolean | undefined>(undefined);
   const paging = useCursorPaging<number>();
 
@@ -24,11 +21,9 @@ export const SettingsIndustriesSection: React.FC = () => {
   const [editingItem, setEditingItem] = useState<IndustryListItemDto | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
 
-  const { data: topLevelOptions } = useIndustryOptionsQuery();
+  // Every industry in one list. Ones that were sub-industries earlier are kept as ordinary rows, so none goes missing.
   const { data, isLoading, error } = useIndustriesQuery({
     q: search || undefined,
-    level,
-    parent_id: level === 'sub' ? parentId : undefined,
     is_active: statusFilter,
     limit: paging.limit,
     cursor: paging.cursor,
@@ -59,7 +54,7 @@ export const SettingsIndustriesSection: React.FC = () => {
       await deleteMutation.mutateAsync(item.industry_id);
     } catch (err: unknown) {
       const e = err as { detail?: string; message?: string };
-      alert(e.detail || e.message || 'Cannot delete industry: in use by sub-industries or companies');
+      alert(e.detail || e.message || 'Cannot delete industry: it is in use');
     }
   };
 
@@ -72,16 +67,11 @@ export const SettingsIndustriesSection: React.FC = () => {
           data: {
             name: (values.name as string).trim(),
             is_active: Boolean(values.is_active),
-            // Sent only when it changed, so a plain rename never touches the level
-            ...(String(values.parent_id ?? '') !== String(editingItem.parent?.id ?? '')
-              ? { parent_id: values.parent_id ? Number(values.parent_id) : null }
-              : {}),
           },
         });
       } else {
         await createMutation.mutateAsync({
           name: (values.name as string).trim(),
-          parent_id: values.parent_id ? Number(values.parent_id) : undefined,
         });
       }
       setIsDialogOpen(false);
@@ -91,19 +81,14 @@ export const SettingsIndustriesSection: React.FC = () => {
     }
   };
 
-  const dialogFields = getIndustryDialogFields(
-    Boolean(editingItem),
-    topLevelOptions,
-    editingItem?.industry_id,
-    editingItem && editingItem.sub_count > 0 ? 'This industry has sub-industries, so it stays a top-level industry.' : null,
-  );
+  const dialogFields = getIndustryDialogFields(Boolean(editingItem));
   const columns = getIndustryColumns();
 
   return (
     <>
       <MasterDataPage<IndustryListItemDto>
         title="Industries"
-        description="Organize your customer sectors into top-level industries and sub-industries."
+        description="The sectors your customers work in. A Nature of Business can be linked to one of them."
         addLabel="Add Industry"
         searchValue={search}
         onSearchChange={(v) => {
@@ -115,53 +100,6 @@ export const SettingsIndustriesSection: React.FC = () => {
           setStatusFilter(v);
           paging.reset();
         }}
-        extraFilters={
-          <div className="flex items-center gap-2">
-            <div className="flex items-center p-1 bg-white rounded-lg border border-slate-200 text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => {
-                  setLevel('top');
-                  paging.reset();
-                }}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  level === 'top' ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-600'
-                }`}
-              >
-                Industries
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLevel('sub');
-                  paging.reset();
-                }}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  level === 'sub' ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-600'
-                }`}
-              >
-                Sub-industries
-              </button>
-            </div>
-            {level === 'sub' && (
-              <select
-                value={parentId ?? ''}
-                onChange={(e) => {
-                  setParentId(e.target.value ? Number(e.target.value) : undefined);
-                  paging.reset();
-                }}
-                className="px-3 py-1.5 rounded-lg text-xs border border-slate-200 bg-white font-medium"
-              >
-                <option value="">All Parents</option>
-                {topLevelOptions?.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        }
         columns={columns}
         items={data?.items || []}
         getItemKey={(item) => item.industry_id}
@@ -187,8 +125,8 @@ export const SettingsIndustriesSection: React.FC = () => {
         fields={dialogFields}
         initialValues={
           editingItem
-            ? { name: editingItem.name, parent_id: editingItem.parent?.id ?? '', is_active: editingItem.is_active }
-            : { name: '', parent_id: level === 'sub' && parentId ? parentId : '' }
+            ? { name: editingItem.name, is_active: editingItem.is_active }
+            : { name: '' }
         }
         isEdit={Boolean(editingItem)}
         isPending={createMutation.isPending || updateMutation.isPending}
