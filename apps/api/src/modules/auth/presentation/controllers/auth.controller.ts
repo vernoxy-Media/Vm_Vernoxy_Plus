@@ -14,6 +14,7 @@ import {
   BadRequestException,
   UnauthorizedException,
   ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -25,7 +26,9 @@ import { Request, Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import { AuthService } from '../../application/services/auth.service';
-import { JwtAuthGuard } from '../guards/jwt-auth.guard';
+import { JwtAuthGuard, networkBlockedHttp } from '../guards/jwt-auth.guard';
+import { resolveClientNetwork } from '../http/client-network';
+import { FILE_COOKIE, signFileSession } from '../http/file-session';
 import {
   LoginDto,
   LoginResponseDto,
@@ -44,9 +47,13 @@ import {
   UnauthorizedAuthException,
   BadRequestAuthException,
   TooManyRequestsAuthException,
+  NetworkBlockedAuthException,
+  NotFoundAuthException,
 } from '../../application/errors/auth.errors';
 
-function mapAuthErrorToHttp(err: any): never {
+export function mapAuthErrorToHttp(err: any): never {
+  if (err instanceof NetworkBlockedAuthException) throw networkBlockedHttp(err);
+  if (err instanceof NotFoundAuthException) throw new NotFoundException(err.message);
   if (err instanceof UnauthorizedAuthException) {
     throw new UnauthorizedException(err.message);
   }
@@ -70,7 +77,8 @@ function getClientInfo(req: Request) {
   const forwarded = req.headers['x-forwarded-for'];
   const ip = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.socket?.remoteAddress || req.ip || '';
   const userAgent = (req.headers['user-agent'] as string) || '';
-  return { ip, userAgent };
+  // `ip` is only for the sign-in history; `networkIp` is the address the office network rule may trust
+  return { ip, userAgent, networkIp: resolveClientNetwork(req).ip };
 }
 
 @ApiTags('Auth')
@@ -161,7 +169,15 @@ export class AuthController {
     return row?.on === true;
   }
 
-  private setRefreshCookie(res: Response, token: string) {
+  private setRefreshCookie(res: Response, token: string, sessionId: string) {
+    // Links to uploaded files are opened by the browser itself, without the access token, so they need a cookie
+    res.cookie(FILE_COOKIE, signFileSession(sessionId), {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: this.cookieSecure,
+      path: '/',
+      maxAge: this.refreshTtlMs,
+    });
     res.cookie('pulse_rt', token, {
       httpOnly: true,
       sameSite: 'strict',
@@ -172,6 +188,7 @@ export class AuthController {
   }
 
   private clearRefreshCookie(res: Response) {
+    res.clearCookie(FILE_COOKIE, { httpOnly: true, sameSite: 'strict', secure: this.cookieSecure, path: '/' });
     res.clearCookie('pulse_rt', {
       httpOnly: true,
       sameSite: 'strict',
@@ -182,18 +199,19 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Login directly with email and password' })
+  @ApiOperation({ summary: 'Login with email and password. An Admin outside the office may get a challenge_id instead: finish with /auth/login/verify' })
   @ApiResponse({ status: 200, type: VerifyLoginResponseDto })
   @ApiResponse({ status: 401, description: 'Invalid email or password' })
   async login(
     @Body() dto: LoginDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<VerifyLoginResponseDto> {
-    const { ip, userAgent } = getClientInfo(req);
+  ): Promise<VerifyLoginResponseDto | LoginResponseDto> {
+    const { ip, userAgent, networkIp } = getClientInfo(req);
     try {
-      const result = await this.authService.loginDirect(dto.email, dto.password, ip, userAgent);
-      this.setRefreshCookie(res, result.raw_refresh_token);
+      const result = await this.authService.loginDirect(dto.email, dto.password, ip, userAgent, networkIp);
+      if ('challenge_id' in result) return result;
+      this.setRefreshCookie(res, result.raw_refresh_token, result.session_id);
       await this.tryAutoPunchIn(result.user.emp_id);
       return {
         access_token: result.access_token,
@@ -218,10 +236,10 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<VerifyLoginResponseDto> {
-    const { ip, userAgent } = getClientInfo(req);
+    const { ip, userAgent, networkIp } = getClientInfo(req);
     try {
-      const result = await this.authService.verifyLoginOtp(dto.challenge_id, dto.code, ip, userAgent);
-      this.setRefreshCookie(res, result.raw_refresh_token);
+      const result = await this.authService.verifyLoginOtp(dto.challenge_id, dto.code, ip, userAgent, networkIp);
+      this.setRefreshCookie(res, result.raw_refresh_token, result.session_id);
       await this.tryAutoPunchIn(result.user.emp_id);
       return {
         access_token: result.access_token,
@@ -272,16 +290,17 @@ export class AuthController {
       throw new UnauthorizedException('Refresh token cookie missing');
     }
 
-    const { ip, userAgent } = getClientInfo(req);
+    const { ip, userAgent, networkIp } = getClientInfo(req);
     try {
-      const result = await this.authService.refreshToken(rawCookie, ip, userAgent);
-      this.setRefreshCookie(res, result.raw_refresh_token);
+      const result = await this.authService.refreshToken(rawCookie, ip, userAgent, networkIp);
+      this.setRefreshCookie(res, result.raw_refresh_token, result.session_id);
       return {
         access_token: result.access_token,
         expires_in: result.expires_in,
       };
     } catch (err) {
-      this.clearRefreshCookie(res);
+      // Blocked outside the office is not signed out: the session goes on when the person is back
+      if (!(err instanceof NetworkBlockedAuthException)) this.clearRefreshCookie(res);
       mapAuthErrorToHttp(err);
     }
   }

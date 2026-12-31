@@ -61,6 +61,8 @@ export async function look(page: Page, name: string) {
 
 export interface People {
   id: Record<string, number>;
+  email: (who: string) => string;
+  password: string;
   login: (page: Page, who: string) => Promise<void>;
 }
 
@@ -91,6 +93,8 @@ export async function seedPeople(prefix: string, names: { admin: string; manager
   });
   return {
     id,
+    email: (who) => email[who]!,
+    password: PASSWORD,
     login: async (page, who) => {
       await page.context().clearCookies();
       await page.goto('/login');

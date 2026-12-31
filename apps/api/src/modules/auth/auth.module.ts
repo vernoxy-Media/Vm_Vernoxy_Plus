@@ -1,8 +1,12 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AUTH_TOKENS } from './application/ports/tokens';
 import { AuthService } from './application/services/auth.service';
 import { AuthController } from './presentation/controllers/auth.controller';
+import { NetworkAccessController } from './presentation/controllers/network-access.controller';
+import { FileAccessService } from './presentation/http/file-session';
+import { NetworkAccessService } from './application/services/network-access.service';
+import { PrismaNetworkAccessRepository } from './infrastructure/persistence/prisma-network-access.repository';
 import { JwksController } from './presentation/controllers/jwks.controller';
 import { JwtAuthGuard } from './presentation/guards/jwt-auth.guard';
 import { PrismaEmployeeAuthRepository } from './infrastructure/persistence/prisma-employee-auth.repository';
@@ -20,7 +24,7 @@ import { StorageModule } from '../storage/public-api';
 
 @Module({
   imports: [StorageModule],
-  controllers: [AuthController, JwksController],
+  controllers: [AuthController, JwksController, NetworkAccessController],
   providers: [
     PrismaService,
     AccessPolicyAdapter,
@@ -38,6 +42,19 @@ import { StorageModule } from '../storage/public-api';
     SmtpMailAdapter,
     SystemClock,
     JwtAuthGuard,
+    FileAccessService,
+    {
+      provide: AUTH_TOKENS.NetworkAccessRepository,
+      useClass: PrismaNetworkAccessRepository,
+    },
+    {
+      provide: NetworkAccessService,
+      useFactory: (repo: PrismaNetworkAccessRepository, clock: SystemClock) => {
+        const logger = new Logger(NetworkAccessService.name);
+        return new NetworkAccessService(repo, clock, (err) => logger.error(`Could not record a network access event: ${(err as Error)?.message}`));
+      },
+      inject: [AUTH_TOKENS.NetworkAccessRepository, AUTH_TOKENS.Clock],
+    },
     {
       provide: AUTH_TOKENS.EmployeeAuthRepository,
       useClass: PrismaEmployeeAuthRepository,
@@ -86,6 +103,7 @@ import { StorageModule } from '../storage/public-api';
         otpService: HmacOtpService,
         mailPort: SmtpMailAdapter,
         clock: SystemClock,
+        networkAccess: NetworkAccessService,
       ) =>
         new AuthService(
           empRepo,
@@ -97,6 +115,7 @@ import { StorageModule } from '../storage/public-api';
           otpService,
           mailPort,
           clock,
+          networkAccess,
         ),
       inject: [
         AUTH_TOKENS.EmployeeAuthRepository,
@@ -108,11 +127,13 @@ import { StorageModule } from '../storage/public-api';
         AUTH_TOKENS.OtpCodeService,
         AUTH_TOKENS.MailPort,
         AUTH_TOKENS.Clock,
+        NetworkAccessService,
       ],
     },
   ],
   exports: [
     AuthService,
+    NetworkAccessService,
     JwtAuthGuard,
     AUTH_TOKENS.TokenService,
     AUTH_TOKENS.SessionRepository,

@@ -8,11 +8,15 @@ import {
   MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
-import { Inject, Logger } from '@nestjs/common';
+import { Inject, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { EventsService } from './events.service';
 import { AUTH_TOKENS } from '../auth/application/ports/tokens';
 import { TokenService } from '../auth/application/ports/auth.ports';
+import { NetworkAccessService } from '../auth/public-api';
+
+/** How often live connections are checked again, so access that runs out closes them without a click. */
+const RECHECK_MS = 60_000;
 
 @WebSocketGateway({
   cors: {
@@ -24,7 +28,7 @@ import { TokenService } from '../auth/application/ports/auth.ports';
   transports: ['websocket', 'polling'],
 })
 export class EventsGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
 {
   @WebSocketServer()
   server!: Server;
@@ -35,11 +39,45 @@ export class EventsGateway
     private readonly eventsService: EventsService,
     @Inject(AUTH_TOKENS.TokenService)
     private readonly tokenService: TokenService,
+    @Inject(NetworkAccessService)
+    private readonly networkAccess: NetworkAccessService,
   ) {}
+
+  private recheckTimer?: NodeJS.Timeout;
 
   afterInit(server: Server) {
     this.eventsService.setServer(server);
     this.logger.log('WebSocket Gateway initialized');
+
+    const recheck = () => void this.closeBlocked().catch((e) => this.logger.error('Could not check live connections', e));
+    this.networkAccess.onChange(recheck);
+    this.networkAccess.onBlocked((empId) => {
+      const theirs = [...this.server.sockets.sockets.values()].filter((c) => c.data?.user?.emp_id === empId);
+      void this.closeBlocked(theirs).catch((e) => this.logger.error('Could not close live connections', e));
+    });
+    this.recheckTimer = setInterval(recheck, RECHECK_MS);
+    this.recheckTimer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.recheckTimer);
+  }
+
+  /** Closes the live connections of people who may no longer use the app from where they are. */
+  private async closeBlocked(clients: Socket[] = [...this.server.sockets.sockets.values()]): Promise<void> {
+    if (clients.length === 0) return;
+    const blocked = await this.networkAccess.findBlockedConnections(
+      clients
+        .filter((c) => c.data?.user)
+        .map((c) => ({ id: c.id, empId: c.data.user.emp_id as number, sessionId: String(c.data.user.sessionId) })),
+    );
+    const enforced = await this.networkAccess.isEnforced();
+    for (const c of clients) {
+      // A connection nobody signed in on gets board updates too, so it is closed while access is limited
+      if (!blocked.has(c.id) && !(enforced && c.data?.anonymous)) continue;
+      c.emit('network:blocked');
+      c.disconnect(true);
+    }
   }
 
   async handleConnection(client: Socket) {
@@ -59,6 +97,8 @@ export class EventsGateway
             emp_id: empId,
             sessionId: payload.sid,
           };
+          await this.closeBlocked([client]);
+          if (client.disconnected) return;
           client.join(`user:${empId}`);
           client.join('tasks:board');
           client.join('auth:users');
@@ -75,6 +115,10 @@ export class EventsGateway
       }
 
       // Allow public/anonymous socket or pending handshake, join general board
+      client.data.user = undefined;
+      client.data.anonymous = true;
+      await this.closeBlocked([client]);
+      if (client.disconnected) return;
       client.join('tasks:board');
       this.logger.log(`Anonymous socket connected: ${client.id}`);
     } catch (e) {

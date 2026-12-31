@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
-import { customFetch, VerifyLoginResponseDto } from '@vernoxy-pulse/api-client';
+import { customFetch, LoginResponseDto, VerifyLoginResponseDto } from '@vernoxy-pulse/api-client';
 import { AuthLayout } from '@/shared/layouts/AuthLayout';
 import { useAuth } from '../context/AuthContext';
 import { Spinner } from '@/shared/ui/Loader';
@@ -40,10 +40,16 @@ export const LoginPage: React.FC = () => {
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null);
     try {
-      const response = await customFetch<VerifyLoginResponseDto>('/api/v1/auth/login', {
+      const response = await customFetch<VerifyLoginResponseDto | LoginResponseDto>('/api/v1/auth/login', {
         method: 'POST',
         body: JSON.stringify(values),
       });
+
+      // An Admin outside the office also needs the code from their email
+      if ('challenge_id' in response) {
+        navigate('/login/verify', { state: { challenge_id: response.challenge_id, masked_email: response.masked_email } });
+        return;
+      }
 
       await handleLoginSuccess(response);
       navigate('/dashboard');

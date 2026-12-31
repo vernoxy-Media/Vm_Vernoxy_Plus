@@ -9,6 +9,7 @@ import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute';
 import { AdminRoute } from '@/features/auth/components/AdminRoute';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { VerifyOtpPage } from '@/features/auth/pages/VerifyOtpPage';
+import { NetworkBlockedScreen } from '@/features/auth/components/NetworkBlockedScreen';
 import { AppThemeSync } from '@/shared/theme/AppThemeSync';
 import { useGlobalShortcuts } from '@/shared/hooks/useGlobalShortcuts';
 import { KeyboardShortcutsModal } from '@/shared/ui/KeyboardShortcutsModal';
@@ -171,6 +172,7 @@ export const App: React.FC = () => {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <AppThemeSync />
+        <NetworkBlockedScreen />
         <SocketProvider>
           <BrowserRouter>
             <MessengerProvider>

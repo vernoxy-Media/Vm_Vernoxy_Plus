@@ -40,17 +40,17 @@ export const ResetEmployeePasswordButton: React.FC<{ empId: number }> = ({ empId
       </button>
 
       {(confirming || issued) && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="reset-employee-password-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <div className="flex items-start justify-between gap-3">
-              <h2 className="text-lg font-semibold text-slate-900">{issued ? `Give these details to ${issued.name}` : 'Reset this password?'}</h2>
-              <button type="button" aria-label="Close" onClick={() => { setConfirming(false); setIssued(null); }} className="cursor-pointer rounded-md p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+              <h2 id="reset-employee-password-title" className="text-lg font-semibold text-slate-900">{issued ? `Give these details to ${issued.name}` : 'Reset this password?'}</h2>
+              <button type="button" aria-label="Close" onClick={() => { setConfirming(false); setIssued(null); }} className="-mr-2 -mt-2 inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
             </div>
 
             {issued ? (
               <>
                 <dl className="mt-4 space-y-3 rounded-xl bg-slate-50 p-4 text-sm">
-                  <div><dt className="text-slate-500">Email</dt><dd className="font-medium text-slate-900">{issued.email}</dd></div>
+                  <div><dt className="text-slate-500">Email</dt><dd className="break-all font-medium text-slate-900">{issued.email}</dd></div>
                   <div><dt className="text-slate-500">Temporary password</dt><dd className="font-mono text-base font-semibold text-slate-900">{issued.temporary_password}</dd></div>
                 </dl>
                 <p className="mt-3 text-xs text-amber-800">This is the only time it is shown. The employee has to choose a new password at the next sign in.</p>

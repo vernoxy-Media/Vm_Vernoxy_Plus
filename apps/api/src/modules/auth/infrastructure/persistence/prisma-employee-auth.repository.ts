@@ -5,6 +5,7 @@ import {
   EmployeeWithAuth,
   RequestAuthRecord,
 } from '../../application/ports/auth.ports';
+import type { NetworkAccessState } from '../../domain/services/network-access.rules';
 import {
   FileStoragePort,
   STORAGE_TOKENS,
@@ -82,10 +83,12 @@ export class PrismaEmployeeAuthRepository implements EmployeeAuthRepository {
    * (session, employee, role, department, credentials were separate queries).
    */
   async findRequestAuth(sessionId: string, empId: number): Promise<RequestAuthRecord | null> {
-    const rows: RequestAuthRecord[] = await this.prisma.$queryRaw`
+    const rows: Array<Omit<RequestAuthRecord, 'network'> & NetworkAccessState> = await this.prisma.$queryRaw`
       SELECT s.session_id::text AS session_id, s.revoked_at, s.expires_at,
              e.emp_id, e.name, e.email, e.status::text AS status, e.deleted_at, e.role_id, e.dep_id,
              COALESCE(r.role_name, 'Unknown') AS role_name,
+             COALESCE(r.is_admin, false) AS is_admin, e.remote_access_until,
+             COALESCE(n.mode, 'off') AS mode, COALESCE(n.allowed_networks, '[]'::jsonb) AS allowed_networks,
              COALESCE((
                SELECT c.must_change_password FROM employee_credentials c
                WHERE c.emp_id = e.emp_id AND c.deleted_at IS NULL
@@ -94,9 +97,12 @@ export class PrismaEmployeeAuthRepository implements EmployeeAuthRepository {
       FROM auth_sessions s
       JOIN employees e ON e.emp_id = ${empId}
       LEFT JOIN roles r ON r.role_id = e.role_id
+      LEFT JOIN network_access_settings n ON n.settings_id = 1
       WHERE s.session_id = ${sessionId}::uuid
       LIMIT 1`;
-    return rows[0] ?? null;
+    if (!rows[0]) return null;
+    const { mode, allowed_networks, is_admin, remote_access_until, ...auth } = rows[0];
+    return { ...auth, network: { mode, allowed_networks, is_admin, remote_access_until } };
   }
 
   async findById(empId: number): Promise<EmployeeWithAuth | null> {

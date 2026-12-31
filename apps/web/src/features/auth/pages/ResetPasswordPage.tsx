@@ -25,9 +25,8 @@ type ResetFormValues = z.infer<typeof resetSchema>;
 export const ResetPasswordPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const state = (location.state as { email?: string; otp_code?: string }) || {};
+  const state = (location.state as { email?: string }) || {};
   const prefilledEmail = state.email || '';
-  const prefilledOtp = state.otp_code || '';
 
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -36,13 +35,12 @@ export const ResetPasswordPage: React.FC = () => {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<ResetFormValues>({
     resolver: zodResolver(resetSchema),
     defaultValues: {
       email: prefilledEmail,
-      code: prefilledOtp,
+      code: '',
       new_password: '',
       confirm_password: '',
     },
@@ -84,7 +82,7 @@ export const ResetPasswordPage: React.FC = () => {
               type="button"
               id="back-to-login-after-reset-button"
               onClick={() => navigate('/login')}
-              className="w-full rounded-lg bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
+              className="min-h-11 w-full rounded-lg bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
             >
               Sign In Now
             </button>
@@ -162,18 +160,6 @@ export const ResetPasswordPage: React.FC = () => {
               {errors.code.message}
             </p>
           )}
-          {prefilledOtp && (
-            <div className="mt-2 flex items-center justify-between p-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
-              <span>Security Code (OTP): <strong className="font-mono text-sm tracking-widest">{prefilledOtp}</strong></span>
-              <button
-                type="button"
-                onClick={() => setValue('code', prefilledOtp)}
-                className="font-medium text-blue-700 hover:text-blue-900 underline"
-              >
-                Auto-fill
-              </button>
-            </div>
-          )}
         </div>
 
         {/* New Password */}
@@ -198,7 +184,7 @@ export const ResetPasswordPage: React.FC = () => {
               id="toggle-new-password-visibility"
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
-              className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
+              className="absolute inset-y-0 right-0 flex min-h-11 items-center px-3 text-slate-400 hover:text-slate-600"
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
@@ -241,7 +227,7 @@ export const ResetPasswordPage: React.FC = () => {
             type="submit"
             id="reset-submit-button"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 transition"
+            className="flex min-h-11 w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 transition"
           >
             {isSubmitting ? (
               <>

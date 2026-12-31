@@ -235,6 +235,7 @@ model employees {
   probation_end_date                                                                         DateTime?                         @db.Date
   leave_approver_id                                                                          Int?
   ui_theme                                                                                   String?                           @db.VarChar(30)
+  remote_access_until                                                                        DateTime?                         @db.Timestamptz(6)
   email_digest_mode                                                                          String                            @default("instant") @db.VarChar(20)
   probation_period                                                                           String?                           @db.VarChar(100)
   notice_period                                                                              String?                           @db.VarChar(100)
@@ -4475,4 +4476,27 @@ enum project_category {
   erp
   brochure
   other
+}
+
+/// One row: who may use the app from where. Read and written with raw SQL in the auth module.
+model network_access_settings {
+  settings_id       Int       @id(map: "pk_network_access_settings") @default(1) @db.SmallInt
+  mode              String    @default("off") @db.VarChar(10)
+  allowed_networks  Json      @default("[]")
+  admin_otp_outside Boolean   @default(false)
+  updated_at        DateTime? @db.Timestamptz(6)
+  updated_by        Int?
+}
+
+/// Append-only: blocked attempts and changes to network access.
+model network_access_events {
+  event_id     BigInt   @id(map: "pk_network_access_events") @default(autoincrement())
+  event_type   String   @db.VarChar(20)
+  emp_id       Int?
+  actor_emp_id Int?
+  ip_address   String?  @db.VarChar(45)
+  details      Json     @default("{}")
+  created_at   DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@index([emp_id, event_id(sort: Desc)], map: "ix_network_access_events_emp")
 }

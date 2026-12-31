@@ -1,5 +1,20 @@
 {
   "framework": "vite",
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "transforms": [
+        {
+          "type": "request.headers",
+          "op": "set",
+          "target": { "key": "x-pulse-proxy-secret" },
+          "args": "$WEB_PROXY_SECRET",
+          "env": ["WEB_PROXY_SECRET"]
+        }
+      ],
+      "continue": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/:path*",

@@ -8,4 +8,5 @@ export const AUTH_TOKENS = {
   OtpCodeService: Symbol('OtpCodeService'),
   MailPort: Symbol('MailPort'),
   Clock: Symbol('Clock'),
+  NetworkAccessRepository: Symbol('NetworkAccessRepository'),
 } as const;

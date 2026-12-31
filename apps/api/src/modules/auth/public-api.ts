@@ -4,6 +4,8 @@ import { EmployeeAuthRepository } from './application/ports/auth.ports';
 import { JwtAuthGuard } from './presentation/guards/jwt-auth.guard';
 import { Argon2PasswordHasher } from './infrastructure/security/argon2-password-hasher';
 
+export { NetworkAccessService } from './application/services/network-access.service';
+export { FileAccessService } from './presentation/http/file-session';
 export { JwtAuthGuard } from './presentation/guards/jwt-auth.guard';
 export { Argon2PasswordHasher } from './infrastructure/security/argon2-password-hasher';
 

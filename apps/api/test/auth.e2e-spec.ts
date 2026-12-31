@@ -726,7 +726,9 @@ describe('Auth System API (e2e)', () => {
       .send({ email: 'nonexistent_test@vernoxy.com' })
       .expect(202);
 
-    expect(res2.body.message).toBe(res1.body.message);
+    // Exactly the same answer, and never the code itself
+    expect(res2.body).toEqual(res1.body);
+    expect(Object.keys(res1.body)).toEqual(['message']);
   });
 
   // 15. Reset works and revokes all sessions

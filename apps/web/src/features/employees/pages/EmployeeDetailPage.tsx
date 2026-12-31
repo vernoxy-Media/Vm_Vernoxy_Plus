@@ -40,6 +40,7 @@ import {
 } from '../hooks/use-employee-documents';
 import { AccountActivatedModal } from '../components/AccountActivatedModal';
 import { ResetEmployeePasswordButton } from '../components/ResetEmployeePasswordButton';
+import { RemoteAccessCard } from '../components/RemoteAccessCard';
 import { ActivateEmployeeAccountModal } from '../components/ActivateEmployeeAccountModal';
 import { EditProfileModal } from '../components/EditProfileModal';
 import { useAttendanceSettingsQuery } from '@/features/attendance/hooks/use-attendance-settings';
@@ -589,6 +590,7 @@ export const EmployeeDetailPage: React.FC = () => {
         {/* ========================================================================= */}
         {activeTab === 'overview' && (
           <div className="space-y-6">
+            {currentUser?.access?.can_manage_organization && employee.status === 'Active' && <RemoteAccessCard empId={employee.emp_id} />}
             {/* Card 1: Personal Information (Marker 2) */}
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-6 md:p-8">
               <h3 className="text-base font-bold text-slate-900 mb-6">Personal Information</h3>

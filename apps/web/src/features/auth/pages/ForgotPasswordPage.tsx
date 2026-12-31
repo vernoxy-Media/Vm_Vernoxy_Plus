@@ -20,7 +20,7 @@ export const ForgotPasswordPage: React.FC = () => {
   const initialEmail = searchParams.get('email') || '';
   const [isSuccess, setIsSuccess] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState('');
-  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const {
     register,
@@ -34,19 +34,21 @@ export const ForgotPasswordPage: React.FC = () => {
   });
 
   const onSubmit = async (values: ForgotFormValues) => {
-    let receivedOtp: string | undefined;
+    setServerError(null);
     try {
-      const res = await customFetch<ForgotPasswordResponseDto>('/api/v1/auth/password/forgot', {
+      await customFetch<ForgotPasswordResponseDto>('/api/v1/auth/password/forgot', {
         method: 'POST',
         body: JSON.stringify(values),
       });
-      receivedOtp = res?.otp_code;
-    } catch {
-      // Intentionally ignore failure to preserve generic response
-    } finally {
       setSubmittedEmail(values.email);
-      setDevOtp(receivedOtp || null);
       setIsSuccess(true);
+    } catch (err: any) {
+      // The API answers the same for every email, so an error here says nothing about whether the account exists
+      setServerError(
+        err?.status === 429
+          ? 'Too many requests. Please wait a minute and try again.'
+          : 'We could not send your request. Please check your connection and try again.',
+      );
     }
   };
 
@@ -54,7 +56,7 @@ export const ForgotPasswordPage: React.FC = () => {
     return (
       <AuthLayout
         title="Check your inbox"
-        subtitle="If an account exists with that email, we have sent instructions to reset your password."
+        subtitle="If an account exists with that email, we have sent a 6-digit reset code to it. The code is valid for 10 minutes."
       >
         <div className="flex flex-col items-center text-center space-y-4">
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-800">
@@ -63,20 +65,15 @@ export const ForgotPasswordPage: React.FC = () => {
           <p className="text-sm text-slate-600">
             Check your spam folder if you do not receive the email within a couple of minutes.
           </p>
-          {devOtp && (
-            <div className="w-full rounded-xl border border-blue-200 bg-blue-50/80 p-3 text-center">
-              <span className="text-xs font-semibold text-blue-900 block mb-1">Your Reset Code (OTP):</span>
-              <span className="font-mono text-xl font-bold tracking-widest text-blue-950 bg-white px-3 py-1 rounded border border-blue-200 select-all">
-                {devOtp}
-              </span>
-            </div>
-          )}
+          <p className="text-sm font-medium text-slate-700">
+            Didn't get the email? Ask your Admin to reset your password.
+          </p>
           <div className="w-full pt-2 space-y-2">
             <button
               type="button"
               id="proceed-to-reset-button"
-              onClick={() => navigate('/reset-password', { state: { email: submittedEmail, otp_code: devOtp } })}
-              className="w-full rounded-lg bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
+              onClick={() => navigate('/reset-password', { state: { email: submittedEmail } })}
+              className="min-h-11 w-full rounded-lg bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
             >
               Enter Reset Code
             </button>
@@ -99,6 +96,15 @@ export const ForgotPasswordPage: React.FC = () => {
       subtitle="Enter your verified work email address and we'll send you a password reset code"
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        {serverError && (
+          <div
+            id="forgot-error-alert"
+            role="alert"
+            className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-800 border border-red-200"
+          >
+            {serverError}
+          </div>
+        )}
         <div>
           <label htmlFor="forgot-email" className="block text-sm font-medium text-slate-700">
             Email address
@@ -129,7 +135,7 @@ export const ForgotPasswordPage: React.FC = () => {
             type="submit"
             id="forgot-submit-button"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 transition"
+            className="flex min-h-11 w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 transition"
           >
             {isSubmitting ? (
               <>
