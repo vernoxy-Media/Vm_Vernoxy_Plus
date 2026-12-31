@@ -44,6 +44,13 @@ export const canMoveBug = (v: Viewer, bug: BugRef, from: string): boolean => {
   return false;
 };
 
+/**
+ * Who is asked to accept a newly reported bug: everyone who may triage it (the project's manager and the admins),
+ * once each, except the person who reported it.
+ */
+export const bugReviewerIds = (managerIds: readonly number[], reporterId: number): number[] =>
+  [...new Set(managerIds.map(Number))].filter((id) => id > 0 && id !== Number(reporterId));
+
 /** The [PWA-12] (or older [TSK-2026-0016]) a task comment starts with, or null for a plain team message. */
 export const taskKeyOfMessage = (message: string): string | null => /^\[([A-Z][A-Z0-9]{1,9}-[\w-]+)\]\s/.exec(message)?.[1] ?? null;
 

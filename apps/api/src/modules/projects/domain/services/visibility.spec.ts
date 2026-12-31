@@ -1,4 +1,4 @@
-import { canMoveBug, canSeeActivity, canSeeBug, canSeeDiscussionMessage, isTesterOf, seesEverything, taskKeyOfMessage, Viewer } from './visibility';
+import { bugReviewerIds, canMoveBug, canSeeActivity, canSeeBug, canSeeDiscussionMessage, isTesterOf, seesEverything, taskKeyOfMessage, Viewer } from './visibility';
 
 const admin: Viewer = { empId: 1, isAdmin: true, isPM: false };
 const pm: Viewer = { empId: 2, isAdmin: false, isPM: true };
@@ -54,6 +54,13 @@ describe('project visibility', () => {
         expect(canMoveBug(pm, someoneElses, from)).toBe(true);
         expect(canMoveBug(admin, someoneElses, from)).toBe(true);
       }
+    });
+
+    it('asks the project manager and the admins, once each, to accept a new bug, but never its reporter', () => {
+      expect(bugReviewerIds([2, 1, 5], 3)).toEqual([2, 1, 5]);
+      expect(bugReviewerIds([2, 2, 1], 3)).toEqual([2, 1]);
+      expect(bugReviewerIds([2, 1], 2)).toEqual([1]);
+      expect(bugReviewerIds([2], 2)).toEqual([]);
     });
 
     it('compares ids even when they arrive as text', () => {

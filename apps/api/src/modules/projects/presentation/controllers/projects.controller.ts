@@ -124,7 +124,7 @@ import { mapTaskErrorToHttp } from '../../../tasks/presentation/tasks-error.mapp
 import { ProjectFinancialsService } from '../../application/services/project-financials.service';
 import { ProjectAccessService, type ProjectRole } from '../../application/services/project-access.service';
 import { deliveryBlockMessage, evaluateDelivery } from '../../domain/services/delivery';
-import { canMoveBug, canSeeActivity, canSeeBug, canSeeDiscussionMessage, isTesterOf, seesEverything, type Viewer } from '../../domain/services/visibility';
+import { bugReviewerIds, canMoveBug, canSeeActivity, canSeeBug, canSeeDiscussionMessage, isTesterOf, seesEverything, type Viewer } from '../../domain/services/visibility';
 import { sanitizeDiscussionAttachments } from '../../domain/services/discussion-attachments';
 
 /** Project BFD 3.6: allowed bug status moves ("If QA fails, the bug goes back to Ready for Dev"). */
@@ -138,6 +138,9 @@ const BUG_FLOW: Record<string, string[]> = {
   done: [],
   not_a_bug: [],
 };
+
+/** A bug title may take 200 of the 300 characters a notification text holds. */
+const shortBugTitle = (title: string): string => (title.length > 120 ? `${title.slice(0, 119)}…` : title);
 
 /** Fields the Project Manager may edit: Additional, Tech-Stack and Deployment Details (BFD 2.8). */
 /** What the Project Manager may change. The lead of the project stays with the Admin, and the status has its own endpoint. */
@@ -212,12 +215,26 @@ export class ProjectsController {
   private async notifyBug(
     recipientId: number | null | undefined,
     actorId: number,
-    n: { kind: 'bug_assigned' | 'bug_ready_for_qa'; title: string; body: string; bugId: number },
+    n: { kind: 'bug_assigned' | 'bug_ready_for_qa' | 'bug_review_requested' | 'bug_rejected'; title: string; body: string; bugId: number },
   ) {
     if (!recipientId || recipientId === actorId) return;
     await this.createNotificationUseCase
       .execute({ recipient_id: recipientId, kind: n.kind, title: n.title, body: n.body, entity_type: 'bug', entity_id: n.bugId, created_by: actorId })
       .catch((err) => this.logger.warn(`Bug notification failed: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
+  /** Development cannot start until a new bug is accepted, so the project manager and the admins are asked to review it. */
+  private async askToReviewBug(reviewerIds: number[], reporter: { emp_id: number; name?: string }, bug: any) {
+    await Promise.all(
+      reviewerIds.map((id) =>
+        this.notifyBug(id, reporter.emp_id, {
+          kind: 'bug_review_requested',
+          title: `Bug waiting for your approval: ${bug.bug_code}`,
+          body: `${(reporter.name || 'A team member').slice(0, 60)} reported "${shortBugTitle(bug.title)}". Accept it so development can start.`,
+          bugId: bug.bug_id,
+        }),
+      ),
+    );
   }
 
   /** BFD 2.8: employees receive an in-app notification when they are added to a project. */
@@ -269,6 +286,18 @@ export class ProjectsController {
       return this.projectRepo.getBugsForEmployee(employeeId === 'all' ? null : Number(employeeId) || empId);
     }
     return this.projectRepo.getBugsForEmployee(empId);
+  }
+
+  @Get('bug-location/:bugId')
+  @ApiOperation({ summary: 'The project a bug is in, for a link that knows only the bug (a notification)' })
+  async getBugLocation(@Req() req: Request, @Param('bugId', ParseIntPipe) bugId: number) {
+    const empId = req.user!.emp_id;
+    const projectId = await this.access.projectOfBug(bugId);
+    if (!projectId) throw new NotFoundException('Bug not found.');
+    const viewer = this.viewerOf(await this.access.assertMember(projectId, empId), empId);
+    const bug = await this.access.bugInProject(projectId, bugId);
+    if (!bug || !canSeeBug(viewer, bug)) throw new NotFoundException('Bug not found.');
+    return { bug_id: bugId, project_id: projectId };
   }
 
   @Get('financials')
@@ -1136,14 +1165,26 @@ export class ProjectsController {
       },
     );
     this.eventsService.emitToProject(id, 'bug:created', bug);
+    // Best effort, like every bug notification: the bug is already saved
+    const reviewerIds = await this.access
+      .managerIds(id)
+      .then((ids) => bugReviewerIds(ids, user.emp_id))
+      .catch((err) => {
+        this.logger.warn(`Bug reviewers could not be read: ${err instanceof Error ? err.message : String(err)}`);
+        return [] as number[];
+      });
+    await this.askToReviewBug(reviewerIds, user, bug);
     if (dto.assigned_to) {
       this.eventsService.emitToUser(dto.assigned_to, 'bug:assigned', bug);
-      await this.notifyBug(Number(dto.assigned_to), user.emp_id, {
-        kind: 'bug_assigned',
-        title: `New bug assigned: ${bug.bug_code}`,
-        body: `${user.name || 'A team member'} assigned you "${bug.title}" (${bug.bug_code}), priority ${bug.priority ?? dto.priority ?? 'low'}.`,
-        bugId: bug.bug_id,
-      });
+      // An assignee who is also a reviewer has just been told about this bug
+      if (!reviewerIds.includes(Number(dto.assigned_to))) {
+        await this.notifyBug(Number(dto.assigned_to), user.emp_id, {
+          kind: 'bug_assigned',
+          title: `New bug assigned: ${bug.bug_code}`,
+          body: `${(user.name || 'A team member').slice(0, 60)} assigned you "${shortBugTitle(bug.title)}", priority ${bug.priority ?? dto.priority ?? 'low'}. You can start once the project manager or an admin accepts it.`,
+          bugId: bug.bug_id,
+        });
+      }
     }
     return bug;
   }
@@ -1213,7 +1254,12 @@ export class ProjectsController {
           : 'This bug is closed and its status cannot be changed.',
       );
     }
-    const updated = await this.projectRepo.updateBugStatus(bugId, user.emp_id, current, dto.status, dto.note);
+    const note = dto.note?.trim() || undefined;
+    if (dto.status === 'not_a_bug') {
+      if (!note) throw new BadRequestException('Please enter the reason why this is not a bug.');
+      if (note.length > 200) throw new BadRequestException('The reason can have at most 200 characters.');
+    }
+    const updated = await this.projectRepo.updateBugStatus(bugId, user.emp_id, current, dto.status, note);
     // Starting work on this bug stops whatever else the person was timing (one timer per person)
     const others = updated.is_timer_running ? await this.taskTimers?.pauseOthersForBug(user.emp_id, bugId) : undefined;
     this.eventsService.emitToProject(id, 'bug:status_changed', { bugId, status: dto.status, updated });
@@ -1230,6 +1276,15 @@ export class ProjectsController {
         kind: 'bug_ready_for_qa',
         title: `Bug ready for QA: ${updated.bug_code}`,
         body: `"${updated.title}" (${updated.bug_code}) is fixed and ready for you to test.`,
+        bugId,
+      });
+    } else if (dto.status === 'not_a_bug') {
+      const text = `${(user.name || 'A reviewer').slice(0, 60)} closed "${shortBugTitle(updated.title)}" as not a bug. Reason: ${note}`;
+      await this.notifyBug(bugRef.reported_by, user.emp_id, {
+        kind: 'bug_rejected',
+        title: `Marked as not a bug: ${updated.bug_code}`,
+        // The column holds 300 characters; the bug's history keeps the whole reason
+        body: text.length > 300 ? `${text.slice(0, 299)}…` : text,
         bugId,
       });
     }

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useBugMeta } from '@/features/projects/bug-meta';
 import { useNavigate } from 'react-router-dom';
 import { Bug, CalendarDays, ChevronLeft, ChevronRight, Inbox, Search, X } from 'lucide-react';
-import { fetchMyBugs, type MyBugItem } from '@/features/projects/api/projects.api';
+import { fetchBugLocation, fetchMyBugs, type MyBugItem } from '@/features/projects/api/projects.api';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { BugWorkBadge } from '@/features/projects/components/BugWork';
 import { EmployeeFilter, type FilterPerson } from '@/features/projects/components/EmployeeFilter';
@@ -67,12 +67,17 @@ export const MyBugsView: React.FC<{ isAdmin?: boolean; people?: FilterPerson[]; 
   }, [isAdmin, employee]);
 
   // /my-tasks?tab=bugs&bug=9 (from a notification) opens that bug in its project. A notification only knows the bug, so
-  // its project comes from this list; a bug that is not in it simply leaves the list on screen.
+  // the server says which project it is in; a bug this person may not open simply leaves the list on screen.
   useEffect(() => {
-    if (!linkedBugId || !bugs) return;
-    const target = bugs.find((b) => b.bug_id === linkedBugId);
-    if (target) navigate(`/projects/${target.project_id}?bug=${target.bug_id}`, { replace: true });
-  }, [linkedBugId, bugs, navigate]);
+    if (!linkedBugId) return;
+    let live = true;
+    fetchBugLocation(linkedBugId)
+      .then((b) => live && navigate(`/projects/${b.project_id}?bug=${b.bug_id}`, { replace: true }))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [linkedBugId, navigate]);
 
   const projects = useMemo(() => {
     const m = new Map<number, string>();

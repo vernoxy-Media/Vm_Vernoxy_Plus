@@ -100,6 +100,8 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
   const [tab, setTab] = useState<'comments' | 'history' | 'work'>('comments');
   const [comment, setComment] = useState('');
   const [posting, setPosting] = useState(false);
+  /** The reason being typed for "Not a bug"; null while its box is closed. */
+  const [rejectReason, setRejectReason] = useState<string | null>(null);
   const [start, setStart] = useState('');
   const [due, setDue] = useState('');
   const [dateBusy, setDateBusy] = useState(false);
@@ -121,6 +123,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
   };
 
   useEffect(() => {
+    setRejectReason(null);
     if (isOpen && bugId) {
       loadBug();
       setTab('comments');
@@ -173,6 +176,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
       setWorkErr(null);
       const updated = await updateProjectBugStatus(projectId, bugId, status, note);
       setBug(updated);
+      setRejectReason(null);
       announceTimerChange(updated);
       onBugUpdated?.();
     } catch (err) {
@@ -340,7 +344,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                           <button type="button" disabled={busy} onClick={() => move('ready_for_dev')} className={PRIMARY}>
                             Ready for dev
                           </button>
-                          <button type="button" disabled={busy} onClick={() => move('not_a_bug')} className={SUBTLE}>
+                          <button type="button" disabled={busy} aria-expanded={rejectReason !== null} onClick={() => setRejectReason((r) => r ?? '')} className={SUBTLE}>
                             Not a bug
                           </button>
                         </>
@@ -393,6 +397,46 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                     <p role="alert" className="text-[13px] text-[#BF2600]">
                       {workErr}
                     </p>
+                  )}
+
+                  {bug.status === 'open' && canMove && rejectReason !== null && (
+                    <form
+                      className="space-y-2 rounded-[3px] bg-[#F4F5F7] p-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (rejectReason.trim() && !busy) void move('not_a_bug', rejectReason.trim());
+                      }}
+                      // Escape closes this box, not the whole bug
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Escape') return;
+                        e.stopPropagation();
+                        setRejectReason(null);
+                      }}
+                    >
+                      <label htmlFor="not-a-bug-reason" className="block text-[12px] font-semibold text-[#5E6C84]">
+                        Why is this not a bug? <span className="text-[#DE350B]">*</span>
+                      </label>
+                      <textarea
+                        id="not-a-bug-reason"
+                        autoFocus
+                        required
+                        rows={3}
+                        maxLength={200}
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        placeholder="For example: this works as designed"
+                        className="w-full resize-y rounded-[3px] border-2 border-[#DFE1E6] bg-white px-2 py-1.5 text-[14px] text-[#172B4D] focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="submit" disabled={busy || !rejectReason.trim()} className={PRIMARY}>
+                          Close as not a bug
+                        </button>
+                        <button type="button" disabled={busy} onClick={() => setRejectReason(null)} className={SUBTLE}>
+                          Cancel
+                        </button>
+                        <span className="ml-auto text-[12px] text-[#5E6C84]">{rejectReason.length}/200</span>
+                      </div>
+                    </form>
                   )}
                 </section>
 

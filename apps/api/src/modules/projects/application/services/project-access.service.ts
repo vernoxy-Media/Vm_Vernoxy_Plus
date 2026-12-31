@@ -108,6 +108,27 @@ export class ProjectAccessService {
     return bug ? { status: String(bug.status), assigned_to: bug.assigned_to, reported_by: bug.reported_by } : null;
   }
 
+  /** Active employees who may triage the bugs of a project: its Project Manager and every Admin. */
+  async managerIds(projectId: number): Promise<number[]> {
+    const rows = await this.prisma.$queryRaw<Array<{ emp_id: number }>>`
+      SELECT e.emp_id FROM employees e LEFT JOIN roles r ON r.role_id = e.role_id
+      WHERE e.status = 'Active' AND e.deleted_at IS NULL AND (
+        r.is_admin = true
+        OR e.emp_id = (SELECT p.project_manager_id FROM projects p WHERE p.project_id = ${projectId})
+      );
+    `;
+    return rows.map((r) => Number(r.emp_id));
+  }
+
+  /** The project a bug is in, or null when there is no such bug. */
+  async projectOfBug(bugId: number): Promise<number | null> {
+    const bug = await this.prisma.project_bugs.findFirst({
+      where: { bug_id: bugId, deleted_at: null, projects: { deleted_at: null } },
+      select: { project_id: true },
+    });
+    return bug?.project_id ?? null;
+  }
+
   /** Everyone who can be @mentioned in a project: its team, the Project Manager and every Admin. */
   async mentionable(projectId: number): Promise<Array<{ employee_id: number; name: string; email: string; profile_picture: string | null }>> {
     const rows = await this.prisma.$queryRaw<Array<{ emp_id: number; name: string; email: string | null; profile_picture: string | null }>>`
