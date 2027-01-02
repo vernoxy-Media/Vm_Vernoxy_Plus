@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import {
@@ -20,6 +20,8 @@ import { CompanyFields } from '../../domain/entities/sales-company';
 import { joinServiceFit } from '../../domain/entities/sales-lead';
 import { companyNameCityKey } from '../../domain/services/company-duplicate.service';
 import type { SavedCompanySnapshot } from '../../domain/services/company-merge.service';
+import { isReachable } from '../../domain/services/import-contacts.service';
+import { saveErrorMessage } from '../../domain/services/import-save-error.service';
 import { nameKey } from '../../domain/services/sales-normalization.service';
 import { WriteCtx, insertCommunication, insertFollowUp } from './prisma-import-writers';
 
@@ -79,6 +81,8 @@ const asUpdated = (v: Prisma.JsonValue | null): UpdatedEntry[] =>
 
 @Injectable()
 export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
+  private readonly logger = new Logger(PrismaSalesImportRepository.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   // -------------------------------------------------------------- lookups ----
@@ -235,7 +239,7 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
         throw new Error('The saved companies did not match the rows (unexpected order).');
       }
 
-      const withContact = data.rows.map((r, i) => ({ r, i })).filter(({ r }) => !!r.contact.name);
+      const withContact = data.rows.map((r, i) => ({ r, i })).filter(({ r }) => !!r.contact.name && isReachable(r.contact));
       const persons = withContact.length
         ? await tx.persons.createManyAndReturn({
             data: withContact.map(({ r }) => ({ name: r.contact.name as string, mobile: r.contact.mobile, email: r.contact.email, created_by: actor })),
@@ -337,7 +341,9 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
             where: { company_id: row.company_id, is_primary: true, deleted_at: null },
             select: { company_person_id: true, designation: true, persons: { select: { person_id: true, mobile: true, email: true } } },
           });
-          if (!primary) {
+          if (!primary && !isReachable(contact)) {
+            // A name alone cannot be saved as a contact
+          } else if (!primary) {
             const p = await tx.persons.create({ data: { name: contact.name, mobile: contact.mobile, email: contact.email, created_by: data.actor_emp_id }, select: { person_id: true } });
             await tx.company_persons.create({ data: { company_id: row.company_id, person_id: p.person_id, designation: contact.designation, is_primary: true, created_by: data.actor_emp_id } });
             filled.push('Contact Person');
@@ -765,13 +771,14 @@ export class PrismaSalesImportRepository implements SalesImportRepositoryPort {
 
       return { result, conflict: false };
     } catch (err) {
+      this.logger.warn(`Import row ${row.row_number} could not update company ${row.company_id}: ${err instanceof Error ? err.message : String(err)}`);
       return {
         conflict: err instanceof Prisma.PrismaClientKnownRequestError && (err.code === 'P2034' || err.code === 'P2028'),
         result: {
           row_number: row.row_number,
           company_id: row.company_id,
           changed_fields: [],
-          error: err instanceof Error ? err.message.slice(0, 300) : 'Could not update this company.',
+          error: saveErrorMessage(err),
         },
       };
     }

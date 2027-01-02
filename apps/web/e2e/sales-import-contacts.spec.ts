@@ -12,7 +12,7 @@ const upload = async (page: Page, file: { name: string; mimeType: string; buffer
   await page.goto('/sales/import');
   await page.locator('input[type="file"]').setInputFiles(file);
   await page.getByRole('button', { name: /Upload/i }).last().click();
-  await expect(page.getByRole('heading', { name: 'Pre-Import Verification Summary' })).toBeVisible({ timeout: 60000 * SLOW });
+  await expect(page.getByRole('heading', { name: 'Check Before Import' })).toBeVisible({ timeout: 60000 * SLOW });
 };
 const saved = () =>
   db(async (c) => (await c.query(

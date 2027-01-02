@@ -3,6 +3,10 @@ import type { CompanyDiffItem } from '../services/company-merge.service';
 export interface FieldError {
   field: string;
   message: string;
+  /** Import only: lets the same problem of many rows be put together and fixed at once. */
+  code?: 'NOT_IN_LIST' | 'SHARED_IN_FILE';
+  /** Import only: the value that is wrong. */
+  value?: string;
 }
 
 export abstract class SalesDomainError extends Error {

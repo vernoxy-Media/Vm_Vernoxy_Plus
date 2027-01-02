@@ -216,7 +216,10 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
       expect(at(7)).toEqual([]); // repeats row 2 with nothing new: counted as an exact duplicate, not an error
       expect(at(9)[0]).toMatch(/^Industry: "Space Mining" is not in the list/);
       expect(at(10).map((e) => e.split(':')[0])).toEqual(['GIDC Name', 'GIDC Area/Phase']);
-      expect(at(12)).toEqual(['Mobile: Duplicate of row 11 in this file.']);
+      expect(at(12)).toEqual([`Mobile: Row 11 ("${co('Dup Mobile 1')}") has the same mobile number, but another company name.`]);
+      const groups: Array<{ kind: string; field: string; rows: unknown[]; actions: string[] }> = res.body.error_groups;
+      expect(groups.find((g) => g.kind === 'shared')).toMatchObject({ field: 'Mobile', actions: ['separate', 'clear'] });
+      expect(groups.find((g) => g.field === 'Industry')).toMatchObject({ kind: 'not_in_list', values: [{ value: 'Space Mining', rows: 1 }], actions: ['replace', 'clear'] });
       expect(at(13)[0]).toMatch(/^Lead By: "Nobody Here" is not an active Sales user or Admin/);
       expect(res.body.existing).toEqual([]); // row 8 is in the database already and brings nothing new
       expect(res.body.warnings.some((w: { row: number; message: string }) => w.row === 4 && /Lead Source, Lead By and Service Fit together/.test(w.message))).toBe(true);
@@ -310,6 +313,26 @@ describe('Sales - Import, Export, History and rights (e2e)', () => {
       const res = await api().post(`${U}/imports/${up.body.job_id}/confirm`).set(as(kishan)).expect(200);
       expect(res.body).toMatchObject({ companies_created: 0, companies_updated: 1 });
       expect(await prisma.companies.findUniqueOrThrow({ where: { company_id: existingId } })).toMatchObject({ full_address: 'Plot 5, GIDC', state: 'Maharashtra' }); // state not overwritten
+    });
+
+    it('a contact with only a name does not stop its company; the next reachable contact becomes the main one', async () => {
+      const mobile = phone();
+      const cols = ['Company Name', 'City', 'Contact Person', 'Mobile'];
+      const rows = [
+        { 'Company Name': co('NameOnly'), City: 'Surat', 'Contact Person': 'Ravi', Mobile: '' },
+        { 'Company Name': co('SecondOnly'), City: 'Surat', 'Contact Person': '1. Ravi\n2. Meena', Mobile: `2. ${mobile}` },
+      ];
+      const up = await upload(await workbook(rows, cols)).expect(200);
+      const res = await api().post(`${U}/imports/${up.body.job_id}/confirm`).set(as(kishan)).expect(200);
+      expect(res.body).toMatchObject({ companies_created: 2, rows_failed: 0, rows_with_errors: 0 });
+      const saved = async (name: string) =>
+        prisma.companies.findFirstOrThrow({ where: { name: co(name), deleted_at: null }, select: { contact_person: true, company_persons: { select: { is_primary: true, persons: { select: { name: true, mobile: true } } } } } });
+      expect(await saved('NameOnly')).toEqual({ contact_person: 'Ravi', company_persons: [] });
+      expect(await saved('SecondOnly')).toMatchObject({ company_persons: [{ is_primary: true, persons: { name: 'Meena', mobile } }] });
+
+      // The same file again has nothing new: the name alone is not offered as a new contact
+      const again = await upload(await workbook(rows, cols)).expect(200);
+      expect(again.body.can_import).toBe(false);
     });
 
     it('nothing to import is an error, not an empty success', async () => {

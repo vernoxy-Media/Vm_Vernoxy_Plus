@@ -561,6 +561,47 @@ export interface ImportPreviewEdits {
   excluded_rows: number[];
   /** row number -> (file column key -> corrected value) */
   overrides: Record<string, Record<string, string>>;
+  /** Rows imported as companies of their own although another row has the same mobile or email. */
+  separate_rows?: number[];
+}
+
+/** The same problem of many rows, with what can be done about it. */
+export interface ImportErrorGroup {
+  id: string;
+  field: string;
+  kind: 'not_in_list' | 'shared' | 'missing' | 'invalid' | 'other';
+  title: string;
+  help: string;
+  rows: Array<{ row: number; company: string | null; value: string | null; problem: string }>;
+  /** Each wrong value and how many rows have it. */
+  values: Array<{ value: string; rows: number }>;
+  allowed_values: string[];
+  actions: Array<'replace' | 'clear' | 'separate'>;
+  clear_label: string | null;
+}
+
+export interface ImportErrorFix {
+  group: string;
+  action: 'replace' | 'clear' | 'separate';
+  /** Only the rows with this value. */
+  from?: string;
+  to?: string;
+}
+
+/** A company of the file that matches a saved one. */
+export interface ImportExistingMatch {
+  row: number;
+  company: string;
+  matched_company_id: number;
+  matched_company_code: string | null;
+  matched_company_name?: string;
+  matched_company_city?: string | null;
+  matched_by: string;
+  /** The mobile number or email both have. */
+  matched_value?: string | null;
+  /** Same mobile or email but another name: it may be a different company. */
+  name_differs?: boolean;
+  diffs?: CompanyDiffItem[];
 }
 
 export interface ImportCheckResponse {
@@ -593,16 +634,8 @@ export interface ImportCheckResponse {
   edits?: ImportPreviewEdits;
   errors: Array<{ row: number; company: string | null; field: string; problem: string }>;
   errors_truncated: boolean;
-  existing: Array<{
-    row: number;
-    company: string;
-    matched_company_id: number;
-    matched_company_code: string | null;
-    matched_company_name?: string;
-    matched_company_city?: string | null;
-    matched_by: string;
-    diffs?: CompanyDiffItem[];
-  }>;
+  error_groups?: ImportErrorGroup[];
+  existing: ImportExistingMatch[];
   can_edit?: boolean;
   warnings: Array<{ row: number; message: string }>;
   mapping: Record<string, string>;

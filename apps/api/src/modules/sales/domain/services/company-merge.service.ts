@@ -395,8 +395,8 @@ export function computeCompanyDiff(saved: SavedCompanySnapshot, data: IncomingCo
       // Check if phone or email already exists elsewhere on the company
       const freshMobile = inc.mobile && !existingMobiles.has(inc.mobile) ? inc.mobile : null;
       const freshEmail = inc.email && !existingEmails.has(inc.email) ? inc.email : null;
-      const hasFreshName = Boolean(inc.name && !saved.contacts.some((s) => nameKey(s.name) === nameKey(inc.name)));
-      if (!freshMobile && !freshEmail && !hasFreshName) continue;
+      // A name alone cannot be saved as a contact
+      if (!freshMobile && !freshEmail) continue;
 
       const summary = [inc.name, freshMobile, freshEmail].filter(Boolean).join(' · ');
       if (summary) {
@@ -705,8 +705,8 @@ export function planCompanyMerge(
     } else {
       const freshMobile = inc.mobile && !existingMobiles.has(inc.mobile) ? inc.mobile : null;
       const freshEmail = inc.email && !existingEmails.has(inc.email) ? inc.email : null;
-      const hasFreshName = Boolean(inc.name && !saved.contacts.some((s) => nameKey(s.name) === nameKey(inc.name)));
-      if (!freshMobile && !freshEmail && !hasFreshName) continue;
+      // A name alone cannot be saved as a contact
+      if (!freshMobile && !freshEmail) continue;
 
       const contactName = inc.name ?? 'Primary Contact';
       const isPrimary = !assignedPrimary;

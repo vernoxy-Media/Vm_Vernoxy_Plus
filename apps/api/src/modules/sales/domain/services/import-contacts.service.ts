@@ -79,6 +79,17 @@ function readCell(value: string | undefined, separator: RegExp | null): { items:
   return { items: parts.map((p) => cleanText(p.replace(NUMBERED, (_all, _n, rest: string) => rest))), numbered: false };
 }
 
+/** A contact is saved only with a mobile number or an email; a name alone stays on the company row. */
+export const isReachable = (c: { mobile?: string | null; email?: string | null }): boolean => Boolean(c.mobile || c.email);
+
+export type ContactCellField = 'mobile' | 'email' | 'designation';
+const CELL_SEPARATOR: Record<ContactCellField, RegExp | null> = { mobile: /[,;/|]/, email: /[,;|]/, designation: null };
+
+/** The cell with each of its items changed (null leaves the item out); the others stay at their own place. */
+export function rewriteContactCell(field: ContactCellField, cell: string, change: (item: string) => string | null): string {
+  return numberedList(readCell(cell, CELL_SEPARATOR[field]).items.map((item) => (item === null ? null : change(item)))) ?? '';
+}
+
 /**
  * First name with the first number, second with the second, and so on. A number or an email without a name becomes
  * "Unknown 1", "Unknown 2"; nothing in the cells is dropped without a word. Only names, numbers and emails are
@@ -86,9 +97,9 @@ function readCell(value: string | undefined, separator: RegExp | null): { items:
  */
 export function pairContacts(v: { contact_name?: string; designation?: string; mobile?: string; email?: string }): ContactPairing {
   const names = readCell(v.contact_name, /[,;|]/);
-  const mobiles = readCell(v.mobile, /[,;/|]/);
-  const emails = readCell(v.email, /[,;|]/);
-  const designations = readCell(v.designation, null);
+  const mobiles = readCell(v.mobile, CELL_SEPARATOR.mobile);
+  const emails = readCell(v.email, CELL_SEPARATOR.email);
+  const designations = readCell(v.designation, CELL_SEPARATOR.designation);
   const errors: FieldError[] = [];
   const warnings: string[] = [];
 
@@ -102,7 +113,7 @@ export function pairContacts(v: { contact_name?: string; designation?: string; m
     if (!given && !mobile && !email) continue;
     if (!given && !email && mobile && seenMobiles.has(mobile)) continue; // the same number typed twice
     if (mobile) seenMobiles.add(mobile);
-    rows.push({ given, name: '', designation: cleanText(designations.items[i]), mobile, email, reachable: Boolean(mobile || email) });
+    rows.push({ given, name: '', designation: cleanText(designations.items[i]), mobile, email, reachable: isReachable({ mobile, email }) });
   }
 
   const taken = new Set(rows.filter((r) => isUnknownName(r.given)).map((r) => nameKey(r.given)));
@@ -123,7 +134,7 @@ export function pairContacts(v: { contact_name?: string; designation?: string; m
   }
   if (rows.length > 1) {
     const alone = rows.filter((r) => !r.reachable).map((r) => r.name);
-    if (alone.length > 0) warnings.push(`No number or email for ${alone.join(', ')}.`);
+    if (alone.length > 0) warnings.push(`${alone.join(', ')} ${alone.length === 1 ? 'has' : 'have'} no mobile number or email, so ${alone.length === 1 ? 'this contact' : 'these contacts'} will not be saved.`);
     const emailCount = emails.items.filter(Boolean).length;
     if (emailCount > 0 && !emails.numbered && emails.items.length !== rows.length) {
       warnings.push(`There are ${rows.length} contacts but ${emailCount} ${emailCount === 1 ? 'email' : 'emails'}: check who each email belongs to.`);
