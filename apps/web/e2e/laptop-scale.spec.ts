@@ -5,6 +5,7 @@ import { seedPeople, SHOTS, SLOW, type People } from './fixtures/attendance';
 /**
  * Every laptop shows the app as a 1920px desktop does: the same things, in the same place, at the same relative size.
  * A page is measured on a 1920px screen first, and then on each laptop at that laptop's scale.
+ * A MacBook is drawn at 90% at least, so it is compared with a desktop window of its own width / 0.9.
  */
 test.setTimeout(240_000 * SLOW);
 
@@ -19,23 +20,27 @@ const LAPTOPS = [
   { name: 'windows-1366-at-100', w: 1366, h: 768, dpr: 1, small: true },
   { name: 'windows-1366-at-150', w: 1366, h: 768, dpr: 1.5, small: true },
   { name: 'windows-2560-at-150', w: 2560, h: 1440, dpr: 1.5 },
-  { name: 'macbook-air-13', w: 2880, h: 1800, dpr: 2 },
-  { name: 'macbook-pro-14', w: 3024, h: 1964, dpr: 2 },
+  { name: 'macbook-air-13', w: 2880, h: 1800, dpr: 2, desktop: 1600 },
+  { name: 'macbook-pro-14', w: 3024, h: 1964, dpr: 2, desktop: 1680 },
   { name: 'macbook-pro-16', w: 3456, h: 2234, dpr: 2 },
 ];
 const PAGES = ['/dashboard', '/projects', '/issues', '/attendance', '/calendar', '/sales/dashboard', '/sales/campaigns', '/admin/employees', '/admin/settings/whatsapp-business'];
 
 type Box = { key: string; x: number; y: number; w: number; h: number };
 
-async function measure(browser: Browser, people: People, screen: { width: number; height: number }, dpr: number, name: string) {
-  const context = await browser.newContext({ viewport: screen, screen, deviceScaleFactor: dpr });
+async function measure(browser: Browser, people: People, viewport: { width: number; height: number }, dpr: number, name: string, screen = viewport) {
+  const context = await browser.newContext({ viewport, screen, deviceScaleFactor: dpr });
   const page = await context.newPage();
   await people.login(page, 'admin');
   const out: Record<string, { boxes: Box[]; extra: number; scale: number }> = {};
   for (const url of PAGES) {
     await page.goto(url);
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
-    await expect(page.locator('main .app-loader')).toHaveCount(0, { timeout: 20_000 });
+    // Gone and still gone a moment later: a page can show its loader only after its code has arrived
+    for (let quiet = 0; quiet < 3; quiet++) {
+      await page.waitForTimeout(300);
+      if (await page.locator('main .app-loader').count()) quiet = -1;
+    }
     await page.waitForTimeout(500);
     out[url] = await page.evaluate(() => {
       const seen = new Map<string, number>();
@@ -55,24 +60,29 @@ async function measure(browser: Browser, people: People, screen: { width: number
   return out;
 }
 
-test('every laptop shows the same picture as a desktop', async ({ browser }) => {
-  const people = await seedPeople('scale', { admin: 'Scale Admin', manager: 'Scale Manager', emp: 'Scale Asha', emp2: 'Scale Ravi' });
-  const desktop = await measure(browser, people, { width: 1920, height: 950 }, 1, 'desktop');
+// One test per three laptops, so they can run side by side: --workers=3
+test.describe.configure({ mode: 'parallel' });
+for (const group of [LAPTOPS.slice(0, 3), LAPTOPS.slice(3, 6), LAPTOPS.slice(6)]) test(`the same picture as a desktop: ${group.map((l) => l.name).join(', ')}`, async ({ browser }) => {
+  const people = await seedPeople(`scale${LAPTOPS.indexOf(group[0])}`, { admin: 'Scale Admin', manager: 'Scale Manager', emp: 'Scale Asha', emp2: 'Scale Ravi' });
+  const desktops = new Map<number, Awaited<ReturnType<typeof measure>>>();
+  await Promise.all([...new Set(group.map((l) => ('desktop' in l && l.desktop) || 1920))].map(async (width) => desktops.set(width, await measure(browser, people, { width, height: 950 }, 1, `desktop-${width}`, { width: 1920, height: 1080 }))));
   const problems: string[] = [];
 
   const check = async (l: (typeof LAPTOPS)[number]) => {
     const screen = { width: Math.floor(l.w / l.dpr), height: Math.floor((l.h / l.dpr) * 0.88) };
+    const wide = 'desktop' in l && l.desktop ? l.desktop : 1920;
     const got = await measure(browser, people, screen, l.dpr, l.name);
+    if (wide !== 1920) expect(got[PAGES[0]].scale, l.name).toBe(0.9);
     for (const url of PAGES) {
       const { boxes, extra, scale } = got[url];
       if (extra > 1) problems.push(`${l.name} ${url}: ${extra}px wider than the screen`);
       const mine = new Map(boxes.map((b) => [b.key, b]));
-      const all = desktop[url].boxes;
+      const all = desktops.get(wide)![url].boxes;
       const missing = all.filter((b) => !mine.has(b.key)).map((b) => b.key);
       const moved = all.flatMap((b) => {
         const m = mine.get(b.key);
         if (!m) return [];
-        const off = Math.max(Math.abs(m.x / screen.width - b.x / 1920) * 1920, Math.abs(m.w / scale - b.w));
+        const off = Math.max(Math.abs(m.x / screen.width - b.x / wide) * wide, Math.abs(m.w / scale - b.w));
         return off > 60 ? [`${b.key} by ${Math.round(off)}`] : [];
       });
       console.log(`${l.name} ${url} scale ${scale}: ${all.length} measured, ${missing.length} missing, ${moved.length} moved`);
@@ -80,8 +90,7 @@ test('every laptop shows the same picture as a desktop', async ({ browser }) => 
       if (!('small' in l) && moved.length > all.length * 0.05) problems.push(`${l.name} ${url}: moved ${moved.slice(0, 6).join(' | ')}`);
     }
   };
-  // Three at a time, so the computer is not overloaded
-  for (let i = 0; i < LAPTOPS.length; i += 3) await Promise.all(LAPTOPS.slice(i, i + 3).map(check));
+  await Promise.all(group.map(check));
   expect(problems.join('\n')).toBe('');
 });
 

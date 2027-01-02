@@ -13,19 +13,34 @@ const DESKTOP = 1920;
 const MIN_WINDOW = 768;
 /**
  * Laptop screens by their width in CSS px, which is what the system's scaling leaves: 1920 at 150% is 1280, 2560 at 150% is
- * 1706, 1366 at 150% is 910, and a MacBook is 1280 to 1728. Every screen uses the step at or just below its own width.
+ * 1706, 1366 at 150% is 910. Every screen uses the step at or just below its own width.
  * `device-width` is the screen and not the window, so making the window narrower does not shrink the text.
  */
 const STEPS = [910, 960, 1024, 1066, 1092, 1152, 1200, 1280, 1366, 1440, 1470, 1512, 1536, 1600, 1680, 1706, 1728, 1800, 1860];
-const LAPTOPS = STEPS.map((from, i) => {
+/**
+ * A MacBook has two real pixels for each CSS px and is 1024 to 1800 wide. Its text was too small at width / 1920, so it is
+ * never drawn below 90%. CSS cannot ask for a Mac, so a Windows laptop at 200% or more gets this too. 1.78 and not 2,
+ * so that the size does not jump when the browser is zoomed out to 90%.
+ */
+const RETINA = { from: 1024, scale: 0.9, dppx: 1.78 };
+const WINDOWS = STEPS.map((from, i) => {
   const to = STEPS[i + 1] ?? DESKTOP;
   // Below 1280 only with the system's scaling on: an old 1024px screen at 100% has no room for the desktop picture
   const sharp = from < 1280 ? ' and (min-resolution: 1.2dppx)' : '';
+  const notRetina = from >= RETINA.from && from / DESKTOP < RETINA.scale ? ` and (max-resolution: ${RETINA.dppx - 0.01}dppx)` : '';
   return {
     scale: Math.max(from / DESKTOP, 0.5),
-    media: `screen and (pointer: fine) and (min-device-width: ${from}px) and (max-device-width: ${to - 0.02}px)${sharp}`,
+    media: `screen and (pointer: fine) and (min-device-width: ${from}px) and (max-device-width: ${to - 0.02}px)${sharp}${notRetina}`,
   };
 });
+const retinaTo = STEPS.find((from) => from / DESKTOP >= RETINA.scale);
+const LAPTOPS = [
+  ...WINDOWS,
+  {
+    scale: RETINA.scale,
+    media: `screen and (pointer: fine) and (min-device-width: ${RETINA.from}px) and (max-device-width: ${retinaTo - 0.02}px) and (min-resolution: ${RETINA.dppx}dppx)`,
+  },
+];
 /** The window width at which a laptop reaches a breakpoint of the desktop layout. */
 const reach = (px, scale) => Math.max(MIN_WINDOW, Math.ceil(px * scale));
 
@@ -38,6 +53,7 @@ const scaleCss = () =>
     '@media screen and (min-resolution: 1.2dppx) { :root { --min-font: 8px; } }',
     '@media screen and (min-resolution: 1.45dppx) { :root { --min-font: 7px; } }',
     '@media screen and (min-resolution: 1.7dppx) { :root { --min-font: 6px; } }',
+    `@media ${LAPTOPS.at(-1).media} { :root { --min-font: 10px; } }`,
   ].join('\n');
 
 /** A laptop also gets the layout (columns, labels) of the desktop, so breakpoints above a tablet are reached sooner there. */

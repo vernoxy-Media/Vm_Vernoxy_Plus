@@ -242,7 +242,7 @@ body {
 
 /* Screen scale: a laptop shows the app exactly as a 1920px desktop does, only smaller. postcss-screen-scale.js writes every
    size as a multiple of --u, and @laptop-scales becomes one rule per laptop screen width: scale = screen width / 1920.
-   So 1920 at 125% or 150%, 1366, 1440 and every MacBook show the same picture.
+   So 1920 at 125% or 150%, 1366 and 1440 show the same picture. A MacBook is never drawn below 90%, or its text is too small.
    Phones, tablets, small windows, screens of 1920px and more, and print are not touched. */
 :root {
   --ui-scale: 1;
