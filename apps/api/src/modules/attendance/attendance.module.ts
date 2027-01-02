@@ -189,6 +189,7 @@ import { AttendanceAdminGuard } from './presentation/guards/attendance-admin.gua
     },
   ],
   exports: [
+    GetMyTeamUseCase,
     ATTENDANCE_TOKENS.ATTENDANCE_REPOSITORY,
     ATTENDANCE_TOKENS.APP_SETTINGS_REPOSITORY,
     ATTENDANCE_TOKENS.CLOCK,

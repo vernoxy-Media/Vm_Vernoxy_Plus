@@ -43,6 +43,13 @@ test('an employee asks in three languages and the chat stays open between pages'
   await expect(gu).toHaveAttribute('lang', 'gu');
   await look(page, 'assistant-chat');
 
+  // Data about work, not a page to open
+  const running = await ask(page, 'which bug is my running bug ?');
+  await expect(running).toHaveAttribute('data-kind', 'live');
+  await expect(running).toContainText('No timer of yours is running right now.');
+  await expect(await ask(page, 'mere kitne bug baki hai')).toHaveAttribute('data-kind', 'live');
+  await expect(await ask(page, 'company summary today')).toHaveAttribute('data-kind', 'no_access');
+
   await expect(await ask(page, 'How do I run payroll and release salary slips?')).toHaveAttribute('data-kind', 'no_access');
   await expect(await ask(page, '<img src=x onerror=alert(1)> capital of france')).toHaveAttribute('data-kind', 'none');
   await expect(panel(page).locator('img')).toHaveCount(0);

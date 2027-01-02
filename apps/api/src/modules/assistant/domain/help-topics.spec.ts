@@ -45,7 +45,7 @@ describe('help topics', () => {
   });
 
   it('are shown only to the people who can open the screen', () => {
-    const staff: Viewer = { emp_id: 1, is_admin: false, is_manager: false, is_project_manager: false, is_sales: false };
+    const staff: Viewer = { emp_id: 1, is_admin: false, is_manager: false, is_project_manager: false, is_sales: false, is_qa: false };
     expect(canSeeTopic('all', staff)).toBe(true);
     for (const a of ['manager', 'project_manager', 'sales', 'campaigns', 'admin'] as const) {
       expect(canSeeTopic(a, staff)).toBe(false);
@@ -93,6 +93,16 @@ describe('question matcher', () => {
     ['group chat banana hai', 'create-group'],
     ['મારે રજા જોઈએ છે', 'apply-leave'],
     ['मुझे सैलरी स्लिप चाहिए', 'salary-slip'],
+    ['which bug is my running bug ?', 'running-timer'],
+    ['chalu bug konsa he mera', 'running-timer'],
+    ['current running task', 'running-timer'],
+    ['maro running task kayo che', 'running-timer'],
+    ['mere bugs', 'my-bugs'],
+    ['show my bugs', 'my-bugs'],
+    ['agli meeting kab hai', 'my-meetings'],
+    ['next holiday kab hai', 'holidays'],
+    ['mera manager kaun hai', 'my-details'],
+    ['mere projects dikhao', 'my-projects'],
   ];
   it.each(NEW_WORDS)('"%s" is about %s', (q, id) => {
     expect(matcher.rank(q, 3).map((m) => m.topic.id)).toContain(id);

@@ -116,7 +116,7 @@ export const WORK_TOPICS: HelpTopic[] = [
     },
   },
   {
-    id: 'my-projects', module: 'Projects', access: 'all', path: '/projects',
+    id: 'my-projects', module: 'Projects', access: 'all', path: '/projects', live: 'my_projects',
     questions: {
       en: ['Where can I see my projects?', 'open project board', 'I cannot see a project'],
       hi: ['Mere projects kahan dikhenge?', 'project board kaise kholu', 'मुझे प्रोजेक्ट क्यों नहीं दिख रहा?'],
@@ -142,11 +142,11 @@ export const WORK_TOPICS: HelpTopic[] = [
     },
   },
   {
-    id: 'my-bugs', module: 'Tasks', access: 'all', path: '/my-tasks?tab=bugs',
+    id: 'my-bugs', module: 'Tasks', access: 'all', path: '/my-tasks?tab=bugs', live: 'my_bugs',
     questions: {
-      en: ['Where are the bugs assigned to me?', 'my bugs list', 'start work on a bug'],
-      hi: ['Mujhe assign hue bugs kahan hain?', 'mere bugs dikhao', 'मेरे बग कहां दिखेंगे?'],
-      gu: ['મને assign થયેલા bugs ક્યાં છે?', 'mara bugs batavo', 'મારા બગ ક્યાં દેખાશે?'],
+      en: ['Where are the bugs assigned to me?', 'my bugs list', 'how many bugs do I have', 'start work on a bug'],
+      hi: ['Mujhe assign hue bugs kahan hain?', 'mere bugs dikhao', 'mere kitne bug baki hai', 'मेरे बग कहां दिखेंगे?'],
+      gu: ['મને assign થયેલા bugs ક્યાં છે?', 'mara bugs batavo', 'mara ketla bug baki che', 'મારા બગ ક્યાં દેખાશે?'],
     },
     answer: {
       en: 'Open **Tasks > My bugs**. It lists the bugs assigned to you. Open one to start work on it, put it on hold or send it to QA.',
@@ -157,9 +157,9 @@ export const WORK_TOPICS: HelpTopic[] = [
   {
     id: 'team-leave', module: 'Leave', access: 'manager', path: '/leave?tab=team',
     questions: {
-      en: ['Where do I see the leave of my team?', 'who in my team is on leave', 'team leave calendar'],
-      hi: ['Meri team ki leave kahan dikhegi?', 'team me kaun chutti par hai', 'मेरी टीम में कौन छुट्टी पर है?'],
-      gu: ['મારી team ની રજા ક્યાં જોવા મળશે?', 'team ma kon raja par che', 'મારી ટીમમાં કોણ રજા પર છે?'],
+      en: ['Where do I see the leave of my team?', 'see leave requests of my team', 'team leave calendar'],
+      hi: ['Meri team ki leave kahan dikhegi?', 'team ki leave requests dekhni hai', 'टीम की छुट्टी कहां दिखेगी?'],
+      gu: ['મારી team ની રજા ક્યાં જોવા મળશે?', 'team ni raja kya jovi', 'ટીમની રજાની requests ક્યાં જોવી?'],
     },
     answer: {
       en: 'Open **Leaves > Team Leave** for the requests of your team, and **Leave Calendar** for who is away on which day. Admins approve or reject the requests.',
@@ -170,7 +170,7 @@ export const WORK_TOPICS: HelpTopic[] = [
   {
     id: 'team-attendance', module: 'Attendance', access: 'manager', path: '/attendance?tab=team',
     questions: {
-      en: ['How do I see and approve the attendance of my team?', 'approve regularization request', 'who in my team is late today'],
+      en: ['How do I see and approve the attendance of my team?', 'approve regularization request'],
       hi: ['Team ki attendance kaise dekhu aur approve karu?', 'regularization approve karna hai', 'टीम की हाजिरी कैसे मंजूर करूं?'],
       gu: ['Team ની હાજરી કેવી રીતે જોવી અને approve કરવી?', 'regularization approve karvu che', 'ટીમની હાજરી કેવી રીતે મંજૂર કરવી?'],
     },
@@ -257,5 +257,59 @@ export const WORK_TOPICS: HelpTopic[] = [
       hi: 'Project ka **Overview** kholein. Wahan status badlein, Team Members me **Add Member** karein, aur kaam khatam hone par **Deliver project** dabayein. Baaki kaam ho to warning aati hai.',
       gu: 'Project નું **Overview** ખોલો. ત્યાં status બદલો, Team Members માં **Add Member** કરો, અને કામ પૂરું થાય ત્યારે **Deliver project** દબાવો. કામ બાકી હોય તો ચેતવણી આવે છે.',
     },
+  },
+  {
+    id: 'running-timer', module: 'Tasks', access: 'all', path: '/my-tasks', live: 'running_timer',
+    questions: {
+      en: ['Which bug or task is running right now?', 'which bug is my running bug', 'my running task', 'what am I working on now', 'is my timer running'],
+      hi: ['Abhi mera kaunsa bug ya task chal raha hai?', 'mera running bug kaunsa hai', 'mera chalu bug kaunsa hai', 'chalu task kaunsa hai', 'mera timer kis par chal raha hai', 'abhi me kis par kaam kar raha hu', 'अभी मेरा कौन सा टास्क चल रहा है?'],
+      gu: ['હમણાં મારો કયો bug કે task ચાલે છે?', 'maro running bug kayo che', 'maro timer shena par chale che', 'હમણાં મારો timer શેના પર ચાલે છે?'],
+    },
+    answer: { en: 'Your running timer:', hi: 'Aapka chalu timer:', gu: 'તમારો ચાલુ timer:' },
+  },
+  {
+    id: 'testing-queue', module: 'Tasks', access: 'all', path: '/my-tasks', live: 'testing_queue',
+    questions: {
+      en: ['What is waiting for me to test?', 'my testing queue', 'which tasks and bugs are ready for QA'],
+      hi: ['Mujhe kya kya test karna hai?', 'meri testing list dikhao', 'testing ke liye kya pending hai'],
+      gu: ['મારે શું શું test કરવાનું છે?', 'mari testing list batavo', 'testing mate shu baki che'],
+    },
+    answer: { en: 'Waiting for you to test:', hi: 'Aapke test karne ke liye:', gu: 'તમારા test માટે:' },
+  },
+  {
+    id: 'time-logged', module: 'Tasks', access: 'all', path: '/timesheet', live: 'time_logged',
+    questions: {
+      en: ['How much time did I log this week?', 'my logged hours', 'total time on my tasks this week'],
+      hi: ['Is hafte maine kitna time log kiya?', 'mere logged hours kitne hai', 'timesheet me kitne ghante hai'],
+      gu: ['આ અઠવાડિયે મેં કેટલો time log કર્યો?', 'mara logged hours ketla che', 'timesheet ma ketla kalak che'],
+    },
+    answer: { en: 'Your logged time:', hi: 'Aapka logged time:', gu: 'તમારો logged time:' },
+  },
+  {
+    id: 'team-today', module: 'Attendance', access: 'manager', path: '/attendance?tab=team', live: 'team_today',
+    questions: {
+      en: ['Who in my team is present, late or on leave today?', 'who in my team is on leave', 'who in my team is late today', 'team attendance today'],
+      hi: ['Aaj meri team me kaun aaya, late hai ya leave par hai?', 'team me kaun chutti par hai', 'aaj team me kaun late hai', 'मेरी टीम में कौन छुट्टी पर है?'],
+      gu: ['આજે મારી team માં કોણ આવ્યું, મોડું છે કે રજા પર છે?', 'team ma kon raja par che', 'મારી ટીમમાં કોણ રજા પર છે?'],
+    },
+    answer: { en: 'Your team today:', hi: 'Aaj aapki team:', gu: 'આજે તમારી team:' },
+  },
+  {
+    id: 'managed-projects', module: 'Projects', access: 'project_manager', path: '/projects', live: 'managed_projects',
+    questions: {
+      en: ['How are the projects I manage doing?', 'overdue tasks in projects I manage', 'work waiting for my approval in projects'],
+      hi: ['Jo projects main manage karta hu unka kya haal hai?', 'mere managed projects ka status', 'projects me meri approval ke liye kya pending hai'],
+      gu: ['હું manage કરું છું તે projects કેવા ચાલે છે?', 'mara managed projects nu status', 'projects ma mari approval mate shu baki che'],
+    },
+    answer: { en: 'The projects you manage:', hi: 'Aapke managed projects:', gu: 'તમારા managed projects:' },
+  },
+  {
+    id: 'my-epics', module: 'Projects', access: 'all', path: '/projects', live: 'epics',
+    questions: {
+      en: ['Which epics are in my projects?', 'show epics', 'epic progress'],
+      hi: ['Mere projects me kaunse epics hain?', 'epics dikhao', 'epic kitna complete hua'],
+      gu: ['મારા projects માં કયા epics છે?', 'epics batavo', 'epic ketlu thayu'],
+    },
+    answer: { en: 'Epics of your projects:', hi: 'Aapke projects ke epics:', gu: 'તમારા projects ના epics:' },
   },
 ];

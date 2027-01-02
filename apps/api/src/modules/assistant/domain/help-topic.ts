@@ -4,7 +4,11 @@ export type Lang = 'en' | 'hi' | 'gu';
 export type TopicAccess = 'all' | 'manager' | 'project_manager' | 'sales' | 'campaigns' | 'admin';
 
 /** The person's own data that the server can look up. It is never sent to an AI service. */
-export const LIVE_TOOLS = ['leave_balance', 'leave_requests', 'my_tasks', 'attendance_today'] as const;
+export const LIVE_TOOLS = [
+  'running_timer', 'my_tasks', 'my_bugs', 'testing_queue', 'my_projects', 'project', 'project_tasks', 'project_bugs', 'person_work', 'find', 'time_logged',
+  'attendance_today', 'attendance_month', 'leave_balance', 'leave_requests', 'holidays', 'meetings', 'expenses', 'complaints', 'unread', 'my_profile', 'salary_slips', 'epics', 'find_employee',
+  'team_today', 'managed_projects', 'sales', 'find_company', 'company_today',
+] as const;
 export type LiveTool = (typeof LIVE_TOOLS)[number];
 
 export interface HelpTopic {
@@ -29,6 +33,8 @@ export interface Viewer {
   is_manager: boolean;
   is_project_manager: boolean;
   is_sales: boolean;
+  /** A tester by role: reads every bug of the projects they are in. */
+  is_qa: boolean;
 }
 
 export function canSeeTopic(access: TopicAccess, v: Viewer): boolean {

@@ -139,3 +139,6 @@ export type {
   TaskWorkLogEntryEntity,
   TaskCategoryTotals,
 } from './domain/entities/task-work-log.entity';
+export { SearchIssuesUseCase } from './application/use-cases/issue-search.use-cases';
+export type { IssueSearchItem } from './domain/entities/issue-search.entity';
+export { GetTimesheetUseCase } from './application/use-cases/get-timesheet.use-case';

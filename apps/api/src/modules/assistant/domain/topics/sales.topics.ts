@@ -132,4 +132,13 @@ export const SALES_TOPICS: HelpTopic[] = [
       gu: '**Sales > Document Catalogue** ખોલો. Campaign email લખતી વખતે **Add from Document Catalogue** થી attach કરો.',
     },
   },
+  {
+    id: 'my-sales', module: 'Sales', access: 'sales', path: '/sales/dashboard', live: 'sales',
+    questions: {
+      en: ['How many open leads and follow-ups do I have today?', 'my follow-ups today', 'my leads status', 'overdue follow-ups'],
+      hi: ['Aaj mere kitne leads aur follow-up hain?', 'aaj ke mere follow-up dikhao', 'mere open leads kitne hai', 'आज मेरे फॉलोअप कितने हैं?'],
+      gu: ['આજે મારા કેટલા leads અને follow-up છે?', 'aaj na mara follow-up batavo', 'mara open lead ketla che'],
+    },
+    answer: { en: 'Your leads and follow-ups:', hi: 'Aapke leads aur follow-up:', gu: 'તમારા leads અને follow-up:' },
+  },
 ];

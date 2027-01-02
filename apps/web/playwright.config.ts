@@ -17,6 +17,8 @@ export default defineConfig({
     baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173',
     trace: 'retain-on-failure',
     launchOptions: { slowMo },
+    // PW_CHANNEL=chrome uses the Chrome that is installed, with an empty profile
+    channel: process.env.PW_CHANNEL || undefined,
   },
   projects: [
     {

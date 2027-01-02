@@ -196,9 +196,9 @@ export const EVERYDAY_TOPICS: HelpTopic[] = [
   {
     id: 'attendance-history', module: 'Attendance', access: 'all', path: '/attendance',
     questions: {
-      en: ['Where can I see my attendance history for the month?', 'my late marks and absent days', 'attendance calendar'],
-      hi: ['Is mahine ki meri attendance kahan dikhegi?', 'mere late marks aur absent kitne hai', 'पूरे महीने की हाजिरी कहां देखूं?'],
-      gu: ['આ મહિનાની મારી હાજરી ક્યાં જોવા મળશે?', 'mahina ni hajri kya jovi', 'મારા late અને absent દિવસો ક્યાં જોવા?'],
+      en: ['Where can I see my attendance history for the month?', 'see attendance of last month', 'attendance calendar'],
+      hi: ['Is mahine ki meri attendance kahan dikhegi?', 'pichle mahine ki attendance dekhni hai', 'पूरे महीने की हाजिरी कहां देखूं?'],
+      gu: ['આ મહિનાની મારી હાજરી ક્યાં જોવા મળશે?', 'mahina ni hajri kya jovi'],
     },
     answer: {
       en: 'Open **Attendance**. **Attendance Log** lists each day, and the **Calendar** tab shows the whole month.',
@@ -264,7 +264,7 @@ export const EVERYDAY_TOPICS: HelpTopic[] = [
     },
   },
   {
-    id: 'holidays', module: 'Calendar', access: 'all', path: '/calendar',
+    id: 'holidays', module: 'Calendar', access: 'all', path: '/calendar', live: 'holidays',
     questions: {
       en: ['When is the next holiday?', 'list of office holidays', 'is tomorrow a holiday'],
       hi: ['Agli holiday kab hai?', 'office ki chhuttiyon ki list', 'अगला अवकाश कब है?'],
@@ -279,7 +279,7 @@ export const EVERYDAY_TOPICS: HelpTopic[] = [
   {
     id: 'salary-slip', module: 'Salary', access: 'all', path: '/my-salary-slips',
     questions: {
-      en: ['How do I download my salary slip?', 'payslip for last month', 'see my salary'],
+      en: ['How do I download my salary slip?', 'payslip for last month', 'salary slip pdf'],
       hi: ['Meri salary slip kaise download karu?', 'pichle mahine ki payslip chahiye', 'सैलरी स्लिप कहां मिलेगी?'],
       gu: ['મારી salary slip કેવી રીતે download કરવી?', 'pagar slip kya malse', 'ગયા મહિનાની પગાર સ્લિપ જોઈએ છે'],
     },
@@ -316,7 +316,7 @@ export const EVERYDAY_TOPICS: HelpTopic[] = [
     },
   },
   {
-    id: 'expense-status', module: 'Expenses', access: 'all', path: '/expense',
+    id: 'expense-status', module: 'Expenses', access: 'all', path: '/expense', live: 'expenses',
     questions: {
       en: ['When will my expense be paid? Where is its status?', 'expense claim rejected why', 'reimbursement pending'],
       hi: ['Mera expense ka paisa kab milega? Status kahan dikhega?', 'expense reject kyun hua', 'खर्चे का पैसा कब मिलेगा?'],
@@ -342,7 +342,7 @@ export const EVERYDAY_TOPICS: HelpTopic[] = [
     },
   },
   {
-    id: 'complaint-status', module: 'Complaints', access: 'all', path: '/complaints',
+    id: 'complaint-status', module: 'Complaints', access: 'all', path: '/complaints', live: 'complaints',
     questions: {
       en: ['What happened to my complaint?', 'reopen my complaint', 'complaint not resolved yet'],
       hi: ['Meri complaint ka kya hua?', 'complaint dobara kholni hai', 'मेरी शिकायत का स्टेटस क्या है?'],
@@ -496,5 +496,50 @@ export const EVERYDAY_TOPICS: HelpTopic[] = [
       hi: 'Upar right me apni photo se **Email account** kholein, mailbox ka address aur password daalein, aur **Connect** dabayein. Phir campaign emails aapke address se jayenge.',
       gu: 'ઉપર જમણી બાજુ તમારા ફોટા પરથી **Email account** ખોલો, mailbox નું address અને password લખો, અને **Connect** દબાવો. પછી campaign emails તમારા address પરથી જશે.',
     },
+  },
+  {
+    id: 'attendance-month', module: 'Attendance', access: 'all', path: '/attendance', live: 'attendance_month',
+    questions: {
+      en: ['How many days was I present or absent this month?', 'my absent days and half days', 'what is my shift timing'],
+      hi: ['Is mahine me kitne din present ya absent raha?', 'mere absent aur half day kitne hai', 'meri shift ka time kya hai'],
+      gu: ['આ મહિને હું કેટલા દિવસ હાજર કે ગેરહાજર રહ્યો?', 'mara absent ane half day ketla che', 'મારી shift નો સમય શું છે?'],
+    },
+    answer: { en: 'Your attendance this month:', hi: 'Is mahine ki aapki attendance:', gu: 'આ મહિનાની તમારી હાજરી:' },
+  },
+  {
+    id: 'my-meetings', module: 'Calendar', access: 'all', path: '/calendar', live: 'meetings',
+    questions: {
+      en: ['Which meetings do I have this week?', 'my meetings today', 'when is my next meeting', 'is there any meeting for me'],
+      hi: ['Is week meri kaunsi meetings hain?', 'aaj meri meeting hai kya', 'meri agli meeting kab hai', 'आज मेरी कोई मीटिंग है?'],
+      gu: ['આ week મારી કઈ meetings છે?', 'aaje mari meeting che', 'આજે મારી કોઈ મીટિંગ છે?'],
+    },
+    answer: { en: 'Your next meetings:', hi: 'Aapki agli meetings:', gu: 'તમારી આગામી meetings:' },
+  },
+  {
+    id: 'unread', module: 'Getting started', access: 'all', path: '/', live: 'unread',
+    questions: {
+      en: ['Do I have unread messages or notifications?', 'how many unread messages', 'any new message for me'],
+      hi: ['Mere kitne unread message aur notification hain?', 'unread message kitne hai', 'मेरे कितने मैसेज unread हैं?'],
+      gu: ['મારા કેટલા unread message અને notification છે?', 'unread message ketla che', 'મારા unread મેસેજ કેટલા છે?'],
+    },
+    answer: { en: 'Unread for you:', hi: 'Aapke unread:', gu: 'તમારા unread:' },
+  },
+  {
+    id: 'my-details', module: 'Getting started', access: 'all', path: '/profile', live: 'my_profile',
+    questions: {
+      en: ['What is my employee code, and who is my manager?', 'my joining date', 'my department and designation'],
+      hi: ['Mera employee code kya hai aur manager kaun hai?', 'meri joining date kya hai', 'मेरा मैनेजर कौन है?'],
+      gu: ['મારો employee code શું છે અને manager કોણ છે?', 'mari joining date kai che', 'મારો મેનેજર કોણ છે?'],
+    },
+    answer: { en: 'Your details in the app:', hi: 'App me aapki details:', gu: 'એપમાં તમારી વિગતો:' },
+  },
+  {
+    id: 'my-salary', module: 'Salary', access: 'all', path: '/my-salary-slips', live: 'salary_slips',
+    questions: {
+      en: ['What was my last salary?', 'how much salary did I get', 'my net salary', 'see my salary'],
+      hi: ['Meri last salary kitni thi?', 'meri salary kitni hai', 'mujhe kitni salary mili', 'मेरी सैलरी कितनी है?'],
+      gu: ['મારો છેલ્લો પગાર કેટલો હતો?', 'maro pagar ketlo che', 'મારો પગાર કેટલો છે?'],
+    },
+    answer: { en: 'Your released salary:', hi: 'Aapki released salary:', gu: 'તમારો release થયેલો પગાર:' },
   },
 ];

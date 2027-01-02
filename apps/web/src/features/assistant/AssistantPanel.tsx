@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ArrowUp, CalendarCheck, CalendarPlus, Check, ChevronDown, Clock, Copy, FileText, List, ListChecks, RotateCcw, SquarePen, TimerReset, X, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ArrowUp, Bug, CalendarCheck, Check, ChevronDown, Clock, Copy, FolderKanban, List, ListChecks, RotateCcw, SquarePen, TimerReset, X, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { LoadingText, SectionLoader } from '@/shared/ui/Loader';
 import { roomFor } from '@/shared/utils/ui-scale';
@@ -27,38 +27,38 @@ const CHIP = 'min-h-10 cursor-pointer rounded-xl border border-[#DFE1E6] bg-whit
 const START: Array<[string, LucideIcon]> = [
   ['leave-balance', CalendarCheck],
   ['my-tasks', ListChecks],
+  ['my-bugs', Bug],
+  ['running-timer', TimerReset],
+  ['my-projects', FolderKanban],
   ['attendance-today', Clock],
-  ['apply-leave', CalendarPlus],
-  ['salary-slip', FileText],
-  ['regularize', TimerReset],
 ];
 const TEXT: Record<AssistantLang, { hello: string; intro: string; ask: string; check: string; all: string; yours: string; source: Record<AssistantAnswer['kind'], string> }> = {
   en: {
     hello: 'How can I help you, {name}?',
-    intro: 'Ask about the app or your own leave, tasks and attendance, in English, Hindi or Gujarati.',
+    intro: 'Ask about your tasks, bugs, projects, leave and attendance, or how the app works, in English, Hindi or Gujarati.',
     ask: 'Ask anything about the app',
     check: 'The assistant can make mistakes. Check important details.',
     all: 'All questions',
     yours: 'Your data',
-    source: { guide: 'App guide', live: 'Your live data, only you see this', ai: 'Written by AI, please check important points', articles: 'Knowledge Base', no_access: '', none: '' },
+    source: { guide: 'App guide', live: 'Live data, within your access', ai: 'Written by AI, please check important points', articles: 'Knowledge Base', no_access: '', none: '' },
   },
   hi: {
     hello: '{name}, main aapki kya madad karu?',
-    intro: 'App ya apni leave, tasks aur attendance ke baare me Hindi, English ya Gujarati me poochein.',
+    intro: 'Apne tasks, bugs, projects, leave, attendance ya app ke baare me Hindi, English ya Gujarati me poochein.',
     ask: 'App ke baare me kuch bhi poochein',
     check: 'Assistant se galti ho sakti hai. Zaroori baat check kar lein.',
     all: 'Saare sawal',
     yours: 'Aapka data',
-    source: { guide: 'App guide', live: 'Aapka live data, sirf aapko dikhta hai', ai: 'AI ne likha hai, zaroori baat check kar lein', articles: 'Knowledge Base', no_access: '', none: '' },
+    source: { guide: 'App guide', live: 'Live data, aapke access ke hisaab se', ai: 'AI ne likha hai, zaroori baat check kar lein', articles: 'Knowledge Base', no_access: '', none: '' },
   },
   gu: {
     hello: '{name}, હું તમારી શું મદદ કરું?',
-    intro: 'એપ કે તમારી રજા, tasks અને હાજરી વિશે ગુજરાતી, હિન્દી કે English માં પૂછો.',
+    intro: 'તમારા tasks, bugs, projects, રજા, હાજરી કે એપ વિશે ગુજરાતી, હિન્દી કે English માં પૂછો.',
     ask: 'એપ વિશે કંઈપણ પૂછો',
     check: 'Assistant થી ભૂલ થઈ શકે છે. મહત્વની વાત તપાસી લો.',
     all: 'બધા પ્રશ્નો',
     yours: 'તમારો data',
-    source: { guide: 'App guide', live: 'તમારો live data, ફક્ત તમને દેખાય છે', ai: 'AI એ લખ્યું છે, મહત્વની વાત તપાસી લો', articles: 'Knowledge Base', no_access: '', none: '' },
+    source: { guide: 'App guide', live: 'Live data, તમારા access પ્રમાણે', ai: 'AI એ લખ્યું છે, મહત્વની વાત તપાસી લો', articles: 'Knowledge Base', no_access: '', none: '' },
   },
 };
 
@@ -88,6 +88,9 @@ const CopyAnswer: React.FC<{ answer: AssistantAnswer }> = ({ answer }) => {
   );
 };
 
+/** On a phone the panel covers the page that was just opened. */
+const closeOnPhone = () => !roomFor(1024) && setAssistantOpen(false);
+
 const Answer: React.FC<{ entry: ChatEntry; last: boolean }> = ({ entry, last }) => {
   const a = entry.answer;
   if (entry.error) {
@@ -110,7 +113,13 @@ const Answer: React.FC<{ entry: ChatEntry; last: boolean }> = ({ entry, last }) 
           <dl className="mt-3 divide-y divide-[#EBECF0] rounded-xl border border-[#DFE1E6] bg-white px-3.5">
             {a.facts.map((f, i) => (
               <div key={i} className="flex items-baseline justify-between gap-3 py-2">
-                <dt className="min-w-0 break-words text-[13px] text-[#42526E]">{f.label}</dt>
+                <dt className="min-w-0 break-words text-[13px] text-[#42526E]">
+                  {f.path ? (
+                    <Link to={f.path} onClick={closeOnPhone} className="text-[color:var(--ac-main,#0052CC)] hover:underline">{f.label}</Link>
+                  ) : (
+                    f.label
+                  )}
+                </dt>
                 {f.value && <dd className="shrink-0 max-w-[55%] text-right text-[13px] font-semibold">{f.value}</dd>}
               </div>
             ))}
@@ -127,8 +136,7 @@ const Answer: React.FC<{ entry: ChatEntry; last: boolean }> = ({ entry, last }) 
             <Link
               key={l.path}
               to={l.path}
-              // On a phone the panel covers the page that was just opened
-              onClick={() => !roomFor(1024) && setAssistantOpen(false)}
+              onClick={closeOnPhone}
               className="inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full bg-[color:var(--ac-50,#DEEBFF)] px-3.5 text-[13px] font-medium text-[color:var(--ac-main,#0052CC)] hover:underline"
             >
               <span className="truncate">{l.label}</span> <ArrowRight className="h-3.5 w-3.5 shrink-0" />

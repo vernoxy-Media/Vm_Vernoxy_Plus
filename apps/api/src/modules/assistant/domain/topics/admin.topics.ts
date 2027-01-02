@@ -249,4 +249,13 @@ export const ADMIN_TOPICS: HelpTopic[] = [
       gu: '**Sales > Permissions** માં employee માટે import કે export ચાલુ કરો. Sales ના pages Sales department ના બધાને ખુલે છે.',
     },
   },
+  {
+    id: 'company-today', module: 'Employees', access: 'admin', path: '/', live: 'company_today',
+    questions: {
+      en: ['How many people are in today, and what is pending in the company?', 'company summary today', 'how many employees are on leave today', 'pending approvals of the company'],
+      hi: ['Aaj kitne log aaye aur company me kya pending hai?', 'aaj company ka summary', 'aaj kitne employee leave par hai'],
+      gu: ['આજે કેટલા લોકો આવ્યા અને company માં શું બાકી છે?', 'aaje company nu summary', 'aaje ketla employee raja par che'],
+    },
+    answer: { en: 'The company today:', hi: 'Aaj company me:', gu: 'આજે company માં:' },
+  },
 ];

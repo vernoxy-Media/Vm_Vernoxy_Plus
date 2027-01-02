@@ -20,3 +20,4 @@ export {
   CalendarPermissionDeniedError,
   InvalidEventTimeError,
 } from './domain/errors/calendar.errors';
+export { GetCalendarEventsUseCase } from './application/use-cases/get-calendar-events.use-case';
