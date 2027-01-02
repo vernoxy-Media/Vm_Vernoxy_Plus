@@ -2,6 +2,8 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Calendar, ChevronDown, CircleHelp, Grip, Plus, Search, Settings, ShieldCheck, Star, type LucideIcon } from 'lucide-react';
+import { AssistantLogo } from '@/features/assistant/AssistantLogo';
+import { setAssistantOpen, useAssistant } from '@/features/assistant/assistant-store';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { NotificationBell } from '@/features/notifications/components/NotificationBell';
 import { fetchProjects } from '@/features/projects/api/projects.api';
@@ -180,6 +182,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenu, inProject }) => {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const [query, setQuery] = useState('');
+  const { open: assistantOpen } = useAssistant();
   const at = (...prefixes: string[]) => prefixes.some((p) => pathname.startsWith(p));
   const onProjectDashboard = pathname === '/projects' && new URLSearchParams(search).get('tab') === 'dashboard';
 
@@ -278,6 +281,17 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenu, inProject }) => {
           <Search className="h-5 w-5" />
         </Link>
         <TimerChip />
+        <button
+          type="button"
+          id="top-nav-assistant"
+          onClick={() => setAssistantOpen(!assistantOpen)}
+          aria-expanded={assistantOpen}
+          aria-label="Ask Pulse Assistant"
+          title="Ask Pulse Assistant"
+          className={ICON_BUTTON}
+        >
+          <AssistantLogo size={26} />
+        </button>
         <span className="hidden sm:block">
           <ThemeMenu className={ICON_BUTTON} />
         </span>

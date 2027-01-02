@@ -9,6 +9,7 @@ import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute';
 import { AdminRoute } from '@/features/auth/components/AdminRoute';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { VerifyOtpPage } from '@/features/auth/pages/VerifyOtpPage';
+import { AssistantHost } from '@/features/assistant/AssistantHost';
 import { NetworkBlockedScreen } from '@/features/auth/components/NetworkBlockedScreen';
 import { AppThemeSync } from '@/shared/theme/AppThemeSync';
 import { useGlobalShortcuts } from '@/shared/hooks/useGlobalShortcuts';
@@ -182,6 +183,7 @@ export const App: React.FC = () => {
             <MeetingReminders />
             <PrefetchPages />
             <GlobalShortcutsShell />
+            <AssistantHost />
             <Suspense fallback={<RouteFallback />}>
             <Routes>
               {/* Public Routes */}

@@ -20,5 +20,6 @@ import { PrismaHomeDashboardRepository } from './infrastructure/prisma-home-dash
       inject: [HomeDashboardRepositoryPort],
     },
   ],
+  exports: [HomeDashboardRepositoryPort],
 })
 export class HomeDashboardModule {}
