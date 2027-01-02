@@ -559,11 +559,11 @@ For: Everyone. Page: `/licenses?tab=my`.
 - Hindi / Hinglish: Mujhe kaunsa software mila hai? Naya kaise maangu? | software license chahiye | सॉफ्टवेयर काम नहीं कर रहा, किसे बताऊं?
 - Gujarati: મને કયું software મળ્યું છે? નવું કેવી રીતે માંગવું? | software license joie che | સોફ્ટવેર ચાલતું નથી, કોને કહેવું?
 
-> Open **Licenses > My Software**. It lists your software. Use **Request Assistance** to ask for help and **Report Software Problem** when something does not work.
+> Open **Licenses**. **My Software** lists what you have. To ask for new software, or when something does not work, press **Request Software or Report a Problem**.
 >
-> **Licenses > My Software** kholein. Wahan aapke software ki list hai. Madad ke liye **Request Assistance**, aur kharabi batane ke liye **Report Software Problem** dabayein.
+> **Licenses** kholein. **My Software** me aapke software ki list hai. Naya software maangne ya kharabi batane ke liye **Request Software or Report a Problem** dabayein.
 >
-> **Licenses > My Software** ખોલો. ત્યાં તમારા software ની યાદી છે. મદદ માટે **Request Assistance**, અને ખામી જણાવવા **Report Software Problem** દબાવો.
+> **Licenses** ખોલો. **My Software** માં તમારા software ની યાદી છે. નવું software માંગવા કે ખામી જણાવવા **Request Software or Report a Problem** દબાવો.
 
 ### How do I add software and assign license seats?
 
