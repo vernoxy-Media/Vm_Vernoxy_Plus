@@ -6,6 +6,8 @@ export interface SalesRights {
 
 export interface SalesUserRights extends SalesRights {
   emp_id: number;
+  /** The stored Employee ID, e.g. EMP-0013. */
+  employee_code?: string | null;
   name: string;
   is_admin: boolean;
   /** Works in the Sales department. Import and Export are only for Sales users. */

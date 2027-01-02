@@ -12,7 +12,7 @@ const STATE: Record<TeamMemberState, { label: string; cls: string }> = {
   on_break: { label: 'On break', cls: 'bg-amber-50 text-amber-700' },
   done: { label: 'Clocked out', cls: 'bg-slate-100 text-slate-600' },
   not_in: { label: 'Not in yet', cls: 'bg-rose-50 text-rose-700' },
-  on_leave: { label: 'On leave', cls: 'bg-violet-50 text-violet-700' },
+  on_leave: { label: 'On leave', cls: 'bg-statusviolet-50 text-statusviolet-700' },
   weekly_off: { label: 'Weekly off', cls: 'bg-slate-100 text-slate-500' },
   holiday: { label: 'Holiday', cls: 'bg-slate-100 text-slate-500' },
 };

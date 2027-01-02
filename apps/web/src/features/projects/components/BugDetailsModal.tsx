@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useBugMeta } from '../bug-meta';
 import { Bug, CalendarDays, CheckCircle2, Pause, Play, RotateCcw, TriangleAlert, X } from 'lucide-react';
-import type { BugStatus, BugWorkLogPayload, ProjectBugItem } from '../types';
+import type { BugStatus, BugWorkLogPayload, ProjectBugItem, ProjectMember } from '../types';
 import { announceTimerChange, onTimerChanged } from '@/features/tasks/hooks/use-my-timer';
 import { BugHoldForm, BugWorkBadge, BugWorkLog } from './BugWork';
-import { bugEventText, bugWorkState, pauseReasonText } from '../utils/bug-work';
+import { bugEventText, bugTesterId, bugWorkState, pauseReasonText, reopenStatus } from '../utils/bug-work';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { JiraAvatar, JiraPerson } from '@/shared/ui/JiraAvatar';
-import { fetchProjectBugDetail, updateProjectBugStatus, addProjectBugComment, updateBugDates, setBugTimer, putBugOnHold, takeBugOffHold, saveBugWorkLog, deleteBugWorkLog } from '../api/projects.api';
+import { fetchProjectBugDetail, updateProjectBugStatus, addProjectBugComment, updateBugDates, updateBugQaAssignee, setBugTimer, putBugOnHold, takeBugOffHold, saveBugWorkLog, deleteBugWorkLog } from '../api/projects.api';
 import { IssueAttachmentsSection } from '@/features/tasks/components/IssueAttachmentsSection';
 import { Spinner } from '@/shared/ui/Loader';
 
@@ -19,6 +19,10 @@ interface BugDetailsModalProps {
   onBugUpdated?: () => void;
   /** Admin or project manager: may change the bug's dates. */
   canEditDates?: boolean;
+  /** People of the project, for choosing who tests the bug. */
+  members?: ProjectMember[];
+  /** Opens the issue the bug is linked to. */
+  onOpenTask?: (taskId: number) => void;
 }
 
 const LIFECYCLE_STEPS: { status: BugStatus; label: string }[] = [
@@ -84,7 +88,60 @@ function formatSpan(totalSeconds: number): string {
   return `${sec}s`;
 }
 
-export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bugId, isOpen, onClose, onBugUpdated, canEditDates }) => {
+/** A box that asks for a required reason before the bug moves. Escape closes the box, not the whole bug. */
+const ReasonForm: React.FC<{
+  id: string;
+  label: string;
+  placeholder: string;
+  submitLabel: string;
+  max: number;
+  value: string;
+  busy: boolean;
+  onChange: (v: string) => void;
+  onCancel: () => void;
+  onSubmit: (reason: string) => void;
+}> = ({ id, label, placeholder, submitLabel, max, value, busy, onChange, onCancel, onSubmit }) => (
+  <form
+    className="space-y-2 rounded-[3px] bg-[#F4F5F7] p-3"
+    onSubmit={(e) => {
+      e.preventDefault();
+      if (value.trim() && !busy) onSubmit(value.trim());
+    }}
+    onKeyDown={(e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onCancel();
+    }}
+  >
+    <label htmlFor={id} className="block text-[12px] font-semibold text-[#5E6C84]">
+      {label} <span className="text-[#DE350B]">*</span>
+    </label>
+    <textarea
+      id={id}
+      autoFocus
+      required
+      rows={3}
+      maxLength={max}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className="w-full resize-y rounded-[3px] border-2 border-[#DFE1E6] bg-white px-2 py-1.5 text-[14px] text-[#172B4D] focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none"
+    />
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="submit" disabled={busy || !value.trim()} className={PRIMARY}>
+        {submitLabel}
+      </button>
+      <button type="button" disabled={busy} onClick={onCancel} className={SUBTLE}>
+        Cancel
+      </button>
+      <span className="ml-auto text-[12px] text-[#5E6C84]">
+        {value.length}/{max}
+      </span>
+    </div>
+  </form>
+);
+
+export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bugId, isOpen, onClose, onBugUpdated, canEditDates, members = [], onOpenTask }) => {
   const { priority: priorityMeta, typeLabel } = useBugMeta();
   const [bug, setBug] = useState<ProjectBugItem | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -102,6 +159,10 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
   const [posting, setPosting] = useState(false);
   /** The reason being typed for "Not a bug"; null while its box is closed. */
   const [rejectReason, setRejectReason] = useState<string | null>(null);
+  /** What failed in QA, while it is being typed; null while its box is closed. */
+  const [failReason, setFailReason] = useState<string | null>(null);
+  /** Why a closed bug is opened again, while it is being typed; null while its box is closed. */
+  const [reopenReason, setReopenReason] = useState<string | null>(null);
   const [start, setStart] = useState('');
   const [due, setDue] = useState('');
   const [dateBusy, setDateBusy] = useState(false);
@@ -124,6 +185,8 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
 
   useEffect(() => {
     setRejectReason(null);
+    setFailReason(null);
+    setReopenReason(null);
     if (isOpen && bugId) {
       loadBug();
       setTab('comments');
@@ -160,23 +223,28 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
   if (!isOpen || !bugId) return null;
 
   // Who moves a bug on: triage is the manager's, the developer's stages belong to the assignee and
-  // the QA stages to the reporter. The server enforces the same rule.
+  // the QA stages to the QA person, or to the reporter when nobody is chosen. The server enforces the same rule.
   const stageOwner = (() => {
     if (!bug) return null;
     if (bug.status === 'ready_for_dev' || bug.status === 'dev_in_progress') return { id: bug.assigned_to, label: bug.assigned_to_name || 'the assignee' };
-    if (bug.status === 'ready_for_qa' || bug.status === 'qa_in_progress') return { id: bug.reported_by, label: `${bug.reported_by_name || 'the reporter'} to verify it` };
+    if (bug.status === 'ready_for_qa' || bug.status === 'qa_in_progress') return { id: bugTesterId(bug), label: `${(bug.qa_assignee_id ? bug.qa_assignee_name : bug.reported_by_name) || 'the tester'} to verify it` };
     return { id: null, label: 'the project manager' };
   })();
   const canMove = Boolean(canEditDates) || (stageOwner?.id != null && stageOwner.id === user?.emp_id);
 
+  const canReopen = Boolean(bug && (canEditDates || bug.reported_by === user?.emp_id || bugTesterId(bug) === user?.emp_id));
+  const canChooseTester = Boolean(bug && members.length > 0 && (canEditDates || bug.reported_by === user?.emp_id) && !reopenStatus(bug.status));
+
   const move = async (status: BugStatus, note?: string) => {
-    if (!canMove || !bugId) return;
+    if (!(canMove || (bug && reopenStatus(bug.status) && canReopen)) || !bugId) return;
     try {
       setBusy(true);
       setWorkErr(null);
       const updated = await updateProjectBugStatus(projectId, bugId, status, note);
       setBug(updated);
       setRejectReason(null);
+      setFailReason(null);
+      setReopenReason(null);
       announceTimerChange(updated);
       onBugUpdated?.();
     } catch (err) {
@@ -256,8 +324,13 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
   const sinceSeconds = (iso?: string | null) => (iso ? Math.max(0, Math.floor((nowMs - new Date(iso).getTime()) / 1000)) : 0);
   const devSeconds = (bug?.dev_closed_seconds ?? 0) + sinceSeconds(bug?.dev_running_since);
   const qaSeconds = (bug?.qa_closed_seconds ?? 0) + sinceSeconds(bug?.qa_running_since);
+  const reworkSeconds = (bug?.rework_closed_seconds ?? 0) + (bug?.rework_running ? sinceSeconds(bug.dev_running_since) : 0);
+  const returned = bug?.rework_count ?? 0;
+  /** The latest "QA failed" or reopening and its reason, for the developer who picks the bug up again. */
+  const lastFailure = bug?.history?.find((h) => (h.from_status === 'qa_in_progress' || h.from_status === 'done') && h.to_status === 'ready_for_dev' && h.note);
   const loggedSeconds = (bug?.logged_minutes ?? 0) * 60;
   const workState = bug ? bugWorkState(bug) : null;
+  const testers = Array.from(new Map(members.map((m) => [m.employee_id, m])).values()).filter((m) => m.employee_id !== bug?.assigned_to && m.employee_id !== bug?.reported_by);
   const pr = priorityMeta(bug?.priority ?? 'medium');
   const PIcon = pr.icon;
   const overdue = Boolean(bug && !closed && bug.due_date && bug.due_date.slice(0, 10) < new Date().toISOString().slice(0, 10));
@@ -296,6 +369,11 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                     <BugWorkBadge bug={bug} />
                     {!closed && !bug.on_hold_at && (canMove ? <span className="text-[13px] text-[#5E6C84]">Move it on:</span> : <span className="text-[13px] text-[#5E6C84]">Waiting for {stageOwner?.label ?? 'someone else'}</span>)}
                     {closed && <span className="text-[13px] text-[#5E6C84]">This bug is closed.</span>}
+                    {closed && canReopen && reopenReason === null && (
+                      <button type="button" disabled={busy} onClick={() => setReopenReason('')} className={`${SUBTLE} ml-auto`}>
+                        <RotateCcw className="h-3.5 w-3.5" /> Reopen
+                      </button>
+                    )}
                   </div>
 
                   {bug.status !== 'not_a_bug' && (
@@ -379,7 +457,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                           <button type="button" disabled={busy} onClick={() => move('done')} className={`${BTN} bg-[#36B37E] text-white hover:bg-[#57D9A3] hover:text-[#172B4D]`}>
                             <CheckCircle2 className="h-4 w-4" /> QA passed
                           </button>
-                          <button type="button" disabled={busy} onClick={() => move('ready_for_dev', 'QA failed, returning to dev')} className={SUBTLE}>
+                          <button type="button" disabled={busy} aria-expanded={failReason !== null} onClick={() => setFailReason((r) => r ?? '')} className={SUBTLE}>
                             <RotateCcw className="h-3.5 w-3.5" /> QA failed, back to dev
                           </button>
                         </>
@@ -400,43 +478,56 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                   )}
 
                   {bug.status === 'open' && canMove && rejectReason !== null && (
-                    <form
-                      className="space-y-2 rounded-[3px] bg-[#F4F5F7] p-3"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (rejectReason.trim() && !busy) void move('not_a_bug', rejectReason.trim());
-                      }}
-                      // Escape closes this box, not the whole bug
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Escape') return;
-                        e.stopPropagation();
-                        setRejectReason(null);
-                      }}
-                    >
-                      <label htmlFor="not-a-bug-reason" className="block text-[12px] font-semibold text-[#5E6C84]">
-                        Why is this not a bug? <span className="text-[#DE350B]">*</span>
-                      </label>
-                      <textarea
-                        id="not-a-bug-reason"
-                        autoFocus
-                        required
-                        rows={3}
-                        maxLength={200}
-                        value={rejectReason}
-                        onChange={(e) => setRejectReason(e.target.value)}
-                        placeholder="For example: this works as designed"
-                        className="w-full resize-y rounded-[3px] border-2 border-[#DFE1E6] bg-white px-2 py-1.5 text-[14px] text-[#172B4D] focus:border-[color:var(--ac-400,#4C9AFF)] focus:outline-none"
-                      />
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button type="submit" disabled={busy || !rejectReason.trim()} className={PRIMARY}>
-                          Close as not a bug
-                        </button>
-                        <button type="button" disabled={busy} onClick={() => setRejectReason(null)} className={SUBTLE}>
-                          Cancel
-                        </button>
-                        <span className="ml-auto text-[12px] text-[#5E6C84]">{rejectReason.length}/200</span>
-                      </div>
-                    </form>
+                    <ReasonForm
+                      id="not-a-bug-reason"
+                      label="Why is this not a bug?"
+                      placeholder="For example: this works as designed"
+                      submitLabel="Close as not a bug"
+                      max={200}
+                      value={rejectReason}
+                      busy={busy}
+                      onChange={setRejectReason}
+                      onCancel={() => setRejectReason(null)}
+                      onSubmit={(reason) => void move('not_a_bug', reason)}
+                    />
+                  )}
+                  {bug.status === 'qa_in_progress' && canMove && failReason !== null && (
+                    <ReasonForm
+                      id="qa-failed-reason"
+                      label="What failed?"
+                      placeholder="For example: the total is still wrong after changing the quantity"
+                      submitLabel="Send back to dev"
+                      max={500}
+                      value={failReason}
+                      busy={busy}
+                      onChange={setFailReason}
+                      onCancel={() => setFailReason(null)}
+                      onSubmit={(reason) => void move('ready_for_dev', reason)}
+                    />
+                  )}
+                  {closed && canReopen && reopenReason !== null && (
+                    <ReasonForm
+                      id="reopen-reason"
+                      label="Why is this bug opened again?"
+                      placeholder="For example: the same error came back after the last release"
+                      submitLabel={bug.status === 'done' ? 'Reopen and send to dev' : 'Reopen for review'}
+                      max={500}
+                      value={reopenReason}
+                      busy={busy}
+                      onChange={setReopenReason}
+                      onCancel={() => setReopenReason(null)}
+                      onSubmit={(reason) => void move(reopenStatus(bug.status)!, reason)}
+                    />
+                  )}
+                  {lastFailure && (bug.status === 'ready_for_dev' || bug.status === 'dev_in_progress') && (
+                    <div className="rounded-[3px] bg-[#FFEBE6] p-3 text-[14px] text-[#172B4D] shadow-[inset_3px_0_0_#DE350B]">
+                      <p className="whitespace-pre-wrap break-words">
+                        <b className="font-semibold">{lastFailure.from_status === 'done' ? 'Reopened:' : 'QA failed:'}</b> {lastFailure.note}
+                      </p>
+                      <p className="mt-1 text-[12px] text-[#5E6C84]">
+                        {lastFailure.actor_name}, {when(lastFailure.created_at)}
+                      </p>
+                    </div>
                   )}
                 </section>
 
@@ -531,7 +622,7 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                       logs={bug.work_logs ?? []}
                       currentEmpId={user?.emp_id}
                       canModerate={Boolean(canEditDates)}
-                      defaultCategory={bug.reported_by === user?.emp_id && bug.assigned_to !== user?.emp_id ? 'qa' : 'development'}
+                      defaultCategory={bugTesterId(bug) === user?.emp_id && bug.assigned_to !== user?.emp_id ? 'qa' : 'development'}
                       onSave={saveWork}
                       onDelete={deleteWork}
                     />
@@ -575,6 +666,27 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                     <Row label="Reporter">
                       <Person id={bug.reported_by} name={bug.reported_by_name} empty="Unknown" />
                     </Row>
+                    <Row label="QA person">
+                      {canChooseTester ? (
+                        <select
+                          aria-label="QA person"
+                          value={bug.qa_assignee_id ?? ''}
+                          disabled={busy}
+                          onChange={(e) => void act(() => updateBugQaAssignee(projectId, bug.bug_id, e.target.value ? Number(e.target.value) : null))}
+                          className={DATE_FIELD}
+                        >
+                          <option value="">{bug.reported_by_name || 'Reporter'} (reporter)</option>
+                          {bug.qa_assignee_id && !testers.some((m) => m.employee_id === bug.qa_assignee_id) && <option value={bug.qa_assignee_id}>{bug.qa_assignee_name ?? 'QA person'}</option>}
+                          {testers.map((m) => (
+                            <option key={m.employee_id} value={m.employee_id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Person id={bugTesterId(bug) ?? bug.reported_by} name={(bug.qa_assignee_id ? bug.qa_assignee_name : bug.reported_by_name) ?? undefined} empty="The reporter" />
+                      )}
+                    </Row>
                     <Row label="Priority">
                       <span className="inline-flex items-center gap-1.5">
                         <PIcon className={`h-4 w-4 ${pr.color}`} strokeWidth={3} /> {pr.label}
@@ -583,6 +695,19 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                     <Row label="Type">
                       <span>{bug.bug_type === 'other' && bug.other_bug_type ? bug.other_bug_type : typeLabel(bug.bug_type)}</span>
                     </Row>
+                    {bug.linked_task && (
+                      <Row label="Linked issue">
+                        {onOpenTask ? (
+                          <button type="button" onClick={() => onOpenTask(bug.linked_task!.task_id)} title={bug.linked_task.title} className="block max-w-full cursor-pointer truncate text-left hover:underline">
+                            <span className="font-medium text-[color:var(--ac-main,#0052CC)]">{bug.linked_task.task_code}</span> {bug.linked_task.title}
+                          </button>
+                        ) : (
+                          <span className="block truncate" title={bug.linked_task.title}>
+                            {bug.linked_task.task_code} {bug.linked_task.title}
+                          </span>
+                        )}
+                      </Row>
+                    )}
                     <Row label="Start date">
                       {canEditDates ? <input type="date" value={start} max={due || undefined} onChange={(e) => setStart(e.target.value)} aria-label="Start date" className={DATE_FIELD} /> : <span>{day(bug.start_date)}</span>}
                     </Row>
@@ -636,6 +761,19 @@ export const BugDetailsModal: React.FC<BugDetailsModalProps> = ({ projectId, bug
                         <span className="text-[#7A869A]">Not started</span>
                       )}
                     </Row>
+                    {returned > 0 && (
+                      <>
+                        <Row label="Original work">
+                          <span className="tabular-nums">{formatSpan(Math.max(0, devSeconds - reworkSeconds))}</span>
+                        </Row>
+                        <Row label="Rework">
+                          <span className="tabular-nums">
+                            {formatSpan(reworkSeconds)}
+                            <span className="ml-1.5 text-[12px] text-[#5E6C84]">returned {returned === 1 ? 'once' : `${returned} times`}{bug.reopen_count ? `, reopened ${bug.reopen_count === 1 ? 'once' : `${bug.reopen_count} times`}` : ''}</span>
+                          </span>
+                        </Row>
+                      </>
+                    )}
                     <Row label="QA testing">
                       {bug.qa_started_at ? (
                         <span className="text-[13px]">

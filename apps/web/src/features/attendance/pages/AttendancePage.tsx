@@ -29,7 +29,7 @@ import { ApprovalsPanel } from '../components/ApprovalsPanel';
 import { MyAttendanceCalendarSection } from '../components/MyAttendanceCalendarSection';
 import { AttendanceAnalyticsDashboardTab } from '../components/analytics/AttendanceAnalyticsDashboardTab';
 
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 const MONTH_OPTIONS = [
   { value: '01', label: 'January' },
   { value: '02', label: 'February' },
@@ -50,7 +50,7 @@ export const AttendancePage: React.FC = () => {
   // Only administrators manage other people's attendance; everyone else works on their own.
   const canManageAttendance = Boolean(user?.access?.can_manage_organization);
 
-  const todayDateStr = useMemo(() => localToday(), []);
+  const todayDateStr = useMemo(() => istToday(), []);
   const currentMonthStr = useMemo(() => todayDateStr.slice(0, 7), [todayDateStr]);
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -91,9 +91,15 @@ export const AttendancePage: React.FC = () => {
   const attendanceTab: AttendanceTabKey = allowed ? wantedNow : 'timesheet';
   const handleTabChange = (newTab: AttendanceTabKey, view?: RequestView) => {
     setInfoToast(null);
-    setSearchParams(newTab === 'timesheet' ? {} : { tab: newTab, ...(view && view !== 'regularization' ? { view } : {}) });
+    setSearchParams(newTab === 'timesheet' ? {} : { tab: newTab, ...(view && (view !== 'regularization' || newTab === 'approvals') ? { view } : {}) });
   };
   const requestView: RequestView = urlView && VIEWS.includes(urlView) ? urlView : 'regularization';
+  // Approvals open on the list that has something waiting. It goes into the address, so deciding the last one does not switch lists.
+  const openOnPlace = attendanceTab === 'approvals' && !urlView && !searchParams.get('request') && !searchParams.get('wr') && team?.pending_regularizations === 0 && (team.pending_requests ?? 0) > 0;
+  useEffect(() => {
+    if (openOnPlace) setSearchParams({ tab: 'approvals', view: 'place' }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openOnPlace]);
   const section: AttendanceSection = attendanceTab === 'timesheet' || attendanceTab === 'calendar' || attendanceTab === 'regularization' ? 'me' : attendanceTab;
   const [requestForm, setRequestForm] = useState<RequestKind | null>(null);
   const [linkedWork, setLinkedWork] = useState<number | null>(null);

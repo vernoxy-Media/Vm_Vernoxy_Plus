@@ -33,10 +33,17 @@ export function lateMinutes(checkInAt: Date, shift: TeamShift): number {
   return late > shift.graceMinutes ? late : 0;
 }
 
+/** Minutes since the check-in without the breaks, for somebody who is still in. */
+export function workedSoFar(m: Pick<TeamMemberDay, 'checkInAt' | 'breakMinutes'>, now: Date): number {
+  if (!m.checkInAt) return 0;
+  return Math.max(0, Math.floor((now.getTime() - m.checkInAt.getTime()) / 60000) - m.breakMinutes);
+}
+
 export function viewMember(
   m: TeamMemberDay,
   shift: TeamShift,
   day: { isWeeklyOff: boolean; isHoliday: boolean },
+  now: Date,
 ): TeamMemberView {
   const fullLeave = m.leavePart === 'FULL_DAY';
   let state: TeamState;
@@ -58,7 +65,7 @@ export function viewMember(
     check_out_at: m.checkOutAt?.toISOString() ?? null,
     check_in_mode: m.checkInAt ? m.checkInMode : null,
     late_minutes: m.checkInAt && canBeLate ? lateMinutes(m.checkInAt, shift) : 0,
-    worked_minutes: m.checkOutAt ? m.productionMinutes : 0,
+    worked_minutes: m.checkOutAt ? m.productionMinutes : workedSoFar(m, now),
     leave_type: m.leaveType,
     leave_part: m.leavePart,
   };

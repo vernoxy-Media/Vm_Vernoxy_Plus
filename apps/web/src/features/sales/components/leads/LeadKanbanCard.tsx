@@ -1,8 +1,11 @@
 import React from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import { Calendar, CheckCircle2, Eye, Megaphone, MessageSquarePlus, PauseCircle, RotateCcw, User, XCircle, ExternalLink } from 'lucide-react';
+import { Calendar, CheckCircle2, Eye, Megaphone, MessageSquarePlus, PauseCircle, RotateCcw, Target, User, XCircle, ExternalLink } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../common/ActionMenu';
 import { formatDateIST } from '../../utils/date';
+import { formatCurrencyINR } from '../../utils/formatters';
+import { isCloseDateOver, shortInr } from '../../utils/deal';
+import { istToday } from '@/shared/utils/ist';
 import type { FollowUpFlag, LeadListItem, LeadStatusType } from '../../types/sales.types';
 
 export type LeadCardAction = 'open' | 'log' | 'qualify' | 'hold' | 'lost' | 'reopen' | 'won';
@@ -98,6 +101,23 @@ export const LeadKanbanCard: React.FC<LeadKanbanCardProps> = ({ lead, selected =
           <span className="truncate">Lead by: {lead.lead_by?.name ?? 'Unassigned'}</span>
         </div>
       </div>
+
+      {/* Deal */}
+      {(lead.expected_value != null || lead.expected_close_date) && (
+        <div className="mt-2 flex items-center gap-2 text-[12.5px] text-gray-600">
+          <Target className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+          {lead.expected_value != null && (
+            <span className="font-bold text-gray-900" title={formatCurrencyINR(lead.expected_value)}>
+              {shortInr(lead.expected_value)}
+            </span>
+          )}
+          {lead.expected_close_date && (
+            <span className={`truncate ${isCloseDateOver(lead.status, lead.expected_close_date, istToday()) ? 'font-semibold text-rose-600' : ''}`}>
+              Close by {shortDay(lead.expected_close_date)}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Dates */}
       <div className="mt-3 space-y-1.5 border-t border-dashed border-gray-200 pt-2.5 text-[11.5px] text-gray-500">

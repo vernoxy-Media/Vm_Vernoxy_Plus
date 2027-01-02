@@ -76,6 +76,14 @@ export class PrismaNetworkAccessRepository implements NetworkAccessRepository {
     await this.insertEvent(event);
   }
 
+  async listOutsideUses(since: Date): Promise<Array<{ ip: string; empId: number; at: Date }>> {
+    return this.prisma.$queryRaw<Array<{ ip: string; empId: number; at: Date }>>`
+      SELECT ip_address AS ip, emp_id AS "empId", max(created_at) AS at
+      FROM network_access_events
+      WHERE event_type IN ('blocked', 'would_block') AND created_at >= ${since} AND ip_address IS NOT NULL AND emp_id IS NOT NULL
+      GROUP BY ip_address, emp_id`;
+  }
+
   async listEvents(filter: { empId?: number; beforeId?: number; limit: number }): Promise<NetworkAccessEvent[]> {
     const rows = await this.prisma.$queryRaw<Array<Omit<NetworkAccessEvent, 'event_id'> & { event_id: bigint }>>`
       SELECT v.event_id, v.event_type, v.emp_id, e.name AS emp_name, a.name AS actor_name, v.ip_address, v.details, v.created_at

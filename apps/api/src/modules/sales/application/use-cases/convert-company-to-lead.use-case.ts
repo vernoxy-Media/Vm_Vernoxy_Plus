@@ -8,6 +8,8 @@ import {
   OpenLeadExistsError,
 } from '../../domain/errors/sales.errors';
 import { validateConvertToLead, normalizeServiceFit } from '../../domain/services/lead-validator.service';
+import { readLeadDeal } from '../../domain/services/lead-deal.service';
+import { istDateStr } from '../../domain/services/lead-time.service';
 import { cleanText } from '../../domain/services/sales-normalization.service';
 
 export interface ConvertCompanyToLeadInput {
@@ -18,6 +20,8 @@ export interface ConvertCompanyToLeadInput {
   /** One or many Service Fit values (the popup is multi select). */
   service_fit?: unknown;
   first_note?: string | null;
+  expected_value?: unknown;
+  expected_close_date?: unknown;
   actor: SalesActor;
 }
 
@@ -45,7 +49,8 @@ export class ConvertCompanyToLeadUseCase {
       first_note: cleanText(input.first_note),
     };
 
-    const errors: FieldError[] = validateConvertToLead(fields);
+    const { deal, errors: dealErrors } = readLeadDeal(input, { expected_value: null, expected_close_date: null }, istDateStr(new Date()));
+    const errors: FieldError[] = [...validateConvertToLead(fields), ...dealErrors];
 
     let leadSource = fields.lead_source;
     if (leadSource && !errors.some((e) => e.field === 'lead_source')) {
@@ -77,6 +82,7 @@ export class ConvertCompanyToLeadUseCase {
       lead_by_id: fields.lead_by_id,
       service_fit: serviceFit,
       first_note: fields.first_note,
+      ...deal,
       actor_emp_id: input.actor.emp_id,
     });
 

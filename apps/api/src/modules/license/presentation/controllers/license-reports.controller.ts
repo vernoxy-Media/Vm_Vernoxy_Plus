@@ -6,11 +6,12 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/presentation/guards/jwt-auth.guard';
+import { LicenseManagerGuard } from '../guards/license-manager.guard';
 import { LicenseReportsService } from '../../application/services/license-reports.service';
 
 @ApiTags('Software License Reports')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, LicenseManagerGuard)
 @Controller('licenses/reports')
 export class LicenseReportsController {
   constructor(private readonly reportsService: LicenseReportsService) {}

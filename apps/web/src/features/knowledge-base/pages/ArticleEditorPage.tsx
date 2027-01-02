@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { SearchableSelect } from '@/shared/ui/SearchableSelect';
+import { parseApiError } from '@/shared/utils/api-error';
 import {
   useKbArticleDetailQuery,
   useCreateKbArticleMutation,
@@ -11,6 +12,7 @@ import {
   useKbAccessQuery,
 } from '../hooks/use-kb-articles';
 import { useKbCategoriesQuery } from '../hooks/use-kb-settings';
+import { ArticleBody } from '../components/ArticleBody';
 import {
   useDepartmentOptionsQuery,
   useEmployeeOptionsQuery,
@@ -314,13 +316,19 @@ export const ArticleEditorPage: React.FC = () => {
     };
   };
 
+  /** A saved article stays in the space it was created in, so an edit does not send it (the server refuses it). */
+  const getDraftPayload = () => {
+    const { space: _space, ...rest } = getPayload();
+    return rest;
+  };
+
   const handleSaveDraft = async () => {
     if (!validateForm()) return;
     try {
       if (isEdit && existingArticle) {
         await updateDraftMutation.mutateAsync({
           articleId: existingArticle.article_id,
-          data: getPayload(),
+          data: getDraftPayload(),
         });
         navigate(`/knowledge-base/articles/${existingArticle.article_id}`);
       } else {
@@ -328,7 +336,7 @@ export const ArticleEditorPage: React.FC = () => {
         navigate(`/knowledge-base/articles/${res.article_id}`);
       }
     } catch (err: any) {
-      setFormError(err.message || 'Failed to save draft');
+      setFormError(parseApiError(err, 'Failed to save draft').message);
     }
   };
 
@@ -345,7 +353,7 @@ export const ArticleEditorPage: React.FC = () => {
       } else {
         await updateDraftMutation.mutateAsync({
           articleId: targetArticleId,
-          data: getPayload(),
+          data: getDraftPayload(),
         });
       }
 
@@ -357,7 +365,7 @@ export const ArticleEditorPage: React.FC = () => {
       setSubmitModalOpen(false);
       navigate(`/knowledge-base/articles/${targetArticleId}`);
     } catch (err: any) {
-      setFormError(err.message || 'Submission failed');
+      setFormError(parseApiError(err, 'Submission failed').message);
     }
   };
 
@@ -370,7 +378,7 @@ export const ArticleEditorPage: React.FC = () => {
       } else {
         await updateDraftMutation.mutateAsync({
           articleId: targetArticleId,
-          data: getPayload(),
+          data: getDraftPayload(),
         });
       }
 
@@ -756,10 +764,7 @@ export const ArticleEditorPage: React.FC = () => {
                   </div>
 
                   {content ? (
-                    <div
-                      className="prose prose-slate max-w-none text-sm text-slate-800 leading-relaxed space-y-4 whitespace-pre-wrap font-sans"
-                      dangerouslySetInnerHTML={{ __html: content }}
-                    />
+                    <ArticleBody content={content} />
                   ) : (
                     <div className="text-center py-12 text-slate-400 text-xs">
                       No written content yet. Switch to &ldquo;Write&rdquo; to draft your article.

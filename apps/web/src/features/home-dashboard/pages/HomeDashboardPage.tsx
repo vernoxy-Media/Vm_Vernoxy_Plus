@@ -31,6 +31,7 @@ import {
   ExpenseApprovalsCard,
   ManagedProjectsOverview,
   SalesOverview,
+  TestingQueueCard,
 } from '../components/RoleSections';
 import { RefreshIcon } from '@/shared/ui/Loader';
 
@@ -139,6 +140,8 @@ const DashboardBody: React.FC<{ data: HomeDashboardData }> = ({ data }) => (
     <CurrentTimerCard />
 
     <WorkOverview data={data} />
+
+    {data.testing_queue && <TestingQueueCard section={data.testing_queue} />}
 
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr]">
       <MyTasksCard data={data} className="lg:col-span-2 xl:col-span-1" />

@@ -39,6 +39,8 @@ export interface DefaultWorkLogCategoryInput {
   assigneeIds?: number[];
   leadEmployeeId?: number | null;
   issueTypeCode?: string | null;
+  /** Master Data task type, such as `development` or `testing`. */
+  taskTypeCode?: string | null;
   hasQaFailHistory?: boolean;
   hasReopenHistory?: boolean;
 }
@@ -47,8 +49,9 @@ export interface DefaultWorkLogCategoryInput {
  * Default category order (Correction E):
  * 1) actor is the task's QA assignee and stage is in_qa -> qa
  * 2) actor is the QA assignee and NOT an assignee or lead -> qa
- * 3) issue type Bug, or task has a QA fail or reopen in history -> bug_fix
- * 4) otherwise development
+ * 3) a task whose type is Testing -> qa, whoever works on it
+ * 4) issue type Bug, or task has a QA fail or reopen in history -> bug_fix
+ * 5) otherwise development
  */
 export function defaultWorkLogCategory(input: DefaultWorkLogCategoryInput): WorkLogCategory {
   const isQaAssignee = input.qaAssigneeId != null && input.qaAssigneeId === input.actorEmpId;
@@ -59,6 +62,9 @@ export function defaultWorkLogCategory(input: DefaultWorkLogCategoryInput): Work
     Boolean(input.assigneeIds?.includes(input.actorEmpId)) ||
     (input.leadEmployeeId != null && input.leadEmployeeId === input.actorEmpId);
   if (isQaAssignee && !isDev) {
+    return 'qa';
+  }
+  if (input.taskTypeCode?.toLowerCase() === 'testing') {
     return 'qa';
   }
   if (

@@ -19,6 +19,8 @@ export interface NetworkAccessSettings {
   your_network: string | null;
   your_ip_allowed: boolean;
   ip_verified: boolean;
+  /** Addresses outside the list that several people used lately: most likely an office line that is missing. */
+  suspected_offices?: Array<{ network: string; people: number; last_at: string }>;
 }
 
 export interface RemoteEmployee {

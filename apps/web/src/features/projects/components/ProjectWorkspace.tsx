@@ -86,6 +86,7 @@ import { ProjectTechDeploymentView } from './ProjectTechDeploymentView';
 import { ProjectStatusMenu } from './ProjectStatusMenu';
 import { TaskFormModal } from '@/features/tasks/components/TaskFormModal';
 import { CreateProjectTaskModal } from './CreateProjectTaskModal';
+import { isQaRoleName } from '@/shared/utils/qa-role';
 import { CreateBugModal } from './CreateBugModal';
 import { BugDetailsModal } from './BugDetailsModal';
 import { CreateProjectModal } from './CreateProjectModal';
@@ -150,6 +151,8 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
 
   // The open view is kept in the address, so a reload or a shared link comes back to it
   const [searchParams, setSearchParams] = useSearchParams();
+  const replaceNextAddress = useRef(true); // the first address is only tidied up, not a new step
+  const writtenAddress = useRef<string | null>(null);
   const [startView] = useState(() => {
     const v = searchParams.get('view') ?? 'board';
     return v in TASK_VIEWS || (OTHER_VIEWS as readonly string[]).includes(v) ? v : 'board';
@@ -192,8 +195,8 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   const [childOf, setChildOf] = useState<TaskDetailDto | null>(null);
   const [isBugModalOpen, setIsBugModalOpen] = useState(false);
   const [isEditProjectModalOpen, setIsEditProjectModalOpen] = useState(false);
-  const [selectedBugId, setSelectedBugId] = useState<number | null>(null);
-  const [selectedDrawerTaskId, setSelectedDrawerTaskId] = useState<number | null>(null);
+  const [selectedBugId, setSelectedBugId] = useState<number | null>(initialBugId ?? null);
+  const [selectedDrawerTaskId, setSelectedDrawerTaskId] = useState<number | null>(initialTaskId ?? null);
   const [drawerTaskDetail, setDrawerTaskDetail] = useState<TaskDetailDto | null>(null);
 
   // Status Change State
@@ -406,13 +409,6 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     };
   }, [projectId, isManagerOrAdmin, tasks, bugs, sprints, project?.project_status]);
 
-  // A link to one issue opens it on top of the board
-  useEffect(() => {
-    if (!projectId) return;
-    if (initialTaskId) setSelectedDrawerTaskId(initialTaskId);
-    if (initialBugId) setSelectedBugId(initialBugId);
-  }, [projectId, initialTaskId, initialBugId]);
-
   // Load Task Drawer Details
   useEffect(() => {
     if (!selectedDrawerTaskId) {
@@ -437,7 +433,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   // The employee filter (admin and project manager) narrows every view, not only the board
   const empId = selectedEmpFilter === 'all' ? null : Number(selectedEmpFilter);
   const empTasks = useMemo(() => (empId === null ? tasks : tasks.filter((t) => t.assignees?.some((a) => a.emp_id === empId))), [tasks, empId]);
-  const empBugs = useMemo(() => (empId === null ? bugs : bugs.filter((b) => b.assigned_to === empId || b.reported_by === empId)), [bugs, empId]);
+  const empBugs = useMemo(() => (empId === null ? bugs : bugs.filter((b) => b.assigned_to === empId || b.reported_by === empId || b.qa_assignee_id === empId)), [bugs, empId]);
 
   const kpiData = useMemo(() => {
     if (!project) return { estHours: 0, actHours: 0, startDate: '', deadline: '', actualEndDate: null };
@@ -678,24 +674,47 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     activeTab === 'tasks' ? (tasksSubTab === 'bugs' ? 'bugs' : boardView === 'list' ? 'backlog' : 'board') : activeTab;
 
   useEffect(() => {
-    if (project && !isManagerOrAdmin && MANAGER_VIEWS.includes(activeTab)) setActiveTab('tasks');
+    if (project && !isManagerOrAdmin && MANAGER_VIEWS.includes(activeTab)) {
+      replaceNextAddress.current = true; // this page is not theirs, so Back must not land on it again
+      setActiveTab('tasks');
+    }
   }, [project, isManagerOrAdmin, activeTab]);
 
+  // The open view, task and bug live in the address. Every change is a step in the browser history, so Back goes to
+  // the previous tab (or closes the issue) instead of leaving the project.
+  const addressKey = `${searchParams.get('view') ?? 'board'}|${searchParams.get('task') ?? ''}|${searchParams.get('bug') ?? ''}`;
+  const screenKey = `${navId}|${selectedDrawerTaskId ?? ''}|${selectedBugId ?? ''}`;
   useEffect(() => {
-    setSearchParams(
-      (cur) => {
-        const next = new URLSearchParams(cur);
-        if (navId === 'board') next.delete('view');
-        else next.set('view', navId);
-        return next;
-      },
-      { replace: true },
-    );
+    const replace = replaceNextAddress.current;
+    replaceNextAddress.current = false;
+    if (screenKey === addressKey) return;
+    writtenAddress.current = screenKey;
+    const next = new URLSearchParams(searchParams);
+    const put = (key: string, value: string | null) => (value ? next.set(key, value) : next.delete(key));
+    put('view', navId === 'board' ? null : navId);
+    put('task', selectedDrawerTaskId ? String(selectedDrawerTaskId) : null);
+    put('bug', selectedBugId ? String(selectedBugId) : null);
+    setSearchParams(next, { replace });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navId]);
+  }, [screenKey]);
+
+  // Back, Forward or a link changed the address: show what it says
+  useEffect(() => {
+    if (addressKey === writtenAddress.current) return;
+    writtenAddress.current = addressKey;
+    const [view = 'board', task, bug] = addressKey.split('|');
+    setSelectedDrawerTaskId(task ? Number(task) : null);
+    setSelectedBugId(bug ? Number(bug) : null);
+    showView(view in TASK_VIEWS || (OTHER_VIEWS as readonly string[]).includes(view) ? view : 'board');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addressKey]);
 
   const goNav = (id: string) => {
     setSelectedDrawerTaskId(null);
+    showView(id);
+  };
+
+  function showView(id: string) {
     if (id === 'board' || id === 'backlog' || id === 'bugs') {
       setActiveTab('tasks');
       setTasksSubTab(id === 'bugs' ? 'bugs' : 'board');
@@ -703,7 +722,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     } else {
       setActiveTab(id as typeof activeTab);
     }
-  };
+  }
 
   const navGroups: WorkspaceNavGroup[] = [
     {
@@ -838,7 +857,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 {!isManagerOrAdmin && (
                   <p className="flex flex-wrap items-center gap-2 text-[13px] text-[#42526E]">
                     <span className="rounded-[3px] bg-[color:var(--ac-50,#DEEBFF)] px-1.5 py-px text-[12px] font-semibold text-[color:var(--ac-dark,#0747A6)]">Your view</span>
-                    You see only the work assigned to you in this project.
+                    {activeTab === 'reports' ? 'Reports cover the work of the whole project team, not only yours.' : 'You see only the work assigned to you in this project.'}
                   </p>
                 )}
                 {isManagerOrAdmin && (project.members?.length ?? 0) > 1 && (activeTab === 'timeline' || activeTab === 'timelog' || activeTab === 'overview' || (activeTab === 'tasks' && tasksSubTab === 'bugs' && selectedDrawerTaskId === null)) && (
@@ -869,6 +888,8 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         onEdit={isAdmin ? setEditTask : undefined}
                         onAddChild={setChildOf}
                         onOpenIssue={setSelectedDrawerTaskId}
+                        linkedBugs={bugs.filter((b) => b.task_id === drawerTaskDetail.task_id)}
+                        onOpenBug={setSelectedBugId}
                         projectDeadline={project.deadline}
                         canEditDates={isAdmin}
                         onChangeDate={changeDate}
@@ -942,7 +963,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         )}
 
                         {/* SUB-VIEW 2: Bugs */}
-                        {tasksSubTab === 'bugs' && <ProjectBugsView bugs={empBugs} onOpenBug={setSelectedBugId} scopeNote={isManagerOrAdmin ? undefined : 'Showing the bugs assigned to you or reported by you.'} />}
+                        {tasksSubTab === 'bugs' && <ProjectBugsView bugs={empBugs} onOpenBug={setSelectedBugId} scopeNote={isManagerOrAdmin || isQaRoleName(user?.role?.role_name) ? undefined : 'Showing the bugs assigned to you, tested by you or reported by you.'} />}
                       </div>
                     )}
                   </div>
@@ -981,6 +1002,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 {activeTab === 'releases' && (
                   <ProjectReleasesView
                     projectId={project.project_id}
+                    projectDeadline={project.deadline}
                     projectName={project.project_name}
                     canManage={isManagerOrAdmin}
                     onOpenIssue={(id) => {
@@ -1041,6 +1063,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   <ProjectReportsView
                     projectId={project.project_id}
                     sprints={sprints}
+                    onOpenBug={setSelectedBugId}
                     onOpenTask={(id) => {
                       setActiveTab('tasks');
                       setTasksSubTab('board');
@@ -1222,6 +1245,13 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         onClose={() => setSelectedBugId(null)}
         onBugUpdated={loadProjectData}
         canEditDates={isManagerOrAdmin}
+        members={project?.members ?? []}
+        onOpenTask={(id) => {
+          setSelectedBugId(null);
+          setActiveTab('tasks');
+          setTasksSubTab('board');
+          setSelectedDrawerTaskId(id);
+        }}
       />
 
       {/* Reason Modal for On-Hold or Cancelled Status */}

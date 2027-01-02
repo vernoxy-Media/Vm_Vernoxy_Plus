@@ -103,7 +103,7 @@ export const RightsPage: React.FC = () => {
     if (!query) return parsedUsers;
     return parsedUsers.filter((u) => {
       const nameMatch = u.name.toLowerCase().includes(query);
-      const idMatch = String(u.emp_id).includes(query);
+      const idMatch = (u.employee_code ?? '').toLowerCase().includes(query);
       return nameMatch || idMatch;
     });
   }, [parsedUsers, searchQuery]);
@@ -376,7 +376,7 @@ export const RightsPage: React.FC = () => {
                               {user.name}
                             </div>
                             <div className="text-xs text-slate-400 font-mono">
-                              EMP-{user.emp_id}
+                              {user.employee_code ?? ''}
                             </div>
                           </div>
                         </div>
@@ -414,7 +414,7 @@ export const RightsPage: React.FC = () => {
                       </div>
                       <div>
                         <div className="font-semibold text-slate-900 text-sm">{user.name}</div>
-                        <div className="text-xs text-slate-400 font-mono">EMP-{user.emp_id}</div>
+                        <div className="text-xs text-slate-400 font-mono">{user.employee_code ?? ''}</div>
                       </div>
                     </div>
                     <RoleBadge user={user} />

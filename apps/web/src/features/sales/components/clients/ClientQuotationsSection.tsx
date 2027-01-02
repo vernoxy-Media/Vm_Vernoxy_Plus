@@ -28,6 +28,7 @@ import {
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { QuotationSetupModal } from '../quotations/QuotationSetupModal';
 import { parseApiError } from '../../utils/error';
+import { istToday } from '@/shared/utils/ist';
 import { Spinner } from '@/shared/ui/Loader';
 
 const STATUS_STYLES: Record<QuotationStatus, string> = {
@@ -291,6 +292,11 @@ export const ClientQuotationsSection: React.FC<ClientQuotationsSectionProps> = (
                   <p className="truncate text-sm font-semibold text-slate-900">{q.title}</p>
                   <p className="text-xs text-slate-500">
                     {q.service_type} &bull; {q.quotation_date} &bull;{' '}
+                    {q.valid_until && (
+                      <span className={q.status === 'sent' && q.valid_until < istToday() ? 'font-semibold text-rose-600' : ''}>
+                        {q.status === 'sent' && q.valid_until < istToday() ? 'Expired on' : 'Valid until'} {q.valid_until} &bull;{' '}
+                      </span>
+                    )}
                     <span className="font-semibold text-slate-700">
                       {formatInr(
                         (q.gst_percent ?? 0) > 0

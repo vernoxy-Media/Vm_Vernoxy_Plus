@@ -88,6 +88,7 @@ export function notificationLink(kind: string, entityId?: number | null, entityT
   if (type === 'KB_ARTICLE' || type === 'KB_ARTICLE_VERSION') return id && type === 'KB_ARTICLE' ? `/knowledge-base/articles/${id}` : '/knowledge-base';
   if (type === 'CANDIDATE') return withId('/recruitment');
   if (kind === 'payroll_calculated') return '/admin/payroll';
+  if (kind === 'network_address_unknown') return '/admin/settings/network-access';
   return '/';
 }
 

@@ -20,6 +20,8 @@ import {
   reopenTarget,
   StatusAction,
 } from '../../domain/services/lead-workflow.service';
+import { LeadDeal, readLeadDeal } from '../../domain/services/lead-deal.service';
+import { istDateStr } from '../../domain/services/lead-time.service';
 import { normalizeServiceFit } from '../../domain/services/lead-validator.service';
 import { joinServiceFit, LeadStatus, splitServiceFit } from '../../domain/entities/sales-lead';
 import { CONVERSATION_TYPES } from '../../domain/services/activity-validator.service';
@@ -197,6 +199,24 @@ export class LeadStatusUseCases {
       default:
         return this.work.moveStage({ lead_id: leadId, to: to as LeadStatus, actor_emp_id: actor.emp_id });
     }
+  }
+
+  /** The deal value and expected close date. They only describe the lead, so they can change at any stage until it is won. */
+  async updateDeal(leadId: number, input: { expected_value?: unknown; expected_close_date?: unknown }, actor: SalesActor, now = new Date()): Promise<LeadDeal> {
+    const lead = assertLeadFound(await this.work.getLeadForWork(leadId));
+    assertCanWork(lead, actor);
+    assertNotLocked(lead);
+    const saved = await this.work.getLeadDeal(leadId);
+    const { deal, errors } = readLeadDeal(input, saved, istDateStr(now));
+    if (errors.length > 0) throw new FieldValidationError(errors);
+
+    const changed: string[] = [];
+    if (deal.expected_value !== saved.expected_value) changed.push('Deal value');
+    if (deal.expected_close_date !== saved.expected_close_date) changed.push('Expected close date');
+    if (changed.length > 0) {
+      await this.work.updateLeadDeal({ lead_id: leadId, deal, summary: `${changed.join(' and ')} changed`, actor_emp_id: actor.emp_id });
+    }
+    return deal;
   }
 
   /** Admin only. The new Lead By user is told. */

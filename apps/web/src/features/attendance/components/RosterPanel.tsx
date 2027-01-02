@@ -5,7 +5,7 @@ import { useDepartmentOptionsQuery } from '@/features/organization/hooks/use-org
 import { Avatar } from '@/shared/ui/Avatar';
 import { Pagination } from '@/shared/ui/Pagination';
 import { parseApiError } from '@/shared/utils/api-error';
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 import { attendanceAdminApi } from '../api/work-requests.api';
 import { useRefreshRequests } from '../hooks/use-work-requests';
 import type { RosterCell, RosterRow } from '../types/work-requests.types';
@@ -25,7 +25,7 @@ interface Target {
 
 /** Who works which shift on which day of the week. Administrators plan everybody, a manager their own team. */
 export const RosterPanel: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
-  const today = localToday();
+  const today = istToday();
   const [from, setFrom] = useState(() => startOfWeek(today));
   const [dep, setDep] = useState('');
   const [typed, setTyped] = useState('');
@@ -74,7 +74,7 @@ export const RosterPanel: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
         title={c.rostered ? `${text} (set in the roster)` : text}
         onClick={() => planOne(r, c)}
         className={`relative h-12 w-full min-w-0 rounded-md px-2 text-left text-xs leading-tight transition enabled:cursor-pointer enabled:hover:ring-2 enabled:hover:ring-[rgb(var(--ac-main-rgb,91_76_248)/0.35)] disabled:opacity-60 ${
-          c.leave ? 'bg-violet-100 text-violet-900' : off ? 'bg-[#F5F0E4] text-[#5F5236]' : tone.get(c.shift_id ?? -1) ?? 'bg-slate-100 text-slate-800'
+          c.leave ? 'bg-statusviolet-100 text-statusviolet-900' : off ? 'bg-[#F5F0E4] text-[#5F5236]' : tone.get(c.shift_id ?? -1) ?? 'bg-slate-100 text-slate-800'
         }`}
       >
         <span className="block truncate font-medium">{text}</span>

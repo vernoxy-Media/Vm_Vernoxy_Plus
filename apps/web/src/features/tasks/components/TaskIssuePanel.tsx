@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
 import { Bug, CheckCircle2, ExternalLink, FolderKanban, Zap } from 'lucide-react';
 import type { TaskDetailDto } from '@vernoxy-pulse/api-client';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { ProjectIssueView } from '@/features/projects/components/ProjectIssueView';
 import { CreateBugModal } from '@/features/projects/components/CreateBugModal';
-import { createProjectBug, fetchProjectDetail, fetchSprintTasks } from '@/features/projects/api/projects.api';
+import { createProjectBug, fetchProjectBugs, fetchProjectDetail, fetchSprintTasks } from '@/features/projects/api/projects.api';
 import type { CreateProjectBugPayload, ProjectMember, ProjectTaskItem } from '@/features/projects/types';
 import type { TaskStage } from '../types';
 import { Spinner } from '@/shared/ui/Loader';
@@ -32,6 +33,13 @@ interface TaskIssuePanelProps {
  */
 export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, isAdmin, heading, onClose, onEdit, onMoveStage, onTrackWorkSession, onChangeDate, onLabelsUpdated }) => {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const projectId = task?.project_id ?? null;
+  const { data: projectBugs = [], refetch: reloadBugs } = useQuery({
+    queryKey: ['project-bugs', projectId],
+    queryFn: () => fetchProjectBugs(projectId!),
+    enabled: isOpen && projectId !== null,
+  });
 
   // Report a bug against this task (QA and anyone else working on a project task)
   const [bugOpen, setBugOpen] = useState(false);
@@ -67,6 +75,7 @@ export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, is
     await createProjectBug(task.project_id, payload);
     setBugOpen(false);
     setBugDone(true);
+    void reloadBugs();
     setTimeout(() => setBugDone(false), 4000);
   };
 
@@ -137,6 +146,8 @@ export const TaskIssuePanel: React.FC<TaskIssuePanelProps> = ({ task, isOpen, is
               currentUserName={user?.name}
               currentUserAvatar={(user as { profile_picture?: string | null } | null)?.profile_picture ?? null}
               canEditDates={isAdmin}
+              linkedBugs={projectBugs.filter((b) => b.task_id === task.task_id)}
+              onOpenBug={(bugId) => navigate(`/projects/${projectId}?bug=${bugId}`)}
               onClose={onClose}
               onEdit={isAdmin ? onEdit : undefined}
               onMoveStage={onMoveStage}

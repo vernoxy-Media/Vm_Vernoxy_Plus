@@ -4123,6 +4123,8 @@ export class PrismaTaskRepository implements TaskRepositoryPort {
           data: {
             project_id: targetProjectId,
             assigned_to: assigneeCleared ? targetProj.project_manager_id : bug.assigned_to,
+            // A tester who is not in the new project gives the bug back to whoever reported it
+            qa_assignee_id: bug.qa_assignee_id && targetMembers.has(bug.qa_assignee_id) ? bug.qa_assignee_id : null,
             updated_by: input.actor_emp_id,
             updated_at: now,
           },

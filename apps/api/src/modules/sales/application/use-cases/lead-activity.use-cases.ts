@@ -10,7 +10,7 @@ import {
   HistoryEntry,
   TransitionResult,
 } from '../ports/sales-work.repository.port';
-import { assertCanWork, assertLeadFound, assertNotLocked } from './lead-guards';
+import { assertCanViewLead, assertCanWork, assertLeadFound, assertNotLocked } from './lead-guards';
 import {
   FieldError,
   FieldValidationError,
@@ -280,7 +280,7 @@ export class LeadActivityUseCases {
   }
 
   async listLeadConversations(leadId: number, page: number, limit: number, actor: SalesActor, now = new Date()) {
-    assertLeadFound(await this.repo.getLeadForWork(leadId));
+    await assertCanViewLead(assertLeadFound(await this.repo.getLeadForWork(leadId)), actor, this.repo);
     return this.withEditable(await this.repo.listCommunications({ lead_id: leadId, page, limit }), actor, now);
   }
 
@@ -376,20 +376,20 @@ export class LeadActivityUseCases {
   }
 
   async listNotes(leadId: number, actor: SalesActor, now = new Date()) {
-    assertLeadFound(await this.repo.getLeadForWork(leadId));
+    await assertCanViewLead(assertLeadFound(await this.repo.getLeadForWork(leadId)), actor, this.repo);
     const notes = await this.repo.listNotes(leadId);
     return notes.map((n) => ({ ...n, editable: canEditEntry({ created_by: n.created_by_id, created_at: n.created_at }, actor, now) }));
   }
 
   // ----------------------------------------------------- timeline / history ----
 
-  async timeline(leadId: number, page: number, limit: number): Promise<Paged<TimelineEntry>> {
-    assertLeadFound(await this.repo.getLeadForWork(leadId));
+  async timeline(leadId: number, page: number, limit: number, actor: SalesActor): Promise<Paged<TimelineEntry>> {
+    await assertCanViewLead(assertLeadFound(await this.repo.getLeadForWork(leadId)), actor, this.repo);
     return this.repo.timeline(leadId, page, limit);
   }
 
-  async leadHistory(leadId: number, page: number, limit: number): Promise<Paged<HistoryEntry>> {
-    assertLeadFound(await this.repo.getLeadForWork(leadId));
+  async leadHistory(leadId: number, page: number, limit: number, actor: SalesActor): Promise<Paged<HistoryEntry>> {
+    await assertCanViewLead(assertLeadFound(await this.repo.getLeadForWork(leadId)), actor, this.repo);
     return this.repo.history('LEAD', leadId, page, limit);
   }
 

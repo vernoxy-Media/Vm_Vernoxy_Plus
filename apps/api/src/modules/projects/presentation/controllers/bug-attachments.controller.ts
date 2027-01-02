@@ -46,7 +46,7 @@ export class BugAttachmentsController {
     if (!bugRef) {
       throw new NotFoundException('Bug not found in this project.');
     }
-    const viewer = { empId, isAdmin: role.isAdmin, isPM: role.isPM };
+    const viewer = { empId, isAdmin: role.isAdmin, isPM: role.isPM, isQA: role.isQA };
     if (!canSeeBug(viewer, bugRef)) {
       throw new ForbiddenException(
         'You can open only the bugs assigned to you or reported by you.',

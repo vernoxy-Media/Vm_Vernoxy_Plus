@@ -456,6 +456,8 @@ export interface BugWorkLogItem {
   category: 'development' | 'qa';
   started_at: string;
   duration_seconds: number;
+  /** Development after a failed QA */
+  rework?: boolean;
   description: string | null;
 }
 
@@ -471,6 +473,8 @@ export interface ProjectBugItem {
   bug_code: string;
   project_id: number;
   task_id?: number | null;
+  /** The issue this bug was found in, in the bug's details */
+  linked_task?: { task_id: number; task_code: string; title: string } | null;
   title: string;
   description: string;
   steps_to_reproduce: string;
@@ -482,6 +486,9 @@ export interface ProjectBugItem {
   reported_by: number;
   reported_by_name?: string;
   reported_by_avatar?: string | null;
+  /** Who tests the fix; empty means the person who reported the bug. */
+  qa_assignee_id?: number | null;
+  qa_assignee_name?: string | null;
   priority: BugPriority;
   status: BugStatus;
   bug_type: BugType;
@@ -496,6 +503,13 @@ export interface ProjectBugItem {
   total_time_minutes: number;
   /** Time already spent in development / QA, in seconds (all rounds), without the stretch that is still open */
   dev_closed_seconds?: number;
+  /** How many times the bug came back (failed QA or reopened), how many of those were reopened after Done, and the development time spent after that (part of `dev_closed_seconds`) */
+  rework_count?: number;
+  reopen_count?: number;
+  rework_closed_seconds?: number;
+  rework_running?: boolean;
+  /** Finished work per person, in bug lists */
+  time_by_employee?: Array<{ employee_id: number; employee_name: string; seconds: number; bug_fix_seconds: number; qa_seconds: number }>;
   qa_closed_seconds?: number;
   /** When the open development / QA stretch began; null when that stage is not running */
   dev_running_since?: string | null;
@@ -523,6 +537,7 @@ export interface CreateProjectBugPayload {
   expected_result: string;
   actual_result: string;
   assigned_to: number;
+  qa_assignee_id?: number;
   priority?: BugPriority;
   bug_type: BugType;
   other_bug_type?: string;

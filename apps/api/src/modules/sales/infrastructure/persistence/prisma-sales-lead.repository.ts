@@ -52,12 +52,17 @@ const LIST_SELECT = {
   created_at: true,
   next_follow_up_at: true,
   lost_reason: true,
+  expected_value: true,
+  expected_close_date: true,
   companies: {
     select: { company_id: true, company_code: true, name: true, city: true, contact_person: true, client_code: true },
   },
   persons: { select: { name: true } },
   employees_leads_lead_by_idToemployees: { select: { emp_id: true, name: true } },
 } satisfies Prisma.leadsSelect;
+
+const toMoney = (v: Prisma.Decimal | null): number | null => (v === null ? null : Number(v));
+const toDay = (d: Date | null): string | null => (d ? d.toISOString().slice(0, 10) : null);
 
 type ListRow = Prisma.leadsGetPayload<{ select: typeof LIST_SELECT }>;
 
@@ -127,7 +132,7 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
       this.prisma.employees.findMany({
         where: { deleted_at: null, status: 'Active', ...this.leadByEligibility() },
         orderBy: { name: 'asc' },
-        select: { emp_id: true, name: true, roles_employees_role_idToroles: { select: { is_admin: true } } },
+        select: { emp_id: true, employee_code: true, name: true, roles_employees_role_idToroles: { select: { is_admin: true } } },
       }),
     ]);
 
@@ -141,6 +146,7 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
       lost_reasons: [...new Set(lost.map((s) => s.label))],
       lead_by_users: users.map((u) => ({
         emp_id: u.emp_id,
+        employee_code: u.employee_code,
         name: u.name,
         is_admin: u.roles_employees_role_idToroles?.is_admin === true,
       })),
@@ -224,6 +230,8 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
             lead_source: data.lead_source,
             source_id: source?.lookup_id ?? null,
             service_fit: joinServiceFit(data.service_fit),
+            expected_value: data.expected_value,
+            expected_close_date: data.expected_close_date ? new Date(`${data.expected_close_date}T00:00:00Z`) : null,
             created_by: data.actor_emp_id,
           },
           select: { lead_id: true, lead_code: true },
@@ -246,6 +254,8 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
           lead_source: data.lead_source,
           service_fit: data.service_fit,
           lead_by_id: data.lead_by_id,
+          expected_value: data.expected_value,
+          expected_close_date: data.expected_close_date,
         } as Prisma.InputJsonValue;
         await tx.activity_logs.createMany({
           data: [
@@ -317,12 +327,12 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
       Promise.all(
         wanted.map(async (status): Promise<BoardColumn> => {
           const colWhere: Prisma.leadsWhereInput = { AND: [where, { lead_stage: status }] };
-          const [count, rows] = await Promise.all([
-            this.prisma.leads.count({ where: colWhere }),
+          const [totals, rows] = await Promise.all([
+            this.prisma.leads.aggregate({ where: colWhere, _count: { _all: true }, _sum: { expected_value: true } }),
             this.prisma.leads.findMany({ where: colWhere, orderBy: order, take: p.per_column, select: LIST_SELECT }),
           ]);
           const tags = await this.noFollowUp(rows, p.now);
-          return { status, count, cards: rows.map((r) => this.toCard(r, p.now, tags)) };
+          return { status, count: totals._count._all, value_total: toMoney(totals._sum.expected_value) ?? 0, cards: rows.map((r) => this.toCard(r, p.now, tags)) };
         }),
       ),
       this.counters(base),
@@ -355,6 +365,8 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
       lead_source: r.lead_source,
       date_added: r.created_at,
       next_follow_up: r.next_follow_up_at ? { at: r.next_follow_up_at, flag: followUpFlag(r.next_follow_up_at, now) } : null,
+      expected_value: toMoney(r.expected_value),
+      expected_close_date: toDay(r.expected_close_date),
       no_follow_up: noFollowUp.has(r.lead_id),
     };
   }
@@ -477,7 +489,8 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
 
     if (p.no_conversation_days) {
       const cutoff = new Date(p.now.getTime() - p.no_conversation_days * 24 * 60 * 60 * 1000);
-      and.push({ crm_communications: { none: { deleted_at: null, communication_date: { gte: cutoff } } } });
+      // Same rule as Sales Reports: a lead that was added within these days has not been quiet for them yet
+      and.push({ created_at: { lte: cutoff }, crm_communications: { none: { deleted_at: null, communication_date: { gte: cutoff } } } });
     }
 
     switch (p.follow_up) {
@@ -515,6 +528,10 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
 
   // -------------------------------------------------------------- detail ----
 
+  async hasFollowUpOnLead(leadId: number, empId: number): Promise<boolean> {
+    return (await this.prisma.crm_follow_ups.count({ where: { lead_id: leadId, assigned_to: empId, deleted_at: null } })) > 0;
+  }
+
   async getDetail(leadId: number, now: Date): Promise<LeadDetail | null> {
     const l = await this.prisma.leads.findFirst({
       where: { lead_id: leadId, deleted_at: null },
@@ -531,6 +548,8 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
         lost_reason: true,
         lost_note: true,
         on_hold_reason: true,
+        expected_value: true,
+        expected_close_date: true,
         converted_client_id: true,
         companies: {
           select: {
@@ -572,6 +591,8 @@ export class PrismaSalesLeadRepository implements SalesLeadRepositoryPort {
       date_added: l.created_at,
       lead_source: l.lead_source,
       service_fit: splitServiceFit(l.service_fit),
+      expected_value: toMoney(l.expected_value),
+      expected_close_date: toDay(l.expected_close_date),
       lead_by: l.employees_leads_lead_by_idToemployees,
       created_by: l.employees_leads_created_byToemployees,
       company: {

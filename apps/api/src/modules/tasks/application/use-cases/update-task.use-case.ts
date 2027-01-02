@@ -95,6 +95,11 @@ export class UpdateTaskUseCase {
       const m = Number(nextAllocatedMinutes || 0);
       if (!Number.isInteger(m) || m <= 0) throw new AssigneeValidationError('Allocated Time is mandatory and must be greater than zero.');
     }
+    // The hours of a parent task are always the sum of its sub tasks, whatever the form sent
+    if (existing.has_sub_tasks && existing.sub_tasks?.length) {
+      const total = existing.sub_tasks.reduce((sum, sub) => sum + (sub.allocated_minutes ?? 0), 0);
+      nextAllocatedMinutes = total > 0 && total !== existing.allocated_minutes ? total : undefined;
+    }
     if (command.due_date !== undefined && parseDueDate(command.due_date) === undefined) {
       throw new AssigneeValidationError('Please enter a valid Due Date.');
     }

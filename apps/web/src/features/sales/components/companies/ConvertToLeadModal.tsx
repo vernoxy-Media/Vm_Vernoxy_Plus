@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useSalesConvertToLeadControllerForm, useSalesConvertToLeadControllerConvert } from '@vernoxy-pulse/api-client';
 import { Modal } from '../common/Modal';
 import { PersonPicker } from '../common/PersonPicker';
+import { DealFields } from '../leads/EditDealModal';
+import { parseDealValue } from '../../utils/deal';
 import { parseApiError } from '../../utils/error';
 import type { ConvertToLeadFormResponse, ConvertToLeadBodyDto } from '../../types/sales.types';
 import { UserPlus, Building2, User, AlertCircle, ExternalLink, Check, Phone } from 'lucide-react';
@@ -36,6 +38,8 @@ export const ConvertToLeadModal: React.FC<ConvertToLeadModalProps> = ({ isOpen, 
   const [leadById, setLeadById] = useState<number | ''>('');
   const [selectedServiceFits, setSelectedServiceFits] = useState<string[]>([]);
   const [firstNote, setFirstNote] = useState<string>('');
+  const [dealValue, setDealValue] = useState('');
+  const [closeDate, setCloseDate] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [existingLeadConflict, setExistingLeadConflict] = useState<{ lead_id: number; lead_code: string | null; stage: string } | null>(null);
 
@@ -53,6 +57,8 @@ export const ConvertToLeadModal: React.FC<ConvertToLeadModalProps> = ({ isOpen, 
     setExistingLeadConflict(form.open_lead ?? null);
     setSelectedServiceFits([]);
     setFirstNote('');
+    setDealValue('');
+    setCloseDate('');
     setErrorMessage(null);
   }, [form]);
 
@@ -67,11 +73,19 @@ export const ConvertToLeadModal: React.FC<ConvertToLeadModalProps> = ({ isOpen, 
     setErrorMessage(null);
     setExistingLeadConflict(null);
 
-    const body: ConvertToLeadBodyDto = {
+    const expectedValue = parseDealValue(dealValue);
+    if (expectedValue === undefined) {
+      setErrorMessage('Deal value must be a number, 0 or more.');
+      return;
+    }
+
+    const body: ConvertToLeadBodyDto & { expected_value: number | null; expected_close_date: string | null } = {
       lead_source: leadSource,
       lead_by_id: Number(leadById),
       service_fit: selectedServiceFits,
       first_note: firstNote.trim() || undefined,
+      expected_value: expectedValue,
+      expected_close_date: closeDate || null,
     };
 
     try {
@@ -245,6 +259,8 @@ export const ConvertToLeadModal: React.FC<ConvertToLeadModalProps> = ({ isOpen, 
               {(form?.service_fits ?? []).length === 0 && <p className="text-sm text-slate-400">No services are set up yet. Add some in Settings.</p>}
             </div>
           </Field>
+
+          <DealFields value={dealValue} closeDate={closeDate} onValue={setDealValue} onCloseDate={setCloseDate} />
 
           <Field label="First note" hint="Optional">
             <textarea

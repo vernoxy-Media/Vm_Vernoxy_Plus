@@ -115,6 +115,29 @@ export function useSalesReport(filters: SalesReportFilters, canChooseUser: boole
   });
 }
 
+export type ReportCallStatus = 'not_received' | 'without_status';
+
+export interface ReportCall extends CompanyCallHistoryItem {
+  company_id: number | null;
+  lead_id: number | null;
+  company_name: string | null;
+  company_contact: string | null;
+  call_contact: string | null;
+}
+
+/** The calls behind a card; nothing is fetched until the card is pressed. */
+export function useReportCalls(filters: SalesReportFilters, canChooseUser: boolean, status: ReportCallStatus | null) {
+  return useQuery({
+    queryKey: ['/api/v1/sales/reports/calls', filters, canChooseUser, status],
+    queryFn: () => {
+      const q = reportParams(filters, canChooseUser);
+      q.set('status', status as string);
+      return customFetch<{ items: ReportCall[] }>(`/api/v1/sales/reports/calls?${q.toString()}`);
+    },
+    enabled: status !== null,
+  });
+}
+
 /** The records behind one outcome; nothing is fetched until an outcome is chosen. */
 export function useReceivedCalls(filters: SalesReportFilters, canChooseUser: boolean, outcome: string | null) {
   return useQuery({

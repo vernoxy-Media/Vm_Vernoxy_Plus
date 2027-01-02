@@ -67,7 +67,8 @@ export interface TaskDrawerProps {
   onUpdated?: () => void;
 }
 
-const STAGE_LABELS: Record<TaskStage, { label: string; badge: string }> = {
+const STAGE_LABELS: Record<TaskStage | 'in_qa', { label: string; badge: string }> = {
+  in_qa: { label: 'In QA', badge: 'bg-teal-50 text-teal-700 border-teal-200' },
   assigned: { label: 'Assigned', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
   in_progress: { label: 'In Progress', badge: 'bg-blue-100 text-blue-700 border-blue-200' },
   hold: { label: 'Hold', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
@@ -1281,7 +1282,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                                   >
                                     <div className="flex items-center gap-1.5">
                                       <span className="capitalize font-bold text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
-                                        {log.category === 'bug_fix' ? 'Bug-fix' : log.category.toUpperCase()}
+                                        {log.category === 'bug_fix' ? 'Rework / bug-fix' : log.category.toUpperCase()}
                                       </span>
                                       <span className="font-medium text-slate-800">
                                         {log.employee_name}

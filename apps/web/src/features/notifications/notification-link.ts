@@ -75,6 +75,7 @@ export function notificationPath(n: NotificationTarget): string | null {
   if (type === 'CANDIDATE') return withId('/recruitment', id);
   // Run by the Admin; an employee has no salary slip page yet, so that notification only marks itself read
   if (kind === 'payroll_calculated') return '/admin/payroll';
+  if (kind === 'network_address_unknown') return '/admin/settings/network-access';
 
   return null;
 }

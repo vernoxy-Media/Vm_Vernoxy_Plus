@@ -17,7 +17,7 @@ const chipClass = (available: number) =>
     ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
     : available <= 1
       ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
-      : 'bg-blue-50 text-blue-700 ring-1 ring-blue-100';
+      : 'bg-statusblue-50 text-statusblue-700 ring-1 ring-statusblue-100';
 
 const initialsOf = (name?: string) =>
   (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
@@ -49,7 +49,7 @@ export const LeaveBalancesPage: React.FC = () => {
   const trackedTypes = useMemo(() => (data?.types || []).filter((t) => t.balance_tracked), [data]);
   const kpi = useMemo(() => {
     const emps = data?.employees || [];
-    const out = emps.filter((e) => e.balances.some((x) => (x.available ?? 0) <= 0 && ((x.credited ?? 0) > 0 || (x.opening_balance ?? 0) > 0))).length;
+    const out = emps.filter((e) => e.balances.some((x) => x.balance_tracked && !x.from_overtime && (x.available ?? 0) <= 0)).length;
     return { employees: emps.length, out };
   }, [data]);
 
@@ -115,7 +115,7 @@ export const LeaveBalancesPage: React.FC = () => {
             ))}
           </select>
           <span className="ml-auto hidden items-center gap-3 text-[11px] text-slate-500 lg:flex">
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-blue-400" /> Available</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-statusblue-400" /> Available</span>
             <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" /> 1 day or less</span>
             <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-400" /> None left</span>
           </span>

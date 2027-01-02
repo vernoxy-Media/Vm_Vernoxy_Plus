@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import type { TimesheetPerson, TimesheetRepositoryPort } from '../../domain/ports/timesheet.repository.port';
 import { toYmd, type TimesheetLogRow } from '../../domain/services/timesheet';
+import { loadBugTimeEntries } from './bug-time.helper';
 
 @Injectable()
 export class PrismaTimesheetRepository implements TimesheetRepositoryPort {
@@ -29,7 +30,7 @@ export class PrismaTimesheetRepository implements TimesheetRepositoryPort {
         ${projectFilter}
       GROUP BY w.task_id, t.task_code, t.title, t.project_id, p.project_name, day
     `;
-    return rows.map((r) => ({
+    const tasks: TimesheetLogRow[] = rows.map((r) => ({
       task_id: Number(r.task_id),
       task_code: String(r.task_code),
       title: String(r.title),
@@ -38,6 +39,55 @@ export class PrismaTimesheetRepository implements TimesheetRepositoryPort {
       day: String(r.day),
       minutes: Number(r.minutes),
     }));
+    return [...tasks, ...(await this.bugLogsFor(employeeId, from, to, onlyProjectIds))];
+  }
+
+  /** Work on bugs: timed stretches and manual entries, each on the day it started. */
+  private async bugLogsFor(employeeId: number, from: Date, to: Date, onlyProjectIds: number[] | null): Promise<TimesheetLogRow[]> {
+    if (onlyProjectIds?.length === 0) return [];
+    // A stretch that started in this period has a history entry by this person in it
+    const [touched, manual] = await Promise.all([
+      this.prisma.activity_logs.findMany({
+        where: { entity_type: 'BUG', performed_by: employeeId, performed_at: { gte: from, lt: to } },
+        select: { entity_id: true },
+        distinct: ['entity_id'],
+      }),
+      this.prisma.bug_work_logs.findMany({
+        where: { employee_id: employeeId, deleted_at: null, started_at: { gte: from, lt: to } },
+        select: { bug_id: true },
+        distinct: ['bug_id'],
+      }),
+    ]);
+    const ids = [...new Set([...touched.map((x) => x.entity_id), ...manual.map((x) => x.bug_id)])];
+    if (ids.length === 0) return [];
+    const bugs = await this.prisma.project_bugs.findMany({
+      where: { bug_id: { in: ids }, deleted_at: null, ...(onlyProjectIds ? { project_id: { in: onlyProjectIds } } : {}) },
+      select: { bug_id: true, bug_code: true, title: true, project_id: true, projects: { select: { project_name: true } } },
+    });
+    const byId = new Map(bugs.map((b) => [b.bug_id, b]));
+    const cells = new Map<string, { bugId: number; day: string; seconds: number }>();
+    for (const e of await loadBugTimeEntries(this.prisma, [...byId.keys()])) {
+      if (e.employee_id !== employeeId || e.started_at < from || e.started_at >= to) continue;
+      const day = toYmd(e.started_at);
+      const key = `${e.bug_id}|${day}`;
+      const cell = cells.get(key) ?? { bugId: e.bug_id, day, seconds: 0 };
+      cell.seconds += e.seconds;
+      cells.set(key, cell);
+    }
+    return [...cells.values()].map((c) => {
+      const b = byId.get(c.bugId)!;
+      return {
+        task_id: null,
+        bug_id: b.bug_id,
+        task_code: b.bug_code,
+        title: b.title,
+        project_id: b.project_id,
+        project_name: b.projects?.project_name ?? null,
+        day: c.day,
+        // Anything that was worked on shows, even when it took less than a minute
+        minutes: Math.max(1, Math.round(c.seconds / 60)),
+      };
+    });
   }
 
   async holidays(from: Date, to: Date) {
@@ -71,6 +121,14 @@ export class PrismaTimesheetRepository implements TimesheetRepositoryPort {
       ORDER BY e.name
     `;
     return rows.map((r) => ({ emp_id: Number(r.emp_id), name: String(r.name) }));
+  }
+
+  async directReports(empId: number): Promise<TimesheetPerson[]> {
+    return this.prisma.employees.findMany({
+      where: { reporting_manager: empId, deleted_at: null, status: 'Active' },
+      select: { emp_id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
   }
 
   async employeeName(empId: number): Promise<string | null> {

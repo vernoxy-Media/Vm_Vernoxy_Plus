@@ -38,7 +38,12 @@ export interface CompanyCallExcelPort {
   build(rows: CompanyCallRow[]): Promise<Buffer>;
 }
 
+/** The calls behind a card of the report. */
+export type SalesReportCallStatus = 'not_received' | 'without_status';
+
 export interface SalesReportRepositoryPort {
+  /** The calls of the selection with this status, newest first; as many as callCounts counts. */
+  callsByStatus(range: { from: Date | null; to: Date | null }, scope: SalesReportCallScope, status: SalesReportCallStatus): Promise<CompanyCallAttempt[]>;
   /** Every call attempt of the selection, whatever its status. */
   callAttempts(range: { from: Date | null; to: Date | null }, scope: SalesReportCallScope): Promise<CompanyCallAttempt[]>;
   /** One company's calls within the selection, newest first. */

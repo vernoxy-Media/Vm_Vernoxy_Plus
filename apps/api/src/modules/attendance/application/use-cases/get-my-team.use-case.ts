@@ -43,7 +43,7 @@ export class GetMyTeamUseCase {
       const p = look.plan(empId, day);
       return { startMinutes: p.isOff || look.holiday(day) ? 24 * 60 : p.shift.start + p.excusedLate, graceMinutes: p.shift.lateGrace };
     };
-    const members = team.map((m) => viewMember(m, shiftOf(m.empId, date), { isWeeklyOff: look.plan(m.empId, date).isOff, isHoliday: Boolean(look.holiday(date)) }));
+    const members = team.map((m) => viewMember(m, shiftOf(m.empId, date), { isWeeklyOff: look.plan(m.empId, date).isOff, isHoliday: Boolean(look.holiday(date)) }, now));
 
     const averages = (p: StatsPeriod) =>
       teamAverages(finished.filter((d) => istDate(d.checkInAt) >= periods[p].from && istDate(d.checkInAt) <= periods[p].to), shiftOf);

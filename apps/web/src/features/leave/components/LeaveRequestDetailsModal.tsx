@@ -305,7 +305,7 @@ export const LeaveRequestDetailsModal: React.FC<{ requestId: number | null; onCl
               <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
                 <h4 className="mb-3 text-[13px] font-bold text-slate-900">{r.leave_type_name} balance</h4>
                 {[
-                  ['Credited this year', data.balance.credited],
+                  [data.balance.expected_credit ? 'Will be credited next leave year' : 'Credited this year', data.balance.credited],
                   ['Taken', data.balance.taken],
                   ['This request', data.balance.this_request],
                   ...(data.balance.other_pending ? [['Other pending', data.balance.other_pending] as [string, number]] : []),

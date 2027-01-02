@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { LEAD_STATUSES } from '../../domain/entities/sales-lead';
 
@@ -86,4 +86,9 @@ export class ConvertToLeadBodyDto {
 
   @ApiPropertyOptional({ description: 'Saved as a Requirement note on the lead' })
   @IsOptional() @IsString() first_note?: string;
+
+  @ApiPropertyOptional({ nullable: true, type: Number, description: 'What the deal is worth, in rupees. null clears it.' })
+  @IsOptional() @IsNumber() expected_value?: number | null;
+  @ApiPropertyOptional({ nullable: true, type: String, description: 'YYYY-MM-DD. null clears it.' })
+  @IsOptional() @IsString() expected_close_date?: string | null;
 }

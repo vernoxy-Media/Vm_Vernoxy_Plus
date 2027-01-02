@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bug, Paperclip } from 'lucide-react';
 import { J_BTN_DANGER, J_BTN_SUBTLE, J_INPUT, JBanner, JField, JiraModal } from '@/shared/ui/JiraModal';
 import type { CreateProjectBugPayload, ProjectMember, ProjectTaskItem } from '../types';
+import { useAuth } from '@/features/auth/context/AuthContext';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
 import { BUG_ATTACHMENT_MAX_BYTES } from '../api/projects.api';
 import { Spinner } from '@/shared/ui/Loader';
@@ -19,6 +20,7 @@ interface CreateBugModalProps {
 
 /** Create Bug (Project BFD 3.5). Fields in BFD order; Status is set by the system (New). */
 export const CreateBugModal: React.FC<CreateBugModalProps> = ({ projectMembers, tasks, defaultTaskId, isOpen, onClose, onSubmit }) => {
+  const { user } = useAuth();
   const { data: bugTypes = [] } = useLookupsQuery('bug_type');
   const { data: bugPriorities = [] } = useLookupsQuery('bug_priority');
   const members = useMemo(
@@ -32,6 +34,7 @@ export const CreateBugModal: React.FC<CreateBugModalProps> = ({ projectMembers, 
   const [expected, setExpected] = useState('');
   const [actual, setActual] = useState('');
   const [assignedTo, setAssignedTo] = useState('');
+  const [qaPerson, setQaPerson] = useState('');
   const [priority, setPriority] = useState('low');
   const [bugType, setBugType] = useState('');
   const [otherBugType, setOtherBugType] = useState('');
@@ -52,6 +55,7 @@ export const CreateBugModal: React.FC<CreateBugModalProps> = ({ projectMembers, 
     setExpected('');
     setActual('');
     setAssignedTo('');
+    setQaPerson('');
     setPriority('low');
     setBugType('');
     setOtherBugType('');
@@ -104,6 +108,7 @@ export const CreateBugModal: React.FC<CreateBugModalProps> = ({ projectMembers, 
         expected_result: expected.trim(),
         actual_result: actual.trim(),
         assigned_to: Number(assignedTo),
+        qa_assignee_id: qaPerson ? Number(qaPerson) : undefined,
         priority: priority as any,
         bug_type: bugType as any,
         other_bug_type: bugType === 'other' ? otherBugType.trim() : undefined,
@@ -151,13 +156,24 @@ export const CreateBugModal: React.FC<CreateBugModalProps> = ({ projectMembers, 
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <JField label="Assignee" required htmlFor="bug-assignee" error={errors.assignedTo}>
-          <select id="bug-assignee" value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} className={J_INPUT}>
+          <select id="bug-assignee" value={assignedTo} onChange={(e) => { setAssignedTo(e.target.value); if (e.target.value === qaPerson) setQaPerson(''); }} className={J_INPUT}>
             <option value="">Select employee</option>
             {members.map((m) => (
               <option key={m.employee_id} value={m.employee_id}>{m.name}</option>
             ))}
           </select>
         </JField>
+        <JField label="QA person" optional htmlFor="bug-qa" hint="Tests the fix. If empty, you test it yourself.">
+          <select id="bug-qa" value={qaPerson} onChange={(e) => setQaPerson(e.target.value)} className={J_INPUT}>
+            <option value="">Me (I report this bug)</option>
+            {members.filter((m) => String(m.employee_id) !== assignedTo && m.employee_id !== user?.emp_id).map((m) => (
+              <option key={m.employee_id} value={m.employee_id}>{m.name}</option>
+            ))}
+          </select>
+        </JField>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <JField label="Priority" htmlFor="bug-priority">
           <select id="bug-priority" value={priority} onChange={(e) => setPriority(e.target.value)} className={J_INPUT}>
             {bugPriorities.map((p) => (
@@ -165,9 +181,6 @@ export const CreateBugModal: React.FC<CreateBugModalProps> = ({ projectMembers, 
             ))}
           </select>
         </JField>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <JField label="Bug type" required htmlFor="bug-type" error={errors.bugType}>
           <select id="bug-type" value={bugType} onChange={(e) => setBugType(e.target.value)} className={J_INPUT}>
             <option value="">Select</option>
@@ -180,27 +193,16 @@ export const CreateBugModal: React.FC<CreateBugModalProps> = ({ projectMembers, 
           <JField label="Other bug type" required htmlFor="bug-other" error={errors.otherBugType}>
             <input id="bug-other" value={otherBugType} onChange={(e) => setOtherBugType(e.target.value)} maxLength={100} className={J_INPUT} />
           </JField>
-        ) : (
-          <JField label="Linked issue" optional htmlFor="bug-task">
-            <select id="bug-task" value={taskId} onChange={(e) => setTaskId(e.target.value)} className={J_INPUT}>
-              <option value="">None</option>
-              {tasks.map((t) => (
-                <option key={t.task_id} value={t.task_id}>{t.task_code ? `${t.task_code} ` : ''}{t.title}</option>
-              ))}
-            </select>
-          </JField>
-        )}
+        ) : null}
       </div>
-      {bugType === 'other' && (
-        <JField label="Linked issue" optional htmlFor="bug-task-2">
-          <select id="bug-task-2" value={taskId} onChange={(e) => setTaskId(e.target.value)} className={J_INPUT}>
-            <option value="">None</option>
-            {tasks.map((t) => (
-              <option key={t.task_id} value={t.task_id}>{t.task_code ? `${t.task_code} ` : ''}{t.title}</option>
-            ))}
-          </select>
-        </JField>
-      )}
+      <JField label="Linked issue" optional htmlFor="bug-task">
+        <select id="bug-task" value={taskId} onChange={(e) => setTaskId(e.target.value)} className={J_INPUT}>
+          <option value="">None</option>
+          {tasks.map((t) => (
+            <option key={t.task_id} value={t.task_id}>{t.task_code ? `${t.task_code} ` : ''}{t.title}</option>
+          ))}
+        </select>
+      </JField>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <JField label="Start date" optional htmlFor="bug-start">

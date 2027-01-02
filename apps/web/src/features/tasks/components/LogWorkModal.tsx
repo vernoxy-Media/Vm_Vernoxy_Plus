@@ -15,7 +15,7 @@ import { formatMinutesJiraCompact, parseQuickDurationMinutes } from './time-trac
 export const WORK_LOG_CATEGORY_META: Record<WorkLogCategory, { label: string; chip: string; dot: string }> = {
   development: { label: 'Development', chip: 'bg-[#DEEBFF] text-[#0747A6]', dot: 'bg-[#0052CC]' },
   qa: { label: 'QA', chip: 'bg-[#FFF0B3] text-[#974F0C]', dot: 'bg-[#FF991F]' },
-  bug_fix: { label: 'Bug-fix', chip: 'bg-[#FFEBE6] text-[#BF2600]', dot: 'bg-[#DE350B]' },
+  bug_fix: { label: 'Rework / bug-fix', chip: 'bg-[#FFEBE6] text-[#BF2600]', dot: 'bg-[#DE350B]' },
 };
 
 export interface LogWorkModalProps {

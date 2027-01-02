@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/presentation/guards/jwt-auth.guard';
+import { LicenseAdminGuard, LicenseManagerGuard } from '../guards/license-manager.guard';
 import { LicenseSettingsService } from '../../application/services/license-settings.service';
 import {
   CreateCategoryDto,
@@ -27,7 +28,7 @@ import {
 
 @ApiTags('Software License Settings')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, LicenseManagerGuard)
 @Controller('licenses/settings')
 export class LicenseSettingsController {
   constructor(private readonly settingsService: LicenseSettingsService) {}
@@ -178,6 +179,7 @@ export class LicenseSettingsController {
   }
 
   @Post('managers')
+  @UseGuards(LicenseAdminGuard)
   @ApiOperation({ summary: 'Add an employee as software license manager' })
   async addManager(@Req() req: any, @Body() dto: AddManagerDto) {
     const appointedBy = req.user?.emp_id || 1;
@@ -185,6 +187,7 @@ export class LicenseSettingsController {
   }
 
   @Delete('managers/:empId')
+  @UseGuards(LicenseAdminGuard)
   @ApiOperation({ summary: 'Remove software license manager' })
   async removeManager(@Param('empId', ParseIntPipe) empId: number) {
     return this.settingsService.removeManager(empId);

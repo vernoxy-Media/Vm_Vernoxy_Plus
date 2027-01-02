@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bug, CalendarDays, ChevronLeft, ChevronRight, Inbox, Search, X } from 'lucide-react';
 import { fetchBugLocation, fetchMyBugs, type MyBugItem } from '@/features/projects/api/projects.api';
 import { useAuth } from '@/features/auth/context/AuthContext';
+import { bugTesterId } from '@/features/projects/utils/bug-work';
 import { BugWorkBadge } from '@/features/projects/components/BugWork';
 import { EmployeeFilter, type FilterPerson } from '@/features/projects/components/EmployeeFilter';
 import { JiraAvatar } from '@/shared/ui/JiraAvatar';
@@ -48,7 +49,7 @@ export const MyBugsView: React.FC<{ isAdmin?: boolean; people?: FilterPerson[]; 
   const [bugs, setBugs] = useState<MyBugItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [group, setGroup] = useState<(typeof GROUPS)[number]['id']>('all');
-  const [role, setRole] = useState<'any' | 'assigned' | 'reported'>('any');
+  const [role, setRole] = useState<'any' | 'assigned' | 'testing' | 'reported'>('any');
   const [project, setProject] = useState('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -92,7 +93,7 @@ export const MyBugsView: React.FC<{ isAdmin?: boolean; people?: FilterPerson[]; 
     return (bugs ?? []).filter(
       (b) =>
         (project === 'all' || String(b.project_id) === project) &&
-        (isAdmin || role === 'any' || (role === 'assigned' ? b.assigned_to === me : b.reported_by === me)) &&
+        (isAdmin || role === 'any' || (role === 'assigned' ? b.assigned_to === me : role === 'testing' ? bugTesterId(b) === me : b.reported_by === me)) &&
         (!q || b.title.toLowerCase().includes(q) || b.bug_code.toLowerCase().includes(q)),
     );
   }, [bugs, project, role, search, isAdmin, user?.emp_id]);
@@ -142,8 +143,9 @@ export const MyBugsView: React.FC<{ isAdmin?: boolean; people?: FilterPerson[]; 
         </select>
         {!isAdmin && (
           <select value={role} onChange={(e) => setRole(e.target.value as typeof role)} aria-label="My part" className={CONTROL}>
-            <option value="any">Assigned or reported by me</option>
+            <option value="any">All my bugs</option>
             <option value="assigned">Assigned to me</option>
+            <option value="testing">I test the fix</option>
             <option value="reported">Reported by me</option>
           </select>
         )}
@@ -196,7 +198,7 @@ export const MyBugsView: React.FC<{ isAdmin?: boolean; people?: FilterPerson[]; 
                     <td colSpan={7} className="px-3 py-14 text-center">
                       <Inbox className="mx-auto h-8 w-8 text-[#C1C7D0]" />
                       <p className="mt-2 font-medium text-[#172B4D]">No bugs here</p>
-                      <p className="text-[#5E6C84]">{filtered ? 'Nothing matches these filters.' : isAdmin ? 'No bug has been reported yet.' : 'No bug is assigned to you or reported by you.'}</p>
+                      <p className="text-[#5E6C84]">{filtered ? 'Nothing matches these filters.' : isAdmin ? 'No bug has been reported yet.' : 'No bug is assigned to you, tested by you or reported by you.'}</p>
                     </td>
                   </tr>
                 ) : (

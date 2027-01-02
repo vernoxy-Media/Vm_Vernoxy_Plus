@@ -100,7 +100,9 @@ export const ProjectRatingTab: React.FC<{ cycleId?: number }> = ({ cycleId }) =>
             {!isLoading && members.length === 0 && (
               <tr>
                 <td colSpan={4} className="px-4 py-6 text-center text-slate-400">
-                  This project has no members to rate.
+                  {cycleId
+                    ? 'This project has no members to rate. The project manager and inactive employees are not rated here.'
+                    : 'There is no review cycle yet. The team members appear here once a cycle is opened.'}
                 </td>
               </tr>
             )}

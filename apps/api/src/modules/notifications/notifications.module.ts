@@ -12,12 +12,14 @@ import { NotificationRepositoryPort } from './domain/ports/notification.reposito
 
 import { AuthModule } from '../auth/auth.module';
 import { EventsService } from '../websockets/public-api';
+import { NetworkAddressAlertListener } from './infrastructure/listeners/network-address-alert.listener';
 import { PushModule, PushService } from '../push/public-api';
 
 @Module({
   imports: [PrismaModule, AuthModule, PushModule],
   controllers: [NotificationsController],
   providers: [
+    NetworkAddressAlertListener,
     {
       provide: NOTIFICATION_TOKENS.NotificationRepository,
       useClass: PrismaNotificationRepository,

@@ -84,7 +84,7 @@ import { formatBlockerWarning } from '@/features/tasks/utils/task-links';
 import { BlockedBadge } from '@/features/tasks/components/BlockedBadge';
 import { StoryPointsField } from '@/features/tasks/components/StoryPointsField';
 import { canEditStoryPointsRole } from '@/features/tasks/utils/story-points';
-import { TaskLinksSection } from '@/features/tasks/components/TaskLinksSection';
+import { TaskLinksSection, type LinkedBug } from '@/features/tasks/components/TaskLinksSection';
 import { IssueAttachmentsSection } from '@/features/tasks/components/IssueAttachmentsSection';
 import { customFetch } from '@vernoxy-pulse/api-client';
 import { TaskWatchersPopover } from '@/features/tasks/components/TaskWatchersPopover';
@@ -235,6 +235,9 @@ export interface ProjectIssueViewProps {
   onChangeDate?: (taskId: number, field: 'start_date' | 'due_date', date: string | null) => Promise<void>;
   onLabelsUpdated?: () => void;
   onStoryPointsUpdated?: () => void;
+  /** Bugs reported against this task. */
+  linkedBugs?: LinkedBug[];
+  onOpenBug?: (bugId: number) => void;
 }
 
 export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
@@ -259,6 +262,8 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   onChangeDate,
   onLabelsUpdated,
   onStoryPointsUpdated,
+  linkedBugs,
+  onOpenBug,
 }) => {
   const { socket } = useSocket();
   const { config: ttConfig } = useTimeTrackingSettings();
@@ -268,6 +273,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [taskComments, setTaskComments] = useState<TaskComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
   const [workLogEntries, setWorkLogEntries] = useState<TaskWorkLogEntry[]>([]);
+  const [workLogsLoaded, setWorkLogsLoaded] = useState(false);
   const [defaultLogCategory, setDefaultLogCategory] = useState<WorkLogCategory>('development');
   /** Log work dialog: `true` = new log, an entry = edit that log. */
   const [logWork, setLogWork] = useState<TaskWorkLogEntry | true | null>(null);
@@ -300,6 +306,8 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
   const [holdOpen, setHoldOpen] = useState(false);
   const [sendBackFor, setSendBackFor] = useState<number | null>(null);
   const [qaFailFor, setQaFailFor] = useState<number | null>(null);
+  /** QA Pass was pressed on an issue nobody logged testing time on. */
+  const [qaPassNudge, setQaPassNudge] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -469,6 +477,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     try {
       const data = await fetchTaskWorkLogs(task.task_id, true);
       setWorkLogEntries(data.items ?? []);
+      setWorkLogsLoaded(true);
       if (data.default_category) setDefaultLogCategory(data.default_category);
     } catch {
       // keep existing state on transient error
@@ -565,6 +574,8 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
     return loggedQa + liveQa;
   }, [workLogEntries, task, subs, now]);
   const devSec = Math.max(0, spentSec - qaSec);
+  /** A reminder only: testing can be too short to log, so the decision is never blocked. */
+  const noQaTime = workLogsLoaded && qaSec === 0;
   const qaRunning = [task, ...subs].some((t) => (t.stage as string) === 'in_qa' && t.is_timer_running);
   /** The tester times their own testing on a task that is In QA. */
   const isTesterOf = (t: { stage?: unknown; qa_assignee_id?: number | null }) => t.stage === 'in_qa' && currentEmpId != null && t.qa_assignee_id === currentEmpId;
@@ -973,7 +984,7 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
               )}
               {canDecideQa && (
                 <>
-                  <button type="button" disabled={busy !== null} onClick={() => run('qapass', () => onMoveStage(task.task_id, 'requested'))} className={BTN_SUCCESS}>
+                  <button type="button" disabled={busy !== null} onClick={() => (noQaTime ? setQaPassNudge(true) : run('qapass', () => onMoveStage(task.task_id, 'requested')))} className={BTN_SUCCESS}>
                     <Check className="h-4 w-4" /> QA Pass
                   </button>
                   <button type="button" disabled={busy !== null} onClick={() => setQaFailFor(task.task_id)} className={`${BTN} bg-[#FFEBE6] text-[#BF2600] hover:bg-[#FFBDAD]`}>
@@ -1177,6 +1188,8 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
             taskId={task.task_id}
             onOpenIssue={onOpenIssue}
             onChanged={onLabelsUpdated}
+            bugs={linkedBugs}
+            onOpenBug={onOpenBug}
           />
 
           {/* Activity */}
@@ -1888,9 +1901,21 @@ export const ProjectIssueView: React.FC<ProjectIssueViewProps> = ({
         }}
       />
       <StageDecisionDialog
+        isOpen={qaPassNudge}
+        title="No testing time logged"
+        description="Nobody has logged QA time on this issue yet. You can close this, log the time you spent on testing and then pass it, or pass it without."
+        blockerWarning={blockerWarning}
+        confirmLabel="Pass without logging"
+        onClose={() => setQaPassNudge(false)}
+        onConfirm={() => {
+          setQaPassNudge(false);
+          run('qapass', () => onMoveStage(task.task_id, 'requested'));
+        }}
+      />
+      <StageDecisionDialog
         isOpen={qaFailFor !== null}
         title="Fail QA"
-        description="The issue goes back to In Progress. Tell the developer what failed."
+        description={`The issue goes back to In Progress. Tell the developer what failed.${noQaTime ? ' No testing time is logged yet: remember to log it.' : ''}`}
         blockerWarning={blockerWarning}
         confirmLabel="Send back to developer"
         requiresNote

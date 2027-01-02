@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { Inbox } from 'lucide-react';
 import { LeadKanbanCard, type LeadCardAction } from './LeadKanbanCard';
+import { formatCurrencyINR } from '../../utils/formatters';
+import { shortInr } from '../../utils/deal';
 import type { LeadListItem, LeadStatusType } from '../../types/sales.types';
 
 export interface LeadKanbanColumnProps {
@@ -9,6 +11,8 @@ export interface LeadKanbanColumnProps {
   title: string;
   /** Leads in this status in total (the column may show only the first cards). */
   count: number;
+  /** Deal values of every lead in this status. */
+  valueTotal?: number;
   leads: LeadListItem[];
   dot: string;
   accent: string;
@@ -28,7 +32,7 @@ export interface LeadKanbanColumnProps {
   onLoadMore?: () => void;
 }
 
-export const LeadKanbanColumn: React.FC<LeadKanbanColumnProps> = ({ status, title, count, leads, dot, accent, dimmed, allStatuses, onMove, selectedLeadId = null, onView, onAction, single = false, canLoadMore = false, loadingMore = false, onLoadMore }) => {
+export const LeadKanbanColumn: React.FC<LeadKanbanColumnProps> = ({ status, title, count, valueTotal = 0, leads, dot, accent, dimmed, allStatuses, onMove, selectedLeadId = null, onView, onAction, single = false, canLoadMore = false, loadingMore = false, onLoadMore }) => {
   const { setNodeRef, isOver } = useDroppable({ id: status, data: { status } });
 
   // Fetch the next cards when the bottom of the column comes into view.
@@ -53,7 +57,14 @@ export const LeadKanbanColumn: React.FC<LeadKanbanColumnProps> = ({ status, titl
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
           <h3 className="truncate text-[12px] font-bold uppercase tracking-wide text-slate-600">{title}</h3>
         </div>
-        <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-white px-1.5 text-[12px] font-semibold text-slate-600 shadow-[inset_0_0_0_1px_rgb(226,232,240)]">{count}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          {valueTotal > 0 && (
+            <span className="text-[12px] font-bold tabular-nums text-slate-700" title={`Total deal value: ${formatCurrencyINR(valueTotal)}`}>
+              {shortInr(valueTotal)}
+            </span>
+          )}
+          <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-white px-1.5 text-[12px] font-semibold text-slate-600 shadow-[inset_0_0_0_1px_rgb(226,232,240)]">{count}</span>
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3">

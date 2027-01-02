@@ -138,6 +138,9 @@ export interface MyBugItem {
   assigned_to_name: string;
   reported_by: number | null;
   reported_by_name: string;
+  /** Who tests the fix; empty means the person who reported the bug */
+  qa_assignee_id?: number | null;
+  qa_assignee_name?: string | null;
   start_date: string | null;
   due_date: string | null;
   created_at: string;
@@ -319,6 +322,15 @@ export async function updateBugDates(
   return customFetch<ProjectBugItem>(`${BASE_URL}/${projectId}/bugs/${bugId}/dates`, {
     method: 'PATCH',
     body: JSON.stringify(dates),
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** Choose who tests a bug; null gives it back to whoever reported it. */
+export async function updateBugQaAssignee(projectId: number, bugId: number, qaAssigneeId: number | null): Promise<ProjectBugItem> {
+  return customFetch<ProjectBugItem>(`${BASE_URL}/${projectId}/bugs/${bugId}/qa-assignee`, {
+    method: 'PATCH',
+    body: JSON.stringify({ qa_assignee_id: qaAssigneeId }),
     headers: { 'Content-Type': 'application/json' },
   });
 }

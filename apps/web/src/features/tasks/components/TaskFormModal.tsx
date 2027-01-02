@@ -251,6 +251,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
 
   const qaOptions = useMemo(() => employees.filter((e) => !assigneeIds.includes(e.emp_id)), [employees, assigneeIds]);
   const mainEmployees = useMemo(() => employees.filter((e) => assigneeIds.includes(e.emp_id)), [employees, assigneeIds]);
+  // The hours of a parent task are the sum of its sub tasks, so they are changed there
+  const hoursFromSubTasks = isEdit && hasSubTasks;
   const subTotal = subTasks.reduce((s, st) => s + (st.allocatedMinutes || 0), 0);
   const timesMatch = !hasSubTasks || subTasks.length === 0 || subTotal === (allocatedMinutes || 0);
 
@@ -336,14 +338,20 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     ev.preventDefault();
     setFormError(null);
     setCreated(null);
-    if (!validate()) return;
+    const form = ev.currentTarget as HTMLElement;
+    const showError = () =>
+      requestAnimationFrame(() => form.querySelector('[role="alert"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    if (!validate()) {
+      showError();
+      return;
+    }
     setIsSubmitting(true);
     try {
       const sp = !isQuick ? parseStoryPointsInput(storyPoints).value : undefined;
       const payload: any = {
         title: taskTitle.trim(),
         description: description.trim() || undefined,
-        allocated_minutes: allocatedMinutes || undefined,
+        allocated_minutes: hoursFromSubTasks ? undefined : allocatedMinutes || undefined,
         ...(isQuick ? {} : isEdit ? { story_points: sp } : sp !== null ? { story_points: sp } : {}),
         // Editing may clear the date, so an empty field is sent as null there
         start_date: startDate || (isEdit ? null : undefined),
@@ -406,6 +414,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       }
     } catch (err: any) {
       setFormError(err?.detail || err?.message || 'Could not save the task. Please try again.');
+      showError();
     } finally {
       setIsSubmitting(false);
     }
@@ -588,7 +597,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <DurationField label={isQuick ? 'Allocated Time (optional)' : 'Allocated Time *'} value={allocatedMinutes} onChange={setAllocatedMinutes} error={errors.allocated} />
+        <DurationField label={isQuick ? 'Allocated Time (optional)' : 'Allocated Time *'} value={allocatedMinutes} onChange={setAllocatedMinutes} error={errors.allocated} disabled={hoursFromSubTasks} helperText={hoursFromSubTasks ? 'The sum of its sub tasks. Change the hours on a sub task.' : undefined} />
         <div>
           <label className={LABEL} htmlFor="task-start">Start date</label>
           <input id="task-start" type="date" value={startDate} max={dueDate || undefined} onChange={(e) => setStartDate(e.target.value)} className={INPUT} />

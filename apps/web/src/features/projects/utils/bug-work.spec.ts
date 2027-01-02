@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bugEventText, bugWorkState, pauseReasonText, workDuration } from './bug-work';
+import { bugEventText, bugTesterId, bugWorkState, pauseReasonText, reopenStatus, workDuration } from './bug-work';
 
 describe('bug work', () => {
   it('shows running, paused and on hold only while the bug is open', () => {
@@ -16,6 +16,17 @@ describe('bug work', () => {
     assert.equal(bugEventText('dev_in_progress'), null);
     assert.equal(pauseReasonText('break'), 'Paused for your break');
     assert.equal(pauseReasonText(null), 'Paused');
+  });
+
+  it('names the tester: the chosen QA person, or whoever reported the bug', () => {
+    assert.equal(bugTesterId({ reported_by: 4, qa_assignee_id: 9 }), 9);
+    assert.equal(bugTesterId({ reported_by: 4, qa_assignee_id: null }), 4);
+  });
+
+  it('opens only a closed bug again', () => {
+    assert.equal(reopenStatus('done'), 'ready_for_dev');
+    assert.equal(reopenStatus('not_a_bug'), 'open');
+    assert.equal(reopenStatus('qa_in_progress'), null);
   });
 
   it('writes durations like Jira', () => {

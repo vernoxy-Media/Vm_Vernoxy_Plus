@@ -63,7 +63,7 @@ interface ProjectTimeReportProps {
 
 /**
  * The admin's time log for a project, from the first task to delivery: what was estimated, what was logged,
- * by whom, in which sprint and on which issue. Every number comes from the work logs of the tasks.
+ * by whom, in which sprint and on which issue. Every number comes from the work logs of the tasks and bugs.
  */
 export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectName, sprints, tasks, bugs, onOpenIssue }) => {
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -92,14 +92,27 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
     const logged = rows.reduce((n, r) => n + r.logged, 0);
     const allLogged = tasks.reduce((n, t) => n + (t.logged_seconds ?? 0), 0);
 
-    const people = new Map<number, { id: number; name: string; seconds: number; issues: number }>();
+    const people = new Map<number, { id: number; name: string; seconds: number; issues: number; bugs: number }>();
     tasks.forEach((t) =>
       (t.time_by_employee ?? []).forEach((e) => {
         const sec = workType ? (e[`${workType}_seconds`] ?? 0) : e.seconds;
         if (!(sec > 0)) return;
-        const p = people.get(e.employee_id) ?? { id: e.employee_id, name: e.employee_name, seconds: 0, issues: 0 };
+        const p = people.get(e.employee_id) ?? { id: e.employee_id, name: e.employee_name, seconds: 0, issues: 0, bugs: 0 };
         p.seconds += sec;
         p.issues += 1;
+        people.set(e.employee_id, p);
+      }),
+    );
+    // Fixing a bug is Bug-fix work and testing the fix is QA, the same as in Reports > Time Tracking
+    let bugSeconds = 0;
+    bugs.forEach((b) =>
+      (b.time_by_employee ?? []).forEach((e) => {
+        const sec = workType === 'bug_fix' ? e.bug_fix_seconds : workType === 'qa' ? e.qa_seconds : workType ? 0 : e.seconds;
+        if (!(sec > 0)) return;
+        bugSeconds += sec;
+        const p = people.get(e.employee_id) ?? { id: e.employee_id, name: e.employee_name, seconds: 0, issues: 0, bugs: 0 };
+        p.seconds += sec;
+        p.bugs += 1;
         people.set(e.employee_id, p);
       }),
     );
@@ -124,7 +137,7 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
       allLogged,
       people: [...people.values()].sort((a, b) => b.seconds - a.seconds),
       bySprint,
-      bugSeconds: bugs.reduce((n, b) => n + (b.total_time_minutes || 0) * 60, 0),
+      bugSeconds,
     };
   }, [tasks, bugs, sprints, workType]);
 
@@ -167,7 +180,7 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
       </div>
 
       {/* Totals */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {[
           { label: 'Estimated', value: dur(model.estimated), tone: '' },
           {
@@ -182,7 +195,8 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
                 tone: '',
               }
             : { label: remaining < 0 ? 'Over the estimate' : 'Remaining', value: dur(Math.abs(remaining)), tone: remaining < 0 ? 'text-[#BF2600]' : 'text-[#006644]' },
-          { label: 'Time on bugs', value: workType ? '—' : dur(model.bugSeconds), tone: workType ? 'text-[#7A869A]' : '' },
+          { label: 'Time on bugs', value: dur(model.bugSeconds), tone: '' },
+          { label: 'Issues and bugs together', value: dur(model.logged + model.bugSeconds), tone: '' },
         ].map((t) => (
           <div key={t.label} className={`${CARD} p-3.5`}>
             <p className="text-[12px] font-semibold text-[#5E6C84]">{t.label}</p>
@@ -205,7 +219,7 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
                   <JiraAvatar name={p.name} id={p.id} size={28} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[14px] text-[#172B4D]">{p.name}</p>
-                    <p className="text-[12px] text-[#5E6C84]">{p.issues} issue{p.issues === 1 ? '' : 's'}</p>
+                    <p className="text-[12px] text-[#5E6C84]">{[p.issues && `${p.issues} issue${p.issues === 1 ? '' : 's'}`, p.bugs && `${p.bugs} bug${p.bugs === 1 ? '' : 's'}`].filter(Boolean).join(', ')}</p>
                   </div>
                   <span className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-[#DFE1E6] sm:block">
                     <span className="block h-full rounded-full bg-[color:var(--ac-main,#0052CC)]" style={{ width: `${topPerson ? Math.max(4, Math.round((p.seconds / topPerson) * 100)) : 0}%` }} />
@@ -327,9 +341,8 @@ export const ProjectTimeReport: React.FC<ProjectTimeReportProps> = ({ projectNam
       </section>
 
       <p className="flex items-center gap-1.5 text-[12px] text-[#5E6C84]">
-        <Clock className="h-3.5 w-3.5" /> Time comes from the task work logs of each issue.
-        {workType && <span>Bug time is not split by work type, so it is hidden while a work type is chosen.</span>}
-        {bugs.length > 0 && <span className="inline-flex items-center gap-1"><Bug className="h-3.5 w-3.5" /> Bug time is the time spent in development and QA.</span>}
+        <Clock className="h-3.5 w-3.5" /> Time comes from the work logs of each issue and bug.
+        {bugs.length > 0 && <span className="inline-flex items-center gap-1"><Bug className="h-3.5 w-3.5" /> Time on a bug is its development and QA time. It counts for each person, but not against an issue’s estimate.</span>}
       </p>
     </div>
   );

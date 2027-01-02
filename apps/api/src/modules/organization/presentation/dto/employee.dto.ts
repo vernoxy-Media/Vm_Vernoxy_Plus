@@ -572,6 +572,9 @@ export class DeactivateWarningResponseDto {
     },
   })
   direct_reports!: Array<{ emp_id: number; name: string; email: string }>;
+
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Open tasks, tasks to test and bugs of the employee' })
+  open_work!: { tasks: Array<{ stage: string; count: number }>; qa_tasks: Array<{ stage: string; count: number }>; lead_tasks: number; bugs: number; bug_projects: Array<{ project_id: number; project_name: string }> };
 }
 
 export class EmployeeQueryDto {

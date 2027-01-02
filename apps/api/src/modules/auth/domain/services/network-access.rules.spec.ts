@@ -1,4 +1,4 @@
-import { decideNetworkAccess, isInNetworks, normalizeIp, parseNetwork, suggestedNetwork, type NetworkAccessState } from './network-access.rules';
+import { decideNetworkAccess, isInNetworks, normalizeIp, parseNetwork, suggestedNetwork, type NetworkAccessState, findSharedAddresses } from './network-access.rules';
 
 const now = new Date('2026-12-31T10:00:00Z');
 const OFFICE = '203.0.113.7';
@@ -23,6 +23,23 @@ describe('decideNetworkAccess', () => {
     ['switched off', state({ mode: 'off' }), HOME, true, 'off'],
   ])('%s', (_name, s, ip, allowed, reason) => {
     expect(decideNetworkAccess(s, ip, now)).toEqual({ allowed, reason });
+  });
+});
+
+describe('findSharedAddresses', () => {
+  const at = new Date('2026-12-31T09:00:00Z');
+  const uses = (ip: string, ids: number[]) => ids.map((empId) => ({ ip, empId, at }));
+
+  it('needs three different people, and leaves out saved and private addresses', () => {
+    const saved = [{ network: OFFICE, label: '' }];
+    expect(findSharedAddresses(uses(HOME, [1, 2, 3]), saved)).toEqual([{ network: HOME, people: 3, last_at: at }]);
+    expect(findSharedAddresses(uses(HOME, [1, 1, 2, 2]), saved)).toEqual([]);
+    expect(findSharedAddresses([...uses(OFFICE, [1, 2, 3]), ...uses('192.168.1.5', [1, 2, 3])], saved)).toEqual([]);
+  });
+
+  it('counts one IPv6 line as one address', () => {
+    const found = findSharedAddresses([1, 2, 3].flatMap((n) => uses(`2001:db8:1:2::${n}`, [n])), []);
+    expect(found).toMatchObject([{ network: '2001:db8:1:2::/64', people: 3 }]);
   });
 });
 

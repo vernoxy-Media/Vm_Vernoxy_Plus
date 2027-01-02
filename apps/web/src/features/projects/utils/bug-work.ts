@@ -23,12 +23,20 @@ export function bugEventText(event: string): string | null {
       return 'resumed the timer';
     case 'on_hold':
       return 'put the bug on hold';
+    case 'qa_assignee_changed':
+      return 'changed the QA person';
     case 'hold_removed':
       return 'took the bug off hold';
     default:
       return null;
   }
 }
+
+/** The person who verifies the fix: the chosen QA person, or whoever reported the bug. Same rule as the API. */
+export const bugTesterId = (b: { reported_by: number | null; qa_assignee_id?: number | null }): number | null => b.qa_assignee_id ?? b.reported_by;
+
+/** Where a closed bug goes when it is opened again; null while it is open. A rejected bug is triaged again first. */
+export const reopenStatus = (status: string): 'ready_for_dev' | 'open' | null => (status === 'done' ? 'ready_for_dev' : status === 'not_a_bug' ? 'open' : null);
 
 const AUTO_PAUSE: Record<string, string> = {
   break: 'Paused for your break',

@@ -5,6 +5,7 @@ import {
   generateBalancedRanks,
   isBugWorkStatus,
   ISSUE_CREATE_TX,
+  loadBugTimeEntries,
   loadBugTimes,
   nextProjectIssueKeyTx,
   rankBetween,
@@ -34,12 +35,15 @@ import {
   type CreatedVsResolvedReportResult,
   type ExtraReportFilters,
 } from '../../domain/services/extra-reports';
+import { buildReturnsReport, type ReturnEvent } from '../../domain/services/returns-report';
 import {
   buildProjectTimeReport,
   type ProjectTimeReport,
   type TimeReportFilters,
+  type TimeReportBugEntry,
   type TimeReportIssueRow,
 } from '../../domain/services/time-report';
+import { describeTaskEvent } from '../../domain/services/task-activity';
 import {
   AssignableEmployee,
   CreateProjectInput,
@@ -278,6 +282,19 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
   }
 
   /** Whether a key is free for a new project, and the key suggested for a name. */
+  /** Another project with the same name: allowed, but the person creating it is told. */
+  async projectNamed(name: string, exceptId?: number): Promise<{ project_key: string | null; project_no: string } | null> {
+    return this.prisma.projects.findFirst({
+      where: {
+        project_name: { equals: name.trim(), mode: 'insensitive' },
+        deleted_at: null,
+        ...(exceptId ? { project_id: { not: exceptId } } : {}),
+      },
+      select: { project_key: true, project_no: true },
+      orderBy: { project_id: 'asc' },
+    });
+  }
+
   async checkProjectKey(key: string | null | undefined, name: string | null | undefined): Promise<{ key: string; available: boolean; error: string | null }> {
     const typed = normalizeProjectKey(key);
     if (!typed) {
@@ -2018,41 +2035,54 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
   }
 
   async getActivityLogs(projectId: number): Promise<any[]> {
+    // A task's own events (created, moved, time logged, approved) belong to the project's story too
+    const tasks = await this.prisma.tasks.findMany({ where: { project_id: projectId }, select: { task_id: true, task_code: true } });
+    const codeOf = new Map(tasks.map((t) => [t.task_id, t.task_code]));
     const rows = await this.prisma.activity_logs.findMany({
-      where: { entity_type: 'PROJECT', entity_id: projectId },
+      where: {
+        OR: [
+          { entity_type: 'PROJECT', entity_id: projectId },
+          { entity_type: 'TASK', entity_id: { in: [...codeOf.keys()] } },
+        ],
+      },
       include: {
         employees: {
           select: { emp_id: true, name: true, profile_picture: true },
         },
       },
-      orderBy: { performed_at: 'desc' },
-      take: 100,
+      orderBy: [{ performed_at: 'desc' }, { log_id: 'desc' }],
+      take: 300,
     });
 
-    return rows.map((r: any) => ({
-      log_id: r.log_id.toString(),
-      project_id: r.entity_id,
-      actor_emp_id: r.performed_by,
-      actor_name: r.employees?.name ?? 'System',
-      actor_avatar: r.employees?.profile_picture ?? null,
-      action_type: r.event,
-      description: r.summary,
-      metadata: r.details,
-      created_at: r.performed_at.toISOString(),
-    }));
+    return rows.map((r: any) => {
+      const code = r.entity_type === 'TASK' ? codeOf.get(r.entity_id) : undefined;
+      const automation = r.details?.actor_type === 'automation';
+      return {
+        log_id: r.log_id.toString(),
+        project_id: projectId,
+        actor_emp_id: r.performed_by,
+        actor_name: automation ? `Automation (${r.details.automation_rule_name || 'Rule'})` : (r.employees?.name ?? 'System'),
+        actor_avatar: automation ? null : (r.employees?.profile_picture ?? null),
+        action_type: r.event,
+        description: code ? describeTaskEvent(code, r.summary, r.details) : r.summary,
+        metadata: r.details,
+        created_at: r.performed_at.toISOString(),
+      };
+    });
   }
 
   async getBugsForEmployee(empId: number | null): Promise<any[]> {
     const rows = await this.prisma.project_bugs.findMany({
       where: {
         deleted_at: null,
-        ...(empId === null ? {} : { OR: [{ assigned_to: empId }, { reported_by: empId }] }),
+        ...(empId === null ? {} : { OR: [{ assigned_to: empId }, { reported_by: empId }, { qa_assignee_id: empId }] }),
         projects: { deleted_at: null },
       },
       include: {
         projects: { select: { project_no: true, project_name: true } },
         employees_project_bugs_assigned_toToemployees: { select: { name: true } },
         employees_project_bugs_reported_byToemployees: { select: { name: true } },
+        employees_project_bugs_qa_assignee_idToemployees: { select: { name: true } },
       },
       orderBy: { created_at: 'desc' },
     });
@@ -2074,6 +2104,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       assigned_to_name: b.employees_project_bugs_assigned_toToemployees?.name ?? 'Unassigned',
       reported_by: b.reported_by,
       reported_by_name: b.employees_project_bugs_reported_byToemployees?.name ?? 'Unknown',
+      qa_assignee_id: b.qa_assignee_id,
+      qa_assignee_name: b.employees_project_bugs_qa_assignee_idToemployees?.name ?? null,
       start_date: b.start_date ? b.start_date.toISOString().slice(0, 10) : null,
       due_date: b.due_date ? b.due_date.toISOString().slice(0, 10) : null,
       created_at: b.created_at.toISOString(),
@@ -2090,12 +2122,27 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         employees_project_bugs_reported_byToemployees: {
           select: { emp_id: true, name: true },
         },
+        employees_project_bugs_qa_assignee_idToemployees: { select: { name: true } },
       },
       orderBy: { created_at: 'desc' },
     });
 
+    const entries = await loadBugTimeEntries(this.prisma, rows.map((b) => b.bug_id));
+    const names = await this.employeeNames(entries.map((e) => e.employee_id));
+    const timeOf = new Map<number, Map<number, { employee_id: number; employee_name: string; seconds: number; bug_fix_seconds: number; qa_seconds: number }>>();
+    for (const e of entries) {
+      const people = timeOf.get(e.bug_id) ?? new Map();
+      const p = people.get(e.employee_id) ?? { employee_id: e.employee_id, employee_name: names.get(e.employee_id) ?? 'User', seconds: 0, bug_fix_seconds: 0, qa_seconds: 0 };
+      p.seconds += e.seconds;
+      if (e.kind === 'qa') p.qa_seconds += e.seconds;
+      else p.bug_fix_seconds += e.seconds;
+      people.set(e.employee_id, p);
+      timeOf.set(e.bug_id, people);
+    }
+
     return rows.map((b) => ({
       bug_id: b.bug_id,
+      time_by_employee: [...(timeOf.get(b.bug_id)?.values() ?? [])],
       bug_code: b.bug_code,
       project_id: b.project_id,
       task_id: b.task_id,
@@ -2108,6 +2155,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       assigned_to_name: b.employees_project_bugs_assigned_toToemployees?.name ?? 'Unassigned',
       reported_by: b.reported_by,
       reported_by_name: b.employees_project_bugs_reported_byToemployees?.name ?? 'Unknown',
+      qa_assignee_id: b.qa_assignee_id,
+      qa_assignee_name: b.employees_project_bugs_qa_assignee_idToemployees?.name ?? null,
       priority: b.priority,
       status: b.status,
       is_timer_running: b.is_timer_running,
@@ -2138,6 +2187,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         employees_project_bugs_reported_byToemployees: {
           select: { emp_id: true, name: true, profile_picture: true },
         },
+        employees_project_bugs_qa_assignee_idToemployees: { select: { name: true } },
+        tasks: { select: { task_id: true, task_code: true, title: true, deleted_at: true } },
         bug_comments: {
           where: { deleted_at: null },
           include: {
@@ -2177,6 +2228,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       bug_code: bug.bug_code,
       project_id: bug.project_id,
       task_id: bug.task_id,
+      linked_task: bug.tasks && !bug.tasks.deleted_at ? { task_id: bug.tasks.task_id, task_code: bug.tasks.task_code, title: bug.tasks.title } : null,
       title: bug.title,
       description: bug.description,
       steps_to_reproduce: bug.steps_to_reproduce,
@@ -2187,6 +2239,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       assigned_to_avatar: bug.employees_project_bugs_assigned_toToemployees?.profile_picture ?? null,
       reported_by: bug.reported_by,
       reported_by_name: bug.employees_project_bugs_reported_byToemployees?.name ?? 'Unknown',
+      qa_assignee_id: bug.qa_assignee_id,
+      qa_assignee_name: bug.employees_project_bugs_qa_assignee_idToemployees?.name ?? null,
       reported_by_avatar: bug.employees_project_bugs_reported_byToemployees?.profile_picture ?? null,
       priority: bug.priority,
       status: bug.status,
@@ -2218,6 +2272,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           category: x.kind as string,
           started_at: x.from.toISOString(),
           duration_seconds: x.seconds,
+          rework: x.rework,
           description: null as string | null,
         })),
         ...workLogs.map((w) => ({
@@ -2228,11 +2283,16 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           category: w.category,
           started_at: w.started_at.toISOString(),
           duration_seconds: w.duration_minutes * 60,
+          rework: false,
           description: w.description,
         })),
       ].sort((a, b) => b.started_at.localeCompare(a.started_at)),
       dev_closed_seconds: bugTimes.dev_closed_seconds,
       qa_closed_seconds: bugTimes.qa_closed_seconds,
+      rework_count: bugTimes.rework_count,
+      reopen_count: bugTimes.reopen_count,
+      rework_closed_seconds: bugTimes.rework_closed_seconds,
+      rework_running: bugTimes.rework_running,
       dev_running_since: bugTimes.dev_running_since?.toISOString() ?? null,
       qa_running_since: bugTimes.qa_running_since?.toISOString() ?? null,
       created_at: bug.created_at.toISOString(),
@@ -2305,6 +2365,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         actual_result: input.actual_result.trim(),
         assigned_to: input.assigned_to,
         reported_by: reporterEmpId,
+        qa_assignee_id: input.qa_assignee_id || null,
         priority: String(input.priority || 'low'),
         status: 'new' as any,
         bug_type: String(input.bug_type),
@@ -2321,6 +2382,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         employees_project_bugs_reported_byToemployees: {
           select: { emp_id: true, name: true },
         },
+        employees_project_bugs_qa_assignee_idToemployees: { select: { name: true } },
       },
     });
 
@@ -2361,6 +2423,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       assigned_to_name: created.employees_project_bugs_assigned_toToemployees?.name ?? 'Unassigned',
       reported_by: created.reported_by,
       reported_by_name: created.employees_project_bugs_reported_byToemployees?.name ?? 'Unknown',
+      qa_assignee_id: created.qa_assignee_id,
+      qa_assignee_name: created.employees_project_bugs_qa_assignee_idToemployees?.name ?? null,
       priority: created.priority,
       status: created.status,
       bug_type: created.bug_type,
@@ -2392,6 +2456,29 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     await this.prisma.project_bugs.update({
       where: { bug_id: bugId },
       data: { start_date: start, due_date: due, updated_by: actorId, updated_at: new Date() },
+    });
+    return this.getBugDetail(bugId);
+  }
+
+  async setBugQaAssignee(projectId: number, bugId: number, qaAssigneeId: number | null, actorId: number): Promise<any> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT bug_id FROM project_bugs WHERE bug_id = ${bugId} FOR UPDATE`;
+      const bug = await tx.project_bugs.findUnique({ where: { bug_id: bugId } });
+      if (!bug || bug.deleted_at || bug.project_id !== projectId) throw new NotFoundException('Bug not found in this project.');
+      if (bug.qa_assignee_id === qaAssigneeId) return;
+      if (bug.status === 'qa_in_progress' && bug.is_timer_running) throw new ConflictException('This bug is being tested now. Pause the timer before you change the QA person.');
+      const next = qaAssigneeId ? await tx.employees.findUnique({ where: { emp_id: qaAssigneeId }, select: { name: true } }) : null;
+      await tx.project_bugs.update({ where: { bug_id: bugId }, data: { qa_assignee_id: qaAssigneeId, updated_by: actorId, updated_at: new Date() } });
+      await tx.activity_logs.create({
+        data: {
+          entity_type: 'BUG',
+          entity_id: bugId,
+          event: 'qa_assignee_changed',
+          summary: next ? `QA person: ${next.name}` : 'QA person removed: whoever reported the bug tests it',
+          details: { from_qa_assignee_id: bug.qa_assignee_id, to_qa_assignee_id: qaAssigneeId },
+          performed_by: actorId,
+        },
+      });
     });
     return this.getBugDetail(bugId);
   }
@@ -2707,7 +2794,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       total_logged_minutes: Number(r.total_logged),
       over_by_minutes: Number(r.estimate) > 0 ? Math.max(0, Number(r.total_logged) - Number(r.estimate)) : 0,
     }));
-    return buildProjectTimeReport(
+    const report = buildProjectTimeReport(
       projectId,
       filters,
       // Without a log filter every issue shows; with one, only issues that have matching time.
@@ -2720,7 +2807,95 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         qa_minutes: Number(p.qa),
         bug_fix_minutes: Number(p.bug),
       })),
+      // Bugs are not in sprints
+      sprint ? [] : await this.bugTimeEntries(projectId),
     );
+    return { ...report, returns: buildReturnsReport(await this.returnEvents(projectId, filters), filters.employeeId) };
+  }
+
+  /** Every time a task or a bug of the project came back to its developer. Bugs are not in sprints. */
+  private async returnEvents(projectId: number, filters: TimeReportFilters): Promise<ReturnEvent[]> {
+    const from = filters.from ?? null;
+    const to = filters.to ?? null;
+    const sprint = filters.sprintId ?? null;
+    const rows = await this.prisma.$queryRaw<
+      Array<{ kind: 'task' | 'bug'; id: number; code: string; title: string; reason: ReturnEvent['reason']; note: string | null; at: Date; by_id: number | null; by_name: string | null; developers: ReturnEvent['developers'] | null }>
+    >`
+      SELECT 'task' AS kind, t.task_id AS id, t.task_code AS code, t.title,
+             CASE WHEN a.event = 'reopened' THEN 'reopened' WHEN a.details->>'from_stage' = 'in_qa' THEN 'qa_failed' ELSE 'sent_back' END AS reason,
+             a.details->>'note' AS note, a.performed_at AS at, a.performed_by AS by_id, e.name AS by_name,
+             (SELECT json_agg(json_build_object('employee_id', d.emp_id, 'name', d.name) ORDER BY d.name)
+              FROM task_assignees ta JOIN employees d ON d.emp_id = ta.employee_id
+              WHERE ta.task_id = t.task_id AND ta.deleted_at IS NULL) AS developers
+      FROM activity_logs a
+      JOIN tasks t ON t.task_id = a.entity_id AND t.deleted_at IS NULL
+      LEFT JOIN tasks p ON p.task_id = t.parent_task_id
+      LEFT JOIN employees e ON e.emp_id = a.performed_by
+      WHERE a.entity_type = 'TASK' AND t.project_id = ${projectId}
+        -- A parent reopened only because its sub-task was is the same return, counted once on the sub-task
+        AND (a.event = 'rejected' OR (a.event = 'reopened' AND a.details->>'triggered_by_sub_task_id' IS NULL))
+        AND (${from}::timestamptz IS NULL OR a.performed_at >= ${from}::timestamptz)
+        AND (${to}::timestamptz IS NULL OR a.performed_at < ${to}::timestamptz)
+        AND (${sprint}::int IS NULL OR COALESCE(p.sprint_id, t.sprint_id) = ${sprint}::int)
+      UNION ALL
+      SELECT 'bug', b.bug_id, b.bug_code, b.title,
+             CASE WHEN a.details->>'from_status' = 'done' THEN 'reopened' ELSE 'qa_failed' END,
+             a.details->>'note', a.performed_at, a.performed_by, e.name,
+             (SELECT json_agg(json_build_object('employee_id', d.emp_id, 'name', d.name)) FROM employees d WHERE d.emp_id = b.assigned_to)
+      FROM activity_logs a
+      JOIN project_bugs b ON b.bug_id = a.entity_id AND b.deleted_at IS NULL
+      LEFT JOIN employees e ON e.emp_id = a.performed_by
+      WHERE a.entity_type = 'BUG' AND b.project_id = ${projectId} AND ${sprint}::int IS NULL
+        AND a.event = 'ready_for_dev' AND a.details->>'from_status' IN ('qa_in_progress', 'done')
+        AND (${from}::timestamptz IS NULL OR a.performed_at >= ${from}::timestamptz)
+        AND (${to}::timestamptz IS NULL OR a.performed_at < ${to}::timestamptz)
+    `;
+    return rows.map((r) => ({
+      kind: r.kind,
+      id: Number(r.id),
+      code: r.code,
+      title: r.title,
+      reason: r.reason,
+      note: r.note,
+      at: r.at.toISOString(),
+      returned_by: r.by_id !== null ? { employee_id: Number(r.by_id), name: r.by_name ?? 'User' } : null,
+      developers: r.developers ?? [],
+    }));
+  }
+
+  /** All finished work on the project's bugs, with the names the reports show. */
+  private async bugTimeEntries(projectId: number): Promise<TimeReportBugEntry[]> {
+    const bugs = await this.prisma.project_bugs.findMany({
+      where: { project_id: projectId, deleted_at: null },
+      select: { bug_id: true, bug_code: true, title: true, status: true },
+    });
+    const byId = new Map(bugs.map((b) => [b.bug_id, b]));
+    const [entries, returns] = await Promise.all([
+      loadBugTimeEntries(this.prisma, [...byId.keys()]),
+      this.prisma.activity_logs.groupBy({
+        by: ['entity_id'],
+        where: { entity_type: 'BUG', entity_id: { in: [...byId.keys()] }, event: 'ready_for_dev', OR: ['qa_in_progress', 'done'].map((s) => ({ details: { path: ['from_status'], equals: s } })) },
+        _count: { _all: true },
+      }),
+    ]);
+    const returnsOf = new Map(returns.map((r) => [r.entity_id, r._count._all]));
+    const names = await this.employeeNames(entries.map((e) => e.employee_id));
+    return entries.map((e) => {
+      const b = byId.get(e.bug_id)!;
+      return {
+        ...e,
+        bug_code: b.bug_code,
+        title: b.title,
+        status: String(b.status),
+        rework_count: returnsOf.get(e.bug_id) ?? 0,
+        employee_name: names.get(e.employee_id) ?? 'User',
+      };
+    });
+  }
+
+  private async employeeNames(ids: number[]): Promise<Map<number, string>> {
+    const rows = await this.prisma.employees.findMany({ where: { emp_id: { in: [...new Set(ids)] } }, select: { emp_id: true, name: true } });
+    return new Map(rows.map((e) => [e.emp_id, e.name]));
   }
 
   async getVelocityReport(projectId: number): Promise<VelocityReportResult> {

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bug,
   ChevronDown,
   ChevronUp,
   ChevronsUp,
@@ -48,7 +49,20 @@ const PriorityGlyph: React.FC<{ priority?: string }> = ({ priority }) => {
   return <Equal className="h-3.5 w-3.5 shrink-0 text-[#E9A100]" strokeWidth={3} aria-label="Medium priority" />;
 };
 
+/** A bug reported against this task. */
+export interface LinkedBug {
+  bug_id: number;
+  bug_code: string;
+  title: string;
+  status: string;
+}
+
+const BUG_DONE = new Set(['done', 'not_a_bug']);
+
 export interface TaskLinksSectionProps {
+  /** Bugs whose "Linked issue" is this task; they are linked from the bug's side. */
+  bugs?: LinkedBug[];
+  onOpenBug?: (bugId: number) => void;
   taskId: number;
   onOpenIssue?: (taskId: number) => void;
   onChanged?: () => void;
@@ -58,6 +72,8 @@ export const TaskLinksSection: React.FC<TaskLinksSectionProps> = ({
   taskId,
   onOpenIssue,
   onChanged,
+  bugs = [],
+  onOpenBug,
 }) => {
   const { socket } = useSocket();
   const [groups, setGroups] = useState<TaskLinkGroup[]>([]);
@@ -167,8 +183,8 @@ export const TaskLinksSection: React.FC<TaskLinksSectionProps> = ({
   }, [dropdownOpen]);
 
   const totalLinks = useMemo(
-    () => groups.reduce((sum, g) => sum + g.links.length, 0),
-    [groups],
+    () => groups.reduce((sum, g) => sum + g.links.length, 0) + bugs.length,
+    [groups, bugs.length],
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -389,10 +405,35 @@ export const TaskLinksSection: React.FC<TaskLinksSectionProps> = ({
 
       {loading ? (
         <p className="text-[13px] text-[#7A869A]"><LoadingText>Loading links…</LoadingText></p>
-      ) : groups.length === 0 ? (
+      ) : totalLinks === 0 ? (
         <p className="text-[13px] text-[#7A869A]">No linked issues yet.</p>
       ) : (
         <div className="space-y-3">
+          {bugs.length > 0 && (
+            <div>
+              <h4 className="mb-1 text-[12px] font-semibold lowercase text-[#5E6C84]">bugs</h4>
+              <ul className="divide-y divide-[#DFE1E6] rounded-[3px] border border-[#DFE1E6] bg-white">
+                {bugs.map((b) => {
+                  const closed = BUG_DONE.has(b.status);
+                  return (
+                    <li key={b.bug_id} className="flex flex-wrap items-center gap-2 px-3 py-2 hover:bg-[#FAFBFC]">
+                      <Bug className="h-3.5 w-3.5 shrink-0 text-[#E5493A]" aria-label="Bug" />
+                      <button
+                        type="button"
+                        disabled={!onOpenBug}
+                        onClick={() => onOpenBug?.(b.bug_id)}
+                        className="flex min-w-0 flex-1 basis-36 items-center gap-2 text-left enabled:cursor-pointer enabled:hover:underline"
+                      >
+                        <span className={`shrink-0 text-[12.5px] font-medium ${closed ? 'text-[#5E6C84] line-through' : 'text-[color:var(--ac-main,#0052CC)]'}`}>{b.bug_code}</span>
+                        <span className="min-w-0 truncate text-[13.5px] text-[#172B4D]">{b.title}</span>
+                      </button>
+                      <span className={`rounded-[3px] px-1.5 py-px text-[11px] font-bold uppercase ${closed ? 'bg-[#E3FCEF] text-[#006644]' : 'bg-[#DFE1E6] text-[#42526E]'}`}>{b.status.replace(/_/g, ' ')}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           {groups.map((group) => (
             <div key={`${group.link_type_id}:${group.direction}:${group.label}`}>
               <h4 className="mb-1 text-[12px] font-semibold lowercase text-[#5E6C84]">

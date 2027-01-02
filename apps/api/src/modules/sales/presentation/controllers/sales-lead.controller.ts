@@ -61,8 +61,8 @@ export class SalesLeadController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Lead Details header, summary and counts' })
-  get(@Param('id', ParseIntPipe) id: number) {
-    return this.run(() => this.getUseCase.execute(id));
+  get(@Param('id', ParseIntPipe) id: number, @CurrentSalesActor() actor: SalesActor) {
+    return this.run(() => this.getUseCase.execute(id, actor));
   }
 }
 
@@ -104,6 +104,8 @@ export class SalesConvertToLeadController {
         lead_by_id: body.lead_by_id,
         service_fit: body.service_fit,
         first_note: body.first_note,
+        expected_value: body.expected_value,
+        expected_close_date: body.expected_close_date,
         actor,
       }),
     );

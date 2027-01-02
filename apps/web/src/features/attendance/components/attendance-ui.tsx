@@ -70,7 +70,9 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
           }`}
         >
           {o.label}
-          {Boolean(o.count) && <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{o.count}</span>}
+          {o.count !== undefined && (
+            <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${o.count > 0 ? 'bg-rose-500 text-white' : 'bg-slate-200 text-slate-600'}`}>{o.count}</span>
+          )}
         </button>
       ))}
     </div>

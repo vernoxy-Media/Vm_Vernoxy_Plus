@@ -5,6 +5,7 @@ import {
   SalesReportCallCounts,
   SalesReportCallRecord,
   SalesReportCallScope,
+  SalesReportCallStatus,
   SalesReportRepositoryPort,
   SalesReportScope,
 } from '../../application/ports/sales-report.repository.port';
@@ -92,6 +93,14 @@ export class PrismaSalesReportRepository implements SalesReportRepositoryPort {
 
   callAttempts(range: { from: Date | null; to: Date | null }, scope: SalesReportCallScope): Promise<CompanyCallAttempt[]> {
     return this.selectCalls(this.callWhere(range, scope));
+  }
+
+  callsByStatus(range: { from: Date | null; to: Date | null }, scope: SalesReportCallScope, status: SalesReportCallStatus): Promise<CompanyCallAttempt[]> {
+    const match =
+      status === 'not_received'
+        ? Prisma.sql`m.call_status = 'Not received'`
+        : Prisma.sql`(m.call_status IS NULL OR m.call_status NOT IN ('Received', 'Not received'))`;
+    return this.selectCalls(Prisma.sql`${this.callWhere(range, scope)} AND ${match}`);
   }
 
   companyCallHistory(companyId: number, range: { from: Date | null; to: Date | null }, scope: SalesReportCallScope): Promise<CompanyCallAttempt[]> {

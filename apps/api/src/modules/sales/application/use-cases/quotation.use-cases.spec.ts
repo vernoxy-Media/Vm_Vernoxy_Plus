@@ -32,6 +32,7 @@ function makeInMemoryRepo(): QuotationRepositoryPort {
     root_quotation_id: q.root_quotation_id,
     parent_quotation_id: q.parent_quotation_id,
     quotation_date: q.quotation_date,
+    valid_until: q.valid_until,
     status: q.status,
     template_id: q.template_id,
     service_type: q.service_type,
@@ -85,6 +86,7 @@ function makeInMemoryRepo(): QuotationRepositoryPort {
         root_quotation_id: id,
         parent_quotation_id: null,
         quotation_date: input.quotation_date,
+        valid_until: input.valid_until ?? null,
         status: 'draft',
         template_id: input.template_id ?? null,
         service_type: input.service_type,
@@ -136,6 +138,7 @@ function makeInMemoryRepo(): QuotationRepositoryPort {
       const updated: Quotation = {
         ...cur,
         ...input,
+        valid_until: input.valid_until ?? null,
         offer_number: formatOfferNumber({
           company: input.kind_attn_company_name,
           service: input.service_type,
@@ -354,6 +357,17 @@ describe('QuotationUseCases (client-scoped)', () => {
     await expect(
       uc.create(10, { ...validPayload, kind_attn_company_name: '', items: [{ sr_no: 1, service_name: 'X', amount: -5, sort_order: 1 }] }, salesActor),
     ).rejects.toThrow(FieldValidationError);
+  });
+
+  it('keeps the valid-until date, and refuses one before the quotation date', async () => {
+    const none = { execute: jest.fn(async () => []) };
+    const uc = new QuotationUseCases(makeInMemoryRepo(), makeClientsRepo(), makeLeadsRepo(), none as never, none as never);
+    const q = await uc.create(10, { ...validPayload, quotation_date: '2027-01-02', valid_until: '2027-02-01' }, salesActor);
+    expect(q.valid_until).toBe('2027-02-01');
+    expect((await uc.create(10, { ...validPayload, valid_until: '' }, salesActor)).valid_until).toBeNull();
+    for (const valid_until of ['2027-01-01', '01/02/2027', '2027-13-40']) {
+      await expect(uc.create(10, { ...validPayload, quotation_date: '2027-01-02', valid_until }, salesActor)).rejects.toThrow(FieldValidationError);
+    }
   });
 
   it('runs the create-edit-proceed flow twice with the same template without duplicates or mutating other copies', async () => {

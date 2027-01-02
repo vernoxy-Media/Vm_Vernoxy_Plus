@@ -415,6 +415,9 @@ export interface AttendanceRegisterRecord {
   /** An administrator changed the punches */
   edited?: boolean;
   penalty_days?: number | null;
+  /** Approved leave for half of this day */
+  leave_half?: 'FIRST_HALF' | 'SECOND_HALF' | null;
+  leave_type?: string | null;
 }
 
 export interface AttendanceRegisterResponse {

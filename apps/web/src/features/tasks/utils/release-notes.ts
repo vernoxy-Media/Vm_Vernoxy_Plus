@@ -79,6 +79,11 @@ export function computeProgressSegments(
   };
 }
 
+/** Both dates are YYYY-MM-DD (a time part is ignored). */
+export function isAfterDeadline(releaseDate?: string | null, deadline?: string | null): boolean {
+  return Boolean(releaseDate && deadline && releaseDate.slice(0, 10) > deadline.slice(0, 10));
+}
+
 export const VERSION_STATUS_META: Record<
   VersionStatus,
   { label: string; badgeClass: string }

@@ -20,6 +20,7 @@ import {
   PeopleSection,
   SalesSection,
   TaskKpis,
+  TestingQueueSection,
 } from '../ports/home-dashboard.repository.port';
 
 /** VM-004 global rules: lists show at most five records. */
@@ -62,6 +63,8 @@ export interface HomeDashboardResult {
   recent_activities: DashboardActivityItem[];
   messages: DashboardMessages;
   knowledge_base: DashboardKbItem[];
+  /** Null when the person is not a tester and has nothing to test. */
+  testing_queue: TestingQueueSection | null;
   managed_projects: ManagedProjectsSection | null;
   expense_approvals: ExpenseApprovalsSection | null;
   assigned_complaints: AssignedComplaintsSection | null;
@@ -101,6 +104,7 @@ export class GetHomeDashboardUseCase {
       recent_activities,
       messages,
       knowledge_base,
+      testing_queue,
       managed_projects,
       expense_approvals,
       assigned_complaints,
@@ -120,6 +124,7 @@ export class GetHomeDashboardUseCase {
       this.repo.getRecentActivities(viewer, n),
       this.repo.getMessages(empId, n),
       this.repo.getKnowledgeBase(viewer, n),
+      this.repo.getTestingQueue(empId, n),
       // Assignment-based sections: added only when the assignment exists, never from the designation alone
       assignments.project_manager ? this.repo.getManagedProjects(empId) : Promise.resolve(null),
       isApprover ? this.repo.getExpenseApprovals(empId, assignments.expense_approver_dept_ids) : Promise.resolve(null),
@@ -151,6 +156,7 @@ export class GetHomeDashboardUseCase {
       recent_activities,
       messages,
       knowledge_base,
+      testing_queue: profile === 'qa' || testing_queue.tasks + testing_queue.bugs > 0 ? testing_queue : null,
       managed_projects,
       expense_approvals,
       assigned_complaints,

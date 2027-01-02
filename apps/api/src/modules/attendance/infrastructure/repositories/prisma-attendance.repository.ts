@@ -1,5 +1,5 @@
 import type { AnalyticsEmployee, AnalyticsShift } from '../../domain/services/attendance-analytics';
-import { formatTimeIst, hourInIst, todayInIst } from '../../domain/services/attendance-analytics';
+import { formatTimeIst, hourInIst, notJoinedYet, todayInIst } from '../../domain/services/attendance-analytics';
 import type { AnalyticsSource } from '../../domain/ports/attendance.repository.port';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -1732,6 +1732,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
           name: true,
           dep_id: true,
           status: true,
+          joining_date: true,
           departments_employees_dep_idTodepartments: {
             select: { name: true },
           },
@@ -1800,7 +1801,9 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
     };
 
-    const records = employees.map((emp) => {
+    // Somebody who has not joined yet is not absent: they come on the register on their first day
+    const onRegister = employees.filter((e) => !notJoinedYet(e, workDateStr) || attendanceDays.some((d) => d.emp_id === e.emp_id));
+    const records = onRegister.map((emp) => {
       const empCode = (emp.employee_code ?? `EMP-${String(emp.emp_id).padStart(4, '0')}`);
       const departmentName = emp.departments_employees_dep_idTodepartments?.name || 'General';
       const assignedShiftId = empShifts[String(emp.emp_id)];
@@ -1876,6 +1879,10 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         }
       }
 
+      // Half a day of leave and half a day at work
+      const halfLeave = leaveRecord && !isFullDayLeaveRecord && dayRecord?.check_in_at ? leaveRecord : null;
+      if (halfLeave && (status === 'Present' || status === 'Late')) status = 'Half Day';
+
       // Nobody is late on a day off, on duty or after a first half of leave
       const canBeLate = !isWeeklyOff && !isHoliday && leaveRecord?.day_part !== 'FIRST_HALF' && dayRecord?.check_in_mode !== 'On Duty';
       const lateMinutes = dayRecord?.check_in_at && canBeLate ? lateBy(dayRecord.check_in_at, plan) : 0;
@@ -1905,6 +1912,8 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         on_duty: extra?.duty ?? false,
         edited: extra?.edited ?? false,
         penalty_days: extra?.penalty ?? null,
+        leave_half: halfLeave?.day_part ?? null,
+        leave_type: halfLeave?.leave_type_name ?? null,
       };
     });
 
@@ -1922,7 +1931,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
 
     const summary = {
       total_employees: filtered.length,
-      present_count: filtered.filter((r) => r.status === 'Present' || r.status === 'Late' || r.is_late).length,
+      present_count: filtered.filter((r) => r.status === 'Present' || r.status === 'Late').length,
       absent_count: filtered.filter((r) => r.status === 'Absent').length,
       on_leave_count: filtered.filter((r) => r.status === 'On Leave').length,
       half_day_count: filtered.filter((r) => r.status === 'Half Day').length,
@@ -2073,6 +2082,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
           name: true,
           dep_id: true,
           status: true,
+          joining_date: true,
           departments_employees_dep_idTodepartments: {
             select: { name: true },
           },
@@ -2333,6 +2343,15 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
         }
       }
 
+      if (!dayRecord && notJoinedYet(emp, dateStr)) {
+        status = '--';
+        statusCode = '';
+      } else if (leave && leave.day_part !== 'FULL_DAY' && statusCode === 'P') {
+        // Half a day of leave and half a day at work
+        status = 'Half Day';
+        statusCode = 'HD';
+      }
+
       return {
         emp_id: emp.emp_id,
         employee_code: (emp.employee_code ?? `EMP-${String(emp.emp_id).padStart(4, '0')}`),
@@ -2357,7 +2376,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
     };
 
     // Filter employees by shift if shiftId passed
-    let scopedEmployees = allEmployees;
+    let scopedEmployees = allEmployees.filter((e) => !notJoinedYet(e, toDateStr!));
     if (query.shiftId) {
       scopedEmployees = scopedEmployees.filter((emp) => {
         const assigned = empShifts[String(emp.emp_id)] || defaultShift?.shift_id;
@@ -2375,6 +2394,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       for (const dStr of dateRangeList) {
         for (const emp of scopedEmployees) {
           const evalRes = evaluateDay(emp, dStr);
+          if (!evalRes.status_code && notJoinedYet(emp, dStr)) continue;
           rows.push({
             emp_id: evalRes.emp_id,
             employee_code: evalRes.employee_code,
@@ -2461,6 +2481,7 @@ export class PrismaAttendanceRepository implements AttendanceRepository {
       if (targetEmp) {
         for (const dStr of dateRangeList) {
           const evalRes = evaluateDay(targetEmp, dStr);
+          if (!evalRes.status_code && notJoinedYet(targetEmp, dStr)) continue;
           rows.push({
             date: evalRes.date,
             shift: evalRes.shift_name,

@@ -90,7 +90,7 @@ export class NetworkAccessController {
     return { empId: req.user!.emp_id, ip: resolveClientNetwork(req).ip };
   }
 
-  private withVisitor(settings: NetworkAccessSettings, req: Request) {
+  private async withVisitor(settings: NetworkAccessSettings, req: Request) {
     const { ip, verified } = resolveClientNetwork(req);
     return {
       ...settings,
@@ -98,6 +98,7 @@ export class NetworkAccessController {
       your_network: ip ? suggestedNetwork(ip) : null,
       your_ip_allowed: isInNetworks(ip, settings.allowed_networks),
       ip_verified: verified,
+      suspected_offices: await this.service.listSuspectedOffices(settings),
     };
   }
 }

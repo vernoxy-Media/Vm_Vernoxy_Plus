@@ -41,8 +41,8 @@ const KPI_CARDS: Array<{
   { key: 'present', label: 'Present', hint: 'Full shift completed', icon: CheckCircle2, accent: 'bg-emerald-500', chip: 'bg-emerald-50 text-emerald-600', text: 'text-emerald-600', bar: 'bg-emerald-500' },
   { key: 'absent', label: 'Absent', hint: 'Working day, no punch, no leave', icon: XCircle, accent: 'bg-rose-500', chip: 'bg-rose-50 text-rose-600', text: 'text-rose-600', bar: 'bg-rose-500' },
   { key: 'half_day', label: 'Half day', hint: 'Partial shift recorded', icon: Clock, accent: 'bg-amber-500', chip: 'bg-amber-50 text-amber-600', text: 'text-amber-600', bar: 'bg-amber-500' },
-  { key: 'on_leave', label: 'On leave', hint: 'Approved leave', icon: Calendar, accent: 'bg-blue-500', chip: 'bg-blue-50 text-blue-600', text: 'text-blue-600', bar: 'bg-blue-500' },
-  { key: 'missing_punch', label: 'Missing punch', hint: 'Punched in, never punched out', icon: AlertCircle, accent: 'bg-purple-500', chip: 'bg-purple-50 text-purple-600', text: 'text-purple-600', bar: 'bg-purple-500' },
+  { key: 'on_leave', label: 'On leave', hint: 'Approved leave', icon: Calendar, accent: 'bg-statusblue-500', chip: 'bg-statusblue-50 text-statusblue-600', text: 'text-statusblue-600', bar: 'bg-statusblue-500' },
+  { key: 'missing_punch', label: 'Missing punch', hint: 'Punched in, never punched out', icon: AlertCircle, accent: 'bg-statusviolet-500', chip: 'bg-statusviolet-50 text-statusviolet-600', text: 'text-statusviolet-600', bar: 'bg-statusviolet-500' },
 ];
 
 const shortDate = (iso: string) => {

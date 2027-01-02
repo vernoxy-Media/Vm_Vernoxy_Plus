@@ -22,7 +22,8 @@ describe('CreateEmployeeUseCase', () => {
     employeeRepo = {
       findMany: jest.fn(),
       findActiveOptions: jest.fn(),
-      findById: jest.fn(),
+      getOpenWork: jest.fn(),
+    findById: jest.fn(),
       findByEmail: jest.fn(),
       findByMobile: jest.fn(),
       create: jest.fn(),

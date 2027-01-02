@@ -40,6 +40,7 @@ export class GetTaskWorkLogsUseCase {
       assigneeIds: task.assignees.map((a) => a.employee_id),
       leadEmployeeId: task.lead_employee_id ?? null,
       issueTypeCode: task.issue_type_code ?? null,
+      taskTypeCode: hist.taskTypeCode ?? null,
       hasQaFailHistory: hist.hasQaFailHistory,
       hasReopenHistory: hist.hasReopenHistory,
     });

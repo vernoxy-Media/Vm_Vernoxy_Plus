@@ -169,6 +169,7 @@ export interface StartSprintInput {
 export interface ProjectRepositoryPort {
   createProject(input: CreateProjectInput): Promise<ProjectEntity>;
   /** Suggests a key for a name (no key given), or says whether a typed key is valid and free. */
+  projectNamed(name: string, exceptId?: number): Promise<{ project_key: string | null; project_no: string } | null>;
   checkProjectKey(key: string | null | undefined, name: string | null | undefined): Promise<{ key: string; available: boolean; error: string | null }>;
   getProjects(filter: ProjectsFilter): Promise<ProjectEntity[]>;
   getProjectById(projectId: number, requestingEmpId: number, isAdmin: boolean): Promise<ProjectEntity | null>;
@@ -230,7 +231,7 @@ export interface ProjectRepositoryPort {
   createDiscussion(projectId: number, senderEmpId: number, message: string, attachments?: any): Promise<any>;
   getActivityLogs(projectId: number): Promise<any[]>;
   getBugs(projectId: number): Promise<any[]>;
-  /** Bugs, across all projects, assigned to or reported by the employee (null: every bug). */
+  /** Bugs, across all projects, assigned to, tested by or reported by the employee (null: every bug). */
   getBugsForEmployee(empId: number | null): Promise<any[]>;
   getBugDetail(bugId: number): Promise<any>;
   createBug(projectId: number, reporterEmpId: number, input: any): Promise<any>;
@@ -238,6 +239,8 @@ export interface ProjectRepositoryPort {
   activeLookupCodes(lookupType: string): Promise<string[]>;
   /** Changes the start / due date of a bug; a date left undefined stays, null clears it. */
   updateBugDates(projectId: number, bugId: number, dates: { start_date?: string | null; due_date?: string | null }, actorId: number): Promise<any>;
+  /** Chooses who tests a bug; null gives it back to whoever reported it. */
+  setBugQaAssignee(projectId: number, bugId: number, qaAssigneeId: number | null, actorId: number): Promise<any>;
   updateBugStatus(bugId: number, actorEmpId: number, fromStatus: string, newStatus: string, note?: string): Promise<any>;
   addBugComment(bugId: number, empId: number, comment: string): Promise<any>;
 }

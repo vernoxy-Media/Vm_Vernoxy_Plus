@@ -27,6 +27,7 @@ import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { parseApiError } from '@/shared/utils/api-error';
 import {
   computeProgressSegments,
+  isAfterDeadline,
   VERSION_STATUS_META,
   type ProjectVersionItem,
   type VersionStatus,
@@ -51,17 +52,29 @@ const fmtVersionDate = (d?: string | null) =>
 
 interface ProjectReleasesViewProps {
   projectId: number;
+  /** The project's own deadline: a release planned after it is allowed, but pointed out. */
+  projectDeadline?: string | null;
   projectName: string;
   canManage: boolean;
   onOpenIssue?: (taskId: number) => void;
 }
 
+/** A reminder, not a rule: a date can be moved on purpose, and the deadline may still change. */
+const DeadlineNote: React.FC<{ releaseDate: string; deadline?: string | null }> = ({ releaseDate, deadline }) =>
+  isAfterDeadline(releaseDate, deadline) ? (
+    <div role="status" className="flex items-start gap-2 rounded-[3px] border border-[#FFE380] bg-[#FFFAE6] px-3 py-2 text-[13px] text-[#172B4D]">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#FF8B00]" />
+      <span>This release date is after the project deadline ({fmtVersionDate(deadline)}).</span>
+    </div>
+  ) : null;
+
 const VersionFormModal: React.FC<{
   projectId: number;
+  projectDeadline?: string | null;
   initial?: ProjectVersionItem | null;
   onClose: () => void;
   onSaved: () => void;
-}> = ({ projectId, initial, onClose, onSaved }) => {
+}> = ({ projectId, projectDeadline, initial, onClose, onSaved }) => {
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [startDate, setStartDate] = useState(initial?.start_date ?? '');
@@ -158,6 +171,7 @@ const VersionFormModal: React.FC<{
           />
         </JField>
       </div>
+      <DeadlineNote releaseDate={releaseDate} deadline={projectDeadline} />
       <JField label="Description" optional htmlFor="version-desc">
         <textarea
           id="version-desc"
@@ -174,11 +188,12 @@ const VersionFormModal: React.FC<{
 
 const ReleaseVersionModal: React.FC<{
   projectId: number;
+  projectDeadline?: string | null;
   version: ProjectVersionItem;
   otherVersions: ProjectVersionItem[];
   onClose: () => void;
   onReleased: (movedCount: number) => void;
-}> = ({ projectId, version, otherVersions, onClose, onReleased }) => {
+}> = ({ projectId, projectDeadline, version, otherVersions, onClose, onReleased }) => {
   const unresolvedCount = version.progress.unresolved_issues;
   const availableTargets = otherVersions.filter(
     (v) => v.version_id !== version.version_id && v.status !== 'archived',
@@ -248,6 +263,7 @@ const ReleaseVersionModal: React.FC<{
           className={J_INPUT}
         />
       </JField>
+      <DeadlineNote releaseDate={releaseDate} deadline={projectDeadline} />
 
       {unresolvedCount > 0 ? (
         <div className="space-y-3 rounded-[3px] border border-[#FFE380] bg-[#FFFAE6] p-3">
@@ -433,6 +449,7 @@ const ReleaseNotesModal: React.FC<{
 
 export const ProjectReleasesView: React.FC<ProjectReleasesViewProps> = ({
   projectId,
+  projectDeadline,
   projectName,
   canManage,
   onOpenIssue,
@@ -667,7 +684,12 @@ export const ProjectReleasesView: React.FC<ProjectReleasesViewProps> = ({
                       </td>
                       <td className="px-3 py-2.5">{renderProgressBar(v)}</td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-[#5E6C84]">{fmtVersionDate(v.start_date) ?? '—'}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-[#5E6C84]">{fmtVersionDate(v.release_date) ?? '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-[#5E6C84]">
+                        {fmtVersionDate(v.release_date) ?? '—'}
+                        {v.status === 'unreleased' && isAfterDeadline(v.release_date, projectDeadline) && (
+                          <div className="text-[11px] font-medium text-[#974F0C]">After deadline</div>
+                        )}
+                      </td>
                       <td className="px-3 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1">
                           {canManage && v.status === 'unreleased' && (
@@ -758,6 +780,7 @@ export const ProjectReleasesView: React.FC<ProjectReleasesViewProps> = ({
       {formModal.open && (
         <VersionFormModal
           projectId={projectId}
+          projectDeadline={projectDeadline}
           initial={formModal.item}
           onClose={() => setFormModal({ open: false })}
           onSaved={refreshVersions}
@@ -767,6 +790,7 @@ export const ProjectReleasesView: React.FC<ProjectReleasesViewProps> = ({
       {releaseModal && (
         <ReleaseVersionModal
           projectId={projectId}
+          projectDeadline={projectDeadline}
           version={releaseModal}
           otherVersions={versions}
           onClose={() => setReleaseModal(null)}

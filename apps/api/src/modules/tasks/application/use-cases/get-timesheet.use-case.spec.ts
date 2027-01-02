@@ -40,6 +40,21 @@ describe('timesheet domain', () => {
   });
 });
 
+describe('unusually long days', () => {
+  it('marks a day with more than 16 hours, not one with exactly 16', () => {
+    const sheet = buildTimesheet({
+      employeeId: 7,
+      employeeName: 'Dev',
+      weekStart: mondayOf('2026-12-14'),
+      logs: [log(1, '2026-12-14', 16 * 60), log(1, '2026-12-15', 20 * 60), log(2, '2026-12-15', 259)],
+      holidays: [],
+      workingDaysPerWeek: 5,
+    });
+    expect(sheet.days.map((d) => d.is_unusually_long)).toEqual([false, true, false, false, false, false, false]);
+    expect(sheet.total_minutes).toBe(16 * 60 + 20 * 60 + 259);
+  });
+});
+
 describe('GetTimesheetUseCase', () => {
   const repo = (managed: number[] = []): jest.Mocked<TimesheetRepositoryPort> => ({
     logsFor: jest.fn().mockResolvedValue([]),
@@ -47,6 +62,7 @@ describe('GetTimesheetUseCase', () => {
     managedProjectIds: jest.fn().mockResolvedValue(managed),
     peopleFor: jest.fn().mockResolvedValue([{ emp_id: 9, name: 'Other' }]),
     employeeName: jest.fn().mockResolvedValue('Someone'),
+    directReports: jest.fn().mockResolvedValue([]),
   });
 
   it('an employee sees only their own week', async () => {
@@ -64,6 +80,16 @@ describe('GetTimesheetUseCase', () => {
     const res = await new GetTimesheetUseCase(r).execute({ viewerEmpId: 5, isAdmin: false, employeeId: 9 });
     expect(r.logsFor).toHaveBeenCalledWith(9, expect.any(Date), expect.any(Date), [3, 4]);
     expect(res.scoped_to_managed_projects).toBe(true);
+  });
+
+  it('a reporting manager sees the whole week of their own people, whatever the project', async () => {
+    const r = repo();
+    r.directReports.mockResolvedValue([{ emp_id: 9, name: 'Report' }]);
+    const res = await new GetTimesheetUseCase(r).execute({ viewerEmpId: 5, isAdmin: false, employeeId: 9 });
+    expect(r.logsFor).toHaveBeenCalledWith(9, expect.any(Date), expect.any(Date), null);
+    expect(res.scoped_to_managed_projects).toBe(false);
+    expect(res.people.map((p) => p.emp_id)).toContain(9);
+    await expect(new GetTimesheetUseCase(r).execute({ viewerEmpId: 5, isAdmin: false, employeeId: 12 })).rejects.toBeInstanceOf(TaskPermissionDeniedError);
   });
 
   it('an admin sees anyone, unscoped', async () => {

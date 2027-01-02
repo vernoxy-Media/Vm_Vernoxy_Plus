@@ -293,8 +293,9 @@ const leadUseCase = <T>(cls: new (repo: SalesLeadRepositoryPort) => T) => ({
     { provide: SALES_REPORT_REPOSITORY_PORT_TOKEN, useClass: PrismaSalesReportRepository },
     {
       provide: SalesReportUseCases,
-      inject: [SALES_REPORT_REPOSITORY_PORT_TOKEN],
-      useFactory: (repo: SalesReportRepositoryPort) => new SalesReportUseCases(repo, new ExcelJsCompanyCallReportAdapter()),
+      inject: [SALES_REPORT_REPOSITORY_PORT_TOKEN, SalesRightsUseCases],
+      useFactory: (repo: SalesReportRepositoryPort, rights: SalesRightsUseCases) =>
+        new SalesReportUseCases(repo, new ExcelJsCompanyCallReportAdapter(), rights),
     },
     {
       provide: SALES_NOTIFIER_PORT_TOKEN,

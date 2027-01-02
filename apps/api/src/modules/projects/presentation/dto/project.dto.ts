@@ -698,6 +698,12 @@ export class CreateBugDto {
   @IsInt({ message: 'Please select the employee in Assigned To.' })
   assigned_to!: number;
 
+  @ApiPropertyOptional({ nullable: true, description: 'Who tests the fix; left out, the person who reports the bug does' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'Please select a valid QA person.' })
+  qa_assignee_id?: number | null;
+
   @ApiPropertyOptional({ type: String, default: 'low', description: 'Code of an active Bug Priority in Master Data' })
   @IsOptional()
   @IsString({ message: 'Please select the Priority.' })
@@ -776,6 +782,14 @@ export class UpdateBugStatusDto {
   @IsOptional()
   @IsString()
   note?: string;
+}
+
+export class UpdateBugQaAssigneeDto {
+  @ApiProperty({ type: Number, nullable: true, description: 'A project member, or null for the person who reported the bug' })
+  @ValidateIf((o: UpdateBugQaAssigneeDto) => o.qa_assignee_id !== null)
+  @IsInt({ message: 'Please select a valid QA person.' })
+  @Min(1, { message: 'Please select a valid QA person.' })
+  qa_assignee_id!: number | null;
 }
 
 export class AddBugCommentDto {

@@ -14,6 +14,10 @@ export class PrismaTeamAttendanceRepository implements TeamAttendanceRepository 
                SELECT 1 FROM attendance_breaks b
                WHERE b.attendance_id = ad.attendance_id AND b.ended_at IS NULL AND b.deleted_at IS NULL
              ) AS on_break,
+             COALESCE((
+               SELECT floor(sum(extract(epoch FROM COALESCE(b.ended_at, now()) - b.started_at)) / 60)
+               FROM attendance_breaks b WHERE b.attendance_id = ad.attendance_id AND b.deleted_at IS NULL
+             ), 0)::int AS break_minutes,
              lv.name AS leave_type, lv.day_part AS leave_part
       FROM employees e
       LEFT JOIN roles r ON r.role_id = e.role_id
@@ -38,6 +42,7 @@ export class PrismaTeamAttendanceRepository implements TeamAttendanceRepository 
       checkOutAt: r.check_out_at,
       checkInMode: r.check_in_mode ?? null,
       onBreak: r.on_break === true,
+      breakMinutes: r.break_minutes,
       productionMinutes: r.production_minutes,
       leaveType: r.leave_type ?? null,
       leavePart: r.leave_part ?? null,

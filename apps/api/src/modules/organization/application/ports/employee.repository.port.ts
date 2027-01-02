@@ -9,6 +9,18 @@ export interface EmployeeListFilter {
   cursor?: string;
 }
 
+/** What a person still has to finish, so it can be given to somebody else before they leave. */
+export interface OpenWork {
+  /** Tasks assigned to them that are not done, by stage. */
+  tasks: Array<{ stage: string; count: number }>;
+  /** Tasks they have to test. */
+  qa_tasks: Array<{ stage: string; count: number }>;
+  /** Parent tasks they lead. */
+  lead_tasks: number;
+  bugs: number;
+  bug_projects: Array<{ project_id: number; project_name: string }>;
+}
+
 export interface EmployeeRepositoryPort {
   findMany(
     filter: EmployeeListFilter,
@@ -137,6 +149,7 @@ export interface EmployeeRepositoryPort {
     },
     tx?: unknown,
   ): Promise<Employee>;
+  getOpenWork(empId: number): Promise<OpenWork>;
   getDirectReports(empId: number, tx?: unknown): Promise<Array<{ emp_id: number; name: string; email: string }>>;
   getHistory(empId: number, tx?: unknown): Promise<Array<{
     history_id: number;

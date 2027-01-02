@@ -17,6 +17,7 @@ function makeSampleQuotation(): Quotation {
     root_quotation_id: 1,
     parent_quotation_id: null,
     quotation_date: '2026-12-25',
+    valid_until: null,
     status: 'draft',
     template_id: 1,
     service_type: 'ERP',

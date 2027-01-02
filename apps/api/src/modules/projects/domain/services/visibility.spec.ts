@@ -1,4 +1,4 @@
-import { bugReviewerIds, canMoveBug, canSeeActivity, canSeeBug, canSeeDiscussionMessage, isTesterOf, seesEverything, taskKeyOfMessage, Viewer } from './visibility';
+import { bugReviewerIds, bugTesterId, canMoveBug, canSeeActivity, canSeeBug, canSeeDiscussionMessage, isTesterOf, seesEverything, taskKeyOfMessage, Viewer } from './visibility';
 
 const admin: Viewer = { empId: 1, isAdmin: true, isPM: false };
 const pm: Viewer = { empId: 2, isAdmin: false, isPM: true };
@@ -49,6 +49,32 @@ describe('project visibility', () => {
       expect(canMoveBug(asha, someoneElses, 'dev_in_progress')).toBe(false);
     });
 
+    it('gives the QA stages to the chosen QA person instead of the reporter', () => {
+      const chosen = { assigned_to: 8, reported_by: 9, qa_assignee_id: 3 };
+      const reporter: Viewer = { empId: 9, isAdmin: false, isPM: false };
+      expect(bugTesterId(chosen)).toBe(3);
+      expect(bugTesterId(someoneElses)).toBe(9);
+      expect(canSeeBug(asha, chosen)).toBe(true);
+      expect(canMoveBug(asha, chosen, 'qa_in_progress')).toBe(true);
+      expect(canMoveBug(reporter, chosen, 'qa_in_progress')).toBe(false);
+      expect(canMoveBug(asha, chosen, 'dev_in_progress')).toBe(false);
+    });
+
+    it('lets the tester and the reporter open a closed bug again, but not its developer', () => {
+      const chosen = { assigned_to: 8, reported_by: 9, qa_assignee_id: 3 };
+      for (const from of ['done', 'not_a_bug']) {
+        expect(canMoveBug(asha, chosen, from)).toBe(true);
+        expect(canMoveBug({ empId: 9, isAdmin: false, isPM: false }, chosen, from)).toBe(true);
+        expect(canMoveBug({ empId: 8, isAdmin: false, isPM: false }, chosen, from)).toBe(false);
+      }
+    });
+
+    it('lets a QA person read every bug without moving it', () => {
+      const tester: Viewer = { ...asha, isQA: true };
+      expect(canSeeBug(tester, someoneElses)).toBe(true);
+      for (const from of ['dev_in_progress', 'qa_in_progress', 'done']) expect(canMoveBug(tester, someoneElses, from)).toBe(false);
+    });
+
     it('lets the admin and the project manager move a bug from any status', () => {
       for (const from of ['new', 'open', 'ready_for_dev', 'dev_in_progress', 'ready_for_qa', 'qa_in_progress']) {
         expect(canMoveBug(pm, someoneElses, from)).toBe(true);
@@ -96,6 +122,8 @@ describe('project visibility', () => {
       expect(canSeeActivity(asha, { actor_emp_id: 9, description: 'Task TSK-2026-0016 was moved to Sprint 1.' }, ['TSK-2026-0016'])).toBe(true);
       expect(canSeeActivity(asha, { actor_emp_id: 9, description: 'Task TSK-2026-0099 was moved to Sprint 1.' }, ['TSK-2026-0016'])).toBe(false);
       expect(canSeeActivity(asha, { actor_emp_id: 9, description: null }, ['TSK-2026-0016'])).toBe(false);
+      expect(canSeeActivity(asha, { actor_emp_id: 9, description: 'TED-1: moved to Done' }, ['TED-1'])).toBe(true);
+      expect(canSeeActivity(asha, { actor_emp_id: 9, description: 'TED-10: moved to Done' }, ['TED-1'])).toBe(false);
     });
 
     it('shows everything to a manager', () => {

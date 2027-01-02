@@ -176,6 +176,8 @@ export interface US12SalesActivityCounters {
     arrow: 'up' | 'down' | 'neutral';
   };
   todays_follow_ups: {
+    /** The numbers are of every sales user; otherwise of one person. */
+    whole_team: boolean;
     scheduled_today: number;
     completed_today: number;
   };

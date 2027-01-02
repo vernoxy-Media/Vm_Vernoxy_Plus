@@ -1,4 +1,5 @@
 import { LeadStatus } from '../../domain/entities/sales-lead';
+import { LeadDeal } from '../../domain/services/lead-deal.service';
 import { QualificationFacts } from '../../domain/services/lead-workflow.service';
 
 /** What the use cases need to know about a lead before they act on it. */
@@ -119,6 +120,8 @@ export interface TransitionResult {
 export interface SalesWorkRepositoryPort {
   // ---- context ----
   getLeadForWork(leadId: number, tx?: unknown): Promise<LeadWorkContext | null>;
+  /** Whether this person has (or had) a follow-up on the lead: they may open it even when it is not their lead. */
+  hasFollowUpOnLead(leadId: number, empId: number): Promise<boolean>;
   /** Company plus its open lead (if any), used to attach company-level conversations to the lead. */
   getCompanyForLog(companyId: number): Promise<{ company_id: number; name: string; open_lead: LeadWorkContext | null } | null>;
   isActiveContactOfCompany(companyId: number, personId: number): Promise<boolean>;
@@ -150,6 +153,8 @@ export interface SalesWorkRepositoryPort {
   getStatusBeforeHold(leadId: number): Promise<LeadStatus | null>;
   reopen(data: { lead_id: number; to: LeadStatus; actor_emp_id: number }): Promise<TransitionResult>;
   changeLeadBy(data: { lead_id: number; new_lead_by_id: number; actor_emp_id: number }): Promise<{ previous: number | null }>;
+  getLeadDeal(leadId: number): Promise<LeadDeal>;
+  updateLeadDeal(data: { lead_id: number; deal: LeadDeal; summary: string; actor_emp_id: number }): Promise<void>;
   resolveLostReason(label: string): Promise<{ label: string; lookup_id: number } | null>;
   /** Moves a lead to New or Contacted (Qualified, On Hold and Lost have their own steps). */
   moveStage(data: { lead_id: number; to: LeadStatus; actor_emp_id: number }): Promise<TransitionResult>;

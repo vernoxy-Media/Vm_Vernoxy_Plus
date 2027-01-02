@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ChevronRight, User, Users } from 'lucide-react';
 import type { MonthSummary, DayRecord, AttendanceStatistics, StatsPeriod, TeamStats } from '../types/attendance.types';
 import { periodRange, summarize, type ShiftConfig } from '../utils/attendance-metrics';
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 
 /** "1h 38m", "45m", "0m" */
 export const hm = (sec: number) => {
@@ -51,7 +51,7 @@ export const AttendanceStatsSummaryCard: React.FC<{
 }> = ({ records, shift, team, onOpenTeam, name = 'Me' }) => {
   const [period, setPeriod] = useState<StatsPeriod>('week');
   const mine = useMemo(() => {
-    const { from, to } = periodRange(period, localToday());
+    const { from, to } = periodRange(period, istToday());
     return summarize(records.filter((r) => r.date >= from && r.date <= to), shift);
   }, [records, shift, period]);
 

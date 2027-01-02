@@ -26,7 +26,7 @@ import { formatMinutesToHuman } from './DurationField';
 import { StageDecisionDialog } from './StageDecisionDialog';
 import { HoldReasonModal } from './HoldReasonModal';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
-import { STAGE_LOZENGE, STAGE_NAME } from '../utils/stage-labels';
+import { IN_QA, STAGE_LOZENGE, STAGE_NAME } from '../utils/stage-labels';
 import { formatBlockerWarning } from '../utils/task-links';
 import { useTaskLabels } from '../hooks/use-task-labels';
 import type { TaskLabel } from '../api/task-labels.api';
@@ -56,10 +56,13 @@ export interface TaskListViewProps {
   isAdmin: boolean;
   onCardClick: (taskId: number) => void;
   onMoveStage: (taskId: number, targetStage: TaskStage, note?: string, holdReason?: string) => void;
+  /** The Start button: starts the timer, which also moves the task to In Progress. */
+  onStartWork?: (taskId: number) => void;
   onBulkCompleted?: () => void;
 }
 
-const STAGE_LABELS: Record<TaskStage, { label: string; badge: string }> = {
+const STAGE_LABELS: Record<TaskStage | 'in_qa', { label: string; badge: string }> = {
+  in_qa: { label: IN_QA.name, badge: IN_QA.lozenge },
   assigned: { label: STAGE_NAME.assigned, badge: STAGE_LOZENGE.assigned },
   in_progress: { label: STAGE_NAME.in_progress, badge: STAGE_LOZENGE.in_progress },
   hold: { label: STAGE_NAME.hold, badge: STAGE_LOZENGE.hold },
@@ -79,6 +82,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   isAdmin,
   onCardClick,
   onMoveStage,
+  onStartWork,
   onBulkCompleted,
 }) => {
   const queryClient = useQueryClient();
@@ -478,7 +482,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                           {!isAdmin && task.stage === 'assigned' && (
                             <button
                               type="button"
-                              onClick={() => onMoveStage(task.task_id, 'in_progress')}
+                              onClick={() => (onStartWork ? onStartWork(task.task_id) : onMoveStage(task.task_id, 'in_progress'))}
                               className="inline-flex items-center gap-0.5 h-6 px-2 rounded-[3px] text-[12px] font-medium text-[#42526E] bg-[rgba(9,30,66,0.04)] hover:bg-[rgba(9,30,66,0.08)] cursor-pointer"
                             >
                               <Play className="w-2.5 h-2.5" /> Start

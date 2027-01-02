@@ -519,7 +519,10 @@ export const QuotationPreviewPage: React.FC = () => {
               <tbody>
                 <tr>
                   <td style={{ fontWeight: 600 }}>{q.offer_number}</td>
-                  <td>{formatPrintDate(q.quotation_date)}</td>
+                  <td>
+                    {formatPrintDate(q.quotation_date)}
+                    {q.valid_until && <div style={{ fontWeight: 600 }}>Valid until {formatPrintDate(q.valid_until)}</div>}
+                  </td>
                   <td>{String(q.revision).padStart(2, '0')}</td>
                 </tr>
               </tbody>

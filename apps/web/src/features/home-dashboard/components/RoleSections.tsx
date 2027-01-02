@@ -12,6 +12,7 @@ import {
   CalendarCheck,
   CalendarX,
   ClipboardCheck,
+  FlaskConical,
   FolderKanban,
   Gauge,
   Handshake,
@@ -33,6 +34,7 @@ import type {
   ExpenseApprovalsSection,
   ManagedProjectsSection,
   SalesSection,
+  TestingQueueSection,
 } from '../types';
 import {
   BarChartList,
@@ -41,6 +43,7 @@ import {
   MonthlyColumns,
   leadStageData,
   priorityData,
+  projectLabel,
   projectProgressData,
   projectStatusData,
   recruitmentStageData,
@@ -359,7 +362,7 @@ export const AdminOverview: React.FC<{ admin: AdminSection }> = ({ admin: a }) =
               rowKey={(r) => r.project_id}
               rowTo={(r) => `/projects/${r.project_id}`}
               columns={[
-                { header: 'Project', render: (r) => <span className="font-semibold text-slate-800">{r.project_name}</span> },
+                { header: 'Project', render: (r) => <span className="font-semibold text-slate-800">{projectLabel(r)}</span> },
                 { header: 'Manager', render: (r) => r.manager_name ?? '—' },
                 { header: 'Status', render: (r) => PROJECT_STATUS_LABEL[r.project_status] ?? titleCase(r.project_status) },
                 { header: 'Progress', className: 'w-32', render: (r) => <ProgressBar value={r.progress} /> },
@@ -375,7 +378,7 @@ export const AdminOverview: React.FC<{ admin: AdminSection }> = ({ admin: a }) =
               rowTo={(r) => (r.project_id ? `/projects/${r.project_id}` : '/admin/tasks')}
               columns={[
                 { header: 'Task', render: (r) => <span className="font-semibold text-slate-800">{r.title}</span> },
-                { header: 'Project', render: (r) => r.project_name ?? '—' },
+                { header: 'Project', render: (r) => projectLabel(r) },
                 { header: 'Assignee', render: (r) => r.assignees ?? '—' },
                 { header: 'Priority', render: (r) => <Pill tone={priorityTone(r.priority)}>{titleCase(r.priority)}</Pill> },
                 { header: 'Due', render: (r) => <span className="text-rose-600">{fmtDate(r.due_date)}</span> },
@@ -621,7 +624,7 @@ export const ManagedProjectsOverview: React.FC<{ pm: ManagedProjectsSection }> =
               <li key={p.project_id}>
                 <Link to={`/projects/${p.project_id}`} className="-mx-2 block rounded-lg px-2 py-1 hover:bg-slate-50">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-xs font-semibold text-slate-800">{p.project_name}</p>
+                    <p className="truncate text-xs font-semibold text-slate-800">{projectLabel(p)}</p>
                     <span className="shrink-0 text-[10px] text-slate-400">{fmtDate(p.deadline)}</span>
                   </div>
                   <p className="mb-1 text-[11px] text-slate-500">
@@ -674,7 +677,7 @@ export const ManagedProjectsOverview: React.FC<{ pm: ManagedProjectsSection }> =
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold text-slate-800">{t.title}</p>
                     <p className="truncate text-[11px] text-slate-500">
-                      {t.assignees ?? 'Unassigned'} · {t.project_name}
+                      {t.assignees ?? 'Unassigned'} · {projectLabel(t)}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
@@ -724,7 +727,7 @@ export const ManagedProjectsOverview: React.FC<{ pm: ManagedProjectsSection }> =
         rowTo={(r) => `/projects/${r.project_id}`}
         columns={[
           { header: 'Sprint', render: (r) => <span className="font-semibold text-slate-800">{r.sprint_name}</span> },
-          { header: 'Project', render: (r) => r.project_name },
+          { header: 'Project', render: (r) => projectLabel(r) },
           { header: 'Start', render: (r) => fmtDate(r.start_date) },
           { header: 'End', render: (r) => fmtDate(r.end_date) },
           { header: 'Tasks', render: (r) => `${r.done_count} / ${r.task_count} done` },
@@ -742,7 +745,7 @@ export const ManagedProjectsOverview: React.FC<{ pm: ManagedProjectsSection }> =
           { header: 'Assignee', render: (r) => r.assignees ?? '—' },
           { header: 'Priority', render: (r) => <Pill tone={priorityTone(r.priority)}>{titleCase(r.priority)}</Pill> },
           { header: 'Due', render: (r) => <span className="text-rose-600">{fmtDate(r.due_date)}</span> },
-          { header: 'Project', render: (r) => r.project_name },
+          { header: 'Project', render: (r) => projectLabel(r) },
         ]}
       />
     </Panel>
@@ -771,6 +774,44 @@ export const ExpenseApprovalsCard: React.FC<{ section: ExpenseApprovalsSection }
                 </p>
               </div>
               <span className="text-xs font-bold tabular-nums text-slate-900">{fmtMoney(c.amount)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    )}
+  </Panel>
+);
+
+const TESTING_STATUS: Record<string, string> = { in_qa: 'In QA', ready_for_qa: 'Ready for QA', qa_in_progress: 'In QA' };
+
+/** Tasks and bugs that wait for this person to test them. */
+export const TestingQueueCard: React.FC<{ section: TestingQueueSection }> = ({ section: q }) => (
+  <Panel title="Waiting for QA" icon={FlaskConical} subtitle="Tasks and bugs you test" to="/my-tasks" linkLabel="Open my tasks">
+    <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <StatTile label="Tasks to test" value={q.tasks} tone="blue" />
+      <StatTile label="Bugs to test" value={q.bugs} tone="amber" />
+      <StatTile label="Passed, 7 days" value={q.passed_7_days} tone="emerald" />
+      <StatTile label="Returned, 7 days" value={q.returned_7_days} tone="rose" />
+    </div>
+    {q.items.length === 0 ? (
+      <EmptyLine text="Nothing is waiting for your testing." />
+    ) : (
+      <ul className="divide-y divide-slate-100">
+        {q.items.map((x) => (
+          <li key={`${x.kind}-${x.id}`}>
+            <Link
+              to={x.project_id ? `/projects/${x.project_id}?${x.kind}=${x.id}` : `/my-tasks?task=${x.id}`}
+              className="-mx-2 flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold text-slate-800">{x.title}</p>
+                <p className="truncate text-xs text-slate-500">
+                  {x.kind === 'bug' ? 'Bug' : 'Task'} {x.code}
+                  {x.project_name ? ` · ${x.project_name}` : ''} · {TESTING_STATUS[x.status] ?? x.status}
+                </p>
+              </div>
+              <Pill tone={priorityTone(x.priority)}>{titleCase(x.priority)}</Pill>
+              <span className={`w-14 shrink-0 text-right text-[11px] ${x.overdue ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>{x.due_date ? fmtDate(x.due_date) : '—'}</span>
             </Link>
           </li>
         ))}

@@ -59,7 +59,7 @@ export const SupportPage: React.FC = () => {
 
   const details = [
     `Name: ${user?.name ?? '-'}`,
-    `Employee ID: ${user?.emp_id ?? '-'}`,
+    `Employee ID: ${user?.employee_code ?? '-'}`,
     `Email: ${user?.email ?? '-'}`,
     `Role: ${user?.role?.role_name ?? '-'}`,
     `Department: ${user?.department?.name ?? '-'}`,
@@ -127,7 +127,7 @@ export const SupportPage: React.FC = () => {
         <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2">
           {[
             ['Name', user?.name],
-            ['Employee ID', user?.emp_id],
+            ['Employee ID', user?.employee_code],
             ['Email', user?.email],
             ['Role', user?.role?.role_name],
             ['Department', user?.department?.name],

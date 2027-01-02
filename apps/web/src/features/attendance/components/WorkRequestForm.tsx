@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { parseApiError } from '@/shared/utils/api-error';
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 import { workRequestsApi } from '../api/work-requests.api';
 import { useOvertimeDays, useRefreshRequests, useRequestPolicy } from '../hooks/use-work-requests';
 import type { DayPart, PartialKind, RequestKind } from '../types/work-requests.types';
@@ -21,7 +21,7 @@ export const WorkRequestForm: React.FC<{
   onClose: () => void;
   onDone: (message: string) => void;
 }> = ({ kind, date, employee, onClose, onDone }) => {
-  const today = localToday();
+  const today = istToday();
   const [f, setF] = useState<RequestFields>(() => ({
     kind, from: date ?? (kind === 'overtime' ? '' : today), to: date ?? today, part: 'FULL_DAY', partial: 'late_arrival', start: '', minutes: kind === 'overtime' ? 0 : 60, place: '', reason: '',
   }));

@@ -17,6 +17,7 @@ import {
   NotFoundSalesError,
 } from '../../domain/errors/sales.errors';
 import { SalesActor } from '../ports/sales-access-policy.port';
+import { assertCanViewLead } from './lead-guards';
 import { SalesClientRepositoryPort } from '../ports/sales-client.repository.port';
 import { LeadDetail, SalesLeadRepositoryPort } from '../ports/sales-lead.repository.port';
 import {
@@ -38,6 +39,7 @@ export interface RawQuotationItemInput {
 
 export interface RawQuotationInput {
   quotation_date?: unknown;
+  valid_until?: unknown;
   template_id?: unknown;
   service_type?: unknown;
   project_id?: unknown;
@@ -208,6 +210,9 @@ export class QuotationUseCases {
     const lead = await this.leads.getDetail(leadId, new Date());
     if (!lead) {
       throw new NotFoundSalesError(`Lead ${leadId} not found`, 'LEAD_NOT_FOUND');
+    }
+    if (!requireWrite) {
+      await assertCanViewLead({ lead_id: leadId, lead_by_id: lead.lead_by?.emp_id ?? null }, actor, this.leads);
     }
     if (requireWrite) {
       if (!actor.is_admin && lead.lead_by?.emp_id !== actor.emp_id) {
@@ -553,6 +558,13 @@ export class QuotationUseCases {
       errors.push({ field: 'quotation_date', message: 'Quotation date must be YYYY-MM-DD' });
     }
 
+    const validUntil = trimOrNull(raw.valid_until);
+    if (validUntil && (!isIsoDate(validUntil) || Number.isNaN(Date.parse(validUntil)))) {
+      errors.push({ field: 'valid_until', message: 'Valid until must be YYYY-MM-DD' });
+    } else if (validUntil && validUntil < quotationDate) {
+      errors.push({ field: 'valid_until', message: 'Valid until cannot be before the quotation date' });
+    }
+
     const preparedByDate = trimOrNull(raw.prepared_by_date) ?? quotationDate;
     if (!isIsoDate(preparedByDate)) {
       errors.push({ field: 'prepared_by_date', message: 'Prepared by date must be YYYY-MM-DD' });
@@ -636,6 +648,7 @@ export class QuotationUseCases {
 
     return {
       quotation_date: quotationDate,
+      valid_until: validUntil,
       template_id: intOrNull(raw.template_id),
       service_type: serviceType!,
       project_id: intOrNull(raw.project_id),

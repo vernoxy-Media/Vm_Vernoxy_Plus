@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
 import { chromium } from 'playwright-core';
+import { resolvePdfBrowser } from '../../../../core/pdf-browser';
 import {
   Document,
   Packer,
@@ -43,6 +44,17 @@ import {
   MarkPaidDto,
   UpdatePayrollSettingsDto,
 } from '../../presentation/dto/payroll.dto';
+
+/** Why a run cannot be locked, with the names, so Accounts knows what to fix (a salary of 0 is such an error). */
+export function lockBlockedMessage(errors: Array<{ employee_name: string; message: string }>, pendingOtCount: number): string {
+  const parts: string[] = [];
+  if (errors.length > 0) {
+    const shown = errors.slice(0, 5).map((e) => `${e.employee_name} (${e.message})`).join(', ');
+    parts.push(`${errors.length} employee(s) have an error: ${shown}${errors.length > 5 ? ` and ${errors.length - 5} more` : ''}. Fix them and recalculate.`);
+  }
+  if (pendingOtCount > 0) parts.push(`${pendingOtCount} overtime entries still need a decision.`);
+  return `Cannot lock payroll. ${parts.join(' ')}`.trim();
+}
 
 @Injectable()
 export class PayrollService {
@@ -377,7 +389,7 @@ export class PayrollService {
     // 4. Find eligible employees
 
     const empRows = await this.prisma.$queryRaw<any[]>`
-      SELECT e.emp_id, e.name, e.status, e.joining_date, e.exit_date, e.termination_date,
+      SELECT e.emp_id, e.employee_code, e.name, e.status, e.joining_date, e.exit_date, e.termination_date,
              e.salary, e.pf, r.role_name, d.name as primary_dep_name
       FROM employees e
       LEFT JOIN roles r ON r.role_id = e.role_id
@@ -418,6 +430,7 @@ export class PayrollService {
     for (const emp of empRows) {
       const input: EmployeeCalculationInput = {
         emp_id: emp.emp_id,
+        employee_code: emp.employee_code ?? undefined,
         name: emp.name,
         role_name: emp.role_name,
         department_names: emp.primary_dep_name,
@@ -909,7 +922,7 @@ export class PayrollService {
   async lockPayroll(year: number, month: number, adminId: number): Promise<any> {
     const register = await this.getPayrollRegister(year, month);
     if (!register.checks.can_lock) {
-      throw new BadRequestException('Cannot lock payroll. Ensure all OT entries are approved/rejected and no calculation errors exist.');
+      throw new BadRequestException(lockBlockedMessage(register.checks.errors, register.checks.pending_ot_count));
     }
 
     await this.prisma.$executeRaw`
@@ -1925,30 +1938,6 @@ export class PayrollService {
     };
   }
 
-  private resolvePdfBrowserPath(): string | undefined {
-    const candidates = [
-      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-      process.env.PUPPETEER_EXECUTABLE_PATH,
-      process.env.CHROME_PATH,
-      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-      'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-      '/usr/bin/google-chrome',
-      '/usr/bin/chromium',
-      '/usr/bin/chromium-browser',
-    ].filter((p): p is string => Boolean(p));
-
-    for (const p of candidates) {
-      try {
-        if (fs.existsSync(p)) return p;
-      } catch {
-        // ignore
-      }
-    }
-    return undefined;
-  }
-
   private getWatermarkDataUri(): string | null {
     const candidates = [
       path.resolve(process.cwd(), 'apps/web/public/vernoxy_watermark.png'),
@@ -2061,7 +2050,7 @@ export class PayrollService {
   <body>${bodyHtml}</body>
 </html>`;
 
-    const executablePath = this.resolvePdfBrowserPath();
+    const executablePath = resolvePdfBrowser();
     const browser = await chromium.launch({
       headless: true,
       ...(executablePath ? { executablePath } : {}),

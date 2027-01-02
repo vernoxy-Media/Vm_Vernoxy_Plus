@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, X, Check, Users } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { useFloatingPanel } from './useFloatingPanel';
 
 export interface AssignableEmployee {
   emp_id: number;
@@ -33,12 +35,15 @@ export const MultiEmployeeSelect: React.FC<MultiEmployeeSelectProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelStyle = useFloatingPanel(isOpen, fieldRef, panelRef);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
+      const t = e.target as Node;
+      if (containerRef.current?.contains(t) || panelRef.current?.contains(t)) return;
+      setIsOpen(false);
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
@@ -85,6 +90,7 @@ export const MultiEmployeeSelect: React.FC<MultiEmployeeSelectProps> = ({
 
       {/* Selected tags container & trigger */}
       <div
+        ref={fieldRef}
         onClick={() => !disabled && setIsOpen(!isOpen)}
         className={`min-h-[36px] w-full rounded-[3px] border-2 p-1 flex flex-wrap items-center gap-1.5 cursor-pointer transition-colors ${
           isOpen ? 'border-[color:var(--ac-400,#4C9AFF)] bg-white' : 'border-[#DFE1E6] bg-[#FAFBFC] hover:bg-[#EBECF0]'
@@ -117,9 +123,9 @@ export const MultiEmployeeSelect: React.FC<MultiEmployeeSelectProps> = ({
       </div>
 
       {/* Dropdown popover */}
-      {isOpen && (
-        <div className="absolute z-50 mt-1 max-h-60 w-full overflow-hidden rounded-[3px] bg-white shadow-[0_4px_8px_-2px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]">
-          <div className="p-2 border-b border-slate-100">
+      {isOpen && panelStyle && createPortal(
+        <div ref={panelRef} style={panelStyle} className="z-[70] flex flex-col overflow-hidden rounded-[3px] bg-white shadow-[0_4px_8px_-2px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]">
+          <div className="shrink-0 p-2 border-b border-slate-100">
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
               <input
@@ -133,7 +139,7 @@ export const MultiEmployeeSelect: React.FC<MultiEmployeeSelectProps> = ({
             </div>
           </div>
 
-          <div className="overflow-y-auto max-h-44 divide-y divide-slate-50">
+          <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-slate-50">
             {filtered.length === 0 ? (
               <div className="p-3 text-xs text-slate-400 text-center">No employees found</div>
             ) : (
@@ -162,7 +168,8 @@ export const MultiEmployeeSelect: React.FC<MultiEmployeeSelectProps> = ({
               })
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {error && <p role="alert" className="mt-1 text-[12px] text-[#BF2600]">{error}</p>}

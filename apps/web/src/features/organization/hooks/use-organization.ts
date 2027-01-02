@@ -328,6 +328,7 @@ export function useDeactivateWarningQuery(id?: number) {
       customFetch<{
         direct_reports_count: number;
         direct_reports: Array<{ emp_id: number; name: string; email: string }>;
+        open_work?: { tasks: Array<{ stage: string; count: number }>; qa_tasks: Array<{ stage: string; count: number }>; lead_tasks: number; bugs: number; bug_projects: Array<{ project_id: number; project_name: string }> };
       }>(`/api/v1/employees/${id}/deactivate-warning`),
     enabled: Boolean(id),
   });

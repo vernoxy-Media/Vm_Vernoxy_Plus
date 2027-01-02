@@ -43,6 +43,19 @@ describe('computeBugTimes', () => {
     expect(totalBugSeconds(r, t(75))).toBe((30 + 10 + 15) * 60);
   });
 
+  it('counts a bug opened again after Done as rework', () => {
+    const r = computeBugTimes([
+      { at: t(0), to: 'dev_in_progress' },
+      { at: t(30), to: 'ready_for_qa' },
+      { at: t(40), to: 'qa_in_progress' },
+      { at: t(50), to: 'done' },
+      { at: t(100), to: 'ready_for_dev' },
+      { at: t(110), to: 'dev_in_progress' },
+      { at: t(130), to: 'ready_for_qa' },
+    ]);
+    expect(r).toMatchObject({ rework_count: 1, reopen_count: 1, rework_closed_seconds: 20 * 60, dev_closed_seconds: 50 * 60 });
+  });
+
   it('ignores moves that arrive out of order and repeated statuses', () => {
     const r = computeBugTimes([
       { at: t(20), to: 'ready_for_qa' },

@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { BarChart3, KeyRound, Laptop, UserCheck } from 'lucide-react';
 import { SoftwareRegisterView } from '../components/SoftwareRegisterView';
 import { MySoftwareView } from '../components/MySoftwareView';
+import { useLicenseAccessQuery } from '../hooks/use-licenses';
+import { SectionLoader } from '@/shared/ui/Loader';
 import { LicenseReportsView } from '../components/LicenseReportsView';
 
 type Tab = 'register' | 'my' | 'reports';
@@ -16,12 +18,16 @@ const TABS: Array<{ key: Tab; id: string; label: string; icon: React.ElementType
 export const SoftwareLicensesPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTab = searchParams.get('tab');
-  const activeTab: Tab = currentTab === 'my' ? 'my' : currentTab === 'reports' ? 'reports' : 'register';
+  const { data: access, isLoading } = useLicenseAccessQuery();
+  const canManage = access?.can_manage === true;
+  const activeTab: Tab = !canManage || currentTab === 'my' ? 'my' : currentTab === 'reports' ? 'reports' : 'register';
 
   const handleTabChange = (tab: Tab) => {
     if (tab === 'register') setSearchParams({});
     else setSearchParams({ tab });
   };
+
+  if (isLoading) return <SectionLoader label="Loading licenses…" />;
 
   return (
     <div className="w-full space-y-6">
@@ -32,15 +38,17 @@ export const SoftwareLicensesPage: React.FC = () => {
             <Laptop className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[26px]">Software License Management</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[26px]">{canManage ? 'Software License Management' : 'My Software'}</h1>
             <p className="mt-0.5 text-[13px] text-slate-500">
-              Software register, seat allocation, license keys, renewals and cost tracking in one place.
+              {canManage
+                ? 'Software register, seat allocation, license keys, renewals and cost tracking in one place.'
+                : 'The software and accounts given to you. Ask for what you need from here.'}
             </p>
           </div>
         </div>
 
-        {/* Tabs */}
-        <div className="flex max-w-full gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:inline-flex">
+        {/* Tabs: the register and the reports are for Admins and License Managers */}
+        {canManage && <div className="flex max-w-full gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:inline-flex">
           {TABS.map((t) => {
             const Icon = t.icon;
             const on = activeTab === t.key;
@@ -61,7 +69,7 @@ export const SoftwareLicensesPage: React.FC = () => {
               </button>
             );
           })}
-        </div>
+        </div>}
       </div>
 
       {/* Tab content */}

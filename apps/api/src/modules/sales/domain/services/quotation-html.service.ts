@@ -1131,6 +1131,7 @@ export function buildQuotationPdfHtml(
             <div>
               <div class="q-offer-label">DATE</div>
               <div class="q-offer-val">${escapeHtml(formatPrintDate(q.quotation_date))}</div>
+              ${q.valid_until ? `<div class="q-offer-label" style="margin-top: 2mm">VALID UNTIL</div><div class="q-offer-val">${escapeHtml(formatPrintDate(q.valid_until))}</div>` : ''}
             </div>
           </div>
           <div class="q-offer-col">

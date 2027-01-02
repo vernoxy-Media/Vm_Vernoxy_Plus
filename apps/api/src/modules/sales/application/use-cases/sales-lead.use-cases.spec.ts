@@ -81,6 +81,8 @@ describe('ConvertCompanyToLeadUseCase', () => {
       lead_by_id: 5,
       service_fit: ['Website Development'],
       first_note: 'Needs a new website',
+      expected_value: null,
+      expected_close_date: null,
       actor_emp_id: 5,
     });
     expect(n.leadAssigned).not.toHaveBeenCalled();

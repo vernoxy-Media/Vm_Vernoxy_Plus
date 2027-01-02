@@ -238,6 +238,10 @@ export interface LeadListItem {
   service_fit: string[];
   lead_source: string | null;
   date_added: string;
+  /** What the deal is worth in rupees, when known. */
+  expected_value?: number | null;
+  /** YYYY-MM-DD */
+  expected_close_date?: string | null;
   next_follow_up: { at: string; flag: FollowUpFlag } | null;
   no_follow_up: boolean;
 }
@@ -265,6 +269,8 @@ export interface BoardCard extends LeadListItem {
 export interface BoardColumn {
   status: LeadStatusType;
   count: number;
+  /** Deal values of every lead in the column. */
+  value_total?: number;
   cards: BoardCard[];
 }
 
@@ -281,6 +287,10 @@ export interface LeadDetailResponse {
   date_added: string;
   lead_source: string | null;
   service_fit: string[];
+  /** What the deal is worth in rupees, when known. */
+  expected_value?: number | null;
+  /** YYYY-MM-DD */
+  expected_close_date?: string | null;
   lead_by: { emp_id: number; name: string } | null;
   created_by: { emp_id: number; name: string } | null;
   company: {
@@ -321,7 +331,7 @@ export interface LeadMastersResponse {
   existing_client_lead_source: string;
   service_fits: string[];
   lost_reasons: string[];
-  lead_by_users: Array<{ emp_id: number; name: string; is_admin: boolean }>;
+  lead_by_users: Array<{ emp_id: number; employee_code?: string | null; name: string; is_admin: boolean }>;
 }
 
 export interface ConvertToLeadFormResponse {
@@ -339,7 +349,7 @@ export interface ConvertToLeadFormResponse {
   defaults: { lead_source: string; lead_by: { emp_id: number; name: string; is_admin: boolean } | null; status: 'New' };
   lead_sources: string[];
   service_fits: string[];
-  lead_by_users: Array<{ emp_id: number; name: string; is_admin: boolean }>;
+  lead_by_users: Array<{ emp_id: number; employee_code?: string | null; name: string; is_admin: boolean }>;
 }
 
 export interface QualificationResponse {
@@ -480,7 +490,7 @@ export interface ClientDetailResponse {
   client_code: string;
   won_on: string;
   win_note: string;
-  owner: { emp_id: number; name: string } | null;
+  owner: { emp_id: number; employee_code?: string | null; name: string } | null;
   created_at: string;
   company: {
     company_id: number;
@@ -627,12 +637,23 @@ export interface ImportConfirmResponse {
   }>;
 }
 
+/** How each row of an imported file ended; the numbers add up to the rows of the file. */
+export interface ImportTally {
+  created: number;
+  updated: number;
+  skipped: number;
+  combined: number;
+  errors: number;
+  failed: number;
+}
+
 export interface ImportJobResponse {
   job_id: string;
   status: string;
   file_name: string | null;
   rows: number;
   counts: { ready: number; errors: number; created: number; skipped: number; failed: number };
+  tally?: ImportTally | null;
   options: { create_leads: boolean; existing_rows: 'skip' | 'update_empty' | 'update_all' };
   result: Record<string, number> | null;
   row_results: Array<{
@@ -658,6 +679,7 @@ export interface HistoryItem {
   format: string;
   rows: number;
   counts: { created: number; skipped: number; failed: number; errors: number };
+  tally?: ImportTally | null;
   result: Record<string, number> | null;
   list: string | null;
   filters: Record<string, unknown> | null;
@@ -672,6 +694,8 @@ export interface SalesMyRightsResponse {
 }
 
 export interface SalesUserRightsItem {
+  /** The Employee ID people know, e.g. EMP-0013. */
+  employee_code?: string | null;
   emp_id: number;
   name: string;
   is_admin: boolean;

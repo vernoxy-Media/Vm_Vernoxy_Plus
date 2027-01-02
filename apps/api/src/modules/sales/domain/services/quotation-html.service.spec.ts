@@ -57,6 +57,7 @@ describe('quotation-html.service', () => {
       root_quotation_id: 1,
       parent_quotation_id: null,
       quotation_date: '2026-12-25',
+      valid_until: null,
       status: 'draft',
       template_id: 1,
       service_type: 'ERP',
@@ -115,6 +116,9 @@ describe('quotation-html.service', () => {
     expect(html).toContain('data:image/png;base64,LOGO');
     expect(html).toContain('data:image/jpeg;base64,COVER');
     expect(html).toContain('data:image/jpeg;base64,ABOUT');
+
+    expect(html).not.toContain('VALID UNTIL');
+    expect(buildQuotationPdfHtml({ ...sample, valid_until: '2027-01-24' }, { logoDataUri: '' })).toContain('VALID UNTIL');
 
     const htmlRemoved = buildQuotationPdfHtml(sample, {
       logoDataUri: '',

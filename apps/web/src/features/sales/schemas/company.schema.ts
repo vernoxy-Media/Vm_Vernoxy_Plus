@@ -6,23 +6,23 @@ export const companyFormSchema = z
     name: z.string().trim().min(1, 'Company name is required'),
     year_established: z
       .union([z.string(), z.number()])
-      .optional()
+      .nullish()
       .transform((val) => (val ? Number(val) : null)),
     estimated_turnover: z
       .union([z.string(), z.number()])
-      .optional()
+      .nullish()
       .transform((val) => (val ? Number(val) : null)),
     estimated_employees: z
       .union([z.string(), z.number()])
-      .optional()
+      .nullish()
       .transform((val) => (val ? Number(val) : null)),
     no_of_branches: z
       .union([z.string(), z.number()])
-      .optional()
+      .nullish()
       .transform((val) => (val ? Number(val) : null)),
     no_of_plants: z
       .union([z.string(), z.number()])
-      .optional()
+      .nullish()
       .transform((val) => (val ? Number(val) : null)),
 
     // Address

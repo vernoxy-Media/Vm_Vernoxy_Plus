@@ -101,6 +101,8 @@ const toListItem = (d: LeadDetailResponse): LeadListItem => ({
   lead_source: d.lead_source,
   date_added: d.date_added,
   next_follow_up: d.next_follow_up,
+  expected_value: d.expected_value,
+  expected_close_date: d.expected_close_date,
   no_follow_up: false,
 });
 
@@ -281,6 +283,8 @@ const PanelBody: React.FC<LeadQuickPanelProps & { showHeader: boolean }> = ({ le
                 <Row label="Contact person">{lead.primary_contact?.name ?? '—'}</Row>
                 <Row label="Lead owner">{lead.lead_by?.name ?? 'Unassigned'}</Row>
                 <Row label="Lead source">{lead.lead_source ?? '—'}</Row>
+                <Row label="Deal value">{formatCurrencyINR(lead.expected_value)}</Row>
+                <Row label="Expected close">{formatDateIST(lead.expected_close_date)}</Row>
                 <Row label="Created on">{formatDateIST(lead.date_added)}</Row>
               </dl>
             </Section>

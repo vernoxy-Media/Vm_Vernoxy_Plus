@@ -282,38 +282,15 @@ export const TemplateMasterListPage: React.FC = () => {
                             <Eye className="w-3.5 h-3.5" />
                             <span>View</span>
                           </button>
+                          {/* It belongs to Sales: it is edited, switched off and deleted there */}
                           <Link
-                            to={`${item.editor_url}?from=template-master`}
+                            to="/sales/quotation-master"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                            title="Quotation templates are changed in Sales"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>Edit</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Manage in Sales</span>
                           </Link>
-                          <button
-                            type="button"
-                            disabled={toggleQuotationStatus.isPending}
-                            onClick={() => handleToggleActive(item)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${
-                              item.is_active
-                                ? 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
-                                : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            }`}
-                          >
-                            <Power className="w-3.5 h-3.5" />
-                            <span>{item.is_active ? 'Deactivate' : 'Activate'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeleteError(null);
-                              setDeleteTarget(item);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
-                            title="Delete template"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Delete</span>
-                          </button>
                         </div>
                       ) : (
                         <div className="inline-flex items-center gap-1.5">

@@ -21,4 +21,8 @@ export const STAGE_LOZENGE: Record<TaskStage, string> = {
   completed: 'bg-[#E3FCEF] text-[#006644]',
 };
 
-export const stageName = (stage: string): string => STAGE_NAME[stage as TaskStage] ?? stage;
+/** "In QA" is a stage of its own; the boards show it in the In Progress column because the generated stage type has five. */
+export const IN_QA = { name: 'In QA', lozenge: 'bg-[#E6FCFF] text-[#006644]' };
+export const isInQa = (stage: unknown): boolean => String(stage) === 'in_qa';
+
+export const stageName = (stage: string): string => isInQa(stage) ? IN_QA.name : STAGE_NAME[stage as TaskStage] ?? stage;

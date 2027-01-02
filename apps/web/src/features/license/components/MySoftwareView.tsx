@@ -47,7 +47,7 @@ export const MySoftwareView: React.FC = () => {
  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-700 bg-white hover:bg-blue-50 rounded-xl transition shadow-xs shrink-0"
  >
  <LifeBuoy className="w-4 h-4 text-blue-600" />
- <span>Report Software Problem</span>
+ <span>Request Software or Report a Problem</span>
  </Link>
  </div>
 
@@ -63,7 +63,7 @@ export const MySoftwareView: React.FC = () => {
  No Software Currently Assigned
  </h3>
  <p className="text-xs text-slate-400 max-w-sm mx-auto">
- You don't have any individual software license seats assigned yet. If you need tools like Figma, JetBrains, or Adobe CC, reach out to your team lead.
+ You don't have any individual software license seats assigned yet. If you need tools like Figma, JetBrains, or Adobe CC, use Request Software above.
  </p>
  </div>
  ) : (

@@ -56,6 +56,9 @@ export default {
           900: 'rgb(var(--tw-indigo-900, 49 46 129) / <alpha-value>)',
           950: 'rgb(var(--tw-indigo-950, 30 27 75) / <alpha-value>)',
         },
+        // Status colours keep their meaning in every theme (leave, holiday, missing punch), so they never follow it
+        statusblue: colors.blue,
+        statusviolet: colors.violet,
         // The accent palettes (sky, cyan, violet, purple, fuchsia) follow the theme too, so no screen keeps a colour of its own
         sky: themed('sky'),
         cyan: themed('cyan'),

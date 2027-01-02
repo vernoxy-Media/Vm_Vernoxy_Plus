@@ -47,7 +47,7 @@ export interface ClientDetail {
   won_on: Date;
   win_note: string;
   /** "The Lead By user is shown as the client owner." */
-  owner: { emp_id: number; name: string } | null;
+  owner: { emp_id: number; employee_code?: string | null; name: string } | null;
   created_at: Date;
   company: { company_id: number; company_code: string | null; name: string; city: string | null; state: string | null; industry: string | null };
   /** "The client shows Converted from LEAD-0057." */
@@ -71,7 +71,7 @@ export interface ClientListItem {
   client_code: string;
   won_on: Date;
   win_note: string;
-  owner: { emp_id: number; name: string } | null;
+  owner: { emp_id: number; employee_code?: string | null; name: string } | null;
   company: { company_id: number; company_code: string | null; name: string; city: string | null; state: string | null; industry: string | null; website: string | null };
   /** The primary contact of the company. */
   contact: { name: string; designation: string | null; mobile: string | null; email: string | null } | null;

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Briefcase, Home, MapPin } from 'lucide-react';
+import { istTime } from '@/shared/utils/ist';
 import type { ApprovalFlow, AttendanceRegularization } from '../types/attendance.types';
 
 const STATUS_STYLES: Record<string, { pill: string; dot: string }> = {
@@ -29,11 +30,7 @@ export function formatDay(workDate: string): { date: string; weekday: string } {
   };
 }
 
-const clock = (iso?: string | null) => {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? null : d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-};
+const clock = istTime;
 
 /**
  * The day as it will be once approved: "09:40 AM → 06:00 PM". A time the employee asked for is dark and bold;

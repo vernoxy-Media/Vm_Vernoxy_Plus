@@ -129,7 +129,7 @@ export const HomePage: React.FC = () => {
                 </button>
                 <span className="inline-flex items-center rounded-full bg-emerald-400/10 px-3 py-1 text-xs font-medium text-emerald-300 ring-1 ring-inset ring-emerald-400/20">
                   <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
-                  Active 2FA Protected
+                  Active account
                 </span>
               </div>
             </div>
@@ -178,7 +178,7 @@ export const HomePage: React.FC = () => {
                     Employee ID
                   </dt>
                   <dd className="mt-1.5 text-sm font-semibold text-slate-900 font-mono" id="user-emp-id">
-                    EMP-{activeEmployee.emp_id}
+                    {(activeEmployee as { employee_code?: string | null }).employee_code ?? user?.employee_code ?? '-'}
                   </dd>
                 </div>
 

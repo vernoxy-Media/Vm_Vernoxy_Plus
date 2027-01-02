@@ -12,6 +12,11 @@ export interface DateRange {
   to: Date; // exclusive
 }
 
+/** The day it is now in India, as YYYY-MM-DD. */
+export function istDateStr(now: Date): string {
+  return new Date(now.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 export function istDayRange(now: Date): DateRange {
   const istMs = now.getTime() + IST_OFFSET_MS;
   const startIst = Math.floor(istMs / DAY_MS) * DAY_MS;

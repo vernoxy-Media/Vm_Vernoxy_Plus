@@ -17,6 +17,8 @@ export interface ConvertContext {
 
 export interface LeadByUser {
   emp_id: number;
+  /** The stored Employee ID, e.g. EMP-0013. */
+  employee_code?: string | null;
   name: string;
   is_admin: boolean;
 }
@@ -42,6 +44,10 @@ export interface CreateLeadData {
   lead_by_id: number;
   service_fit: string[];
   first_note: string | null;
+  /** What the deal is worth in rupees, when known. */
+  expected_value: number | null;
+  /** YYYY-MM-DD */
+  expected_close_date: string | null;
   actor_emp_id: number;
 }
 
@@ -93,6 +99,10 @@ export interface LeadListItem {
   lead_source: string | null;
   date_added: Date;
   next_follow_up: { at: Date; flag: FollowUpFlag } | null;
+  /** What the deal is worth in rupees, when known. */
+  expected_value: number | null;
+  /** YYYY-MM-DD */
+  expected_close_date: string | null;
   /** "No follow-up" tag: an open lead with no pending follow-up for 7 days. */
   no_follow_up: boolean;
 }
@@ -120,6 +130,8 @@ export interface BoardCard extends LeadListItem {
 export interface BoardColumn {
   status: LeadStatus;
   count: number;
+  /** Sum of the deal values of every lead in this column, not only of the cards that are loaded. */
+  value_total: number;
   cards: BoardCard[];
 }
 
@@ -138,6 +150,10 @@ export interface LeadDetail {
   date_added: Date;
   lead_source: string | null;
   service_fit: string[];
+  /** What the deal is worth in rupees, when known. */
+  expected_value: number | null;
+  /** YYYY-MM-DD */
+  expected_close_date: string | null;
   lead_by: { emp_id: number; name: string } | null;
   created_by: { emp_id: number; name: string } | null;
   company: {
@@ -177,6 +193,8 @@ export interface SalesLeadRepositoryPort {
   list(params: ListLeadsParams): Promise<LeadList>;
   board(params: Omit<ListLeadsParams, 'page' | 'limit'> & { per_column: number }): Promise<LeadBoard>;
   getDetail(leadId: number, now: Date): Promise<LeadDetail | null>;
+  /** Whether this person has (or had) a follow-up on the lead: they may open it even when it is not their lead. */
+  hasFollowUpOnLead(leadId: number, empId: number): Promise<boolean>;
 }
 
 export const SALES_LEAD_REPOSITORY_PORT_TOKEN = Symbol('SalesLeadRepositoryPort');

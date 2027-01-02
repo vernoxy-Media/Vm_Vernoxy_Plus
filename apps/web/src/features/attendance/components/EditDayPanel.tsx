@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { parseApiError } from '@/shared/utils/api-error';
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 import { attendanceAdminApi } from '../api/work-requests.api';
 import { useRefreshRequests } from '../hooks/use-work-requests';
 import type { DayEdit, DaySnapshot } from '../types/work-requests.types';
@@ -26,7 +26,7 @@ const line = (d: DaySnapshot | null) => (d ? `${isoToLabel(d.check_in) ?? '—'}
 
 /** An administrator corrects the punches of one day; every change stays in the history. */
 export const EditDayPanel: React.FC<{ empId: number; name: string; date: string; onClose: () => void; onDone: (message: string) => void }> = ({ empId, name, date, onClose, onDone }) => {
-  const isToday = date === localToday();
+  const isToday = date === istToday();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['attendance_admin', 'day', empId, date], queryFn: () => attendanceAdminApi.day(empId, date), staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, retry: false });
   const refresh = useRefreshRequests();
   const [f, setF] = useState<DayEdit | null>(null);

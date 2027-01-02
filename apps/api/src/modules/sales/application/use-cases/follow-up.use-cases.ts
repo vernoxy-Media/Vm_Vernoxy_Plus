@@ -11,7 +11,7 @@ import { SalesNotifierPort } from '../ports/sales-notifier.port';
 import { SalesCalendarPort } from '../ports/sales-calendar.port';
 import { LeadActivityUseCases } from './lead-activity.use-cases';
 import { LeadStatusUseCases } from './lead-status.use-cases';
-import { assertCanWork } from './lead-guards';
+import { assertCanViewLead, assertCanWork } from './lead-guards';
 import {
   ConflictSalesError,
   FieldError,
@@ -166,6 +166,7 @@ export class FollowUpUseCases {
   async forLead(leadId: number, actor: SalesActor, now = new Date()): Promise<FollowUpView[]> {
     const lead = await this.work.getLeadForWork(leadId);
     if (!lead) throw new NotFoundSalesError('Lead not found', 'LEAD_NOT_FOUND', 'id');
+    await assertCanViewLead(lead, actor, this.work);
     return (await this.repo.listForLead(leadId, lead.company_id)).map((r) => this.view(r, actor, now));
   }
 

@@ -86,6 +86,11 @@ export class QuotationBodyDto {
   @IsString()
   quotation_date!: string;
 
+  @ApiPropertyOptional({ nullable: true, type: String, description: 'The last day the offer can be accepted, YYYY-MM-DD' })
+  @IsOptional()
+  @IsString()
+  valid_until?: string | null;
+
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
   @Type(() => Number)

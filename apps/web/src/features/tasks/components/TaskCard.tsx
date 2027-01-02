@@ -30,6 +30,7 @@ import { BlockedBadge } from './BlockedBadge';
 import { StoryPointsBadge } from './StoryPointsBadge';
 import { Paperclip } from 'lucide-react';
 import { TaskLabelChips } from './TaskLabels';
+import { IN_QA, isInQa } from '../utils/stage-labels';
 import { canReporterApprove } from '../utils/task-quick-reopen';
 import { formatMinutesToHuman } from './DurationField';
 import { formatDisplayDate } from '@/shared/utils/date.utils';
@@ -79,7 +80,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   const stage = (task.stage as TaskStage) || 'assigned';
   const isCompleted = stage === 'completed';
   // The API also sends 'in_qa' (waiting for the tester), which the generated stage type does not list yet
-  const inQa = String(task.stage) === 'in_qa';
+  const inQa = isInQa(task.stage);
   const overBy = minutesOverEstimate(task.allocated_minutes, task.actual_minutes);
   const isAssignee = task.assignees?.some((a) => a.employee_id === user?.emp_id);
   const canApproveCard =
@@ -143,6 +144,12 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           title={inQa ? 'Ready for you to test' : 'You will test this task once development is done'}
         >
           <FlaskConical className="h-3 w-3" /> {inQa ? 'Ready to test' : 'You test this'}
+        </p>
+      )}
+      {/* The column says In Progress; the work itself is with the tester */}
+      {inQa && !task.as_tester && (
+        <p className={`mb-1.5 inline-flex items-center gap-1 rounded-[3px] px-1.5 py-px text-[11px] font-semibold ${IN_QA.lozenge}`}>
+          <FlaskConical className="h-3 w-3" /> {IN_QA.name}
         </p>
       )}
       {/* Where the work belongs: its project, or a quick task of your own */}

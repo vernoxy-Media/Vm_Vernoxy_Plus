@@ -26,9 +26,10 @@ import { SearchableSelect } from '../components/common/SearchableSelect';
 import { downloadSalesFile } from '../utils/download';
 import { useSalesRights } from '../hooks/useSalesRights';
 import { useCampaignList } from '../hooks/useCampaigns';
+import { CallsModal } from '../components/reports/CallsModal';
 import { ReceivedCallsModal } from '../components/reports/ReceivedCallsModal';
 import { CompanyCallReport } from '../components/reports/CompanyCallReport';
-import { useSalesReport, type SalesReportFilters } from '../hooks/useSalesReport';
+import { useSalesReport, type ReportCallStatus, type SalesReportFilters } from '../hooks/useSalesReport';
 import type { SalesReportCountRow, SalesReportResponse } from '../types/sales.types';
 import { Spinner } from '@/shared/ui/Loader';
 
@@ -227,13 +228,15 @@ function downloadCsv(report: SalesReportResponse, salesUser: string, campaign: s
 
 export const SalesReportsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { isAdmin } = useSalesRights();
+  const { isAdmin, canExport, isLoading: isRightsLoading } = useSalesRights();
+  const exportHint = canExport || isRightsLoading ? undefined : 'You do not have the Export right. Please ask the Admin.';
   const [preset, setPreset] = useState<PresetId>('this_year');
   const [range, setRange] = useState(() => presetRange('this_year'));
   const [leadBy, setLeadBy] = useState('all');
 
   const [campaignId, setCampaignId] = useState('all');
   const [openOutcome, setOpenOutcome] = useState<string | null>(null);
+  const [openCalls, setOpenCalls] = useState<ReportCallStatus | null>(null);
   const [exportingExcel, setExportingExcel] = useState(false);
 
   const handleExportExcel = async () => {
@@ -277,6 +280,14 @@ export const SalesReportsPage: React.FC = () => {
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+  /** The leads a card counts: the same sales user, and the same period unless the card looks at today. */
+  const leadsLink = (params: Record<string, string>, inPeriod = true) => {
+    const q = new URLSearchParams({ ...params, from: 'reports' });
+    if (isAdmin && leadBy !== 'all') q.set('lead_by', leadBy);
+    if (inPeriod && range.from) q.set('added_from', range.from);
+    if (inPeriod && range.to) q.set('added_to', range.to);
+    return `/sales/leads?${q.toString()}`;
+  };
   const stageMax = Math.max(1, ...(report?.by_stage.map((s) => s.count) ?? [1]));
   const trendMax = Math.max(1, ...(report?.trend.flatMap((m) => [m.created, m.converted]) ?? [1]));
   const periodText = report ? `${report.period.from ?? 'the beginning'} to ${report.period.to ?? 'today'}` : '';
@@ -297,7 +308,8 @@ export const SalesReportsPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            disabled={!report || exportingExcel}
+            disabled={!report || exportingExcel || !canExport}
+            title={exportHint}
             onClick={handleExportExcel}
             className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-[13px] font-semibold text-white shadow-sm shadow-blue-600/25 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -306,7 +318,8 @@ export const SalesReportsPage: React.FC = () => {
           </button>
           <button
             type="button"
-            disabled={!report}
+            disabled={!report || !canExport}
+            title={exportHint}
             onClick={() => report && downloadCsv(report, salesUserName, campaignName)}
             className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -390,16 +403,16 @@ export const SalesReportsPage: React.FC = () => {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:gap-4">
               <StatCard onClick={() => scrollToSection('company-call-report')} label="Total calls made" value={calls.total} hint={callsWithoutStatus > 0 ? `Received + not received. ${callsWithoutStatus} with no status not counted` : 'Received + not received'} icon={Phone} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
               <StatCard onClick={() => scrollToSection('received-calls-breakdown')} label="Calls received" value={calls.received} hint="Received / connected" icon={PhoneCall} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
-              <StatCard onClick={() => scrollToSection('company-call-report')} label="Calls not received" value={calls.not_received} hint="Not received / not connected" icon={PhoneMissed} tone="text-rose-600" tile="bg-rose-50 text-rose-600 ring-rose-100" bar="from-rose-500 to-pink-500" />
+              <StatCard onClick={() => setOpenCalls('not_received')} label="Calls not received" value={calls.not_received} hint="Not received / not connected" icon={PhoneMissed} tone="text-rose-600" tile="bg-rose-50 text-rose-600 ring-rose-100" bar="from-rose-500 to-pink-500" />
             </div>
           </section>
 
           {/* Totals */}
           <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4 lg:gap-4">
-            <StatCard onClick={() => navigate('/sales/leads?status=All&from=reports')} label="Leads" value={t.leads} hint={`${t.companies_in_period} companies added in this period`} icon={Layers} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
-            <StatCard onClick={() => navigate('/sales/leads?status=Open&from=reports')} label="Open leads" value={t.open} hint={`${t.on_hold} on hold`} icon={PauseCircle} tone="text-indigo-600" tile="bg-indigo-50 text-indigo-600 ring-indigo-100" bar="from-indigo-500 to-violet-500" />
-            <StatCard onClick={() => navigate('/sales/leads?status=Converted&from=reports')} label="Converted" value={t.converted} hint="Won and turned into clients" icon={CheckCircle2} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
-            <StatCard onClick={() => navigate('/sales/leads?status=Lost&from=reports')} label="Lost" value={t.lost} hint="With a reason noted" icon={XCircle} tone="text-rose-600" tile="bg-rose-50 text-rose-600 ring-rose-100" bar="from-rose-500 to-pink-500" />
+            <StatCard onClick={() => navigate(leadsLink({ status: 'All' }))} label="Leads" value={t.leads} hint={`${t.companies_in_period} companies added in this period`} icon={Layers} tone="text-slate-900" tile="bg-blue-50 text-blue-600 ring-blue-100" bar="from-blue-500 to-indigo-500" />
+            <StatCard onClick={() => navigate(leadsLink({ status: 'Open' }))} label="Open leads" value={t.open} hint={`${t.on_hold} on hold`} icon={PauseCircle} tone="text-indigo-600" tile="bg-indigo-50 text-indigo-600 ring-indigo-100" bar="from-indigo-500 to-violet-500" />
+            <StatCard onClick={() => navigate(leadsLink({ status: 'Converted' }))} label="Converted" value={t.converted} hint="Won and turned into clients" icon={CheckCircle2} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
+            <StatCard onClick={() => navigate(leadsLink({ status: 'Lost' }))} label="Lost" value={t.lost} hint="With a reason noted" icon={XCircle} tone="text-rose-600" tile="bg-rose-50 text-rose-600 ring-rose-100" bar="from-rose-500 to-pink-500" />
             <StatCard label="Conversion rate" value={`${t.conversion_rate}%`} hint="Converted out of all leads" icon={TrendingUp} tone="text-emerald-600" tile="bg-emerald-50 text-emerald-600 ring-emerald-100" bar="from-emerald-400 to-teal-400" />
             <StatCard label="Avg days to convert" value={t.avg_days_to_convert ?? '—'} unit={t.avg_days_to_convert === null ? undefined : 'days'} hint="From lead added to won" icon={Timer} tone="text-slate-900" tile="bg-slate-50 text-slate-600 ring-slate-100" bar="from-slate-400 to-slate-500" />
             <StatCard onClick={() => navigate('/sales/follow-ups?tab=overdue&from=reports')} label="Overdue follow-ups" value={t.overdue_follow_ups} hint="Right now, not only in this period" icon={AlertTriangle} tone={t.overdue_follow_ups > 0 ? 'text-rose-600' : 'text-slate-900'} tile="bg-amber-50 text-amber-600 ring-amber-100" bar="from-amber-400 to-orange-400" />
@@ -434,7 +447,7 @@ export const SalesReportsPage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => scrollToSection('company-call-report')}
+                onClick={() => setOpenCalls('without_status')}
                 className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-left transition hover:border-amber-300 hover:bg-amber-50/40"
               >
                 <div className="flex min-w-0 items-center gap-3">
@@ -453,7 +466,7 @@ export const SalesReportsPage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate('/sales/leads?status=Open&inactive_days=7&from=reports')}
+                onClick={() => navigate(leadsLink({ status: 'Open', inactive_days: '7' }, false))}
                 className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-left transition hover:border-amber-300 hover:bg-amber-50/40"
               >
                 <div className="flex min-w-0 items-center gap-3">
@@ -621,6 +634,7 @@ export const SalesReportsPage: React.FC = () => {
         </div>
       )}
 
+      <CallsModal status={openCalls} filters={filters} canChooseUser={isAdmin} onClose={() => setOpenCalls(null)} />
       <ReceivedCallsModal outcome={openOutcome} filters={filters} canChooseUser={isAdmin} onClose={() => setOpenOutcome(null)} />
     </div>
   );

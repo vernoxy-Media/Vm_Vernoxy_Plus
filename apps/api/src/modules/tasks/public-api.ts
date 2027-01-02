@@ -22,9 +22,9 @@ export { TaskTimerUseCase } from './application/use-cases/task-timer.use-case';
 export type { BugWorkRefusal, BugWorkRepositoryPort } from './domain/ports/bug-work.repository.port';
 export type { TimeTrackingSettingsPort } from './domain/ports/time-tracking-settings.port';
 export { isBugWorkStatus, totalBugSeconds } from './domain/services/bug-time';
-export type { BugWorkKind } from './domain/services/bug-time';
+export type { BugTimeEntry, BugWorkKind } from './domain/services/bug-time';
 export { parseJiraDuration } from './domain/services/duration-format';
-export { loadBugTimes, refreshBugTotal } from './infrastructure/repositories/bug-time.helper';
+export { loadBugTimeEntries, loadBugTimes, refreshBugTotal } from './infrastructure/repositories/bug-time.helper';
 export {
   CreateProjectLabelDto,
   UpdateProjectLabelDto,

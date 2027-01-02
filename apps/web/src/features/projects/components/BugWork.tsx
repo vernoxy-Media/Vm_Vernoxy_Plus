@@ -200,7 +200,7 @@ export const BugWorkLog: React.FC<WorkLogProps> = ({ logs, currentEmpId, canMode
                     <span className="ml-2 text-[12px] text-[#5E6C84]">{when(w.started_at)}</span>
                   </p>
                   <p className="mt-0.5 text-[12px] text-[#5E6C84]">
-                    {w.category === 'qa' ? 'QA testing' : 'Development'} · {w.source === 'timer' ? 'Timer' : 'Logged by hand'}
+                    {w.category === 'qa' ? 'QA testing' : w.rework ? 'Rework' : 'Development'} · {w.source === 'timer' ? 'Timer' : 'Logged by hand'}
                   </p>
                   {w.description && <p className="mt-1 whitespace-pre-wrap text-[#172B4D]">{w.description}</p>}
                   {mine &&

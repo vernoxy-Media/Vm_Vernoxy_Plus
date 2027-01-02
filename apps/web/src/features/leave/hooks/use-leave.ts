@@ -222,6 +222,8 @@ export interface LeavePreview {
   available: number | null;
   pending: number;
   balance_after: number | null;
+  /** Days that will be credited when the next leave year starts. */
+  expected_credit?: number;
   attachment_required: boolean;
   attachment_after_days: number | null;
   is_short_notice: boolean;
@@ -242,6 +244,7 @@ export interface LeaveDetails {
     taken: number;
     this_request: number;
     available: number;
+    expected_credit?: number;
     balance_after_approval: number;
     other_pending: number;
   } | null;
@@ -327,6 +330,8 @@ export interface BalancesScreenData {
       name: string;
       code: string;
       balance_tracked: boolean;
+      /** Earned only by approved overtime (Comp-off), so 0 is its normal value. */
+      from_overtime?: boolean;
       opening_balance: number;
       credited: number;
       taken: number;
