@@ -7,7 +7,8 @@ export interface AssistantAnswer {
   kind: 'guide' | 'live' | 'ai' | 'articles' | 'no_access' | 'none';
   lang: AssistantLang;
   text: string;
-  facts: Array<{ label: string; value: string }>;
+  /** `path` is the page of that task, bug or project. */
+  facts: Array<{ label: string; value: string; path?: string }>;
   links: Array<{ label: string; path: string }>;
   suggestions: string[];
 }

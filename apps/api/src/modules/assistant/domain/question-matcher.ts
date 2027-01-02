@@ -41,6 +41,7 @@ const SAME: Record<string, string> = {
   apply: 'apply आवेदन lagau lagana mukvi મૂકવી request रिक्वेस्ट',
   create: 'create make banau banana banavvo banavvu banavvi banaye new naya nayi nava navu navi navo add umervo umervi umervu jodna बनाएं बनाऊं नया नई जोड़ूं બનાવવો બનાવવું બનાવવી નવો નવું નવી ઉમેરવો ઉમેરવું ઉમેરવી',
   start: 'start chalu shuru begin चालू शुरू ચાલુ શરૂ',
+  running: 'running ongoing current currently',
   stop: 'stop pause bandh band बंद બંધ',
   finish: 'finish finished complete completed done khatam puru पूरा પૂરો પૂરું',
   timer: 'timer टाइमर ટાઇમર',
@@ -103,7 +104,7 @@ const PHRASES: Array<[RegExp, string]> = [
 
 /** Words that say nothing about the subject. */
 const FILLER = new Set(
-  ('how do does did i a an the to for of in on at is are was be it its this that and or with from by can could should would will what where which there have has had am please want need tell show see get ' +
+  ('how do does did i a an the to for of in on at is are was be it its this that and or with from by can could should would will what where which there have has had am please want need tell show see get which whose kaunsa kaunse kaunsi konsa konse konsi kayo kayu right now abhi ' +
     'kaise kese kaisa kare karu karna karne karni karo kar hai hain he ho hu hoon ka ki ke ko se me mein par pe aur ya kya kahan kaha wala bhai sir ji chahiye batao dikhao dekhu raha rahi gaya gayi kisi koi apna apni liye ' +
     'kevi rite karvu karvo karvi karva che chu chhe nu no na ne ma thi mate kya kai joie batavo ane ke shu thay hoy male malse mathi bhai ' +
     'कैसे कैसा करूं करें करना है हैं हो का की के को से में पर और या क्या कहां कहाँ चाहिए रहा रही गया गई किसी अपना अपने लिए हूं ' +
@@ -141,6 +142,9 @@ export function closeTo(a: string, b: string): boolean {
   return prev[b.length] <= allowed;
 }
 
+/** What a question can be about: two questions with different ones are never the same question. */
+const SUBJECTS = new Set(['leave', 'salary', 'expense', 'complaint', 'task', 'project', 'bug', 'meeting', 'notification', 'lead', 'quotation', 'candidate', 'license', 'holiday']);
+
 export interface TopicMatch {
   topic: HelpTopic;
   /** 0 to 1. */
@@ -177,6 +181,12 @@ export class QuestionMatcher {
     return 2.5;
   }
 
+  /** Every word of the question belongs to this topic: no name, and nothing it does not speak about. */
+  covers(topic: HelpTopic, question: string): boolean {
+    const known = new Set(this.entries.filter((e) => e.topic === topic).flatMap((e) => e.words));
+    return words(question).every((w) => [...known].some((k) => closeTo(k, w)));
+  }
+
   rank(question: string, limit = 5): TopicMatch[] {
     const asked = words(question);
     if (!asked.length) return [];
@@ -187,7 +197,9 @@ export class QuestionMatcher {
       for (const w of asked) if (e.words.some((x) => closeTo(x, w))) shared += this.weightOf(w);
       if (!shared) continue;
       const total = e.words.reduce((n, w) => n + (this.weight.get(w) ?? 1), 0);
-      const score = Math.min(1, (2 * shared) / (askedTotal + total));
+      // "How many bugs are left" is not "how many leaves are left", however alike the rest is
+      const otherSubject = asked.some((w) => SUBJECTS.has(w) && !e.words.includes(w));
+      const score = Math.min(1, (2 * shared) / (askedTotal + total)) * (otherSubject ? 0.7 : 1);
       if (score > (best.get(e.topic.id)?.score ?? 0)) best.set(e.topic.id, { topic: e.topic, score });
     }
     return [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit);

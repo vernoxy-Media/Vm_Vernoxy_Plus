@@ -1279,6 +1279,8 @@ import { ProjectScopePort } from './domain/ports/project-scope.port';
   ],
   exports: [
     TaskTimerUseCase,
+    SearchIssuesUseCase,
+    GetTimesheetUseCase,
     TASK_TOKENS.BugWorkRepository,
     TASK_TOKENS.TaskRepository,
     TASK_TOKENS.TaskCommentRepository,

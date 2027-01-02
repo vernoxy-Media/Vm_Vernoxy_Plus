@@ -39,3 +39,4 @@ export {
   AttendanceNotFoundError,
   CorrectionNotFoundError,
 } from './domain/errors/attendance.errors';
+export { GetMyTeamUseCase } from './application/use-cases/get-my-team.use-case';

@@ -1,19 +1,19 @@
 import type { Viewer } from '../domain/help-topic';
 import { FreeAiAdapter } from '../infrastructure/free-ai.adapter';
 import { AssistantService } from './assistant.service';
-import type { AiMessage, KbArticle } from './ports';
+import type { AiMessage, KbArticle, LiveCall } from './ports';
 
-const STAFF: Viewer = { emp_id: 7, is_admin: false, is_manager: false, is_project_manager: false, is_sales: false };
+const STAFF: Viewer = { emp_id: 7, is_admin: false, is_manager: false, is_project_manager: false, is_sales: false, is_qa: false };
 const person = { emp_id: 7, email: 'a@b.c' };
 const ARTICLE: KbArticle = { article_id: 1, version_id: 11, code: 'KB-1', title: 'Notice period', text: 'The notice period is 30 days.', title_match: true };
 
-function setup(o: { viewer?: Partial<Viewer>; articles?: KbArticle[]; ai?: string | null; enabled?: boolean; limit?: number } = {}) {
+function setup(o: { viewer?: Partial<Viewer>; articles?: KbArticle[]; ai?: string | null; enabled?: boolean; limit?: number; projects?: string[]; missing?: boolean } = {}) {
   const sent: AiMessage[][] = [];
-  const read = jest.fn(async () => ({ facts: [{ label: 'Casual Leave', value: '4 days left' }], more: 0 }));
+  const read = jest.fn(async (_call: LiveCall) => (o.missing ? { text: 'nothing', facts: [], more: 0, missing: true } : { facts: [{ label: 'Casual Leave', value: '4 days left' }], more: 0 }));
   const service = new AssistantService(
     { load: async (emp_id) => ({ ...STAFF, ...o.viewer, emp_id }) },
     { search: async () => o.articles ?? [] },
-    { read },
+    { read, projectNames: async () => o.projects ?? [] },
     { enabled: o.enabled ?? true, complete: async (m) => (sent.push(m), o.ai ?? null) },
     o.limit ?? 20,
   );
@@ -31,7 +31,7 @@ describe('AssistantService', () => {
   it('looks up own data for the signed-in person, and never sends it to the AI', async () => {
     const { service, sent, read } = setup();
     expect(await service.ask(person, { question: 'Meri kitni leave bachi hai?' })).toMatchObject({ kind: 'live', facts: [{ value: '4 days left' }] });
-    expect(read).toHaveBeenCalledWith('leave_balance', 7, 'hi');
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ tool: 'leave_balance', args: [] }), expect.objectContaining({ emp_id: 7 }), 'hi');
     expect(sent).toHaveLength(0);
   });
 
@@ -92,10 +92,58 @@ describe('AssistantService', () => {
   it('when the AI names a lookup, the server does it for the signed-in person; an unknown one is refused', async () => {
     const ok = setup({ articles: [ARTICLE], ai: 'LIVE:leave_balance' });
     expect((await ok.service.ask(person, { question: 'notice period kitna hai' })).kind).toBe('live');
-    expect(ok.read).toHaveBeenCalledWith('leave_balance', 7, 'hi');
+    expect(ok.read).toHaveBeenCalledWith(expect.objectContaining({ tool: 'leave_balance', args: [] }), expect.objectContaining({ emp_id: 7 }), 'hi');
     const bad = setup({ articles: [ARTICLE], ai: 'LIVE:all_salaries' });
     expect((await bad.service.ask(person, { question: 'notice period kitna hai' })).kind).toBe('articles');
     expect(bad.read).not.toHaveBeenCalled();
+  });
+
+  it('answers the question from the QA report without the AI: which bug is my running bug', async () => {
+    const { service, sent, read } = setup();
+    expect((await service.ask(person, { question: 'which bug is my running bug ?' })).kind).toBe('live');
+    expect(read.mock.calls[0][0]).toEqual({ tool: 'running_timer', args: [] });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('looks up a key or a project by name without the AI, and passes the filters on', async () => {
+    const call = async (question: string, projects: string[] = ['Deep Hospital', 'Website']) => {
+      const s = setup({ projects, ai: 'NO_ANSWER' });
+      await s.service.ask(person, { question });
+      return s.read.mock.calls[0]?.[0];
+    };
+    expect(await call('vp-8 ka status kya hai')).toEqual({ tool: 'find', args: ['VP-8'] });
+    expect(await call('deep hospital me kitne high bug hai')).toEqual({ tool: 'project_bugs', args: ['Deep Hospital', 'high'] });
+    expect(await call('Deep Hospital overdue tasks')).toEqual({ tool: 'project_tasks', args: ['Deep Hospital', 'overdue'] });
+    expect(await call('What is the status of Deep Hospital?')).toEqual({ tool: 'project', args: ['Deep Hospital'] });
+    expect(await call('mere overdue bugs dikhao')).toEqual({ tool: 'my_bugs', args: ['overdue'] });
+    // How to do something is not a lookup, and an unknown project is not one either
+    expect(await call('How do I add a member to Deep Hospital?')).toBeUndefined();
+    expect(await call('deep hospital me kitne bug hai', [])).toBeUndefined();
+  });
+
+  it('goes on with a key that is not one of ours', async () => {
+    const { service } = setup({ missing: true, articles: [ARTICLE], ai: 'Yes.' });
+    expect(await service.ask(person, { question: 'is there a COVID-19 rule' })).toMatchObject({ kind: 'ai', text: 'Yes.' });
+  });
+
+  it('takes the name the AI copied from the question, and refuses a lookup the role has not got', async () => {
+    const q = 'what is Ravi busy with';
+    const { service, read, sent } = setup({ ai: 'LIVE:person_work|Ravi' });
+    expect((await service.ask(person, { question: q })).kind).toBe('live');
+    expect(read.mock.calls[0][0]).toEqual({ tool: 'person_work', args: ['Ravi'], question: q });
+    for (const t of ['company_today', 'team_today', 'find_company']) expect(sent[0][0].content).not.toContain(t);
+    for (const t of ['company_today', 'team_today|Ravi', 'sales', 'find_company|Acme', 'managed_projects']) {
+      const s = setup({ ai: `LIVE:${t}` });
+      expect((await s.service.ask(person, { question: q })).kind).toBe('no_access');
+      expect(s.read).not.toHaveBeenCalled();
+    }
+    const boss = setup({ ai: 'LIVE:company_today', viewer: { is_admin: true } });
+    expect((await boss.service.ask(person, { question: q })).kind).toBe('live');
+  });
+
+  it('asks the AI when a question only resembles a guide, and keeps the guide when the AI fails', async () => {
+    const question = 'task client review';
+    expect((await setup({ ai: null }).service.ask(person, { question })).kind).toBe((await setup({ enabled: false }).service.ask(person, { question })).kind);
   });
 
   it('falls back to articles or suggestions when the AI is off, fails or does not know', async () => {

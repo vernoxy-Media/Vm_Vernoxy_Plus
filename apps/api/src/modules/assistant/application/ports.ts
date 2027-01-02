@@ -1,4 +1,4 @@
-import type { LiveTool, Viewer } from '../domain/help-topic';
+import type { Lang, LiveTool, Viewer } from '../domain/help-topic';
 
 export interface PersonRecord {
   emp_id: number;
@@ -30,16 +30,37 @@ export interface KnowledgePort {
 export interface LiveFact {
   label: string;
   value: string;
+  /** The page of this task, bug or project. */
+  path?: string;
 }
 
 export interface LiveResult {
+  /** The answer itself. Left out: the text of the topic. */
+  text?: string;
   facts: LiveFact[];
   /** More than what is listed. */
   more: number;
+  /** Questions that go further into it. */
+  asks?: string[];
+  /** A better page than the one of the tool. */
+  path?: string;
+  /** Nothing with that key or name among what the person may see. */
+  missing?: boolean;
+}
+
+export interface LiveCall {
+  tool: LiveTool;
+  /** Names, keys and filters taken from the question: never trusted, only searched for. */
+  args: string[];
+  /** The whole question: tells apart people who share a first name. */
+  question?: string;
 }
 
 export interface LiveDataPort {
-  read(tool: LiveTool, empId: number, lang: 'en' | 'hi' | 'gu'): Promise<LiveResult>;
+  /** Always with the rights of the person who is signed in. */
+  read(call: LiveCall, viewer: Viewer, lang: Lang): Promise<LiveResult>;
+  /** The projects this person may open. */
+  projectNames(viewer: Viewer): Promise<string[]>;
 }
 
 export interface AiMessage {

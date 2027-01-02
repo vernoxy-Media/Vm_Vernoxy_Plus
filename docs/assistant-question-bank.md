@@ -1,6 +1,6 @@
 # Pulse Assistant: question bank
 
-88 topics and 798 ways of asking: English 269, Hindi / Hinglish 265, Gujarati 264.
+101 topics and 932 ways of asking: English 315, Hindi / Hinglish 313, Gujarati 304.
 The assistant answers these without an AI service. It also understands other wordings and typing mistakes of the same question.
 
 This file is made by `pnpm assistant:questions` from `apps/api/src/modules/assistant/domain/topics`. Change the topics, not this file.
@@ -233,9 +233,9 @@ For: Everyone. Page: `/attendance?tab=regularization&view=overtime`.
 
 For: Everyone. Page: `/attendance`.
 
-- English: Where can I see my attendance history for the month? | my late marks and absent days | attendance calendar
-- Hindi / Hinglish: Is mahine ki meri attendance kahan dikhegi? | mere late marks aur absent kitne hai | पूरे महीने की हाजिरी कहां देखूं?
-- Gujarati: આ મહિનાની મારી હાજરી ક્યાં જોવા મળશે? | mahina ni hajri kya jovi | મારા late અને absent દિવસો ક્યાં જોવા?
+- English: Where can I see my attendance history for the month? | see attendance of last month | attendance calendar
+- Hindi / Hinglish: Is mahine ki meri attendance kahan dikhegi? | pichle mahine ki attendance dekhni hai | पूरे महीने की हाजिरी कहां देखूं?
+- Gujarati: આ મહિનાની મારી હાજરી ક્યાં જોવા મળશે? | mahina ni hajri kya jovi
 
 > Open **Attendance**. **Attendance Log** lists each day, and the **Calendar** tab shows the whole month.
 >
@@ -243,11 +243,19 @@ For: Everyone. Page: `/attendance`.
 >
 > **Attendance** ખોલો. **Attendance Log** માં દરેક દિવસની વિગત છે, અને **Calendar** tab માં આખો મહિનો દેખાય છે.
 
+### How many days was I present or absent this month?
+
+For: Everyone. Page: `/attendance`. The answer is the person's own live data.
+
+- English: How many days was I present or absent this month? | my absent days and half days | what is my shift timing
+- Hindi / Hinglish: Is mahine me kitne din present ya absent raha? | mere absent aur half day kitne hai | meri shift ka time kya hai
+- Gujarati: આ મહિને હું કેટલા દિવસ હાજર કે ગેરહાજર રહ્યો? | mara absent ane half day ketla che | મારી shift નો સમય શું છે?
+
 ### How do I see and approve the attendance of my team?
 
 For: Reporting managers, Admin. Page: `/attendance?tab=team`.
 
-- English: How do I see and approve the attendance of my team? | approve regularization request | who in my team is late today
+- English: How do I see and approve the attendance of my team? | approve regularization request
 - Hindi / Hinglish: Team ki attendance kaise dekhu aur approve karu? | regularization approve karna hai | टीम की हाजिरी कैसे मंजूर करूं?
 - Gujarati: Team ની હાજરી કેવી રીતે જોવી અને approve કરવી? | regularization approve karvu che | ટીમની હાજરી કેવી રીતે મંજૂર કરવી?
 
@@ -256,6 +264,14 @@ For: Reporting managers, Admin. Page: `/attendance?tab=team`.
 > Aaj ki haalat ke liye **Attendance > My Team**, aur regularization, WFH, partial day aur overtime ko approve ya reject karne ke liye **Attendance > Approvals** kholein.
 >
 > આજની સ્થિતિ માટે **Attendance > My Team**, અને regularization, WFH, partial day અને overtime ને approve કે reject કરવા **Attendance > Approvals** ખોલો.
+
+### Who in my team is present, late or on leave today?
+
+For: Reporting managers, Admin. Page: `/attendance?tab=team`. The answer is the person's own live data.
+
+- English: Who in my team is present, late or on leave today? | who in my team is on leave | who in my team is late today | team attendance today
+- Hindi / Hinglish: Aaj meri team me kaun aaya, late hai ya leave par hai? | team me kaun chutti par hai | aaj team me kaun late hai | मेरी टीम में कौन छुट्टी पर है?
+- Gujarati: આજે મારી team માં કોણ આવ્યું, મોડું છે કે રજા પર છે? | team ma kon raja par che | મારી ટીમમાં કોણ રજા પર છે?
 
 ### How do I set shifts, holidays, weekly offs or office locations?
 
@@ -349,9 +365,9 @@ For: Everyone. Page: `/leave`.
 
 For: Reporting managers, Admin. Page: `/leave?tab=team`.
 
-- English: Where do I see the leave of my team? | who in my team is on leave | team leave calendar
-- Hindi / Hinglish: Meri team ki leave kahan dikhegi? | team me kaun chutti par hai | मेरी टीम में कौन छुट्टी पर है?
-- Gujarati: મારી team ની રજા ક્યાં જોવા મળશે? | team ma kon raja par che | મારી ટીમમાં કોણ રજા પર છે?
+- English: Where do I see the leave of my team? | see leave requests of my team | team leave calendar
+- Hindi / Hinglish: Meri team ki leave kahan dikhegi? | team ki leave requests dekhni hai | टीम की छुट्टी कहां दिखेगी?
+- Gujarati: મારી team ની રજા ક્યાં જોવા મળશે? | team ni raja kya jovi | ટીમની રજાની requests ક્યાં જોવી?
 
 > Open **Leaves > Team Leave** for the requests of your team, and **Leave Calendar** for who is away on which day. Admins approve or reject the requests.
 >
@@ -391,17 +407,11 @@ For: Admin only. Page: `/leave?tab=balances`.
 
 ### When is the next holiday?
 
-For: Everyone. Page: `/calendar`.
+For: Everyone. Page: `/calendar`. The answer is the person's own live data.
 
 - English: When is the next holiday? | list of office holidays | is tomorrow a holiday
 - Hindi / Hinglish: Agli holiday kab hai? | office ki chhuttiyon ki list | अगला अवकाश कब है?
 - Gujarati: આગામી holiday ક્યારે છે? | office ni jaher raja nu list | તહેવારની રજા ક્યારે છે?
-
-> Open **Calendar** and keep **Holidays** switched on. The **Dashboard** also shows the next holiday.
->
-> **Calendar** kholein aur **Holidays** on rakhein. **Dashboard** par bhi agli holiday dikhti hai.
->
-> **Calendar** ખોલો અને **Holidays** ચાલુ રાખો. **Dashboard** પર પણ આગામી holiday દેખાય છે.
 
 ### How do I schedule a meeting with a Google Meet link?
 
@@ -431,13 +441,21 @@ For: Everyone. Page: `/calendar`.
 >
 > **Calendar** ખોલો, **Create** દબાવો અથવા દિવસ પસંદ કરો, અને Reminder કે Note પસંદ કરો. લખીને save કરો.
 
+### Which meetings do I have this week?
+
+For: Everyone. Page: `/calendar`. The answer is the person's own live data.
+
+- English: Which meetings do I have this week? | my meetings today | when is my next meeting | is there any meeting for me
+- Hindi / Hinglish: Is week meri kaunsi meetings hain? | aaj meri meeting hai kya | meri agli meeting kab hai | आज मेरी कोई मीटिंग है?
+- Gujarati: આ week મારી કઈ meetings છે? | aaje mari meeting che | આજે મારી કોઈ મીટિંગ છે?
+
 ## Salary
 
 ### How do I download my salary slip?
 
 For: Everyone. Page: `/my-salary-slips`.
 
-- English: How do I download my salary slip? | payslip for last month | see my salary
+- English: How do I download my salary slip? | payslip for last month | salary slip pdf
 - Hindi / Hinglish: Meri salary slip kaise download karu? | pichle mahine ki payslip chahiye | सैलरी स्लिप कहां मिलेगी?
 - Gujarati: મારી salary slip કેવી રીતે download કરવી? | pagar slip kya malse | ગયા મહિનાની પગાર સ્લિપ જોઈએ છે
 
@@ -461,6 +479,14 @@ For: Everyone. Page: `/complaints`.
 >
 > પહેલા **My Salary Slips** માં slip ખોલીને paid days, LOP days અને deductions ને તમારી હાજરી સાથે સરખાવો. છતાં ખોટું લાગે તો Admin કે HR ને message કરો, અથવા **Complaints** માંથી લખો.
 
+### What was my last salary?
+
+For: Everyone. Page: `/my-salary-slips`. The answer is the person's own live data.
+
+- English: What was my last salary? | how much salary did I get | my net salary | see my salary
+- Hindi / Hinglish: Meri last salary kitni thi? | meri salary kitni hai | mujhe kitni salary mili | मेरी सैलरी कितनी है?
+- Gujarati: મારો છેલ્લો પગાર કેટલો હતો? | maro pagar ketlo che | મારો પગાર કેટલો છે?
+
 ## Expenses
 
 ### How do I submit an expense claim?
@@ -479,17 +505,11 @@ For: Everyone. Page: `/expense`.
 
 ### When will my expense be paid? Where is its status?
 
-For: Everyone. Page: `/expense`.
+For: Everyone. Page: `/expense`. The answer is the person's own live data.
 
 - English: When will my expense be paid? Where is its status? | expense claim rejected why | reimbursement pending
 - Hindi / Hinglish: Mera expense ka paisa kab milega? Status kahan dikhega? | expense reject kyun hua | खर्चे का पैसा कब मिलेगा?
 - Gujarati: મારા expense ના પૈસા ક્યારે મળશે? Status ક્યાં? | expense reject kem thayu | ખર્ચના પૈસા ક્યારે મળશે?
-
-> Open **Expenses > My Expenses**. Each claim shows whether it is waiting, approved, rejected with a reason, or reimbursed. For a payment date, ask the person who approves claims.
->
-> **Expenses > My Expenses** kholein. Har claim par status dikhta hai: waiting, approved, rejected (reason ke saath) ya reimbursed. Payment ki date approver se poochein.
->
-> **Expenses > My Expenses** ખોલો. દરેક claim પર status દેખાય છે: waiting, approved, rejected (કારણ સાથે) કે reimbursed. Payment ની તારીખ approver ને પૂછો.
 
 ### How do I approve expense claims and mark them paid?
 
@@ -523,17 +543,11 @@ For: Everyone. Page: `/complaints`.
 
 ### What happened to my complaint?
 
-For: Everyone. Page: `/complaints`.
+For: Everyone. Page: `/complaints`. The answer is the person's own live data.
 
 - English: What happened to my complaint? | reopen my complaint | complaint not resolved yet
 - Hindi / Hinglish: Meri complaint ka kya hua? | complaint dobara kholni hai | मेरी शिकायत का स्टेटस क्या है?
 - Gujarati: મારી ફરિયાદનું શું થયું? | complaint fari kholvi che | મારી ફરિયાદ ક્યાં પહોંચી?
-
-> Open **Complaints > My Complaints** and open the complaint to see its status and history. When it is marked resolved you can confirm the resolution, or reopen it if the problem is still there.
->
-> **Complaints > My Complaints** me complaint kholkar status aur history dekhein. Resolved hone par aap confirm kar sakte hain, ya problem baki ho to reopen kar sakte hain.
->
-> **Complaints > My Complaints** માં complaint ખોલીને status અને history જુઓ. Resolved થાય ત્યારે તમે confirm કરી શકો, અથવા સમસ્યા બાકી હોય તો reopen કરી શકો.
 
 ### How do I assign and close complaints of employees?
 
@@ -727,6 +741,24 @@ For: Everyone. Page: `/support`.
 >
 > **Support** ખોલો. ત્યાં **Copy details** દબાવીને Admin કે HR ને **Messenger** માં મોકલો અને તકલીફ લખો. Screenshot પણ મોકલો.
 
+## Getting started
+
+### Do I have unread messages or notifications?
+
+For: Everyone. Page: `/`. The answer is the person's own live data.
+
+- English: Do I have unread messages or notifications? | how many unread messages | any new message for me
+- Hindi / Hinglish: Mere kitne unread message aur notification hain? | unread message kitne hai | मेरे कितने मैसेज unread हैं?
+- Gujarati: મારા કેટલા unread message અને notification છે? | unread message ketla che | મારા unread મેસેજ કેટલા છે?
+
+### What is my employee code, and who is my manager?
+
+For: Everyone. Page: `/profile`. The answer is the person's own live data.
+
+- English: What is my employee code, and who is my manager? | my joining date | my department and designation
+- Hindi / Hinglish: Mera employee code kya hai aur manager kaun hai? | meri joining date kya hai | मेरा मैनेजर कौन है?
+- Gujarati: મારો employee code શું છે અને manager કોણ છે? | mari joining date kai che | મારો મેનેજર કોણ છે?
+
 ## Tasks
 
 ### What are my tasks today?
@@ -823,17 +855,11 @@ For: Everyone. Page: `/issues`.
 
 ### Where are the bugs assigned to me?
 
-For: Everyone. Page: `/my-tasks?tab=bugs`.
+For: Everyone. Page: `/my-tasks?tab=bugs`. The answer is the person's own live data.
 
-- English: Where are the bugs assigned to me? | my bugs list | start work on a bug
-- Hindi / Hinglish: Mujhe assign hue bugs kahan hain? | mere bugs dikhao | मेरे बग कहां दिखेंगे?
-- Gujarati: મને assign થયેલા bugs ક્યાં છે? | mara bugs batavo | મારા બગ ક્યાં દેખાશે?
-
-> Open **Tasks > My bugs**. It lists the bugs assigned to you. Open one to start work on it, put it on hold or send it to QA.
->
-> **Tasks > My bugs** kholein. Wahan aapko assign hue bugs hain. Bug kholkar kaam shuru karein, hold karein ya QA ko bhejein.
->
-> **Tasks > My bugs** ખોલો. ત્યાં તમને assign થયેલા bugs છે. Bug ખોલીને કામ શરૂ કરો, hold કરો કે QA ને મોકલો.
+- English: Where are the bugs assigned to me? | my bugs list | how many bugs do I have | start work on a bug
+- Hindi / Hinglish: Mujhe assign hue bugs kahan hain? | mere bugs dikhao | mere kitne bug baki hai | मेरे बग कहां दिखेंगे?
+- Gujarati: મને assign થયેલા bugs ક્યાં છે? | mara bugs batavo | mara ketla bug baki che | મારા બગ ક્યાં દેખાશે?
 
 ### How do I assign a task and approve submitted work?
 
@@ -848,6 +874,30 @@ For: Project managers, Admin. Page: `/my-tasks?tab=management`.
 > **Tasks > Task management** kholein. Task banakar assignee chunein. Submit hue kaam par **Approve Task**, ya note ke saath **Reject Task** dabayein. Project Manager ko apne projects dikhte hain.
 >
 > **Tasks > Task management** ખોલો. Task બનાવીને assignee પસંદ કરો. Submit થયેલા કામ પર **Approve Task**, અથવા note સાથે **Reject Task** દબાવો. Project Manager ને પોતાના projects દેખાય છે.
+
+### Which bug or task is running right now?
+
+For: Everyone. Page: `/my-tasks`. The answer is the person's own live data.
+
+- English: Which bug or task is running right now? | which bug is my running bug | my running task | what am I working on now | is my timer running
+- Hindi / Hinglish: Abhi mera kaunsa bug ya task chal raha hai? | mera running bug kaunsa hai | mera chalu bug kaunsa hai | chalu task kaunsa hai | mera timer kis par chal raha hai | abhi me kis par kaam kar raha hu | अभी मेरा कौन सा टास्क चल रहा है?
+- Gujarati: હમણાં મારો કયો bug કે task ચાલે છે? | maro running bug kayo che | maro timer shena par chale che | હમણાં મારો timer શેના પર ચાલે છે?
+
+### What is waiting for me to test?
+
+For: Everyone. Page: `/my-tasks`. The answer is the person's own live data.
+
+- English: What is waiting for me to test? | my testing queue | which tasks and bugs are ready for QA
+- Hindi / Hinglish: Mujhe kya kya test karna hai? | meri testing list dikhao | testing ke liye kya pending hai
+- Gujarati: મારે શું શું test કરવાનું છે? | mari testing list batavo | testing mate shu baki che
+
+### How much time did I log this week?
+
+For: Everyone. Page: `/timesheet`. The answer is the person's own live data.
+
+- English: How much time did I log this week? | my logged hours | total time on my tasks this week
+- Hindi / Hinglish: Is hafte maine kitna time log kiya? | mere logged hours kitne hai | timesheet me kitne ghante hai
+- Gujarati: આ અઠવાડિયે મેં કેટલો time log કર્યો? | mara logged hours ketla che | timesheet ma ketla kalak che
 
 ## Timesheet
 
@@ -885,17 +935,11 @@ For: Everyone. Page: `/issues`.
 
 ### Where can I see my projects?
 
-For: Everyone. Page: `/projects`.
+For: Everyone. Page: `/projects`. The answer is the person's own live data.
 
 - English: Where can I see my projects? | open project board | I cannot see a project
 - Hindi / Hinglish: Mere projects kahan dikhenge? | project board kaise kholu | मुझे प्रोजेक्ट क्यों नहीं दिख रहा?
 - Gujarati: મારા projects ક્યાં જોવા મળશે? | project dekhatu nathi | પ્રોજેક્ટ બોર્ડ કેવી રીતે ખોલવું?
-
-> Open **Projects** and choose one to see its board. You see the projects you belong to. If one is missing, ask its Project Manager or an Admin to add you to the team.
->
-> **Projects** kholein aur project chunkar board dekhein. Aapko wahi projects dikhte hain jinme aap hain. Koi na dikhe to Project Manager ya Admin se team me add karwayein.
->
-> **Projects** ખોલો અને project પસંદ કરીને board જુઓ. તમે જેમાં છો તે projects જ દેખાય છે. કોઈ ન દેખાય તો Project Manager કે Admin પાસે team માં ઉમેરાવો.
 
 ### How do I report a bug in a project?
 
@@ -966,6 +1010,22 @@ For: Project managers, Admin. Page: `/projects`.
 > Project ka **Overview** kholein. Wahan status badlein, Team Members me **Add Member** karein, aur kaam khatam hone par **Deliver project** dabayein. Baaki kaam ho to warning aati hai.
 >
 > Project નું **Overview** ખોલો. ત્યાં status બદલો, Team Members માં **Add Member** કરો, અને કામ પૂરું થાય ત્યારે **Deliver project** દબાવો. કામ બાકી હોય તો ચેતવણી આવે છે.
+
+### How are the projects I manage doing?
+
+For: Project managers, Admin. Page: `/projects`. The answer is the person's own live data.
+
+- English: How are the projects I manage doing? | overdue tasks in projects I manage | work waiting for my approval in projects
+- Hindi / Hinglish: Jo projects main manage karta hu unka kya haal hai? | mere managed projects ka status | projects me meri approval ke liye kya pending hai
+- Gujarati: હું manage કરું છું તે projects કેવા ચાલે છે? | mara managed projects nu status | projects ma mari approval mate shu baki che
+
+### Which epics are in my projects?
+
+For: Everyone. Page: `/projects`. The answer is the person's own live data.
+
+- English: Which epics are in my projects? | show epics | epic progress
+- Hindi / Hinglish: Mere projects me kaunse epics hain? | epics dikhao | epic kitna complete hua
+- Gujarati: મારા projects માં કયા epics છે? | epics batavo | epic ketlu thayu
 
 ### How do I create a project and set its manager?
 
@@ -1123,6 +1183,14 @@ For: Sales department, project managers, Admin. Page: `/sales/documents`.
 >
 > **Sales > Document Catalogue** ખોલો. Campaign email લખતી વખતે **Add from Document Catalogue** થી attach કરો.
 
+### How many open leads and follow-ups do I have today?
+
+For: Sales department, Admin. Page: `/sales/dashboard`. The answer is the person's own live data.
+
+- English: How many open leads and follow-ups do I have today? | my follow-ups today | my leads status | overdue follow-ups
+- Hindi / Hinglish: Aaj mere kitne leads aur follow-up hain? | aaj ke mere follow-up dikhao | mere open leads kitne hai | आज मेरे फॉलोअप कितने हैं?
+- Gujarati: આજે મારા કેટલા leads અને follow-up છે? | aaj na mara follow-up batavo | mara open lead ketla che
+
 ### How do I give sales import or export rights?
 
 For: Admin only. Page: `/sales/rights`.
@@ -1180,6 +1248,14 @@ For: Admin only. Page: `/departments`.
 > **Admin > People > Department** me departments aur designations add karein. Designation ko admin mark kiya ja sakta hai; jiske paas wo ho, wo poora organisation manage kar sakta hai, isliye soch kar dein.
 >
 > **Admin > People > Department** માં departments અને designations ઉમેરો. Designation ને admin mark કરી શકાય; જેની પાસે તે હોય તે આખું organisation manage કરી શકે, તેથી વિચારીને આપો.
+
+### How many people are in today, and what is pending in the company?
+
+For: Admin only. Page: `/`. The answer is the person's own live data.
+
+- English: How many people are in today, and what is pending in the company? | company summary today | how many employees are on leave today | pending approvals of the company
+- Hindi / Hinglish: Aaj kitne log aaye aur company me kya pending hai? | aaj company ka summary | aaj kitne employee leave par hai
+- Gujarati: આજે કેટલા લોકો આવ્યા અને company માં શું બાકી છે? | aaje company nu summary | aaje ketla employee raja par che
 
 ## Payroll
 
