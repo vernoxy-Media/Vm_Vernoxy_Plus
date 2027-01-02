@@ -114,8 +114,11 @@ describe('Sales - what the screens send (e2e)', () => {
     });
 
     it('Leads list: status, sort, order, lead_source, follow_up, added_from, no_conversation_days', async () => {
-      const res = await api().get(`${U}/leads`).query({ status: 'all', q: run, sort: 'date_added', order: 'desc', page: 1, limit: 10, lead_by: 'me', lead_source: 'Cold Call', service_fit: 'CRM / ERP Software', follow_up: 'none', no_conversation_days: 7 }).set(as(kishan)).expect(200);
+      const list = (more: object) => api().get(`${U}/leads`).query({ status: 'all', q: run, sort: 'date_added', order: 'desc', page: 1, limit: 10, lead_by: 'me', lead_source: 'Cold Call', service_fit: 'CRM / ERP Software', follow_up: 'none', ...more }).set(as(kishan)).expect(200);
+      const res = await list({});
       expect(res.body.items.length).toBeGreaterThan(0);
+      // A lead added today has not been quiet for 7 days yet
+      expect((await list({ no_conversation_days: 7 })).body.items).toHaveLength(0);
       expect(res.body.counters.by_status).toBeDefined();
     });
 

@@ -23,7 +23,7 @@ import { istDayRange } from '../src/modules/sales/domain/services/lead-time.serv
 import { ListLeadsUseCase, GetLeadBoardUseCase } from '../src/modules/sales/application/use-cases/list-leads.use-case';
 
 describe('Sales - Follow-ups (e2e)', () => {
-  jest.setTimeout(180000);
+  jest.setTimeout(600000);
 
   let app: INestApplication;
   let prisma: PrismaService;

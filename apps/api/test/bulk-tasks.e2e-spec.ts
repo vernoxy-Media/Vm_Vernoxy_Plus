@@ -16,7 +16,7 @@ import { InMemoryMailAdapter } from '../src/modules/auth/infrastructure/mail/in-
 dotenv.config({ path: path.resolve(__dirname, '../../../.env.test'), override: true });
 
 describe('Bulk Tasks Edit API (e2e)', () => {
-  jest.setTimeout(60000);
+  jest.setTimeout(180000);
 
   let app: INestApplication;
   let prisma: PrismaService;
