@@ -43,6 +43,26 @@ describe('AssistantService', () => {
     expect((await setup({ viewer: { is_admin: true } }).service.ask(person, { question: q })).kind).toBe('guide');
   });
 
+  it('answers a question that resembles an admin screen from an article the person may read', async () => {
+    const salary = { ...ARTICLE, title: 'Salary date', text: 'Salary is paid on the 7th.' };
+    const q = 'When is salary paid?';
+    expect(await setup({ articles: [salary], ai: 'On the **7th**.' }).service.ask(person, { question: q })).toMatchObject({ kind: 'ai', text: 'On the **7th**.' });
+    expect(await setup({ articles: [salary], ai: 'NO_ANSWER' }).service.ask(person, { question: q })).toMatchObject({ kind: 'no_access', links: [{ label: 'Salary date' }] });
+  });
+
+  it('reads a short follow-up together with the question before it, in the same language', async () => {
+    const { service, sent } = setup({ articles: [ARTICLE], ai: 'Saal me 6 din.' });
+    const previous = ['casual leave saal me kitni milti hai'];
+    expect(await service.ask(person, { question: 'aur sick leave?', previous })).toMatchObject({ kind: 'ai', lang: 'hi' });
+    expect(JSON.stringify(sent)).toContain(previous[0]);
+  });
+
+  it('does not offer an article the AI has read without finding an answer', async () => {
+    const ask = (title_match: boolean) => setup({ articles: [{ ...ARTICLE, title_match }], ai: 'NO_ANSWER' }).service.ask(person, { question: 'who won the cricket world cup' });
+    expect(await ask(false)).toMatchObject({ kind: 'none', links: [] });
+    expect(await ask(true)).toMatchObject({ kind: 'articles' });
+  });
+
   it('lists only the questions of the role', async () => {
     const modules = async (v: Partial<Viewer>) => (await setup({ viewer: v }).service.topics(7, 'en')).groups.map((g) => g.module);
     expect(await modules({})).not.toEqual(expect.arrayContaining(['Payroll']));

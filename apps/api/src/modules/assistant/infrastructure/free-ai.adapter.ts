@@ -5,6 +5,8 @@ interface Provider {
   url: string;
   key: string;
   model: string;
+  /** Sent along with every question. */
+  extra?: Record<string, unknown>;
   /** Not asked again before this time, after it said the limit is reached. */
   restUntil: number;
 }
@@ -22,12 +24,15 @@ export class FreeAiAdapter implements AiPort {
     env: Record<string, string | undefined>,
     private readonly warn: (message: string) => void = () => undefined,
   ) {
+    const cloudflareModel = env.CLOUDFLARE_AI_MODEL || '@cf/google/gemma-4-26b-a4b-it';
     if (env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_AI_TOKEN) {
       this.providers.push({
         name: 'Cloudflare',
         url: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/ai/v1/chat/completions`,
         key: env.CLOUDFLARE_AI_TOKEN,
-        model: env.CLOUDFLARE_AI_MODEL || '@cf/google/gemma-4-26b-a4b-it',
+        model: cloudflareModel,
+        // Gemma's long thinking made an answer 7 times slower and 3 times dearer, and no better (26 questions, 2027-01-02)
+        extra: cloudflareModel.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : undefined,
         restUntil: 0,
       });
     }
@@ -53,7 +58,7 @@ export class FreeAiAdapter implements AiPort {
         const res = await fetch(p.url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.key}` },
-          body: JSON.stringify({ model: p.model, messages, max_tokens: 1500, temperature: 0.2 }),
+          body: JSON.stringify({ model: p.model, messages, max_tokens: 1500, temperature: 0.2, ...p.extra }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         if (!res.ok) {
