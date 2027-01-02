@@ -1,6 +1,6 @@
 import { Readable } from 'stream';
 import { ImportUseCases } from './import.use-cases';
-import { ForbiddenSalesError } from '../../domain/errors/sales.errors';
+import { FieldValidationError, ForbiddenSalesError } from '../../domain/errors/sales.errors';
 import { mergeCompanyFields } from '../../domain/services/company-input.service';
 import {
   computeCompanyDiff,
@@ -16,7 +16,7 @@ describe('Sales import duplicate comparison and per-company merge', () => {
   const admin = { emp_id: 7, is_admin: true, is_sales: true };
   const readOnlyUser = { emp_id: 9, is_admin: false, is_sales: false };
 
-  function makeSetup(opts: { csvText: string; existingSnapshots: Map<number, SavedCompanySnapshot> }) {
+  function makeSetup(opts: { csvText: string; existingSnapshots: Map<number, SavedCompanySnapshot>; byMobile?: Map<string, unknown> }) {
     const csvAdapter = new CsvSpreadsheetAdapter();
     const excelAdapter = new ExcelJsSpreadsheetAdapter();
     const fileBuf = Buffer.from(opts.csvText, 'utf8');
@@ -72,7 +72,7 @@ describe('Sales import duplicate comparison and per-company merge', () => {
       })),
       findExisting: jest.fn(async () => ({
         by_name_city: byNameCity,
-        by_mobile: new Map(),
+        by_mobile: opts.byMobile ?? new Map(),
         by_email: new Map(),
       })),
       loadExistingSnapshots: jest.fn(async () => opts.existingSnapshots),
@@ -160,6 +160,84 @@ describe('Sales import duplicate comparison and per-company merge', () => {
     expect(mergedArg.rows[1].mode).toBe('add_new_only');
     expect(mergedArg.rows[1].plan.companySet).toEqual({ pin: '390001' });
     expect(result.companies_updated).toBe(2);
+  });
+
+  describe('a saved company with the same mobile but another name', () => {
+    const snapshots = () => new Map<number, SavedCompanySnapshot>([
+      [1, {
+        fields: mergeCompanyFields(null, { name: 'Nevatia Steel Pvt Ltd', city: 'Palghar', website: 'https://nevatia.com' }),
+        contacts: [{ company_person_id: 10, person_id: 10, name: 'Partha Ghosh', designation: null, mobile: '9824011111', email: null, is_primary: true }],
+      }],
+    ]);
+    const saved = { company_id: 1, company_code: 'COM-0001', name: 'Nevatia Steel Pvt Ltd', city: 'Palghar', matched_by: 'mobile' as const };
+    const setup = (name: string) => {
+      const csvText = `Company Name,City,Website,Contact Person,Mobile\n${name},Boisar,https://new.com,Partha Gosh,9824011111\nOther Co,Surat,,,`;
+      return { csvText, ...makeSetup({ csvText, existingSnapshots: snapshots(), byMobile: new Map([['9824011111', saved]]) }) };
+    };
+    const open = async (name: string) => {
+      const s = setup(name);
+      return { ...s, up: await s.uc.upload(Buffer.from(s.csvText, 'utf8'), 'a.csv', admin) };
+    };
+
+    it('is shown as another company, with what they share, and is never changed without a choice', async () => {
+      const { uc, repo, up } = await open('Management House');
+      expect(up.existing[0]).toMatchObject({ name_differs: true, matched_by: 'mobile', matched_value: '9824011111', matched_company_name: 'Nevatia Steel Pvt Ltd' });
+      const r = await uc.confirm(up.job_id, admin, new Date(), { existing_rows: 'update_all' });
+      expect(repo.mergeCompanies).not.toHaveBeenCalled();
+      expect(r.companies_created).toBe(1);
+      expect(r.row_results.find((x) => x.row === 2)?.message).toBe('Not imported: Nevatia Steel Pvt Ltd (COM-0001) already has the same mobile number.');
+    });
+
+    it('becomes a new company when the user says so', async () => {
+      const { uc, repo, up } = await open('Management House');
+      const r = await uc.confirm(up.job_id, admin, new Date(), { existing_actions: { '2': 'create_new' } });
+      expect(r).toMatchObject({ companies_created: 2, companies_updated: 0 });
+      expect(repo.mergeCompanies).not.toHaveBeenCalled();
+    });
+
+    it('keeps the saved name on an update, unless the new name is chosen', async () => {
+      const a = await open('Management House');
+      await a.uc.confirm(a.up.job_id, admin, new Date(), { existing_actions: { '2': 'update_all' } });
+      expect(a.repo.mergeCompanies.mock.calls[0][0].rows[0].plan.companySet).toEqual({ city: 'Boisar', website: 'https://new.com' });
+      const b = await open('Management House');
+      await b.uc.confirm(b.up.job_id, admin, new Date(), { existing_actions: { '2': 'update_all' }, field_choices: { '2': { name: 'use_new' } } });
+      expect(b.repo.mergeCompanies.mock.calls[0][0].rows[0].plan.companySet).toMatchObject({ name: 'Management House' });
+    });
+
+    it('"Private Limited" and "Pvt Ltd" are one name; such a row cannot be made a second company', async () => {
+      const { uc, up } = await open('NEVATIA STEEL PRIVATE LIMITED');
+      expect(up.existing[0].name_differs).toBe(false);
+      const r = await uc.confirm(up.job_id, admin, new Date(), { existing_actions: { '2': 'create_new' } });
+      expect(r.companies_created).toBe(1);
+    });
+  });
+
+  it('fixes the same problem in many rows at once, and keeps what was fixed before', async () => {
+    const csvText = [
+      'Company Name,City,Industry,Contact Person,Mobile',
+      'A One,Surat,I.T.,Ravi,02525272',
+      'B Two,Surat,i.t.,,',
+      'C Three,Surat,IT,Meena,9824011111',
+      'D Four,Surat,IT,Meena,9824011111',
+    ].join('\n');
+    const { uc, repo } = makeSetup({ csvText, existingSnapshots: new Map() });
+    const up = await uc.upload(Buffer.from(csvText, 'utf8'), 'a.csv', admin);
+    const group = (r: typeof up | Awaited<ReturnType<typeof uc.check>>, kind: string) => r.error_groups.find((g) => g.kind === kind)!;
+    expect(up.summary.with_errors).toBe(3);
+
+    const one = await uc.check(up.job_id, { fixes: [{ group: group(up, 'not_in_list').id, action: 'replace', from: 'I.T.', to: 'IT' }] }, admin);
+    expect(one.summary).toMatchObject({ ready: 2, with_errors: 2 });
+    const two = await uc.check(up.job_id, { fixes: [{ group: group(one, 'invalid').id, action: 'clear' }, { group: group(one, 'shared').id, action: 'separate' }] }, admin);
+    expect(two.summary).toMatchObject({ ready: 4, with_errors: 0 });
+    expect(two.error_groups).toEqual([]);
+    await expect(uc.check(up.job_id, { fixes: [{ group: 'gone', action: 'clear' }] }, admin)).rejects.toBeInstanceOf(FieldValidationError);
+
+    // All corrections can be taken back, and the import saves what the check showed
+    const undone = await uc.check(up.job_id, { overrides: {}, separate_rows: [] }, admin);
+    expect(undone.summary.with_errors).toBe(3);
+    await uc.check(up.job_id, { overrides: two.edits.overrides, separate_rows: two.edits.separate_rows }, admin);
+    expect((await uc.confirm(up.job_id, admin)).companies_created).toBe(4);
+    expect(repo.mergeCompanies).not.toHaveBeenCalled();
   });
 
   it('does not offer update options and rejects merge when user lacks edit permission', async () => {

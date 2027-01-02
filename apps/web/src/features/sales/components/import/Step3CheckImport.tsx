@@ -12,15 +12,14 @@ import {
 } from '@vernoxy-pulse/api-client';
 import { downloadSalesFile } from '../../utils/download';
 import { parseApiError } from '../../utils/error';
-import {
-  ImportDuplicatesModal,
-  type FieldChoice,
-  type ImportDuplicateAction,
-} from './ImportDuplicatesModal';
+import { ImportDuplicatesModal } from './ImportDuplicatesModal';
+import { ImportErrorGroups } from './ImportErrorGroups';
 import { ImportContactPairs } from './ImportContactPairs';
+import type { FieldChoice, ImportDuplicateAction } from '../../utils/import-review';
 import type {
   ImportCheckResponse,
   ImportConfirmResponse,
+  ImportErrorFix,
 } from '../../types/sales.types';
 import { Spinner } from '@/shared/ui/Loader';
 
@@ -47,13 +46,13 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
   const queryClient = useQueryClient();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDownloadingErrors, setIsDownloadingErrors] = useState(false);
-  const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(
-    () => !missingCompanyName && (checkData.existing?.length ?? 0) > 0,
-  );
+  const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(false);
 
+  // Opens by itself for a new file, but not over problems that have to be fixed first, and not after each correction
   useEffect(() => {
-    setDuplicatesModalOpen(!missingCompanyName && (checkData.existing?.length ?? 0) > 0);
-  }, [checkData.job_id, checkData.existing?.length, missingCompanyName]);
+    setDuplicatesModalOpen(!missingCompanyName && (checkData.existing?.length ?? 0) > 0 && (checkData.summary?.with_errors ?? 0) === 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkData.job_id, missingCompanyName]);
 
   const checkMutation = useSalesImportExportControllerCheck();
   const confirmMutation = useSalesImportExportControllerConfirm();
@@ -63,20 +62,17 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
     try {
       await downloadSalesFile(`/api/v1/sales/imports/${checkData.job_id}/error-rows`);
     } catch {
-      alert('Failed to download error rows.');
+      setErrorMessage('The file could not be downloaded. Please try again.');
     } finally {
       setIsDownloadingErrors(false);
     }
   };
 
-  const correctRow = async (row: number, cells: Record<string, string>): Promise<boolean> => {
+  /** Checks the file again with these corrections. Resolves to false when that did not work. */
+  const recheck = async (data: { overrides?: Record<string, Record<string, string>>; separate_rows?: number[]; fixes?: ImportErrorFix[] }): Promise<boolean> => {
     setErrorMessage(null);
     try {
-      const before = checkData.edits?.overrides ?? {};
-      const response = await checkMutation.mutateAsync({
-        jobId: checkData.job_id,
-        data: { overrides: { ...before, [row]: { ...before[row], ...cells } } },
-      });
+      const response = await checkMutation.mutateAsync({ jobId: checkData.job_id, data: data as never });
       onRechecked(
         (response as unknown as { data?: ImportCheckResponse })?.data ?? (response as unknown as ImportCheckResponse),
       );
@@ -87,25 +83,20 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
     }
   };
 
+  const correctRow = (row: number, cells: Record<string, string>): Promise<boolean> => {
+    const before = checkData.edits?.overrides ?? {};
+    return recheck({ overrides: { ...before, [row]: { ...before[row], ...cells } } });
+  };
+
   const runConfirm = async (
     existingActions?: Record<string, ImportDuplicateAction>,
     fieldChoices?: Record<string, Record<string, FieldChoice>>,
   ) => {
     setErrorMessage(null);
     try {
-      const hasFieldChoices = Boolean(fieldChoices && Object.keys(fieldChoices).length > 0);
-      if (existingActions || hasFieldChoices) {
-        await checkMutation.mutateAsync({
-          jobId: checkData.job_id,
-          data: {
-            ...(existingActions ? { existing_actions: existingActions } : {}),
-            ...(hasFieldChoices ? { field_choices: fieldChoices } : {}),
-          } as never,
-        });
-      }
       const response = await confirmMutation.mutateAsync({
         jobId: checkData.job_id,
-        data: {},
+        data: { ...(existingActions ? { existing_actions: existingActions } : {}), ...(fieldChoices ? { field_choices: fieldChoices } : {}) } as never,
       });
 
       const parsed: ImportConfirmResponse =
@@ -132,7 +123,7 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
     } catch (err: unknown) {
       const parsed = parseApiError(err);
       setDuplicatesModalOpen(false);
-      setErrorMessage(parsed.message || 'Import execution failed. Please verify records.');
+      setErrorMessage(parsed.message || 'The import did not work. Please try again.');
     }
   };
 
@@ -155,29 +146,31 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
 
   const existingWithNewCount =
     s.existing_with_new_data ?? checkData.existing?.length ?? s.already_in_database;
+  const possibleMatches = (checkData.existing ?? []).filter((m) => m.name_differs).length;
+  const savedMatches = existingWithNewCount - possibleMatches;
   const exactDuplicatesCount = s.exact_duplicates ?? 0;
   const exactDuplicateRows = (checkData.preview ?? []).filter((r) => r.status === 'skipped');
 
   const canImport =
     !missingCompanyName &&
-    (s.ready > 0 || (existingWithNewCount > 0 && (checkData.can_edit ?? true)));
+    (s.ready > 0 || possibleMatches > 0 || (existingWithNewCount > 0 && (checkData.can_edit ?? true)));
 
   const importButtonLabel =
     s.ready > 0 && existingWithNewCount > 0
-      ? `Review & Import (${s.ready} New, ${existingWithNewCount} Existing)`
+      ? `Check ${existingWithNewCount} Matching & Import`
       : s.ready > 0
       ? `Import ${s.ready} New ${s.ready === 1 ? 'Company' : 'Companies'}`
       : existingWithNewCount > 0
-      ? `Review ${existingWithNewCount} Existing ${existingWithNewCount === 1 ? 'Company' : 'Companies'}`
+      ? `Check ${existingWithNewCount} Matching ${existingWithNewCount === 1 ? 'Company' : 'Companies'}`
       : 'Nothing to Import';
 
   return (
     <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs p-6 space-y-6 max-w-4xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-gray-100">
         <div>
-          <h2 className="text-lg font-bold text-gray-900">Pre-Import Verification Summary</h2>
+          <h2 className="text-lg font-bold text-gray-900">Check Before Import</h2>
           <p className="text-xs text-gray-500">
-            Review data hygiene results. Exact duplicates and rows with errors are skipped, so your company list stays clean.
+            See what will be imported. Rows with errors and exact duplicates are left out.
           </p>
         </div>
 
@@ -198,7 +191,7 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
         <div className="p-3.5 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
           <div>
-            <p className="font-semibold">Import Blocked</p>
+            <p className="font-semibold">Something went wrong</p>
             <p className="mt-0.5">{errorMessage}</p>
           </div>
         </div>
@@ -234,7 +227,7 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
         </div>
 
         <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/40 space-y-1">
-          <span className="text-2xs font-bold text-amber-800 uppercase tracking-wider">Existing (New Data)</span>
+          <span className="text-2xs font-bold text-amber-800 uppercase tracking-wider">Matching</span>
           <p className="text-2xl font-bold text-amber-700">{existingWithNewCount}</p>
         </div>
 
@@ -271,9 +264,14 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
               <strong>{checkData.will_create.leads}</strong> new sales leads will be automatically opened.
             </li>
           ) : null}
-          {existingWithNewCount > 0 && (
+          {possibleMatches > 0 && (
+            <li className="text-amber-800 font-medium">
+              <strong>{possibleMatches}</strong> {possibleMatches === 1 ? 'company has' : 'companies have'} the same mobile or email as a saved company, but a different name. You will choose what to do.
+            </li>
+          )}
+          {savedMatches > 0 && (
             <li>
-              <strong>{existingWithNewCount}</strong> existing {existingWithNewCount === 1 ? 'company carries' : 'companies carry'} new data — you will be asked whether to import it or import only new companies.
+              <strong>{savedMatches}</strong> {savedMatches === 1 ? 'company is' : 'companies are'} already saved, with different details in your file. You will choose which details to use.
             </li>
           )}
           {exactDuplicatesCount > 0 && (
@@ -283,11 +281,22 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
           )}
           {s.with_errors > 0 && (
             <li className="text-red-700 font-medium">
-              {s.with_errors} rows with validation errors will NOT be imported.
+              {s.with_errors} {s.with_errors === 1 ? 'row has' : 'rows have'} errors and will not be imported.
             </li>
           )}
         </ul>
       </div>
+
+      {!missingCompanyName && (
+        <ImportErrorGroups
+          groups={checkData.error_groups ?? []}
+          errorRows={s.with_errors}
+          hasCorrections={Object.keys(checkData.edits?.overrides ?? {}).length > 0 || (checkData.edits?.separate_rows?.length ?? 0) > 0}
+          isSaving={checkMutation.isPending || confirmMutation.isPending}
+          onFix={(fixes) => recheck({ fixes })}
+          onUndoAll={() => void recheck({ overrides: {}, separate_rows: [] })}
+        />
+      )}
 
       {!missingCompanyName && (
         <ImportContactPairs
@@ -336,47 +345,6 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
         </div>
       )}
 
-      {/* Error Breakdown Table */}
-      {checkData.errors && checkData.errors.length > 0 && (
-        <div className="space-y-2.5">
-          <h4 className="text-xs font-bold text-red-900 uppercase tracking-wider flex items-center gap-1.5">
-            <AlertCircle className="w-4 h-4 text-red-600" />
-            <span>Rows Requiring Correction ({checkData.errors.length})</span>
-          </h4>
-
-          <div className="rounded-xl border border-red-200 overflow-hidden shadow-2xs">
-            <div className="max-h-60 overflow-y-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-red-50 border-b border-red-200 text-red-800 font-semibold uppercase tracking-wider text-2xs sticky top-0">
-                  <tr>
-                    <th className="py-2.5 px-3 w-16">Row #</th>
-                    <th className="py-2.5 px-3">Company Name</th>
-                    <th className="py-2.5 px-3">Field</th>
-                    <th className="py-2.5 px-3">Validation Problem</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-red-100 bg-white">
-                  {checkData.errors.map((err, i) => (
-                    <tr key={i} className="hover:bg-red-50/30">
-                      <td className="py-2.5 px-3 font-mono font-semibold text-red-800">
-                        {err.row}
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-gray-900 truncate max-w-[200px]">
-                        {err.company || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-2xs text-gray-600">
-                        {err.field}
-                      </td>
-                      <td className="py-2.5 px-3 text-red-700">{err.problem}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Action Buttons */}
       <div className="flex items-center justify-between pt-3 border-t border-gray-100">
         <button
@@ -404,6 +372,7 @@ export const Step3CheckImport: React.FC<Step3CheckImportProps> = ({
         existing={checkData.existing ?? []}
         newCount={s.ready}
         exactDuplicatesCount={exactDuplicatesCount}
+        totalExisting={existingWithNewCount}
         errorCount={s.with_errors}
         canEdit={checkData.can_edit ?? true}
         isSubmitting={confirmMutation.isPending || checkMutation.isPending}

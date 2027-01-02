@@ -23,7 +23,7 @@ describe('pairing the names, numbers and emails of one row', () => {
   it('keeps a name without a number, and says so', () => {
     const r = pairContacts({ contact_name: 'A, B, C', mobile: `${n1}, ${n2}` });
     expect(r.contacts[2]).toEqual({ name: 'C', designation: null, mobile: null, email: null });
-    expect(r.warnings).toEqual(['No number or email for C.']);
+    expect(r.warnings).toEqual(['C has no mobile number or email, so this contact will not be saved.']);
   });
 
   it('a gap keeps its place, a comma at the end does not', () => {

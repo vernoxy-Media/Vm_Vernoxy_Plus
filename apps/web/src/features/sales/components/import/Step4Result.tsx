@@ -89,6 +89,11 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
     await undoMutation.mutateAsync({ jobId: confirmData.job_id });
   };
 
+  const notImported = (confirmData.rows_with_errors || 0) + (confirmData.rows_failed || 0);
+  // The rows that need attention come first
+  const problem = (status: string) => status === 'error' || status === 'failed';
+  const resultRows = [...(confirmData.row_results ?? [])].sort((a, b) => Number(problem(b.status)) - Number(problem(a.status)) || a.row - b.row);
+
   const canUndo = Boolean(confirmData.batch?.can_undo_until) && !isUndone;
   const remainingUndoHours = confirmData.batch?.can_undo_until
     ? formatRemainingHours(confirmData.batch.can_undo_until)
@@ -108,12 +113,14 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
           {isUndone ? <RotateCcw className="w-7 h-7" /> : <CheckCircle2 className="w-7 h-7" />}
         </div>
         <h2 className="text-xl font-bold text-gray-900">
-          {isUndone ? 'Import Successfully Undone' : 'Spreadsheet Import Completed'}
+          {isUndone ? 'Import Successfully Undone' : 'Import Completed'}
         </h2>
         <p className="text-xs text-gray-500">
           {isUndone
             ? 'All records created during this import job have been safely rolled back.'
-            : 'Your companies have been processed and added to Vernoxy Pulse.'}
+            : notImported > 0
+              ? `${notImported} ${notImported === 1 ? 'row was' : 'rows were'} not imported. The reasons are at the top of the list below.`
+              : 'Your companies are saved in Vernoxy Pulse.'}
         </p>
       </div>
 
@@ -148,9 +155,9 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
         </div>
 
         <div className="p-3.5 rounded-xl border border-red-200 bg-red-50 text-center space-y-0.5 col-span-2 sm:col-span-1">
-          <span className="text-3xs font-bold text-red-800 uppercase tracking-wider">Errors</span>
+          <span className="text-3xs font-bold text-red-800 uppercase tracking-wider">Not imported</span>
           <p className="text-xl font-bold text-red-700">
-            {confirmData.rows_with_errors || 0}
+            {notImported}
           </p>
         </div>
       </div>
@@ -248,7 +255,7 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 bg-white">
-                  {confirmData.row_results.map((row, i) => (
+                  {resultRows.map((row, i) => (
                     <tr key={i} className="hover:bg-gray-50/50">
                       <td className="py-2.5 px-3 font-mono text-gray-500">{row.row}</td>
                       <td className="py-2.5 px-3 font-semibold text-gray-900">{row.company}</td>
@@ -264,7 +271,7 @@ export const Step4Result: React.FC<Step4ResultProps> = ({ confirmData, onReset }
                               : 'bg-red-100 text-red-800'
                           }`}
                         >
-                          {row.status}
+                          {problem(row.status) ? 'not imported' : row.status}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 font-mono text-2xs text-gray-600">

@@ -8,7 +8,7 @@ import {
   SalesImportHistoryRepositoryPort,
 } from '../../application/ports/sales-import-history.repository.port';
 import { CompanyPlan } from '../../domain/services/import-history.service';
-import { isUnknownName } from '../../domain/services/import-contacts.service';
+import { isReachable, isUnknownName } from '../../domain/services/import-contacts.service';
 import { nameKey } from '../../domain/services/sales-normalization.service';
 import { WriteCtx, applyLeadOutcome, insertCommunication, insertFollowUp, insertNote, logFor, tagImported } from './prisma-import-writers';
 
@@ -60,7 +60,7 @@ export class PrismaSalesImportHistoryRepository implements SalesImportHistoryRep
       }
       const personId = (name: string): number => {
         const id = personOf.get(nameKey(name));
-        if (id === undefined) throw new Error(`The contact "${name}" was not found for this company.`);
+        if (id === undefined) throw new Error(`Add a mobile number or an email for the contact "${name}", because there are conversations or follow-ups with this person.`);
         return id;
       };
       const where: 'LEAD' | 'COMPANY' = leadId !== null ? 'LEAD' : 'COMPANY';
@@ -122,7 +122,7 @@ export class PrismaSalesImportHistoryRepository implements SalesImportHistoryRep
       const mobiles = new Set(saved.map((l) => l.persons.mobile).filter((m): m is string => Boolean(m)));
       out.set(company_id, { personOf: new Map(saved.map((l) => [nameKey(l.persons.name), l.person_id])), added: 0 });
       for (const contact of contacts) {
-        if (names.has(nameKey(contact.name))) continue;
+        if (names.has(nameKey(contact.name)) || !isReachable(contact)) continue;
         if (isUnknownName(contact.name) && contact.mobile && mobiles.has(contact.mobile) && !contact.email && !contact.designation) continue;
         names.add(nameKey(contact.name));
         if (contact.mobile) mobiles.add(contact.mobile);
@@ -139,13 +139,17 @@ export class PrismaSalesImportHistoryRepository implements SalesImportHistoryRep
     });
     const idsOf = new Map<string, number[]>();
     for (const p of persons) idsOf.set(valuesKey(p), [...(idsOf.get(valuesKey(p)) ?? []), p.person_id]);
+    const withContact = new Set(links.map((l) => l.company_id));
     const newLinks = toAdd.map(({ company_id, contact: ct }) => {
       const personId = idsOf.get(valuesKey({ name: ct.name, mobile: ct.mobile ?? null, email: ct.email ?? null }))?.shift();
       if (personId === undefined) throw new Error(`The contact "${ct.name}" could not be saved.`);
       const company = out.get(company_id)!;
       company.personOf.set(nameKey(ct.name), personId);
       company.added++;
-      return { company_id, person_id: personId, designation: ct.designation, is_primary: false, created_by: actor };
+      // When the first contact of the file could not be saved, the next one is the main contact
+      const isPrimary = !withContact.has(company_id);
+      withContact.add(company_id);
+      return { company_id, person_id: personId, designation: ct.designation, is_primary: isPrimary, created_by: actor };
     });
     await tx.company_persons.createMany({ data: newLinks });
     return out;

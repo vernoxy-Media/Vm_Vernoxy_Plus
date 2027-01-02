@@ -1,12 +1,29 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 
 const bool = ({ value }: { value: unknown }) => (value === 'true' || value === true ? true : value === 'false' || value === false ? false : value);
 
 export class FormatQueryDto {
   @ApiPropertyOptional({ enum: ['xlsx', 'csv'], default: 'xlsx' })
   @IsOptional() @IsIn(['xlsx', 'csv']) format?: 'xlsx' | 'csv';
+}
+
+const EXISTING_ACTIONS = ['skip', 'add_new_only', 'update_all', 'create_new'];
+type ExistingAction = 'skip' | 'add_new_only' | 'update_all' | 'create_new';
+
+export class ImportErrorFixDto {
+  @ApiProperty({ description: 'The id of an error group of the last check' })
+  @IsString() @MaxLength(500) group!: string;
+
+  @ApiProperty({ enum: ['replace', 'clear', 'separate'], description: 'replace: put "to" in place of the wrong value. clear: leave the value out. separate: they are different companies' })
+  @IsIn(['replace', 'clear', 'separate']) action!: 'replace' | 'clear' | 'separate';
+
+  @ApiPropertyOptional({ description: 'Only the rows with this wrong value; without it, every row of the group' })
+  @IsOptional() @IsString() @MaxLength(2000) from?: string;
+
+  @ApiPropertyOptional({ description: 'For "replace": a value of the list' })
+  @IsOptional() @IsString() @MaxLength(255) to?: string;
 }
 
 export class CheckImportBodyDto {
@@ -19,8 +36,8 @@ export class CheckImportBodyDto {
   @ApiPropertyOptional({ enum: ['skip', 'update_empty', 'update_all'], description: 'Rows already in the database: skip them, fill only empty fields, or update all changed fields' })
   @IsOptional() @IsIn(['skip', 'update_empty', 'update_all']) existing_rows?: 'skip' | 'update_empty' | 'update_all';
 
-  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string', enum: ['skip', 'add_new_only', 'update_all'] }, description: 'Per-row action for existing companies (row number -> action)' })
-  @IsOptional() @IsObject() existing_actions?: Record<string, 'skip' | 'add_new_only' | 'update_all'>;
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string', enum: EXISTING_ACTIONS }, description: 'Per-row action for existing companies (row number -> action). create_new only works when the company name is different' })
+  @IsOptional() @IsObject() existing_actions?: Record<string, ExistingAction>;
 
   @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'object', additionalProperties: { type: 'string', enum: ['keep_saved', 'use_new'] } }, description: 'Per-row, per-field choice for differing single-value fields (row number -> field -> choice)' })
   @IsOptional() @IsObject() field_choices?: Record<string, Record<string, 'keep_saved' | 'use_new'>>;
@@ -30,14 +47,20 @@ export class CheckImportBodyDto {
 
   @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'object', additionalProperties: { type: 'string' } }, description: 'Row number -> (file column key -> corrected value), from the preview.' })
   @IsOptional() @IsObject() overrides?: Record<string, Record<string, string>>;
+
+  @ApiPropertyOptional({ type: [Number], description: 'Rows that are companies of their own although another row has the same mobile or email.' })
+  @IsOptional() @IsArray() @ArrayMaxSize(1000) @Type(() => Number) @IsInt({ each: true }) separate_rows?: number[];
+
+  @ApiPropertyOptional({ type: [ImportErrorFixDto], description: 'Fix the same problem in many rows at once. Added to the corrections made before.' })
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => ImportErrorFixDto) fixes?: ImportErrorFixDto[];
 }
 
 export class ConfirmImportBodyDto {
   @ApiPropertyOptional({ enum: ['skip', 'update_empty', 'update_all'] })
   @IsOptional() @IsIn(['skip', 'update_empty', 'update_all']) existing_rows?: 'skip' | 'update_empty' | 'update_all';
 
-  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string', enum: ['skip', 'add_new_only', 'update_all'] } })
-  @IsOptional() @IsObject() existing_actions?: Record<string, 'skip' | 'add_new_only' | 'update_all'>;
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string', enum: EXISTING_ACTIONS } })
+  @IsOptional() @IsObject() existing_actions?: Record<string, ExistingAction>;
 
   @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'object', additionalProperties: { type: 'string', enum: ['keep_saved', 'use_new'] } } })
   @IsOptional() @IsObject() field_choices?: Record<string, Record<string, 'keep_saved' | 'use_new'>>;
