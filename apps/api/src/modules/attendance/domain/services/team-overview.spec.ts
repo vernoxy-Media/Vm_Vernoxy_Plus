@@ -6,7 +6,7 @@ const shift = { startMinutes: 570, graceMinutes: 15 };
 const workday = { isWeeklyOff: false, isHoliday: false };
 const member = (x: Partial<TeamMemberDay>): TeamMemberDay => ({
   empId: 1, name: 'A', employeeCode: null, designation: null, checkInAt: null, checkOutAt: null, checkInMode: 'Web',
-  onBreak: false, productionMinutes: 0, leaveType: null, leavePart: null, ...x,
+  onBreak: false, breakMinutes: 0, productionMinutes: 0, leaveType: null, leavePart: null, ...x,
 });
 
 describe('team overview', () => {
@@ -15,15 +15,20 @@ describe('team overview', () => {
     expect(lateMinutes(at('09:46'), shift)).toBe(16);
   });
   it('says where each person is', () => {
-    expect(viewMember(member({}), shift, workday).state).toBe('not_in');
-    expect(viewMember(member({ checkInAt: at('09:30') }), shift, workday).state).toBe('working');
-    expect(viewMember(member({ checkInAt: at('09:30'), onBreak: true }), shift, workday).state).toBe('on_break');
-    expect(viewMember(member({ checkInAt: at('09:30'), checkOutAt: at('18:30') }), shift, workday).state).toBe('done');
-    expect(viewMember(member({ leavePart: 'FULL_DAY' }), shift, workday).state).toBe('on_leave');
-    expect(viewMember(member({}), shift, { isWeeklyOff: true, isHoliday: false }).state).toBe('weekly_off');
+    expect(viewMember(member({}), shift, workday, at('11:00')).state).toBe('not_in');
+    expect(viewMember(member({ checkInAt: at('09:30') }), shift, workday, at('11:00')).state).toBe('working');
+    expect(viewMember(member({ checkInAt: at('09:30'), onBreak: true }), shift, workday, at('11:00')).state).toBe('on_break');
+    expect(viewMember(member({ checkInAt: at('09:30'), checkOutAt: at('18:30') }), shift, workday, at('11:00')).state).toBe('done');
+    expect(viewMember(member({ leavePart: 'FULL_DAY' }), shift, workday, at('11:00')).state).toBe('on_leave');
+    expect(viewMember(member({}), shift, { isWeeklyOff: true, isHoliday: false }, at('11:00')).state).toBe('weekly_off');
   });
   it('does not call somebody on first-half leave late', () => {
-    expect(viewMember(member({ checkInAt: at('14:00'), leavePart: 'FIRST_HALF' }), shift, workday).late_minutes).toBe(0);
+    expect(viewMember(member({ checkInAt: at('14:00'), leavePart: 'FIRST_HALF' }), shift, workday, at('11:00')).late_minutes).toBe(0);
+  });
+  it('counts the time of somebody who is still in, without the breaks', () => {
+    expect(viewMember(member({ checkInAt: at('09:30'), breakMinutes: 20 }), shift, workday, at('11:00')).worked_minutes).toBe(70);
+    expect(viewMember(member({ checkInAt: at('09:30'), checkOutAt: at('18:30'), productionMinutes: 480 }), shift, workday, at('19:00')).worked_minutes).toBe(480);
+    expect(viewMember(member({}), shift, workday, at('11:00')).worked_minutes).toBe(0);
   });
   it('cuts the weeks on Sunday and leaves today out', () => {
     // Wednesday 18 November 2026

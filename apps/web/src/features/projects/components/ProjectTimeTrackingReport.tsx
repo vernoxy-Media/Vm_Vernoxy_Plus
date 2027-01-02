@@ -10,12 +10,14 @@ import { WORK_LOG_CATEGORY_META } from '@/features/tasks/components/LogWorkModal
 import {
   fetchProjectTimeReport,
   projectTimeReportUrl,
+  type TimeReportBugRow,
   type TimeReportGroupRow,
   type TimeReportIssueRow,
   type TimeReportQuery,
   type TimeSplit,
 } from '@/features/tasks/api/time-reports.api';
 import type { SprintItem } from '../types';
+import { ProjectReturnsReport } from './ProjectReturnsReport';
 import { Spinner } from '@/shared/ui/Loader';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -66,10 +68,11 @@ interface Props {
   projectId: number;
   sprints: SprintItem[];
   onOpenTask: (taskId: number) => void;
+  onOpenBug?: (bugId: number) => void;
 }
 
 /** Jira-style time tracking report: original estimate vs time spent, rolled up issue → epic → sprint → project. */
-export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints, onOpenTask }) => {
+export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints, onOpenTask, onOpenBug }) => {
   const { config } = useTimeTrackingSettings();
   const fmt = (m: number | null | undefined) => formatJiraDuration(m ?? 0, config);
 
@@ -77,7 +80,7 @@ export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints,
   const [employeeId, setEmployeeId] = useState('');
   const [category, setCategory] = useState<WorkLogCategory | ''>('');
   const [sprintId, setSprintId] = useState('');
-  const [view, setView] = useState<'epics' | 'issues' | 'people'>('epics');
+  const [view, setView] = useState<'epics' | 'issues' | 'bugs' | 'people' | 'returns'>('epics');
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [people, setPeople] = useState<Array<{ value: string; label: string }>>([]);
@@ -193,6 +196,13 @@ export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints,
                 </span>
               ))}
             </div>
+            <p className="mt-2 text-[12px] text-[#5E6C84]">
+              {sprintId
+                ? 'Bugs are not planned into sprints, so time on them is not part of a sprint’s report.'
+                : t.bug_work_minutes > 0
+                  ? `Includes ${fmt(t.bug_work_minutes)} on bugs: fixing counts as Rework / bug-fix, testing a fix counts as QA. Estimates are for issues only.`
+                  : 'No time on bugs for these filters.'}
+            </p>
           </div>
 
           {/* Top over estimate */}
@@ -218,11 +228,13 @@ export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints,
           )}
 
           {/* Views */}
-          <div className="flex gap-4 border-b border-[#DFE1E6]" role="tablist">
+          <div className="flex gap-4 overflow-x-auto border-b border-[#DFE1E6]" role="tablist">
             {([
               ['epics', 'By epic'],
               ['issues', 'Issues'],
+              ['bugs', 'Bugs'],
               ['people', 'People'],
+              ['returns', `Returned work${report.returns?.total ? ` (${report.returns.total})` : ''}`],
             ] as const).map(([key, label]) => (
               <button
                 key={key}
@@ -230,7 +242,7 @@ export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints,
                 aria-selected={view === key}
                 type="button"
                 onClick={() => setView(key)}
-                className={`-mb-px border-b-2 px-1 pb-2 text-[14px] font-medium ${
+                className={`-mb-px shrink-0 border-b-2 px-1 pb-2 text-[14px] font-medium ${
                   view === key ? 'border-[#0052CC] text-[#0052CC]' : 'border-transparent text-[#42526E] hover:text-[#172B4D]'
                 }`}
               >
@@ -241,6 +253,8 @@ export const ProjectTimeTrackingReport: React.FC<Props> = ({ projectId, sprints,
 
           {view === 'epics' && <GroupTable rows={report.by_epic} groupLabel="Epic" fmt={fmt} />}
           {view === 'issues' && <IssueTable rows={report.issues} fmt={fmt} onOpenTask={onOpenTask} />}
+          {view === 'bugs' && <BugTable rows={report.bugs} fmt={fmt} onOpenBug={onOpenBug} />}
+          {view === 'returns' && <ProjectReturnsReport returns={report.returns} hasSprint={Boolean(sprintId)} onOpenTask={onOpenTask} onOpenBug={onOpenBug} />}
           {view === 'people' && (
             <div className="space-y-2">
               {report.by_person.length === 0 && <Empty />}
@@ -346,6 +360,42 @@ const GroupTable: React.FC<{ rows: TimeReportGroupRow[]; groupLabel: string; fmt
               <td className={TD}>
                 <ProgressBar estimate={r.estimate_minutes} logged={r.logged_minutes} remaining={r.remaining_minutes} />
               </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+const BugTable: React.FC<{ rows: TimeReportBugRow[]; fmt: (m: number) => string; onOpenBug?: (id: number) => void }> = ({ rows, fmt, onOpenBug }) =>
+  rows.length === 0 ? (
+    <Empty />
+  ) : (
+    <div className="overflow-x-auto rounded-[3px] border border-[#DFE1E6]">
+      <table className="w-full text-[14px]">
+        <thead className="border-b-2 border-[#DFE1E6]">
+          <tr>
+            <th className={TH}>Bug</th>
+            <th className={`${TH} text-right`}>Fixing</th>
+            <th className={`${TH} text-right`}>Of which rework</th>
+            <th className={`${TH} text-right`}>QA</th>
+            <th className={`${TH} text-right`}>Total</th>
+            <th className={`${TH} text-right`}>Times returned</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.bug_id} className="border-b border-[#EBECF0] last:border-0 hover:bg-[#FAFBFC]">
+              <td className={`${TD} max-w-[360px] whitespace-normal`}>
+                <button type="button" disabled={!onOpenBug} className="block max-w-full truncate text-left enabled:hover:underline" onClick={() => onOpenBug?.(r.bug_id)} title={r.title}>
+                  <span className="font-medium text-[#0052CC]">{r.bug_code}</span> {r.title}
+                </button>
+              </td>
+              <td className={`${TD} text-right`}>{fmt(r.fix_minutes)}</td>
+              <td className={`${TD} text-right`}>{fmt(r.rework_minutes)}</td>
+              <td className={`${TD} text-right`}>{fmt(r.qa_minutes)}</td>
+              <td className={`${TD} text-right font-semibold`}>{fmt(r.logged_minutes)}</td>
+              <td className={`${TD} text-right`}>{r.rework_count || '–'}</td>
             </tr>
           ))}
         </tbody>

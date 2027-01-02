@@ -31,6 +31,7 @@ export class PrismaSalesRightsRepository implements SalesRightsRepositoryPort {
       orderBy: { name: 'asc' },
       select: {
         emp_id: true,
+        employee_code: true,
         name: true,
         roles_employees_role_idToroles: { select: { is_admin: true } },
         departments_employees_dep_idTodepartments: { select: { name: true } },
@@ -43,6 +44,7 @@ export class PrismaSalesRightsRepository implements SalesRightsRepositoryPort {
       const r = u.sales_user_rights_sales_user_rights_emp_idToemployees;
       return {
         emp_id: u.emp_id,
+        employee_code: u.employee_code,
         name: u.name,
         is_admin: isAdmin,
         is_sales: (u.departments_employees_dep_idTodepartments?.name ?? '').trim().toLowerCase().startsWith('sales'),

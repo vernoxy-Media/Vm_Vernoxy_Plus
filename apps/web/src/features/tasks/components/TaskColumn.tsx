@@ -4,6 +4,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Check } from 'lucide-react';
 import { TaskBoardCardDto } from '@vernoxy-pulse/api-client';
 import type { TaskStage } from '../types';
+import { IN_QA, isInQa } from '../utils/stage-labels';
 import { TaskCard } from './TaskCard';
 
 export interface TaskColumnProps {
@@ -47,6 +48,7 @@ export const TaskColumn: React.FC<TaskColumnProps> = ({
     disabled: !isAdmin && isCompletedColumn,
   });
 
+  const inQaCount = tasks.filter((t) => isInQa(t.stage)).length;
   const taskIds = tasks.map((t) => t.task_id.toString());
 
   return (
@@ -59,6 +61,9 @@ export const TaskColumn: React.FC<TaskColumnProps> = ({
         <h2 className="min-w-0 truncate text-[12px] font-semibold uppercase tracking-[0.02em] text-[#5E6C84]">{title}</h2>
         {isCompletedColumn && <Check aria-hidden className="h-4 w-4 shrink-0 text-[#00875A]" strokeWidth={2.5} />}
         <span className="text-[12px] font-semibold text-[#5E6C84]">{count}</span>
+        {inQaCount > 0 && (
+          <span className={`ml-auto shrink-0 rounded-[3px] px-1.5 py-px text-[11px] font-semibold ${IN_QA.lozenge}`}>{inQaCount} in QA</span>
+        )}
       </header>
 
       <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>

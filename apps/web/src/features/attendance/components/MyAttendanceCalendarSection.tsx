@@ -8,7 +8,7 @@ import { AttendanceDetailModal } from './AttendanceDetailModal';
 import type { DayRecord } from '../types/attendance.types';
 import { arrivalOf } from '../utils/attendance-metrics';
 
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 const MONTHS = [
   { value: '01', label: 'January' },
   { value: '02', label: 'February' },
@@ -29,7 +29,7 @@ const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const MyAttendanceCalendarSection: React.FC = () => {
   const { user } = useAuth();
 
-  const todayStr = useMemo(() => localToday(), []);
+  const todayStr = useMemo(() => istToday(), []);
   const currentYear = useMemo(() => new Date().getFullYear(), []);
   const currentMonth = useMemo(() => String(new Date().getMonth() + 1).padStart(2, '0'), []);
 

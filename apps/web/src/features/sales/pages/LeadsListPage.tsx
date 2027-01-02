@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { useNavigate, useLocation, Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import {
   
@@ -63,11 +63,12 @@ function moveCardInBoard(old: unknown, leadId: number, from: LeadStatusType, to:
   const card = board.columns.flatMap((c) => c.cards).find((c) => c.lead_id === leadId);
   if (!card) return old;
   const moved = { ...card, status: to };
+  const worth = card.expected_value ?? 0;
   const next: LeadBoardResponse = {
     ...board,
     columns: board.columns.map((col) => {
-      if (col.status === from) return { ...col, count: Math.max(0, col.count - 1), cards: col.cards.filter((c) => c.lead_id !== leadId) };
-      if (col.status === to) return { ...col, count: col.count + 1, cards: [moved, ...col.cards] };
+      if (col.status === from) return { ...col, count: Math.max(0, col.count - 1), value_total: Math.max(0, (col.value_total ?? 0) - worth), cards: col.cards.filter((c) => c.lead_id !== leadId) };
+      if (col.status === to) return { ...col, count: col.count + 1, value_total: (col.value_total ?? 0) + worth, cards: [moved, ...col.cards] };
       return col;
     }),
     counters: board.counters
@@ -77,6 +78,23 @@ function moveCardInBoard(old: unknown, leadId: number, from: LeadStatusType, to:
   return wrapped?.data ? { ...wrapped, data: next } : next;
 }
 
+const VALID_TABS: LeadStatusFilter[] = ['All', 'Open', 'New', 'Contacted', 'Qualified', 'On Hold', 'Converted', 'Lost'];
+const OPEN_STATUSES: LeadStatusType[] = ['New', 'Contacted', 'Qualified', 'On Hold'];
+
+/** What a link from Sales Reports may ask for. */
+const LINK_PARAMS = ['status', 'inactive_days', 'lead_by', 'added_from', 'added_to'];
+const statusFromLink = (params: URLSearchParams): LeadStatusFilter => VALID_TABS.find((t) => t === params.get('status')) ?? 'All';
+const filtersFromLink = (params: URLSearchParams): LeadFilterState => {
+  const from = params.get('added_from') ?? '';
+  const to = params.get('added_to') ?? '';
+  return {
+    ...EMPTY_LEAD_FILTERS,
+    inactive_days: params.get('inactive_days') ?? '',
+    lead_by: params.get('lead_by') ?? '',
+    ...(from || to ? { date_added: 'range', date_after: from, date_before: to } : {}),
+  };
+};
+
 export const LeadsListPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -84,7 +102,23 @@ export const LeadsListPage: React.FC = () => {
 
   const isMobile = useMediaQuery('(max-width: 767px)');
   const isDesktop = useRoomFor(1024);
-  const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // The open lead is part of the address, so it has its own link and Back closes the panel instead of leaving Sales
+  const selectedLeadId = Number(searchParams.get('lead')) || null;
+  const openLead = (id: number) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('lead', String(id));
+    // Going from one open lead to the next is not a new step: Back closes the panel at once
+    setSearchParams(next, selectedLeadId === null ? { state: { leadPanel: true } } : { replace: true, state: location.state });
+  };
+  const closeLead = () => {
+    if ((location.state as { leadPanel?: boolean } | null)?.leadPanel) return navigate(-1);
+    const next = new URLSearchParams(searchParams);
+    next.delete('lead');
+    setSearchParams(next, { replace: true });
+  };
   const [quotationLead, setQuotationLead] = useState<LeadListItem | null>(null);
   const refreshAll = () => queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/api/v1/sales/leads') });
   // Cards fetched per board column; grows as the user scrolls a column to its end (API limit: 100).
@@ -103,15 +137,11 @@ export const LeadsListPage: React.FC = () => {
   const debouncedSearch = useDebounce(searchInput, 300);
 
   // Status Tab Filter (supports ?status=Open&inactive_days=7 from Reports)
-  const [searchParams] = useSearchParams();
-  const urlStatus = searchParams.get('status') as LeadStatusFilter | null;
-  const urlInactiveDays = searchParams.get('inactive_days');
-  const VALID_TABS: LeadStatusFilter[] = ['All', 'Open', 'New', 'Contacted', 'Qualified', 'On Hold', 'Converted', 'Lost'];
-  const [activeTab, setActiveTab] = useState<LeadStatusFilter>(
-    urlStatus && VALID_TABS.includes(urlStatus) ? urlStatus : 'All',
-  );
-  // On a phone the board shows one status at a time, so "All Leads" is a plain list of every lead.
-  const showBoard = viewMode === 'kanban' && !(isMobile && activeTab === 'All');
+  const linkKey = LINK_PARAMS.map((k) => searchParams.get(k) ?? '').join('|');
+  const fromLink = linkKey.replace(/\|/g, '') !== '';
+  const [activeTab, setActiveTab] = useState<LeadStatusFilter>(() => statusFromLink(searchParams));
+  // On a phone the board shows one status at a time, so "All Leads" and "Open" are a plain list.
+  const showBoard = viewMode === 'kanban' && !(isMobile && (activeTab === 'All' || activeTab === 'Open'));
 
   // Pagination & Sort
   const [page, setPage] = useState(1);
@@ -121,18 +151,21 @@ export const LeadsListPage: React.FC = () => {
 
   // Filter Drawer State
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [filters, setFilters] = usePersistentState<LeadFilterState>('leads:filters:v2', EMPTY_LEAD_FILTERS);
+  // The person's own filters are remembered. A link from a report brings its own, and they end with that visit, so the
+  // normal page never opens with a filter nobody set there. (v3: v2 may still hold one that a report left behind.)
+  const [ownFilters, setOwnFilters] = usePersistentState<LeadFilterState>('leads:filters:v3', EMPTY_LEAD_FILTERS);
+  const [linkFilters, setLinkFilters] = useState<LeadFilterState>(() => filtersFromLink(searchParams));
+  const filters = fromLink ? linkFilters : ownFilters;
+  const setFilters = fromLink ? setLinkFilters : setOwnFilters;
 
+  const shownLink = useRef(linkKey);
   useEffect(() => {
-    if (urlStatus && VALID_TABS.includes(urlStatus)) {
-      setActiveTab(urlStatus);
-      setPage(1);
-    }
-    if (urlInactiveDays) {
-      setFilters((prev) => ({ ...prev, inactive_days: urlInactiveDays }));
-      setPage(1);
-    }
-  }, [urlStatus, urlInactiveDays]);
+    if (shownLink.current === linkKey) return;
+    shownLink.current = linkKey;
+    setActiveTab(statusFromLink(searchParams));
+    setLinkFilters(filtersFromLink(searchParams));
+    setPage(1);
+  }, [linkKey, searchParams]);
 
   // Row selection for Export
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -247,7 +280,8 @@ export const LeadsListPage: React.FC = () => {
     follow_ups_due_today: 0,
   };
   const counters: LeadCounters = showBoard && boardData?.counters ? boardData.counters : listCounters;
-  const boardTotal = boardData ? boardData.columns.reduce((n, c) => n + c.count, 0) : 0;
+  const boardStatuses = activeTab === 'All' ? null : activeTab === 'Open' ? OPEN_STATUSES : [activeTab];
+  const boardTotal = (boardData?.columns ?? []).reduce((n, c) => (!boardStatuses || boardStatuses.includes(c.status) ? n + c.count : n), 0);
   const totalItems = showBoard ? boardTotal : listData.total || 0;
   const loading = showBoard ? isBoardLoading : isLoading;
   const failed = showBoard ? isBoardError : isError;
@@ -256,7 +290,6 @@ export const LeadsListPage: React.FC = () => {
   const reload = () => (showBoard ? refetchBoard() : refetch());
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const phoneBoard = showBoard && isMobile;
-  const effectiveTab: LeadStatusFilter = activeTab;
   const anyFilter = countLeadFilters(filters) > 0 || Boolean(searchInput);
   const clearAllFilters = () => {
     setFilters(EMPTY_LEAD_FILTERS);
@@ -513,10 +546,10 @@ export const LeadsListPage: React.FC = () => {
           <div className="min-h-0 min-w-0 flex-1">
             <LeadKanbanBoard
               columns={boardData?.columns ?? []}
-              onlyStatus={effectiveTab === 'All' || effectiveTab === 'Open' ? null : effectiveTab}
+              only={boardStatuses}
               onMoveLead={handleMoveLead}
               selectedLeadId={selectedLeadId}
-              onView={(l) => setSelectedLeadId(l.lead_id)}
+              onView={(l) => openLead(l.lead_id)}
               onAction={handleCardAction}
               single={phoneBoard}
               canLoadMore={perColumn < 100}
@@ -531,7 +564,7 @@ export const LeadsListPage: React.FC = () => {
               {/* Makes room for the panel, which sits on the window edge */}
               <div className="hidden w-[26rem] shrink-0 lg:block xl:w-[30rem] 2xl:w-[34rem]" aria-hidden="true" />
               <div className="fixed bottom-0 right-0 top-16 z-20 hidden w-[28rem] lg:block xl:w-[32rem] 2xl:w-[36rem]">
-                <LeadQuickPanel key={selectedLeadId} leadId={selectedLeadId} docked onClose={() => setSelectedLeadId(null)} onAction={handleCardAction} />
+                <LeadQuickPanel key={selectedLeadId} leadId={selectedLeadId} docked onClose={closeLead} onAction={handleCardAction} />
               </div>
             </>
           )}
@@ -558,6 +591,7 @@ export const LeadsListPage: React.FC = () => {
                   <th className="py-3 px-4">Contact</th>
                   <th className="py-3 px-4">Lead By</th>
                   <th className="py-3 px-4">Service Fit</th>
+                  <th className="py-3 px-4">Deal</th>
                   <th className="py-3 px-4">Date Added</th>
                   <th className="py-3 px-4">Next Follow-up</th>
                   <th className="py-3 px-4 text-right">Actions</th>
@@ -646,7 +680,7 @@ export const LeadsListPage: React.FC = () => {
         />
       )}
       {!dockedPanel && selectedLeadId !== null && (
-        <LeadQuickPanel key={selectedLeadId} leadId={selectedLeadId} docked={false} onClose={() => setSelectedLeadId(null)} onAction={handleCardAction} />
+        <LeadQuickPanel key={selectedLeadId} leadId={selectedLeadId} docked={false} onClose={closeLead} onAction={handleCardAction} />
       )}
 
       {toast && (

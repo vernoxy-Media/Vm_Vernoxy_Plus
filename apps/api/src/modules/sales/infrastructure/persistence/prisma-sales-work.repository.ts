@@ -15,6 +15,7 @@ import {
   UpdateCommunicationData,
 } from '../../application/ports/sales-work.repository.port';
 import { LEAD_STATUSES, LeadStatus, OPEN_STATUSES } from '../../domain/entities/sales-lead';
+import { LeadDeal } from '../../domain/services/lead-deal.service';
 import { InvalidTransitionError, OpenLeadExistsError } from '../../domain/errors/sales.errors';
 import { QualificationFacts, statusAfterConversation } from '../../domain/services/lead-workflow.service';
 
@@ -54,6 +55,10 @@ export class PrismaSalesWorkRepository implements SalesWorkRepositoryPort {
   }
 
   // ------------------------------------------------------------ context ----
+
+  async hasFollowUpOnLead(leadId: number, empId: number): Promise<boolean> {
+    return (await this.prisma.crm_follow_ups.count({ where: { lead_id: leadId, assigned_to: empId, deleted_at: null } })) > 0;
+  }
 
   async getLeadForWork(leadId: number, outer?: unknown): Promise<LeadWorkContext | null> {
     const db = (outer as Tx | undefined) ?? this.prisma;
@@ -492,6 +497,29 @@ export class PrismaSalesWorkRepository implements SalesWorkRepositoryPort {
     });
   }
 
+  async getLeadDeal(leadId: number): Promise<LeadDeal> {
+    const l = await this.prisma.leads.findUniqueOrThrow({ where: { lead_id: leadId }, select: { expected_value: true, expected_close_date: true } });
+    return {
+      expected_value: l.expected_value === null ? null : Number(l.expected_value),
+      expected_close_date: l.expected_close_date ? l.expected_close_date.toISOString().slice(0, 10) : null,
+    };
+  }
+
+  async updateLeadDeal(d: { lead_id: number; deal: LeadDeal; summary: string; actor_emp_id: number }): Promise<void> {
+    const before = await this.getLeadDeal(d.lead_id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.leads.update({
+        where: { lead_id: d.lead_id },
+        data: {
+          expected_value: d.deal.expected_value,
+          expected_close_date: d.deal.expected_close_date ? new Date(`${d.deal.expected_close_date}T00:00:00Z`) : null,
+          updated_by: d.actor_emp_id,
+        },
+      });
+      await this.log(tx, 'LEAD', d.lead_id, 'DEAL_CHANGED', d.summary, d.actor_emp_id, { from: before, to: d.deal });
+    });
+  }
+
   // ------------------------------------------------------------ reading ----
 
   async timeline(leadId: number, page: number, limit: number): Promise<Paged<TimelineEntry>> {
@@ -505,13 +533,13 @@ export class PrismaSalesWorkRepository implements SalesWorkRepositoryPort {
       this.prisma.crm_communications.findMany({ where: { lead_id: leadId, deleted_at: null }, include: COMM_INCLUDE, orderBy: [{ communication_date: 'desc' }, { communication_id: 'desc' }], take }),
       this.prisma.crm_lead_notes.findMany({ where: { lead_id: leadId, deleted_at: null }, include: NOTE_INCLUDE, orderBy: [{ created_at: 'desc' }, { note_id: 'desc' }], take }),
       this.prisma.activity_logs.findMany({
-        where: { entity_type: 'LEAD', entity_id: leadId, event: { in: ['STATUS_CHANGED', 'LEAD_BY_CHANGED', 'CREATED'] } },
+        where: { entity_type: 'LEAD', entity_id: leadId, event: { in: ['STATUS_CHANGED', 'LEAD_BY_CHANGED', 'DEAL_CHANGED', 'CREATED'] } },
         include: { employees: { select: { emp_id: true, name: true } } },
         orderBy: { log_id: 'desc' }, take,
       }),
       this.prisma.crm_communications.count({ where: { lead_id: leadId, deleted_at: null } }),
       this.prisma.crm_lead_notes.count({ where: { lead_id: leadId, deleted_at: null } }),
-      this.prisma.activity_logs.count({ where: { entity_type: 'LEAD', entity_id: leadId, event: { in: ['STATUS_CHANGED', 'LEAD_BY_CHANGED', 'CREATED'] } } }),
+      this.prisma.activity_logs.count({ where: { entity_type: 'LEAD', entity_id: leadId, event: { in: ['STATUS_CHANGED', 'LEAD_BY_CHANGED', 'DEAL_CHANGED', 'CREATED'] } } }),
     ]);
 
     const pending: TimelineEntry[] = followUps.map((f) => ({

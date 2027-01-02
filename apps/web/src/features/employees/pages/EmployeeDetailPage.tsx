@@ -9,6 +9,7 @@ import {
   useEmployeeHistoryQuery,
 } from '@/features/organization/hooks/use-organization';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
+import { OpenWorkNotice } from '../components/OpenWorkNotice';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import {
   ArrowLeft,
@@ -177,9 +178,12 @@ export const EmployeeDetailPage: React.FC = () => {
 
   const assignedShiftId = employee ? attendanceSettings?.employee_shifts?.[String(employee.emp_id)] : undefined;
   const assignedShift = attendanceSettings?.shifts?.find((s) => String(s.shift_id) === String(assignedShiftId));
+  const defaultShift = attendanceSettings?.default_shift;
   const currentShiftDisplay = assignedShift
     ? `${assignedShift.shift_name} · ${assignedShift.start_time}–${assignedShift.end_time}`
-    : 'General · 09:30–18:30';
+    : defaultShift
+      ? `${defaultShift.shift_name} · ${defaultShift.start_time}–${defaultShift.end_time}`
+      : 'Default company shift';
 
   const recruitedCandidate = candidatesData?.items?.find(
     (c) => c.converted_to_emp_id === employee?.emp_id,
@@ -491,6 +495,8 @@ export const EmployeeDetailPage: React.FC = () => {
             </div>
           </div>
         )}
+
+        {isInactive && currentUser?.access?.can_manage_organization && <OpenWorkNotice empId={employee.emp_id} name={employee.name} />}
 
         {/* Tab Navigation (Reference Screen 12 Marker 1: Overview, Pay & Policies, Onboarding, Documents, History) */}
         <div className="border-b border-slate-200">
@@ -1148,6 +1154,8 @@ export const EmployeeDetailPage: React.FC = () => {
                 </p>
               </div>
             </div>
+
+            <OpenWorkNotice empId={employee.emp_id} name={employee.name} />
 
             {/* Direct Reports Warning Banner (Reference Screens 4 & 5) */}
             {warningData && warningData.direct_reports_count > 0 && (

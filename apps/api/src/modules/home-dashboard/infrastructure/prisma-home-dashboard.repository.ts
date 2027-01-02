@@ -26,6 +26,7 @@ import {
   PeopleSection,
   SalesSection,
   TaskKpis,
+  TestingQueueSection,
 } from '../application/ports/home-dashboard.repository.port';
 
 type Row = Record<string, any>;
@@ -123,6 +124,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
     return {
       project_id: num(r.project_id),
       project_no: r.project_no,
+      project_key: r.project_key ?? null,
       project_name: r.project_name,
       project_status: r.project_status,
       deadline: r.deadline ?? null,
@@ -247,7 +249,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
   /** VM-004 rule 3: accessible open projects, nearest deadline first. Admin (section 01): last updated first. */
   async getRecentProjects(viewer: DashboardViewer, limit: number): Promise<DashboardProjectItem[]> {
     const rows = await this.prisma.$queryRaw<Row[]>`
-      SELECT p.project_id, p.project_no, p.project_name, p.project_status::text AS project_status,
+      SELECT p.project_id, p.project_no, p.project_name, p.project_key, p.project_status::text AS project_status,
              to_char(p.deadline, 'YYYY-MM-DD') AS deadline, COALESCE(p.updated_at, p.created_at) AS updated_at,
              pt.total AS task_total, pt.done AS task_done
       FROM projects p
@@ -292,6 +294,50 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
       context: r.context ?? null,
       date: r.date_text ?? iso(r.sort_at)!,
     }));
+  }
+
+  async getTestingQueue(empId: number, limit: number): Promise<TestingQueueSection> {
+    const queue = Prisma.sql`
+      SELECT 'task' AS kind, t.task_id AS id, t.project_id, t.task_code AS code, t.title, pr.project_name, t.priority::text AS priority, t.stage::text AS status, t.due_date
+      FROM tasks t
+      LEFT JOIN projects pr ON pr.project_id = t.project_id
+      WHERE t.deleted_at IS NULL AND t.stage = 'in_qa' AND t.qa_assignee_id = ${empId} AND pr.deleted_at IS NULL
+      UNION ALL
+      SELECT 'bug', b.bug_id, b.project_id, b.bug_code, b.title, pr.project_name, b.priority, b.status::text, b.due_date
+      FROM project_bugs b
+      JOIN projects pr ON pr.project_id = b.project_id AND pr.deleted_at IS NULL
+      WHERE b.deleted_at IS NULL AND b.status IN ('ready_for_qa', 'qa_in_progress') AND COALESCE(b.qa_assignee_id, b.reported_by) = ${empId}`;
+    const [[counts], [done], items] = await Promise.all([
+      this.prisma.$queryRaw<Row[]>`
+        SELECT count(*) FILTER (WHERE q.kind = 'task')::int AS tasks, count(*) FILTER (WHERE q.kind = 'bug')::int AS bugs FROM (${queue}) q`,
+      this.prisma.$queryRaw<Row[]>`
+        SELECT count(*) FILTER (WHERE COALESCE(a.details->>'to_stage', a.details->>'to_status') IN ('requested', 'completed', 'done'))::int AS passed,
+               count(*) FILTER (WHERE COALESCE(a.details->>'to_stage', a.details->>'to_status') IN ('in_progress', 'ready_for_dev'))::int AS returned
+        FROM activity_logs a
+        WHERE a.performed_by = ${empId} AND a.performed_at >= now() - interval '7 days'
+          AND ((a.entity_type = 'TASK' AND a.details->>'from_stage' = 'in_qa') OR (a.entity_type = 'BUG' AND a.details->>'from_status' = 'qa_in_progress'))`,
+      this.prisma.$queryRaw<Row[]>`
+        SELECT q.kind, q.id, q.project_id, q.code, q.title, q.project_name, q.priority, q.status, to_char(q.due_date, 'YYYY-MM-DD') AS due_date, COALESCE(q.due_date < CURRENT_DATE, false) AS overdue
+        FROM (${queue}) q ORDER BY q.due_date ASC NULLS LAST, q.kind DESC, q.id ASC LIMIT ${limit}`,
+    ]);
+    return {
+      tasks: num(counts?.tasks),
+      bugs: num(counts?.bugs),
+      passed_7_days: num(done?.passed),
+      returned_7_days: num(done?.returned),
+      items: items.map((r) => ({
+        kind: r.kind,
+        id: num(r.id),
+        project_id: numOrNull(r.project_id),
+        code: r.code,
+        title: r.title,
+        project_name: r.project_name ?? null,
+        priority: r.priority,
+        status: r.status,
+        due_date: r.due_date ?? null,
+        overdue: Boolean(r.overdue),
+      })),
+    };
   }
 
   async getAttendanceToday(empId: number): Promise<DashboardAttendance> {
@@ -552,7 +598,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         WHERE ${managed} AND t.deleted_at IS NULL AND t.parent_task_id IS NULL
         GROUP BY t.stage ORDER BY t.stage`,
       this.prisma.$queryRaw<Row[]>`
-        SELECT p.project_id, p.project_no, p.project_name, p.project_status::text AS project_status,
+        SELECT p.project_id, p.project_no, p.project_name, p.project_key, p.project_status::text AS project_status,
                to_char(p.deadline, 'YYYY-MM-DD') AS deadline, COALESCE(p.updated_at, p.created_at) AS updated_at,
                pt.total AS task_total, pt.done AS task_done
         FROM projects p ${this.projectProgressJoin}
@@ -564,7 +610,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         FROM projects p ${this.projectProgressJoin}
         WHERE ${managed} AND p.project_status NOT IN ('cancelled')`,
       this.prisma.$queryRaw<Row[]>`
-        SELECT t.task_id, t.title, p.project_id, p.project_name, t.priority::text AS priority,
+        SELECT t.task_id, t.title, p.project_id, p.project_name, p.project_key, t.priority::text AS priority,
                to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
                (SELECT string_agg(e.name, ', ' ORDER BY e.name) FROM task_assignees ta JOIN employees e ON e.emp_id = ta.employee_id
                 WHERE ta.task_id = t.task_id AND ta.deleted_at IS NULL) AS assignees
@@ -592,7 +638,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         WHERE ${managed} AND t.deleted_at IS NULL AND t.parent_task_id IS NULL AND t.stage <> 'completed'
         GROUP BY t.priority ORDER BY t.priority`,
       this.prisma.$queryRaw<Row[]>`
-        SELECT t.task_id, t.title, p.project_id, p.project_name, t.stage::text AS stage, to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+        SELECT t.task_id, t.title, p.project_id, p.project_name, p.project_key, t.stage::text AS stage, to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
                t.requested_at AS submitted_at,
                (SELECT string_agg(e.name, ', ' ORDER BY e.name) FROM task_assignees ta JOIN employees e ON e.emp_id = ta.employee_id
                 WHERE ta.task_id = t.task_id AND ta.deleted_at IS NULL) AS assignees
@@ -617,7 +663,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         ORDER BY x.sort_at ASC, x.kind ASC, x.id ASC
         LIMIT 5`,
       this.prisma.$queryRaw<Row[]>`
-        SELECT s.sprint_id, s.sprint_name, p.project_id, p.project_name,
+        SELECT s.sprint_id, s.sprint_name, p.project_id, p.project_name, p.project_key,
                to_char(s.start_date, 'YYYY-MM-DD') AS start_date, to_char(s.end_date, 'YYYY-MM-DD') AS end_date,
                (SELECT count(*)::int FROM tasks t WHERE t.sprint_id = s.sprint_id AND t.deleted_at IS NULL AND t.parent_task_id IS NULL) AS task_count,
                (SELECT count(*)::int FROM tasks t WHERE t.sprint_id = s.sprint_id AND t.deleted_at IS NULL AND t.parent_task_id IS NULL
@@ -646,6 +692,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         title: r.title,
         project_id: num(r.project_id),
         project_name: r.project_name,
+        project_key: r.project_key ?? null,
         assignees: r.assignees ?? null,
         priority: r.priority,
         due_date: r.due_date,
@@ -665,6 +712,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         assignees: r.assignees ?? null,
         project_id: num(r.project_id),
         project_name: r.project_name,
+        project_key: r.project_key ?? null,
         submitted_at: iso(r.submitted_at),
         stage: r.stage,
         due_date: r.due_date ?? null,
@@ -683,6 +731,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         sprint_name: r.sprint_name,
         project_id: num(r.project_id),
         project_name: r.project_name,
+        project_key: r.project_key ?? null,
         start_date: r.start_date,
         end_date: r.end_date,
         task_count: num(r.task_count),
@@ -883,7 +932,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         ORDER BY x.submitted_at ASC NULLS LAST
         LIMIT 5`),
       q(Prisma.sql`
-        SELECT t.task_id, t.title, t.project_id, pr.project_name, t.priority::text AS priority, t.stage::text AS stage,
+        SELECT t.task_id, t.title, t.project_id, pr.project_name, pr.project_key, t.priority::text AS priority, t.stage::text AS stage,
                to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
                (SELECT string_agg(e.name, ', ' ORDER BY e.name) FROM task_assignees ta JOIN employees e ON e.emp_id = ta.employee_id
                 WHERE ta.task_id = t.task_id AND ta.deleted_at IS NULL) AS assignees
@@ -892,7 +941,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         ORDER BY t.due_date ASC, t.task_id ASC
         LIMIT 5`),
       q(Prisma.sql`
-        SELECT p.project_id, p.project_name, m.name AS manager_name, p.project_status::text AS project_status,
+        SELECT p.project_id, p.project_name, p.project_key, m.name AS manager_name, p.project_status::text AS project_status,
                to_char(p.deadline, 'YYYY-MM-DD') AS deadline, COALESCE(p.updated_at, p.created_at) AS updated_at,
                pt.total AS task_total, pt.done AS task_done
         FROM projects p
@@ -941,7 +990,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
           (SELECT count(*)::int FROM companies co WHERE co.deleted_at IS NULL AND co.is_client = true) AS companies_converted`),
       // Progress as the Projects module computes it; the projects that are furthest behind come first
       q(Prisma.sql`
-        SELECT p.project_id, p.project_name, p.project_status::text AS project_status, to_char(p.deadline, 'YYYY-MM-DD') AS deadline,
+        SELECT p.project_id, p.project_name, p.project_key, p.project_status::text AS project_status, to_char(p.deadline, 'YYYY-MM-DD') AS deadline,
                pt.total AS task_total, pt.done AS task_done
         FROM projects p ${this.projectProgressJoin}
         WHERE p.deleted_at IS NULL AND p.project_status NOT IN ('delivered', 'cancelled')
@@ -1073,6 +1122,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         title: r.title,
         project_id: numOrNull(r.project_id),
         project_name: r.project_name ?? null,
+        project_key: r.project_key ?? null,
         assignees: r.assignees ?? null,
         priority: r.priority,
         due_date: r.due_date,
@@ -1083,6 +1133,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
         return {
           project_id: p.project_id,
           project_name: p.project_name,
+          project_key: p.project_key,
           manager_name: r.manager_name ?? null,
           project_status: p.project_status,
           progress: p.progress,
@@ -1101,7 +1152,7 @@ export class PrismaHomeDashboardRepository implements HomeDashboardRepositoryPor
       })),
       project_progress: projectProgress.map((r) => {
         const p = this.toProject(r);
-        return { project_id: p.project_id, project_name: r.project_name, project_status: p.project_status, progress: p.progress, deadline: r.deadline ?? null };
+        return { project_id: p.project_id, project_name: r.project_name, project_key: p.project_key, project_status: p.project_status, progress: p.progress, deadline: r.deadline ?? null };
       }),
       attendance_today: {
         active: num(attendanceToday?.active),

@@ -10,6 +10,7 @@ function setup(over: Partial<NetworkAccessState> = {}) {
   const state: NetworkAccessState = { mode: 'enforce', allowed_networks: [{ network: OFFICE, label: '' }], is_admin: false, remote_access_until: null, ...over };
   const repo = {
     addEvent: jest.fn().mockResolvedValue(undefined),
+    listOutsideUses: jest.fn().mockResolvedValue([]),
     getStates: jest.fn(async (ids: number[]) => new Map(ids.map((id) => [id, state]))),
     getSettings: jest.fn(async () => ({ ...state, admin_otp_outside: false, updated_at: null, updated_by_name: null })),
     saveSettings: jest.fn().mockResolvedValue(undefined),
@@ -53,6 +54,35 @@ describe('NetworkAccessService', () => {
     expect((await service.findBlockedConnections(connection)).size).toBe(0);
     later(5 * 60_000);
     expect([...(await service.findBlockedConnections(connection))]).toEqual(['c1']);
+  });
+
+  it('tells when three different people are blocked from one address, and not again for six hours', async () => {
+    const { service, later } = setup();
+    const heard = jest.fn();
+    service.onSharedAddressBlocked(heard);
+    const block = (empId: number) => service.assertAllowed({ ...attempt(HOME), empId }).catch(() => undefined);
+    await block(1);
+    await block(1);
+    await block(2);
+    expect(heard).not.toHaveBeenCalled();
+    await block(3);
+    expect(heard).toHaveBeenCalledWith({ network: HOME, people: 3 });
+    await block(4);
+    expect(heard).toHaveBeenCalledTimes(1);
+    later(7 * 3_600_000);
+    await block(1);
+    await block(2);
+    expect(heard).toHaveBeenCalledTimes(1);
+    await block(3);
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists likely office addresses, but not while the check is off', async () => {
+    const { service, repo } = setup();
+    repo.listOutsideUses.mockResolvedValue([1, 2, 3].map((empId) => ({ ip: HOME, empId, at: new Date('2026-12-31T09:00:00Z') })));
+    const settings = { mode: 'enforce', allowed_networks: [{ network: OFFICE, label: '' }] } as never;
+    expect(await service.listSuspectedOffices(settings)).toEqual([{ network: HOME, people: 3, last_at: new Date('2026-12-31T09:00:00Z') }]);
+    expect(await service.listSuspectedOffices({ mode: 'off', allowed_networks: [] } as never)).toEqual([]);
   });
 
   it('refuses settings that would lock out the office', async () => {

@@ -105,3 +105,6 @@ scratch/
 # Local environment variants (one per database)
 .env.qa
 .env.dev
+
+# Headless Chromium for PDFs, downloaded while building on the server
+apps/api/.pdf-browser/

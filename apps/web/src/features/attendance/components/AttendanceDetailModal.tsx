@@ -8,7 +8,7 @@ import {
   calculateEarlyExitMinutes,
 } from '../utils/attendance-detail.utils';
 
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istTime, istToday } from '@/shared/utils/ist';
 export interface AttendanceDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -50,20 +50,16 @@ export const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
     }
   }, [isOpen, onClose]);
 
-  const todayStr = useMemo(() => localToday(), []);
+  const todayStr = useMemo(() => istToday(), []);
 
   if (!isOpen || !date) return null;
 
   // 1. Employee ID
+  // The employee's own code first; a code built from the number is only for somebody who has none
+  const shownId = employeeInfo?.empId ?? empId ?? user?.emp_id;
   const employeeId =
-    (employeeInfo?.empId
-      ? (String(employeeInfo.empId).startsWith('EMP-')
-          ? String(employeeInfo.empId)
-          : `EMP-${String(employeeInfo.empId).padStart(4, '0')}`)
-      : null) ||
     (record as any)?.employee_code ||
-    (dayDetail as any)?.employee_id ||
-    `EMP-${String(user?.emp_id || 15).padStart(4, '0')}`;
+    (shownId === undefined || shownId === null ? '-' : /^\d+$/.test(String(shownId)) ? `EMP-${String(shownId).padStart(4, '0')}` : String(shownId));
 
   // 2. Employee Name
   const employeeName =
@@ -71,7 +67,7 @@ export const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
     (record as any)?.name ||
     (dayDetail as any)?.employee_name ||
     user?.name ||
-    'Priya Shah';
+    '-';
 
   // 3. Department
   const departmentName =
@@ -80,7 +76,7 @@ export const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
     (dayDetail as any)?.department ||
     (user as any)?.department?.department_name ||
     (user as any)?.dep_name ||
-    'Finance';
+    '-';
 
   // 4. Attendance Date formatted (e.g. 15 Oct 2026)
   const [y, m, d] = date.split('-').map(Number);
@@ -96,7 +92,7 @@ export const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
   const shiftDisplay =
     (record as any)?.shift_name ||
     (dayDetail as any)?.shift ||
-    'General - 09:30 - 18:30';
+    '-';
 
   // 6. Check-in Time
   const punchInRaw =
@@ -106,11 +102,7 @@ export const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
   let checkInTime = '--';
   if (punchInRaw) {
     if (punchInRaw.includes('T')) {
-      checkInTime = new Date(punchInRaw).toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-      });
+      checkInTime = istTime(punchInRaw) ?? '--';
     } else {
       checkInTime = punchInRaw;
     }
@@ -124,11 +116,7 @@ export const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
   let checkOutTime = '--';
   if (punchOutRaw) {
     if (punchOutRaw.includes('T')) {
-      checkOutTime = new Date(punchOutRaw).toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-      });
+      checkOutTime = istTime(punchOutRaw) ?? '--';
     } else {
       checkOutTime = punchOutRaw;
     }

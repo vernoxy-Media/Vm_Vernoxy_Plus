@@ -277,3 +277,8 @@ export function buildAnalyticsRecords(input: BuildAnalyticsInput): AnalyticsReco
 function addDays(date: string, n: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 }
+
+/** The work date (YYYY-MM-DD) is before the person's first day. They are neither present nor absent then. */
+export function notJoinedYet(emp: { joining_date?: Date | null }, workDate: string): boolean {
+  return Boolean(emp.joining_date) && workDate < emp.joining_date!.toISOString().slice(0, 10);
+}

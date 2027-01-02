@@ -64,10 +64,11 @@ describe('Bug pause / resume, on hold and work log (E2E)', () => {
     const password_hash = await argon2.hash(PASSWORD, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
     const dep = await prisma.departments.create({ data: { name: `BugWork_${ts}`, is_active: true } });
     const role = await prisma.roles.create({ data: { role_name: `Staff_BW_${ts}`, dep_id: dep.dep_id, is_admin: false, is_active: true } });
-    for (const who of ['pm', 'dev', 'qa', 'other']) {
+    const qaRole = await prisma.roles.create({ data: { role_name: `QA Engineer ${ts}`, dep_id: dep.dep_id, is_admin: false, is_active: true } });
+    for (const who of ['pm', 'dev', 'qa', 'other', 'tester']) {
       const email = `bw_${who}_${ts}@vernoxy.com`;
       const e = await prisma.employees.create({
-        data: { name: `BW ${who}`, email, mob: `+9196${Math.floor(10000000 + Math.random() * 90000000)}`, dep_id: dep.dep_id, role_id: role.role_id, status: 'Active', joining_date: new Date('2026-01-01') },
+        data: { name: `BW ${who}`, email, mob: `+9196${Math.floor(10000000 + Math.random() * 90000000)}`, dep_id: dep.dep_id, role_id: who === 'tester' ? qaRole.role_id : role.role_id, status: 'Active', joining_date: new Date('2026-01-01') },
       });
       await prisma.employee_credentials.create({ data: { emp_id: e.emp_id, password_hash } });
       id[who] = e.emp_id;
@@ -83,7 +84,7 @@ describe('Bug pause / resume, on hold and work log (E2E)', () => {
     });
     projectId = p.project_id;
     await prisma.project_members.createMany({
-      data: ['dev', 'qa', 'other'].map((w) => ({ project_id: projectId, employee_id: id[w], role_in_project: 'developer', created_by: id.pm })),
+      data: ['dev', 'qa', 'other', 'tester'].map((w) => ({ project_id: projectId, employee_id: id[w], role_in_project: 'developer', created_by: id.pm })),
     });
   });
 
@@ -198,5 +199,43 @@ describe('Bug pause / resume, on hold and work log (E2E)', () => {
     expect((await call('dev', 'patch', bugUrl(bug, `/work-logs/${log.work_log_id}`), { time_spent: '45m' }).expect(200)).body.total_time_minutes).toBe(60);
     expect((await call('pm', 'delete', bugUrl(bug, `/work-logs/${log.work_log_id}`)).expect(200)).body.total_time_minutes).toBe(15);
     await call('dev', 'delete', bugUrl(bug, `/work-logs/${log.work_log_id}`)).expect(404);
+  });
+
+  it('a chosen QA person tests the bug instead of its reporter', async () => {
+    const bug = await newBug([['dev', 'dev_in_progress']]);
+    await call('other', 'patch', bugUrl(bug, '/qa-assignee'), { qa_assignee_id: id.tester }).expect(403);
+    await call('pm', 'patch', bugUrl(bug, '/qa-assignee'), { qa_assignee_id: id.dev }).expect(400);
+    const set = await call('pm', 'patch', bugUrl(bug, '/qa-assignee'), { qa_assignee_id: id.tester }).expect(200);
+    expect(set.body).toMatchObject({ qa_assignee_id: id.tester });
+    await call('dev', 'patch', bugUrl(bug, '/status'), { status: 'ready_for_qa' }).expect(200);
+
+    const queue = (await call('tester', 'get', '/home-dashboard').expect(200)).body.testing_queue;
+    expect(queue.bugs).toBe(1);
+    expect(queue.items[0]).toMatchObject({ kind: 'bug', id: bug });
+    expect((await call('dev', 'get', '/home-dashboard').expect(200)).body.testing_queue).toBeNull();
+
+    await call('qa', 'patch', bugUrl(bug, '/status'), { status: 'qa_in_progress' }).expect(403);
+    await call('tester', 'patch', bugUrl(bug, '/status'), { status: 'qa_in_progress' }).expect(200);
+    await call('tester', 'patch', bugUrl(bug, '/status'), { status: 'done' }).expect(200);
+    expect(await notes('qa', bug, 'bug_verified')).toBe(1);
+  });
+
+  it('a QA person reads every bug of the project, another member only their own', async () => {
+    const bug = await newBug();
+    await call('tester', 'get', bugUrl(bug)).expect(200);
+    await call('tester', 'patch', bugUrl(bug, '/status'), { status: 'dev_in_progress' }).expect(403);
+    expect((await call('other', 'get', bugUrl(bug))).status).toBeGreaterThanOrEqual(403);
+  });
+
+  it('a closed bug is opened again with a reason, and counts as returned work', async () => {
+    const bug = await newBug([['dev', 'dev_in_progress'], ['dev', 'ready_for_qa'], ['qa', 'qa_in_progress'], ['qa', 'done']]);
+    await call('qa', 'patch', bugUrl(bug, '/status'), { status: 'ready_for_dev' }).expect(400);
+    await call('dev', 'patch', bugUrl(bug, '/status'), { status: 'ready_for_dev', note: 'x' }).expect(403);
+    const again = await call('qa', 'patch', bugUrl(bug, '/status'), { status: 'ready_for_dev', note: 'It is back on Safari' }).expect(200);
+    expect(again.body).toMatchObject({ status: 'ready_for_dev', rework_count: 1, reopen_count: 1 });
+
+    const report = (await call('pm', 'get', `/projects/${projectId}/reports/time`).expect(200)).body.returns;
+    expect(report.items.find((i: any) => i.kind === 'bug' && i.id === bug)).toMatchObject({ reason: 'reopened', returned_by: { employee_id: id.qa } });
+    expect(report.by_developer.find((d: any) => d.employee_id === id.dev).bugs).toBeGreaterThanOrEqual(1);
   });
 });

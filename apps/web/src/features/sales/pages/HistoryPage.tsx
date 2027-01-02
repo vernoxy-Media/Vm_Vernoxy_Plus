@@ -66,6 +66,8 @@ const ByCell: React.FC<{ name?: string | null }> = ({ name }) => {
   );
 };
 
+const PILL = 'rounded-full px-2.5 py-1 text-xs font-semibold ring-1';
+
 const ResultCell: React.FC<{ item: HistoryItem }> = ({ item }) => {
   const isImport = item.kind === 'import';
   if (isImport && item.undo?.undone) {
@@ -81,8 +83,16 @@ const ResultCell: React.FC<{ item: HistoryItem }> = ({ item }) => {
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100">
           <CheckCircle2 className="h-3.5 w-3.5" />
-          {item.counts.created} created
+          {item.tally?.created ?? item.counts.created} created
         </span>
+        {item.tally && item.tally.updated > 0 && <span className={`${PILL} bg-blue-50 text-blue-700 ring-blue-100`}>{item.tally.updated} updated</span>}
+        {item.tally && item.tally.skipped > 0 && <span className={`${PILL} bg-slate-100 text-slate-600 ring-slate-200`}>{item.tally.skipped} skipped</span>}
+        {item.tally && item.tally.combined > 0 && (
+          <span className={`${PILL} bg-slate-100 text-slate-600 ring-slate-200`} title="The same company was in the file more than once, so these rows were saved together with its first row">
+            {item.tally.combined} duplicate in file
+          </span>
+        )}
+        {item.tally && item.tally.failed > 0 && <span className={`${PILL} bg-rose-50 text-rose-700 ring-rose-100`}>{item.tally.failed} not saved</span>}
         {item.counts.errors > 0 && <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-100">{item.counts.errors} errors</span>}
       </div>
     );
@@ -415,6 +425,7 @@ const OUTCOME_TONE: Record<string, string> = {
   updated: 'bg-blue-50 text-blue-700',
   skipped: 'bg-slate-100 text-slate-600',
   error: 'bg-rose-50 text-rose-700',
+  failed: 'bg-rose-50 text-rose-700',
 };
 
 const ExpandedImportDetails: React.FC<{ jobId: string }> = ({ jobId }) => {
@@ -434,10 +445,20 @@ const ExpandedImportDetails: React.FC<{ jobId: string }> = ({ jobId }) => {
   if (!job) return null;
 
   const stats = [
-    { label: 'Created', value: job.counts?.created || 0, tone: 'text-emerald-700' },
-    { label: 'Skipped', value: job.counts?.skipped || 0, tone: 'text-slate-700' },
-    { label: 'Errors', value: job.counts?.errors || 0, tone: 'text-rose-700' },
+    { label: 'Created', value: job.tally?.created ?? job.counts?.created ?? 0, tone: 'text-emerald-700' },
+    ...(job.tally
+      ? [
+          { label: 'Updated', value: job.tally.updated, tone: 'text-blue-700' },
+          { label: 'Duplicate in the file', value: job.tally.combined, tone: 'text-slate-700' },
+        ]
+      : []),
+    { label: 'Skipped', value: job.tally?.skipped ?? job.counts?.skipped ?? 0, tone: 'text-slate-700' },
+    { label: 'Errors', value: job.tally?.errors ?? job.counts?.errors ?? 0, tone: 'text-rose-700' },
+    ...(job.tally && job.tally.failed > 0 ? [{ label: 'Not saved', value: job.tally.failed, tone: 'text-rose-700' }] : []),
   ];
+  // The rows that were not simply created come first: they are the ones to look at
+  const isCreated = (r: ImportJobResponse['row_results'][number]) => r.status === 'created' && !r.message?.startsWith('Combined with row');
+  const rows = [...(job.row_results ?? [])].sort((a, b) => Number(isCreated(a)) - Number(isCreated(b)) || a.row - b.row);
 
   return (
     <div className="space-y-3">
@@ -463,10 +484,11 @@ const ExpandedImportDetails: React.FC<{ jobId: string }> = ({ jobId }) => {
                 <th className="px-3 py-2">Company</th>
                 <th className="px-3 py-2">Outcome</th>
                 <th className="px-3 py-2">Code</th>
+                <th className="px-3 py-2">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {job.row_results.slice(0, 50).map((r, i) => (
+              {rows.map((r, i) => (
                 <tr key={i} className="hover:bg-slate-50">
                   <td className="px-3 py-2 font-mono text-slate-500">{r.row}</td>
                   <td className="px-3 py-2 font-semibold text-slate-900">{r.company}</td>
@@ -474,6 +496,7 @@ const ExpandedImportDetails: React.FC<{ jobId: string }> = ({ jobId }) => {
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${OUTCOME_TONE[String(r.status).toLowerCase()] ?? 'bg-slate-100 text-slate-600'}`}>{r.status}</span>
                   </td>
                   <td className="px-3 py-2 font-mono text-slate-600">{r.company_code || '—'}</td>
+                  <td className="px-3 py-2 text-slate-600">{r.message || '—'}</td>
                 </tr>
               ))}
             </tbody>

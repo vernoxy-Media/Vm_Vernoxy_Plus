@@ -51,6 +51,7 @@ export interface DashboardTaskItem {
 export interface DashboardProjectItem {
   project_id: number;
   project_no: string;
+  project_key: string | null;
   project_name: string;
   project_status: string;
   deadline: string | null;
@@ -141,12 +142,12 @@ export interface ManagedProjectsSection {
   average_progress: number | null;
   task_stages: CountByKey[];
   projects: DashboardProjectItem[];
-  overdue_list: Array<{ task_id: number; title: string; project_id: number; project_name: string; assignees: string | null; priority: string; due_date: string }>;
+  overdue_list: Array<{ task_id: number; title: string; project_id: number; project_name: string; project_key: string | null; assignees: string | null; priority: string; due_date: string }>;
   workload: Array<{ emp_id: number; name: string; assigned: number; pending: number; overdue: number; allocated_minutes: number }>;
   priorities: CountByKey[];
-  awaiting_list: Array<{ task_id: number; title: string; assignees: string | null; project_id: number; project_name: string; submitted_at: string | null; stage: string; due_date: string | null }>;
+  awaiting_list: Array<{ task_id: number; title: string; assignees: string | null; project_id: number; project_name: string; project_key: string | null; submitted_at: string | null; stage: string; due_date: string | null }>;
   upcoming: Array<{ kind: 'task' | 'project'; id: number; title: string; project_id: number; owner: string | null; date: string; status: string }>;
-  sprints: Array<{ sprint_id: number; sprint_name: string; project_id: number; project_name: string; start_date: string; end_date: string; task_count: number; done_count: number }>;
+  sprints: Array<{ sprint_id: number; sprint_name: string; project_id: number; project_name: string; project_key: string | null; start_date: string; end_date: string; task_count: number; done_count: number }>;
 }
 
 export interface ExpenseApprovalsSection {
@@ -175,10 +176,10 @@ export interface AdminSection {
   expenses: { pending_review: number; approved_unpaid: number; reimbursed: number };
   complaints: { new: number; in_progress: number; overdue: number; awaiting_confirmation: number };
   pending_approvals: Array<{ module: 'Leave' | 'Expense' | 'Task'; record_id: number; reference: string; owner: string; submitted_at: string | null; due_date: string | null; status: string }>;
-  overdue_tasks: Array<{ task_id: number; title: string; project_id: number | null; project_name: string | null; assignees: string | null; priority: string; due_date: string; stage: string }>;
-  projects_attention: Array<{ project_id: number; project_name: string; manager_name: string | null; project_status: string; progress: number; deadline: string; updated_at: string | null }>;
+  overdue_tasks: Array<{ task_id: number; title: string; project_id: number | null; project_name: string | null; project_key: string | null; assignees: string | null; priority: string; due_date: string; stage: string }>;
+  projects_attention: Array<{ project_id: number; project_name: string; project_key: string | null; manager_name: string | null; project_status: string; progress: number; deadline: string; updated_at: string | null }>;
   recent_leads: Array<{ lead_id: number; company: string | null; owner_name: string | null; lead_stage: string | null; next_follow_up_at: string | null; last_conversation_at: string | null; updated_at: string | null }>;
-  project_progress: Array<{ project_id: number; project_name: string; project_status: string; progress: number; deadline: string | null }>;
+  project_progress: Array<{ project_id: number; project_name: string; project_key: string | null; project_status: string; progress: number; deadline: string | null }>;
   attendance_today: { active: number; checked_in: number; still_working: number; on_leave: number; not_yet_in: number };
   upcoming_leave: Array<{ request_id: number; employee_name: string; department_name: string | null; leave_type_name: string | null; from_date: string; to_date: string; days: number }>;
   onboarding: Array<{ emp_id: number; name: string; role_name: string | null; department_name: string | null; joining_date: string | null }>;
@@ -268,6 +269,18 @@ export interface PayrollSection {
   shift_issues: Array<{ employee_code: string; employee_name: string; issue: string; run_status: string }>;
 }
 
+export interface TestingQueueSection {
+  /** Tasks that are In QA with me as the tester. */
+  tasks: number;
+  /** Bugs that are ready for QA or In QA and that I verify. */
+  bugs: number;
+  /** My own decisions in the last seven days. */
+  passed_7_days: number;
+  returned_7_days: number;
+  /** Nearest due date first. */
+  items: Array<{ kind: 'task' | 'bug'; id: number; project_id: number | null; code: string; title: string; project_name: string | null; priority: string; status: string; due_date: string | null; overdue: boolean }>;
+}
+
 export interface HomeDashboardData {
   generated_at: string;
   viewer: { emp_id: number; name: string; role_name: string | null; department_name: string | null };
@@ -284,6 +297,8 @@ export interface HomeDashboardData {
   recent_activities: DashboardActivityItem[];
   messages: { unread_conversations: number; items: DashboardMessageItem[] };
   knowledge_base: DashboardKbItem[];
+  /** Missing while an older server answers; null when there is nothing to test. */
+  testing_queue?: TestingQueueSection | null;
   managed_projects: ManagedProjectsSection | null;
   expense_approvals: ExpenseApprovalsSection | null;
   assigned_complaints: AssignedComplaintsSection | null;

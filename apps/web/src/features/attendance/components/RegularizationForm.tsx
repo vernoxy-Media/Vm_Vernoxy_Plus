@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowRight, Info, Paperclip, Send, X } from 'lucide-react';
 import { useLookupsQuery } from '@/features/organization/hooks/use-master-data';
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 import { parseApiError } from '@/shared/utils/api-error';
 import { createRegularizationRequest } from '../api/attendance.api';
 import { useAttendanceDashboard, useDayDetail, useRefreshAttendance, useRegularizationPolicy } from '../hooks/use-attendance';
@@ -41,7 +41,7 @@ export interface RegularizationFormProps {
 /** The regularization request: what is recorded, what it should be, why, and who will approve it. */
 export const RegularizationForm: React.FC<RegularizationFormProps> = ({ initialDate, empId, lockDate = false, onCancel, onSuccess }) => {
   const forOther = Boolean(empId);
-  const today = localToday();
+  const today = istToday();
   const [date, setDate] = useState(initialDate);
   const [type, setType] = useState('Missing Clock Out');
   const [typeTouched, setTypeTouched] = useState(false);
@@ -96,13 +96,16 @@ export const RegularizationForm: React.FC<RegularizationFormProps> = ({ initialD
   const noneLeft = !forOther && rules?.remaining === 0;
   const tooOld = !forOther && Boolean(rules?.earliest_date && date < rules.earliest_date);
   const proofNeeded = !forOther && Boolean(policy?.attachment_required);
+  const inFuture = Boolean(date) && date > today;
+  /** What is wrong with the date or the times, said while they are being filled in and not only on Send. */
+  const liveProblem = inFuture ? 'A day in the future cannot be corrected. Choose today or an earlier day.' : day.isLoading ? null : times.error;
   const noteNeeded = !forOther && Boolean(policy?.note_required);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const problem =
       (!date && 'Choose the attendance date.') ||
-      times.error ||
+      liveProblem ||
       (isOther && !otherReason.trim() && 'Write the reason.') ||
       (noteNeeded && !note.trim() && 'Write a short note that explains the correction.') ||
       (proofNeeded && !file && 'Attach a proof (image or PDF).') ||
@@ -220,7 +223,14 @@ export const RegularizationForm: React.FC<RegularizationFormProps> = ({ initialD
           )}
         </div>
 
-        {!times.error && (
+        {liveProblem && (
+          <p role="alert" className="flex items-start gap-2 rounded-lg bg-rose-50 px-3 py-2.5 text-[13px] text-rose-700">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            {liveProblem}
+          </p>
+        )}
+
+        {!liveProblem && (
           <div className="rounded-xl bg-slate-50 px-3.5 py-3 text-[13px]" aria-label="After approval">
             <div className="text-xs text-slate-500">After approval</div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold tabular-nums text-slate-900">
@@ -300,7 +310,7 @@ export const RegularizationForm: React.FC<RegularizationFormProps> = ({ initialD
           </button>
           <button
             type="submit"
-            disabled={saving || noneLeft || tooOld || day.isLoading}
+            disabled={saving || noneLeft || tooOld || day.isLoading || Boolean(liveProblem)}
             className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[color:var(--ac-main,#5B4CF8)] px-4 text-[13px] font-semibold text-white transition hover:bg-[color:var(--ac-dark,#4338CA)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
             {saving ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />}

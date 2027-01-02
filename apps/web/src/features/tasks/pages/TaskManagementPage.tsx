@@ -242,6 +242,7 @@ export const TaskManagementPage: React.FC<{
           isAdmin={true}
           onCardClick={(id) => setSelectedTaskId(id)}
           onMoveStage={handleMoveStage}
+          onStartWork={(id) => void handleTrackWorkSession(id, 'start')}
         />
       ) : (
         <TaskListView
@@ -249,6 +250,7 @@ export const TaskManagementPage: React.FC<{
           isAdmin={true}
           onCardClick={(id) => setSelectedTaskId(id)}
           onMoveStage={handleMoveStage}
+          onStartWork={(id) => void handleTrackWorkSession(id, 'start')}
         />
       )}
       </div>

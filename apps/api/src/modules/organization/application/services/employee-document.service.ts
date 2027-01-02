@@ -506,6 +506,21 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
+  /** The employee's own shift, or the company's default one, as letters print it: "General Shift (09:30 AM - 06:30 PM)". */
+  private async shiftText(empId: number): Promise<string> {
+    const rows = await this.prisma.$queryRaw<Array<{ shift_name: string; start_time: string; end_time: string }>>`
+      SELECT s.shift_name, to_char(s.start_time::time, 'HH12:MI AM') AS start_time, to_char(s.end_time::time, 'HH12:MI AM') AS end_time
+      FROM attendance_shifts s
+      LEFT JOIN app_settings a ON a.setting_key = 'attendance_employee_shifts' AND a.deleted_at IS NULL
+      WHERE s.deleted_at IS NULL
+      ORDER BY (s.shift_id::text = (NULLIF(a.setting_value, '')::jsonb ->> ${String(empId)})) DESC NULLS LAST, s.is_default DESC, s.shift_id
+      LIMIT 1
+    `;
+    const shift = rows?.[0];
+    if (!shift?.shift_name) return 'As per company policy';
+    return `${shift.shift_name} (${shift.start_time} - ${shift.end_time})`;
+  }
+
   async generateDraft(
     empId: number,
     dto: GenerateDocumentDraftDto,
@@ -621,7 +636,7 @@ export class EmployeeDocumentService implements OnModuleInit, OnModuleDestroy {
     const finalDepNames = dto.department?.trim() || depNames;
 
     const reportingManagerStr = emp.manager_name || 'Management';
-    const shiftStr = emp.shift || 'General Shift (09:30 AM - 06:30 PM)';
+    const shiftStr = emp.shift || (await this.shiftText(empId));
     const probationStr = emp.probation_period || '3 Months';
 
     const endDateStr = emp.termination_date

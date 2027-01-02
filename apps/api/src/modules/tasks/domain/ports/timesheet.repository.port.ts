@@ -13,5 +13,7 @@ export interface TimesheetRepositoryPort {
   managedProjectIds(empId: number): Promise<number[]>;
   /** People whose timesheet the viewer may open: everyone (Admin) or members of the given projects. */
   peopleFor(projectIds: number[] | null): Promise<TimesheetPerson[]>;
+  /** Active employees who report to this person. */
+  directReports(empId: number): Promise<TimesheetPerson[]>;
   employeeName(empId: number): Promise<string | null>;
 }

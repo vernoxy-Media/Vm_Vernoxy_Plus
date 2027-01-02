@@ -21,6 +21,7 @@ import {
   History,
   Users,
   Tag,
+  Target,
   MapPin,
   CalendarClock,
   ChevronRight,
@@ -39,6 +40,7 @@ import { DetailSkeleton } from '../components/common/SkeletonLoader';
 import { useMoveLeadStage, MOVE_STAGES } from '../hooks/useMoveLeadStage';
 import { MarkLostModal } from '../components/leads/MarkLostModal';
 import { ChangeLeadByModal } from '../components/leads/ChangeLeadByModal';
+import { EditDealModal } from '../components/leads/EditDealModal';
 import { MarkWonModal } from '../components/leads/MarkWonModal';
 import { ReverseConversionModal } from '../components/leads/ReverseConversionModal';
 
@@ -51,8 +53,11 @@ import { ClientQuotationsSection } from '../components/clients/ClientQuotationsS
 import { QuotationSetupModal } from '../components/quotations/QuotationSetupModal';
 
 import { useSalesRights } from '../hooks/useSalesRights';
-import { formatDateIST, } from '../utils/date';
-import { getInitials, getAvatarColor } from '../utils/formatters';
+import { istToday } from '@/shared/utils/ist';
+import { useAuth } from '@/features/auth/context/AuthContext';
+import { formatDateIST } from '../utils/date';
+import { isCloseDateOver } from '../utils/deal';
+import { formatCurrencyINR, getInitials, getAvatarColor } from '../utils/formatters';
 import { parseApiError } from '../utils/error';
 import type {
   LeadDetailResponse,
@@ -66,6 +71,7 @@ export const LeadDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { isAdmin } = useSalesRights();
+  const { user } = useAuth();
 
   // Active tab state
   type TabType = 'overview' | 'conversations' | 'notes' | 'follow-ups' | 'quotations' | 'contacts' | 'activity';
@@ -74,6 +80,7 @@ export const LeadDetailPage: React.FC = () => {
   // Modals state
   const [lostModalOpen, setLostModalOpen] = useState(false);
   const [changeLeadByOpen, setChangeLeadByOpen] = useState(false);
+  const [dealOpen, setDealOpen] = useState(false);
   const [markWonOpen, setMarkWonOpen] = useState(false);
   const [reverseConversionOpen, setReverseConversionOpen] = useState(false);
   const [quotationSetupOpen, setQuotationSetupOpen] = useState(false);
@@ -494,6 +501,35 @@ export const LeadDetailPage: React.FC = () => {
 
           <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-3">
             <div className="space-y-4 sm:space-y-5 lg:col-span-2">
+              {/* Deal */}
+              <section className="rounded-2xl border border-gray-200/70 bg-white p-4 shadow-2xs sm:rounded-3xl sm:p-6">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                      <Target className="h-4 w-4" />
+                    </span>
+                    <h2 className="text-[15px] font-semibold text-gray-900">Deal</h2>
+                  </div>
+                  {lead.status !== 'Converted' && (isAdmin || lead.lead_by?.emp_id === user?.emp_id) && (
+                    <button type="button" onClick={() => setDealOpen(true)} className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline">
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit deal
+                    </button>
+                  )}
+                </div>
+                <dl className="grid grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <dt className="text-xs text-gray-400">Deal value</dt>
+                    <dd className="mt-1 text-lg font-bold text-gray-900">{formatCurrencyINR(lead.expected_value)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-gray-400">Expected close date</dt>
+                    <dd className="mt-1 text-lg font-bold text-gray-900">{formatDateIST(lead.expected_close_date)}</dd>
+                    {isCloseDateOver(lead.status, lead.expected_close_date, istToday()) && <p className="mt-0.5 text-xs font-semibold text-rose-600">This date has passed</p>}
+                  </div>
+                </dl>
+              </section>
+
               {/* Service fit */}
               <section className="rounded-2xl border border-gray-200/70 bg-white p-4 shadow-2xs sm:rounded-3xl sm:p-6">
                 <div className="mb-4 flex items-center gap-2.5">
@@ -646,6 +682,15 @@ export const LeadDetailPage: React.FC = () => {
         leadCode={lead.lead_code || undefined}
         companyName={lead.company?.name}
         currentLeadByEmpId={lead.lead_by?.emp_id}
+        onSuccess={() => refetch()}
+      />
+
+      <EditDealModal
+        isOpen={dealOpen}
+        onClose={() => setDealOpen(false)}
+        leadId={leadId}
+        value={lead.expected_value ?? null}
+        closeDate={lead.expected_close_date ?? null}
         onSuccess={() => refetch()}
       />
 

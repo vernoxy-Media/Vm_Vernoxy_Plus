@@ -35,6 +35,7 @@ import {
   employeeEditSchema,
   type EmployeeEditFormValues,
 } from '../schemas/employee-form.schema';
+import { OpenWorkNotice } from './OpenWorkNotice';
 import { EmergencyContactsField } from './EmergencyContactsField';
 import { CountryPhoneInput, DepartmentMultiSelect, DesignationMultiSelect, ReportingManagerSelect } from '@/shared/ui';
 import { useAuth } from '@/features/auth/context/AuthContext';
@@ -130,8 +131,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       bank_name: '',
       account_number: '',
       ifsc_code: '',
-      probation_period: '0',
-      notice_period: '0',
+      probation_period: '',
+      notice_period: '',
       exit_date: '',
       status: 'Active',
     },
@@ -144,7 +145,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     watch,
     setValue,
     trigger,
-    formState: { errors, isSubmitting, isDirty },
+    formState: { errors, isSubmitting, isDirty, dirtyFields },
   } = form;
 
   const watchedDepIds = watch('department_ids') || [];
@@ -213,6 +214,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         role_ids: ((employee as any).role_ids as number[] | undefined) ?? (employee.role_id ? [employee.role_id] : []),
         role_id: employee.role_id || ('' as any),
         reporting_manager: employee.reporting_manager || null,
+        leave_policy_id: employee.leave_policy_id ?? ('' as any),
         employment_type_id: employee.employment_type_id || ('' as any),
         joining_date: employee.joining_date
           ? new Date(employee.joining_date).toISOString().split('T')[0]
@@ -233,8 +235,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         bank_name: employee.bank_name || '',
         account_number: employee.account_number || '',
         ifsc_code: employee.ifsc_code || '',
-        probation_period: employee.probation_period ?? '0',
-        notice_period: employee.notice_period ?? '0',
+        probation_period: employee.probation_period ?? '',
+        notice_period: employee.notice_period ?? '',
         exit_date: employee.exit_date ? new Date(employee.exit_date).toISOString().split('T')[0] : '',
         status: employee.status || 'Active',
       });
@@ -332,7 +334,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       updatePayload.role_ids = values.role_ids || [];
       updatePayload.role_id = values.role_ids?.[0] ?? (values.role_id ? Number(values.role_id) : null);
       updatePayload.reporting_manager = values.reporting_manager ? Number(values.reporting_manager) : null;
-      updatePayload.leave_policy_id = values.leave_policy_id ? Number(values.leave_policy_id) : undefined;
+      // Taken away only when somebody chose "No leave policy", never because the list was not loaded yet
+      updatePayload.leave_policy_id = values.leave_policy_id ? Number(values.leave_policy_id) : dirtyFields.leave_policy_id ? null : undefined;
       updatePayload.employment_type_id = values.employment_type_id ? Number(values.employment_type_id) : null;
       updatePayload.joining_date = values.joining_date;
       updatePayload.salary = Number(values.salary || 0);
@@ -850,6 +853,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-700">Leave Policy</label>
                     <select
+                      key={leavePolicies.length}
                       {...register('leave_policy_id')}
                       disabled={!isOrgAdmin}
                       className={`w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs font-medium focus:outline-hidden transition ${
@@ -859,6 +863,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                       }`}
                     >
                       <option value="">No leave policy (cannot apply for leave)</option>
+                      {employee?.leave_policy_id && !leavePolicies.some((lp) => lp.policy_id === employee.leave_policy_id) && (
+                        <option value={employee.leave_policy_id}>Current policy (no longer active)</option>
+                      )}
                       {leavePolicies.map((lp) => (
                         <option key={lp.policy_id} value={lp.policy_id}>
                           {lp.name}
@@ -877,7 +884,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                       list="edit-probation-options"
                       {...register('probation_period')}
                       disabled={!isOrgAdmin}
-                      placeholder="0"
+                      placeholder="Not set (3 months)"
                       className={`w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs focus:outline-hidden transition ${
                         !isOrgAdmin
                           ? 'bg-slate-100 text-slate-500 cursor-not-allowed select-none'
@@ -899,7 +906,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                       list="edit-notice-options"
                       {...register('notice_period')}
                       disabled={!isOrgAdmin}
-                      placeholder="0"
+                      placeholder="Not set"
                       className={`w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs focus:outline-hidden transition ${
                         !isOrgAdmin
                           ? 'bg-slate-100 text-slate-500 cursor-not-allowed select-none'
@@ -1165,6 +1172,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                     />
                   </div>
                 </div>
+                {isOrgAdmin && employee && watch('status') === 'Inactive' && <OpenWorkNotice empId={employee.emp_id} name={employee.name} />}
               </div>
             </div>
           )}

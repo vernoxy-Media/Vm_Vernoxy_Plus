@@ -1,34 +1,8 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import { chromium, type Browser } from 'playwright-core';
-
-const SYSTEM_BROWSER_CANDIDATES = [
-  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-];
-
-function resolveExecutablePath(): string | undefined {
-  const envCandidates = [
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-    process.env.PUPPETEER_EXECUTABLE_PATH,
-    process.env.CHROME_PATH,
-  ].filter((p): p is string => Boolean(p));
-
-  for (const p of [...envCandidates, ...SYSTEM_BROWSER_CANDIDATES]) {
-    try {
-      if (fs.existsSync(p)) return p;
-    } catch {
-      // ignore
-    }
-  }
-  return undefined;
-}
+import { resolvePdfBrowser } from '../../../../core/pdf-browser';
 
 @Injectable()
 export class EmployeeDocumentPdfService implements OnModuleDestroy {
@@ -120,7 +94,7 @@ export class EmployeeDocumentPdfService implements OnModuleDestroy {
 
   private async getBrowser(): Promise<Browser> {
     if (!this.browserPromise) {
-      const executablePath = resolveExecutablePath();
+      const executablePath = resolvePdfBrowser();
       this.browserPromise = chromium
         .launch({
           headless: true,
@@ -134,7 +108,8 @@ export class EmployeeDocumentPdfService implements OnModuleDestroy {
         })
         .catch((err) => {
           this.browserPromise = null;
-          throw err;
+          this.logger.error(`Could not start the PDF browser: ${err instanceof Error ? err.message : String(err)}`);
+          throw new ServiceUnavailableException('PDF files cannot be made on this server right now. Please tell your Admin.');
         });
     }
     return this.browserPromise;

@@ -178,6 +178,20 @@ export interface HistoryTotals {
   notes: number;
   clients: number;
 }
+/**
+ * How every row of the file ended, so the numbers always add up to the rows of the file. A row that repeats another row of
+ * the same file is saved with that row, so it is counted as combined and not as one more company.
+ */
+export function tallyRows(results: ImportResult['row_results']) {
+  const t = { created: 0, updated: 0, skipped: 0, combined: 0, errors: 0, failed: 0 };
+  for (const r of results) {
+    if (r.message?.startsWith('Combined with row')) t.combined++;
+    else if (r.status === 'error') t.errors++;
+    else t[r.status]++;
+  }
+  return t;
+}
+
 const emptyTotals = (): HistoryTotals => ({ contacts: 0, addresses: 0, interactions: 0, follow_ups: 0, notes: 0, clients: 0 });
 
 export interface RowOutcome {
@@ -768,7 +782,7 @@ export class ImportUseCases {
     if (kind === 'success') {
       sheets = [{ name: 'Imported', headers: rowHeaders, data: rows(results.filter((r) => r.status === 'created' || r.status === 'updated')) }];
     } else if (kind === 'failed') {
-      sheets = [{ name: 'Not imported', headers: rowHeaders, data: rows(results.filter((r) => r.status === 'error' || r.status === 'failed' || r.status === 'skipped')) }];
+      sheets = [{ name: 'Not imported', headers: rowHeaders, data: rows(results.filter((r) => r.status === 'error' || r.status === 'failed' || r.status === 'skipped' || r.message?.startsWith('Combined with row'))) }];
     } else {
       const r = (job.options.result as Record<string, unknown> | undefined) ?? {};
       const h = (r.history as HistoryTotals | undefined) ?? emptyTotals();
@@ -836,6 +850,7 @@ export class ImportUseCases {
         format: j.format,
         rows: j.totalRows,
         counts: { created: j.createdRows, skipped: j.skippedRows, failed: j.failedRows, errors: j.errorRows },
+        tally: j.direction === 'import' && Array.isArray(j.options.row_results) ? tallyRows(j.options.row_results as ImportResult['row_results']) : null,
         result: (j.options.result as Record<string, number> | undefined) ?? null,
         list: j.direction === 'export' ? ((j.options.list as string | undefined) ?? null) : null,
         filters: j.direction === 'export' ? ((j.options.filters as Record<string, unknown> | undefined) ?? {}) : null,
@@ -853,6 +868,7 @@ export class ImportUseCases {
       options: { create_leads: job.options.create_leads, existing_rows: job.options.existing_rows },
       result: job.options.result ?? null,
       row_results: job.options.row_results ?? [],
+      tally: Array.isArray(job.options.row_results) ? tallyRows(job.options.row_results as ImportResult['row_results']) : null,
       batch: batch ? { batch_id: batch.batch_id, can_undo_until: batch.can_undo_until, undone: batch.is_undone } : null,
       created_at: job.createdAt,
     };

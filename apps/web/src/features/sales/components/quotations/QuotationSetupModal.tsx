@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { useQuotationProjects, type QuotationOwner } from '../../hooks/useQuotations';
 import { useQuotationTemplatesList, useServiceOptions } from '../../hooks/useQuotationTemplates';
+import { templatesForService } from '../../utils/template-service';
 import { Spinner } from '@/shared/ui/Loader';
 
 interface QuotationSetupModalProps {
@@ -46,11 +47,10 @@ export const QuotationSetupModal: React.FC<QuotationSetupModalProps> = ({
     }
   }, [isOpen, owner?.type, owner?.id]);
 
-  const filteredTemplates = useMemo(() => {
-    const normalized = service.trim().toLowerCase();
-    if (!normalized) return [];
-    return templates.filter((t) => t.service_type.trim().toLowerCase() === normalized);
-  }, [templates, service]);
+  const filteredTemplates = useMemo(
+    () => templatesForService(templates, service, services.map((s) => s.label)),
+    [templates, service, services],
+  );
 
   // Clear template selection if it no longer matches the selected service
   useEffect(() => {

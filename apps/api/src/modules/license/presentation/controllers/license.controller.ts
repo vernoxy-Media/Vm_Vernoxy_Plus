@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/presentation/guards/jwt-auth.guard';
+import { LicenseManagerGuard } from '../guards/license-manager.guard';
 import { LicenseService } from '../../application/services/license.service';
 import {
   CreateSoftwareLicenseDto,
@@ -28,7 +29,16 @@ import {
 @UseGuards(JwtAuthGuard)
 @Controller('licenses')
 export class LicenseController {
-  constructor(private readonly licenseService: LicenseService) {}
+  constructor(
+    private readonly licenseService: LicenseService,
+    private readonly managers: LicenseManagerGuard,
+  ) {}
+
+  @Get('access')
+  @ApiOperation({ summary: 'Whether the signed-in employee may open the software register and its reports' })
+  async getAccess(@Req() req: any) {
+    return { can_manage: await this.managers.canManage(req.user?.emp_id) };
+  }
 
   // ---------------------------------------------------------------------------
   // 1. Employee Self-Service
@@ -44,6 +54,7 @@ export class LicenseController {
   // 2. Urgent Recovery Banner
   // ---------------------------------------------------------------------------
   @Get('to-recover')
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Get licenses assigned to departed or non-active employees' })
   async getLicensesToRecover() {
     return this.licenseService.getLicensesToRecover();
@@ -53,6 +64,7 @@ export class LicenseController {
   // 3. Status and Recovery Nightly Sync
   // ---------------------------------------------------------------------------
   @Post('sync')
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Sync software statuses and flag departed employees' })
   async syncStatuses() {
     return this.licenseService.syncStatusesAndRecovery();
@@ -62,6 +74,7 @@ export class LicenseController {
   // 4. Software Register / Listing
   // ---------------------------------------------------------------------------
   @Get()
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'List all software with filters, pagination, and metrics' })
   async getSoftwareList(@Query() query: QuerySoftwareLicenseDto) {
     return this.licenseService.getSoftwareList(query);
@@ -71,6 +84,7 @@ export class LicenseController {
   // 5. Create Software
   // ---------------------------------------------------------------------------
   @Post()
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Register a new software license with initial term' })
   async createSoftware(@Req() req: any, @Body() dto: CreateSoftwareLicenseDto) {
     const empId = req.user?.emp_id || 1;
@@ -81,6 +95,7 @@ export class LicenseController {
   // 6. Single Software Details
   // ---------------------------------------------------------------------------
   @Get(':id')
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Get full details of a software license' })
   async getSoftwareById(@Param('id', ParseIntPipe) id: number) {
     return this.licenseService.getSoftwareById(id);
@@ -90,6 +105,7 @@ export class LicenseController {
   // 7. Update Software Metadata
   // ---------------------------------------------------------------------------
   @Patch(':id')
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Update software metadata' })
   async updateSoftware(
     @Req() req: any,
@@ -104,6 +120,7 @@ export class LicenseController {
   // 8. Assign License Seats
   // ---------------------------------------------------------------------------
   @Post(':id/assign')
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Assign license seats to employees' })
   async assignLicense(
     @Req() req: any,
@@ -118,6 +135,7 @@ export class LicenseController {
   // 9. Renew License (New Term)
   // ---------------------------------------------------------------------------
   @Post(':id/renew')
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Renew software license with a new term' })
   async renewLicense(
     @Req() req: any,
@@ -132,6 +150,7 @@ export class LicenseController {
   // 10. Discontinue Software
   // ---------------------------------------------------------------------------
   @Post(':id/discontinue')
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Discontinue a software license' })
   async discontinueSoftware(
     @Req() req: any,
@@ -146,6 +165,7 @@ export class LicenseController {
   // 11. Revoke / Transfer Assignment
   // ---------------------------------------------------------------------------
   @Post('assignments/:assignmentId/revoke')
+  @UseGuards(LicenseManagerGuard)
   @ApiOperation({ summary: 'Revoke or transfer a license assignment' })
   async revokeAssignment(
     @Req() req: any,

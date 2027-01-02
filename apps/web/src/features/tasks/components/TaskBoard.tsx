@@ -30,6 +30,8 @@ export interface TaskBoardProps {
   isAdmin: boolean;
   onCardClick: (taskId: number) => void;
   onMoveStage: (taskId: number, targetStage: TaskStage, note?: string, holdReason?: string) => void;
+  /** The Start button: starts the timer, which also moves the task to In Progress. */
+  onStartWork?: (taskId: number) => void;
 }
 
 const STAGE_CONFIGS: { stage: TaskStage }[] = (['assigned', 'in_progress', 'hold', 'requested', 'completed'] as TaskStage[]).map((stage) => ({ stage }));
@@ -51,6 +53,7 @@ export const TaskBoard: React.FC<TaskBoardProps> = ({
   isAdmin,
   onCardClick,
   onMoveStage,
+  onStartWork,
 }) => {
   const { user } = useAuth();
   const { stageLabel } = useTaskLabels();
@@ -223,8 +226,10 @@ export const TaskBoard: React.FC<TaskBoardProps> = ({
     setRejectDialogTask(taskId);
   };
 
+  // Start also starts the timer (and moves the task to In Progress), so no working time is lost
   const handleStart = (taskId: number) => {
-    onMoveStage(taskId, 'in_progress');
+    if (onStartWork) onStartWork(taskId);
+    else onMoveStage(taskId, 'in_progress');
   };
 
   const handleRequestReview = (taskId: number) => {

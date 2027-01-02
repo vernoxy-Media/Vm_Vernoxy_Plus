@@ -36,12 +36,14 @@ interface ProjectReportsViewProps {
   projectId: number;
   sprints: SprintItem[];
   onOpenTask: (taskId: number) => void;
+  onOpenBug?: (bugId: number) => void;
 }
 
 export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
   projectId,
   sprints,
   onOpenTask,
+  onOpenBug,
 }) => {
   const [subReport, setSubReport] = useState<'sprint' | 'velocity' | 'cfd' | 'created_resolved' | 'control' | 'time'>('sprint');
   const [selectedSprintId, setSelectedSprintId] = useState<string>(() => {
@@ -332,7 +334,7 @@ export const ProjectReportsView: React.FC<ProjectReportsViewProps> = ({
       )}
 
       {subReport === 'time' ? (
-        <ProjectTimeTrackingReport projectId={projectId} sprints={sprints} onOpenTask={onOpenTask} />
+        <ProjectTimeTrackingReport projectId={projectId} sprints={sprints} onOpenTask={onOpenTask} onOpenBug={onOpenBug} />
       ) : loading ? (
         <div className="flex items-center justify-center py-12 text-[#5E6C84]">
           <Spinner className="mr-2 h-5 w-5" /> Loading report…

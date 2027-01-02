@@ -18,6 +18,8 @@ export interface QuotationItemInput {
 
 export interface UpsertQuotationInput {
   quotation_date: string;
+  /** The last day the offer can be accepted, YYYY-MM-DD. */
+  valid_until?: string | null;
   template_id?: number | null;
   service_type: string;
   project_id?: number | null;

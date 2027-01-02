@@ -83,7 +83,7 @@ export const ProjectBugsView: React.FC<ProjectBugsViewProps> = ({ bugs, onOpenBu
         <div className="rounded-[3px] bg-[#F4F5F7] px-4 py-12 text-center">
           <Inbox className="mx-auto mb-2 h-9 w-9 text-[#97A0AF]" />
           <p className="text-[14px] font-medium text-[#172B4D]">{bugs.length === 0 ? (scopeNote ? 'No bugs for you' : 'No bugs reported') : 'No bugs match your filters'}</p>
-          <p className="mt-0.5 text-[13px] text-[#5E6C84]">{bugs.length === 0 ? (scopeNote ? 'Bugs assigned to you, or reported by you, will appear here.' : 'Use “Report bug” when something is not working as expected.') : 'Try another status or clear the search.'}</p>
+          <p className="mt-0.5 text-[13px] text-[#5E6C84]">{bugs.length === 0 ? (scopeNote ? 'Bugs assigned to you, tested by you or reported by you will appear here.' : 'Use “Report bug” when something is not working as expected.') : 'Try another status or clear the search.'}</p>
         </div>
       ) : (
         <ul className="overflow-hidden rounded-[3px] border border-[#DFE1E6]">

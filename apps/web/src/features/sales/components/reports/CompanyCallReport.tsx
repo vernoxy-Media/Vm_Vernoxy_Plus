@@ -8,6 +8,7 @@ import {
   type CompanyCallView,
   type SalesReportFilters,
 } from '../../hooks/useSalesReport';
+import { useSalesRights } from '../../hooks/useSalesRights';
 import { downloadSalesFile } from '../../utils/download';
 import { parseApiError } from '../../utils/error';
 import { CompanyCallHistoryModal } from './CompanyCallHistoryModal';
@@ -43,6 +44,7 @@ export const CompanyCallReport: React.FC<{ filters: SalesReportFilters; isAdmin:
 
   useEffect(() => setPage(1), [view, filters.from, filters.to, filters.leadBy, filters.campaignId]);
 
+  const { canExport, isLoading: isRightsLoading } = useSalesRights();
   const { data, isLoading, isError, error, isFetching } = useCompanyCalls(filters, isAdmin, view);
   const rows = data?.items ?? [];
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -92,7 +94,8 @@ export const CompanyCallReport: React.FC<{ filters: SalesReportFilters; isAdmin:
           <button
             type="button"
             onClick={exportExcel}
-            disabled={exporting || rows.length === 0}
+            disabled={exporting || rows.length === 0 || !canExport}
+            title={canExport || isRightsLoading ? undefined : 'You do not have the Export right. Please ask the Admin.'}
             className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {exporting ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />}

@@ -583,7 +583,10 @@ export class QuotationDocxService {
               makeTableCell([makeCellParagraph(q.offer_number || '', { bold: true })], {
                 widthPct: 56,
               }),
-              makeTableCell([makeCellParagraph(formatPrintDate(q.quotation_date))], {
+              makeTableCell([
+                makeCellParagraph(formatPrintDate(q.quotation_date)),
+                ...(q.valid_until ? [makeCellParagraph(`Valid until ${formatPrintDate(q.valid_until)}`, { bold: true })] : []),
+              ], {
                 widthPct: 24,
               }),
               makeTableCell([makeCellParagraph(String(q.revision ?? 0).padStart(2, '0'))], {

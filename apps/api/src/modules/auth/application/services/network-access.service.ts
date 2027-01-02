@@ -1,7 +1,10 @@
 import {
+  SHARED_ADDRESS_PEOPLE,
   decideNetworkAccess,
+  findSharedAddresses,
   isInNetworks,
   parseNetwork,
+  suggestedNetwork,
   type AllowedNetwork,
   type NetworkAccessMode,
   type NetworkAccessState,
@@ -19,6 +22,11 @@ import { BadRequestAuthException, NetworkBlockedAuthException, NotFoundAuthExcep
 const RECORD_EVERY_MS = 10 * 60_000;
 const MAX_REMEMBERED = 5_000;
 const MAX_REMOTE_DAYS = 366;
+/** Several people blocked from one address within this time means the office line changed (the backup line took over). */
+const SHARED_WINDOW_MS = 30 * 60_000;
+/** The Admins are told about the same address once in this time. */
+const ALERT_EVERY_MS = 6 * 3_600_000;
+const SUSPECT_DAYS = 7;
 
 export interface NetworkAccessAttempt {
   empId: number;
@@ -37,6 +45,9 @@ export class NetworkAccessService {
   private readonly sessionIps = new Map<string, string | null>();
   private readonly changeListeners: Array<() => void> = [];
   private readonly blockListeners: Array<(empId: number) => void> = [];
+  private readonly sharedListeners: Array<(found: { network: string; people: number }) => void> = [];
+  /** Who was blocked from each unknown address lately, and when the Admins were last told about it. */
+  private readonly blockedFrom = new Map<string, { people: Map<number, number>; alertedAt: number }>();
 
   constructor(
     private readonly repo: NetworkAccessRepository,
@@ -53,6 +64,11 @@ export class NetworkAccessService {
     this.blockListeners.push(listener);
   }
 
+  /** Several people were blocked from one address: an office line is most likely missing from the list. */
+  onSharedAddressBlocked(listener: (found: { network: string; people: number }) => void) {
+    this.sharedListeners.push(listener);
+  }
+
   /** Throws when this person may not use the app from here. `state` saves a query when the caller already has it. */
   async assertAllowed(attempt: NetworkAccessAttempt, state?: NetworkAccessState): Promise<void> {
     const current = state ?? (await this.repo.getStates([attempt.empId])).get(attempt.empId);
@@ -64,6 +80,7 @@ export class NetworkAccessService {
 
     await this.recordOutside(attempt, allowed);
     if (allowed) return;
+    this.noticeSharedAddress(attempt);
     this.blockListeners.forEach((l) => l(attempt.empId));
     throw new NetworkBlockedAuthException();
   }
@@ -98,6 +115,13 @@ export class NetworkAccessService {
 
   getSettings(): Promise<NetworkAccessSettings> {
     return this.repo.getSettings();
+  }
+
+  /** Addresses several people used lately that are not in the list, for a warning on the settings page. */
+  async listSuspectedOffices(settings: NetworkAccessSettings) {
+    if (settings.mode === 'off') return [];
+    const since = new Date(this.clock.now().getTime() - SUSPECT_DAYS * 86_400_000);
+    return findSharedAddresses(await this.repo.listOutsideUses(since), settings.allowed_networks);
   }
 
   async updateSettings(
@@ -194,7 +218,21 @@ export class NetworkAccessService {
 
   private notifyChange() {
     this.recorded.clear();
+    this.blockedFrom.clear();
     this.changeListeners.forEach((l) => l());
+  }
+
+  private noticeSharedAddress(attempt: NetworkAccessAttempt) {
+    if (!attempt.ip) return;
+    const network = suggestedNetwork(attempt.ip);
+    const now = this.clock.now().getTime();
+    const seen = this.blockedFrom.get(network) ?? { people: new Map<number, number>(), alertedAt: -Infinity };
+    seen.people.set(attempt.empId, now);
+    for (const [empId, at] of seen.people) if (now - at > SHARED_WINDOW_MS) seen.people.delete(empId);
+    this.remember(this.blockedFrom, network, seen);
+    if (seen.people.size < SHARED_ADDRESS_PEOPLE || now - seen.alertedAt < ALERT_EVERY_MS) return;
+    seen.alertedAt = now;
+    this.sharedListeners.forEach((l) => l({ network, people: seen.people.size }));
   }
 
   private async recordOutside(attempt: NetworkAccessAttempt, allowed: boolean): Promise<void> {

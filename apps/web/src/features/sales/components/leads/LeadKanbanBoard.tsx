@@ -16,8 +16,8 @@ import type { BoardColumn, LeadListItem, LeadStatusType } from '../../types/sale
 
 export interface LeadKanbanBoardProps {
   columns: BoardColumn[];
-  /** Show only this status (the status tab chosen above the board). */
-  onlyStatus?: LeadStatusType | null;
+  /** Show only these statuses (the status tab chosen above the board). */
+  only?: LeadStatusType[] | null;
   onMoveLead: (lead: LeadListItem, targetStatus: LeadStatusType) => void;
   selectedLeadId?: number | null;
   onView?: (lead: LeadListItem) => void;
@@ -39,7 +39,7 @@ const LOOK: Record<LeadStatusType, { title: string; dot: string; accent: string;
 };
 const ORDER: LeadStatusType[] = ['New', 'Contacted', 'Qualified', 'On Hold', 'Converted', 'Lost'];
 
-export const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ columns, onlyStatus, onMoveLead, selectedLeadId = null, onView, onAction, single = false, canLoadMore = false, loadingMore = false, onLoadMore }) => {
+export const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ columns, only, onMoveLead, selectedLeadId = null, onView, onAction, single = false, canLoadMore = false, loadingMore = false, onLoadMore }) => {
   const [dragging, setDragging] = React.useState<LeadListItem | null>(null);
 
   // Mouse needs a small drag distance so clicks on links still work; touch needs a short press so the board can still scroll.
@@ -49,7 +49,7 @@ export const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ columns, onlyS
   );
 
   const byStatus = React.useMemo(() => new Map(columns.map((c) => [c.status, c])), [columns]);
-  const shown = ORDER.filter((s) => !onlyStatus || s === onlyStatus);
+  const shown = ORDER.filter((s) => !only || only.includes(s));
 
   const onDragStart = (e: DragStartEvent) => setDragging((e.active.data.current?.lead as LeadListItem) ?? null);
   const onDragEnd = (e: DragEndEvent) => {
@@ -72,6 +72,7 @@ export const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ columns, onlyS
               status={status}
               title={look.title}
               count={col?.count ?? 0}
+              valueTotal={col?.value_total ?? 0}
               leads={col?.cards ?? []}
               dot={look.dot}
               accent={look.accent}

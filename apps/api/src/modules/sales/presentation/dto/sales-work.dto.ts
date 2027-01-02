@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { CONVERSATION_TYPES, NOTE_TYPES, OUTCOMES } from '../../domain/services/activity-validator.service';
 
@@ -87,6 +87,14 @@ export class MoveStageBodyDto {
   @ApiProperty({ enum: ['New', 'Contacted', 'Qualified', 'On Hold', 'Lost'], description: 'The stage to move the lead to' }) @IsIn(['New', 'Contacted', 'Qualified', 'On Hold', 'Lost']) to!: string;
   @ApiPropertyOptional({ description: 'Required when moving to Lost: a Lost Reasons label' }) @IsOptional() @IsString() reason?: string;
   @ApiPropertyOptional({ description: 'Required when the Lost reason is "Other"' }) @IsOptional() @IsString() note?: string;
+}
+
+/** A field that is not sent keeps its value. */
+export class LeadDealBodyDto {
+  @ApiPropertyOptional({ nullable: true, type: Number, description: 'What the deal is worth, in rupees. null clears it.' })
+  @IsOptional() @IsNumber() expected_value?: number | null;
+  @ApiPropertyOptional({ nullable: true, type: String, description: 'YYYY-MM-DD. null clears it.' })
+  @IsOptional() @IsString() expected_close_date?: string | null;
 }
 
 export class ChangeLeadByBodyDto {

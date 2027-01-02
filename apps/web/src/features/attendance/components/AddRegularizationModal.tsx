@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 import { RegularizationForm } from './RegularizationForm';
 
 interface AddRegularizationModalProps {
@@ -24,7 +24,7 @@ export const AddRegularizationModal: React.FC<AddRegularizationModalProps> = ({ 
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
-  const date = initialDate || localToday();
+  const date = initialDate || istToday();
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Request regularization" className="fixed inset-0 z-[100]">

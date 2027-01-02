@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeProgressSegments,
   groupIssuesForReleaseNotes,
+  isAfterDeadline,
   type ReleaseNoteIssue,
 } from './release-notes';
 
@@ -36,6 +37,13 @@ describe('release-notes helpers', () => {
       computeProgressSegments({ ...prog, total_issues: 0, total_points: 0 }, 'issues'),
       { donePct: 0, inProgressPct: 0, todoPct: 0, total: 0 },
     );
+  });
+
+  it('knows a release date after the project deadline', () => {
+    assert.equal(isAfterDeadline('2027-02-01', '2027-01-31'), true);
+    assert.equal(isAfterDeadline('2027-01-31', '2027-01-31T00:00:00.000Z'), false);
+    assert.equal(isAfterDeadline('', '2027-01-31'), false);
+    assert.equal(isAfterDeadline('2027-02-01', null), false);
   });
 
   it('groups release note issues into Story, Task, and Bug', () => {

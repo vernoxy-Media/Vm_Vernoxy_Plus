@@ -64,7 +64,8 @@ export interface TaskWorkLogRepositoryPort {
     remaining: WorkLogRemainingInput,
   ): Promise<WorkLogMutationResult>;
   /** History facts the category default needs (rule E: QA fail or reopen → bug_fix). */
-  getCategoryHistory(taskId: number): Promise<{ hasQaFailHistory: boolean; hasReopenHistory: boolean }>;
+  /** What the default work category depends on besides the task row: its history and its Master Data type. */
+  getCategoryHistory(taskId: number): Promise<{ hasQaFailHistory: boolean; hasReopenHistory: boolean; taskTypeCode?: string | null }>;
   /** Atomically marks the task (and its parent, rolled up) as alerted when over estimate; returns the claimed ids. */
   claimOverrunAlerts(taskId: number): Promise<number[]>;
   listByTask(taskId: number, includeSubTasks?: boolean): Promise<TaskWorkLogEntryEntity[]>;

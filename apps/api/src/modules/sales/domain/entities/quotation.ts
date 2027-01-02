@@ -33,6 +33,8 @@ export interface QuotationSummary {
   root_quotation_id: number | null;
   parent_quotation_id: number | null;
   quotation_date: string;
+  /** The last day the offer can be accepted. null: the quotation names no such day. */
+  valid_until: string | null;
   status: QuotationStatus;
   template_id: number | null;
   service_type: string;

@@ -275,7 +275,8 @@ describe('Sales - Convert to Lead, Leads list and Kanban (e2e)', () => {
       expect(await get({ service_fit: 'crm / erp software' })).toEqual([ids['k-qualified']]);
       expect(await get({ q: `L-k-hold ${run}` })).toEqual([ids['k-hold']]);
       expect(await get({ no_conversation_days: 7 })).not.toContain(ids['k-contacted']);
-      expect(await get({ no_conversation_days: 7 })).toContain(ids['k-new']);
+      // Added today, so it cannot have been quiet for 7 days yet (an older lead is covered in qa-report-fixes)
+      expect(await get({ no_conversation_days: 7 })).not.toContain(ids['k-new']);
       expect(await get({ date_added: 'today' })).toHaveLength(4);
       expect(await get({ sort: 'company', order: 'asc' })).toEqual([ids['k-contacted'], ids['k-hold'], ids['k-new'], ids['k-qualified']]);
     });

@@ -20,6 +20,7 @@ import type { RequestKind, RequestPolicy } from '../types/work-requests.types';
 import { KIND_LABEL } from '../utils/work-requests';
 import { PanelCard } from './AttendanceMetricsOverview';
 import { Spinner } from '@/shared/ui/Loader';
+import { istClock, istTime } from '@/shared/utils/ist';
 
 export interface AttendanceActionsCardProps {
   today: TodayAttendanceData;
@@ -109,18 +110,7 @@ export const AttendanceActionsCard: React.FC<AttendanceActionsCardProps> = ({
     };
   }, [breakDropdownOpen]);
 
-  const h12 = String(now.getHours() % 12 || 12).padStart(2, '0');
-  const minutes = String(now.getMinutes()).padStart(2, '0');
-  const seconds = String(now.getSeconds()).padStart(2, '0');
-  const ampm = now.getHours() >= 12 ? 'PM' : 'AM';
-
-  // Format Date: e.g. Sat, Nov 21, 2026
-  const dateFormatted = now.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  const { hours: h12, minutes, seconds, ampm, date: dateFormatted } = istClock(now);
 
   // One tap on the red button only asks; a second tap within a few seconds clocks out. A clock-out by mistake used to
   // end the day with no way back.
@@ -199,7 +189,7 @@ export const AttendanceActionsCard: React.FC<AttendanceActionsCardProps> = ({
 
   const placeText = place === 'Work From Home' ? 'working from home' : place === 'Remote' ? 'working remotely' : place === 'On Duty' ? 'on duty' : 'in office';
   const statusText = isOnBreak ? 'On break' : isWorking ? placeText[0].toUpperCase() + placeText.slice(1) : isDone ? 'Clocked out' : 'Not clocked in yet';
-  const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  const time = (iso: string) => istTime(iso) ?? '';
 
   const links: Array<{ key: string; label: string; icon: React.ElementType; onClick: () => void }> = [];
   if (onRegularize) links.push({ key: 'forgot', label: 'Forgot to clock in/out', icon: Clock3, onClick: onRegularize });

@@ -502,6 +502,7 @@ model employees {
   project_bugs_project_bugs_timer_started_byToemployees                                      project_bugs[]                    @relation("project_bugs_timer_started_byToemployees")
   project_bugs_project_bugs_created_byToemployees                                            project_bugs[]                    @relation("project_bugs_created_byToemployees")
   project_bugs_project_bugs_deleted_byToemployees                                            project_bugs[]                    @relation("project_bugs_deleted_byToemployees")
+  project_bugs_project_bugs_qa_assignee_idToemployees                                        project_bugs[]                    @relation("project_bugs_qa_assignee_idToemployees")
   project_bugs_project_bugs_reported_byToemployees                                           project_bugs[]                    @relation("project_bugs_reported_byToemployees")
   project_bugs_project_bugs_updated_byToemployees                                            project_bugs[]                    @relation("project_bugs_updated_byToemployees")
   project_credentials_project_credentials_created_byToemployees                              project_credentials[]             @relation("project_credentials_created_byToemployees")
@@ -1436,6 +1437,7 @@ model project_bugs {
   on_hold_reason                                     String?         @db.VarChar(500)
   on_hold_at                                         DateTime?       @db.Timestamptz(6)
   on_hold_by                                         Int?
+  qa_assignee_id                                     Int?
   bug_comments                                       bug_comments[]
   bug_work_logs                                      bug_work_logs[]
   employees_project_bugs_assigned_toToemployees      employees       @relation("project_bugs_assigned_toToemployees", fields: [assigned_to], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_assigned_to")
@@ -1443,6 +1445,7 @@ model project_bugs {
   employees_project_bugs_deleted_byToemployees       employees?      @relation("project_bugs_deleted_byToemployees", fields: [deleted_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_deleted_by")
   employees_project_bugs_on_hold_byToemployees       employees?      @relation("project_bugs_on_hold_byToemployees", fields: [on_hold_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_on_hold_by")
   projects                                           projects        @relation(fields: [project_id], references: [project_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_project_bugs_project_id")
+  employees_project_bugs_qa_assignee_idToemployees   employees?      @relation("project_bugs_qa_assignee_idToemployees", fields: [qa_assignee_id], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_qa_assignee_id")
   employees_project_bugs_reported_byToemployees      employees       @relation("project_bugs_reported_byToemployees", fields: [reported_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_reported_by")
   tasks                                              tasks?          @relation(fields: [task_id], references: [task_id], onUpdate: NoAction, map: "fk_project_bugs_task_id")
   employees_project_bugs_timer_paused_byToemployees  employees?      @relation("project_bugs_timer_paused_byToemployees", fields: [timer_paused_by], references: [emp_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_project_bugs_timer_paused_by")
@@ -4274,6 +4277,7 @@ model quotations {
   root_quotation_id                                           Int?
   parent_quotation_id                                         Int?
   quotation_date                                              DateTime             @default(dbgenerated("CURRENT_DATE")) @db.Date
+  valid_until                                                 DateTime?            @db.Date
   status                                                      String               @default("draft") @db.VarChar(20)
   template_id                                                 Int?
   service_type                                                String               @db.VarChar(150)

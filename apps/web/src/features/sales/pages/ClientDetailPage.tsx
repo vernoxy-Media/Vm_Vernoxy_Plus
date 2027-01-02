@@ -252,9 +252,9 @@ export const ClientDetailPage: React.FC = () => {
               <div className="text-sm font-bold text-slate-900">
                 {client.owner?.name ?? '—'}
               </div>
-              {client.owner?.emp_id && (
+              {client.owner?.employee_code && (
                 <div className="text-xs text-slate-400 font-mono">
-                  EMP-{client.owner.emp_id}
+                  {client.owner.employee_code}
                 </div>
               )}
             </div>

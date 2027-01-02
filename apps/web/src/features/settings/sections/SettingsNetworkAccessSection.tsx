@@ -117,6 +117,7 @@ const SettingsForm: React.FC<{ saved: NetworkAccessSettings }> = ({ saved }) => 
     }
   };
 
+  const suspects = (saved.suspected_offices ?? []).filter((s) => !networks.some((n) => n.network === s.network));
   const mine = saved.your_network;
   const mineListed = mine !== null && networks.some((n) => n.network === mine);
 
@@ -179,6 +180,27 @@ const SettingsForm: React.FC<{ saved: NetworkAccessSettings }> = ({ saved }) => 
               The server cannot confirm visitor IP addresses yet, so blocking cannot be turned on. Set the same WEB_PROXY_SECRET on the web and API
               servers, then open this page again.
             </span>
+          </p>
+        )}
+
+        {suspects.map((s) => (
+          <div key={s.network} role="status" className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex min-w-0 items-start gap-2 text-sm text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="min-w-0">
+                {s.people} employees used <strong className="break-words font-semibold">{s.network}</strong>, which is not in the list (last on {formatDateTime(s.last_at)}). If this
+                is an office line, such as the backup internet, add it.
+              </span>
+            </p>
+            <button type="button" onClick={() => add(s.network, 'Backup line')} className={secondary}>
+              <Plus className="h-4 w-4" /> Add this address
+            </button>
+          </div>
+        ))}
+
+        {networks.length === 1 && mode === 'enforce' && (
+          <p className="text-sm text-slate-500">
+            Only one address is saved. If the office switches to its backup internet, everyone in the office is blocked until you add that address too.
           </p>
         )}
 

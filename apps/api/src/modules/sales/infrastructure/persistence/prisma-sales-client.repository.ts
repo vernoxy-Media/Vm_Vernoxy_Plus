@@ -160,7 +160,7 @@ export class PrismaSalesClientRepository implements SalesClientRepositoryPort {
     const c = await this.prisma.clients.findFirst({
       where: { client_id: clientId, deleted_at: null },
       include: {
-        employees_clients_owner_idToemployees: { select: { emp_id: true, name: true } },
+        employees_clients_owner_idToemployees: { select: { emp_id: true, employee_code: true, name: true } },
         leads_clients_converted_from_lead_idToleads: { select: { lead_id: true, lead_code: true } },
         companies: {
           select: {
@@ -238,7 +238,7 @@ export class PrismaSalesClientRepository implements SalesClientRepositoryPort {
         skip: (q.page - 1) * q.limit,
         take: q.limit,
         include: {
-          employees_clients_owner_idToemployees: { select: { emp_id: true, name: true } },
+          employees_clients_owner_idToemployees: { select: { emp_id: true, employee_code: true, name: true } },
           companies: {
             select: {
               company_id: true, company_code: true, name: true, city: true, state: true, website: true,

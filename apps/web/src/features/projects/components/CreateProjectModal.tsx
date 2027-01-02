@@ -70,6 +70,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
   const [projectKey, setProjectKey] = useState('');
   const [keyTouched, setKeyTouched] = useState(false);
   const [keyTaken, setKeyTaken] = useState<string | null>(null);
+  const [sameName, setSameName] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [projectType, setProjectType] = useState<ProjectType>('client');
   const [pickedCategory, setCategory] = useState<ProjectCategory>('');
@@ -168,6 +169,27 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       window.clearTimeout(timer);
     };
   }, [isOpen, mode, projectName, projectKey, keyTouched]);
+
+  // Two projects may share a name, but the person is told before they make the second one
+  const exceptId = mode === 'edit' ? initialData?.project_id : undefined;
+  useEffect(() => {
+    setSameName(null);
+    const name = projectName.trim();
+    if (!isOpen || !name) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const qs = new URLSearchParams({ name, ...(exceptId ? { except: String(exceptId) } : {}) });
+      customFetch<{ used_by: string | null }>(`/api/v1/projects/name-check?${qs.toString()}`)
+        .then((res) => {
+          if (!cancelled) setSameName(res.used_by);
+        })
+        .catch(() => undefined);
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, projectName, exceptId]);
 
   const onNameChange = (value: string) => {
     setProjectName(value);
@@ -307,6 +329,11 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 
       <JField label="Project name" required htmlFor="project-name" error={errors.name}>
         <input id="project-name" autoFocus type="text" value={projectName} onChange={(e) => onNameChange(e.target.value)} placeholder="e.g. Website redesign" className={J_INPUT} />
+        {sameName && !errors.name && (
+          <p role="status" className="mt-1 text-[12px] text-[#974F0C]">
+            Project {sameName} already has this name. You can still save, but a different name is easier to tell apart.
+          </p>
+        )}
       </JField>
 
       {isEdit ? (

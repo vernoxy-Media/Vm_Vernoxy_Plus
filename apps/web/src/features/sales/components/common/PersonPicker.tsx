@@ -4,6 +4,8 @@ import { getAvatarColor, getInitials } from '../../utils/formatters';
 
 export interface PickablePerson {
   emp_id: number;
+  /** The Employee ID people know, e.g. EMP-0013 (emp_id is only the database number). */
+  employee_code?: string | null;
   name: string;
   is_admin?: boolean;
 }
@@ -25,7 +27,7 @@ export const PersonPicker: React.FC<PersonPickerProps> = ({ people, value, onCha
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const rows = q ? people.filter((p) => p.name.toLowerCase().includes(q) || `emp-${p.emp_id}`.includes(q)) : people;
+    const rows = q ? people.filter((p) => p.name.toLowerCase().includes(q) || (p.employee_code ?? '').toLowerCase().includes(q)) : people;
     return [...rows].sort((a, b) => Number(b.emp_id === currentEmpId) - Number(a.emp_id === currentEmpId) || a.name.localeCompare(b.name));
   }, [people, query, currentEmpId]);
 
@@ -98,7 +100,7 @@ export const PersonPicker: React.FC<PersonPickerProps> = ({ people, value, onCha
                       </span>
                     )}
                   </span>
-                  <span className="text-[11px] text-gray-400">EMP-{p.emp_id}</span>
+                  {p.employee_code && <span className="text-[11px] text-gray-400">{p.employee_code}</span>}
                 </span>
                 {current ? (
                   <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-500">Current</span>

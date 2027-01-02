@@ -128,6 +128,13 @@ describe('work-time', () => {
       ).toBe('qa');
     });
 
+    it('counts work on a testing task as qa, also for its developer, before the bug rule', () => {
+      const base = { stage: 'in_progress', qaAssigneeId: null, actorEmpId: 20, assigneeIds: [20] };
+      expect(defaultWorkLogCategory({ ...base, taskTypeCode: 'testing', issueTypeCode: 'task' })).toBe('qa');
+      expect(defaultWorkLogCategory({ ...base, taskTypeCode: 'testing', issueTypeCode: 'bug' })).toBe('qa');
+      expect(defaultWorkLogCategory({ ...base, taskTypeCode: 'development', issueTypeCode: 'task' })).toBe('development');
+    });
+
     it('2) returns qa when actor is QA assignee and NOT an assignee or lead', () => {
       expect(
         defaultWorkLogCategory({

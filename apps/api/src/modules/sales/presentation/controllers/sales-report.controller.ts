@@ -33,6 +33,11 @@ export class SalesReportCallsQueryDto extends SalesReportQueryDto {
   @IsIn([...OUTCOMES, OUTCOME_NOT_RECORDED], { message: 'Choose a call outcome from the list.' }) outcome!: string;
 }
 
+export class SalesReportCallStatusQueryDto extends SalesReportQueryDto {
+  @ApiProperty({ enum: ['not_received', 'without_status'] })
+  @IsIn(['not_received', 'without_status'], { message: 'status must be not_received or without_status' }) status!: 'not_received' | 'without_status';
+}
+
 export class CompanyCallsQueryDto extends SalesReportQueryDto {
   @ApiPropertyOptional({ description: 'Company name or contact person' }) @IsOptional() @IsString() @MaxLength(200) q?: string;
 
@@ -76,6 +81,16 @@ export class SalesReportController {
   async receivedCalls(@Query() query: SalesReportCallsQueryDto, @CurrentSalesActor() actor: SalesActor) {
     try {
       return await this.reports.receivedCalls(query, query.outcome, actor);
+    } catch (err) {
+      throw mapSalesErrorToHttpException(err);
+    }
+  }
+
+  @Get('calls')
+  @ApiOperation({ summary: 'The calls behind the "Calls not received" and "calls without status" cards. Takes the same filters as the summary.' })
+  async calls(@Query() query: SalesReportCallStatusQueryDto, @CurrentSalesActor() actor: SalesActor) {
+    try {
+      return await this.reports.calls(query, query.status, actor);
     } catch (err) {
       throw mapSalesErrorToHttpException(err);
     }

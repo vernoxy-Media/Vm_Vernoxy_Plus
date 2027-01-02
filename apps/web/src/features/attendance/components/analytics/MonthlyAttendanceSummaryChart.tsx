@@ -18,8 +18,8 @@ type PeopleTab = 'absent' | 'late' | 'missing';
 const SEGMENTS = [
   { key: 'presentCount', label: 'Present', bar: 'bg-emerald-500', dot: 'bg-emerald-500', text: 'text-emerald-600' },
   { key: 'halfDayCount', label: 'Half Day', bar: 'bg-amber-500', dot: 'bg-amber-500', text: 'text-amber-600' },
-  { key: 'onLeaveCount', label: 'On Leave', bar: 'bg-blue-500', dot: 'bg-blue-500', text: 'text-blue-600' },
-  { key: 'missingPunchCount', label: 'Missing Punch', bar: 'bg-violet-500', dot: 'bg-violet-500', text: 'text-violet-600' },
+  { key: 'onLeaveCount', label: 'On Leave', bar: 'bg-statusblue-500', dot: 'bg-statusblue-500', text: 'text-statusblue-600' },
+  { key: 'missingPunchCount', label: 'Missing Punch', bar: 'bg-statusviolet-500', dot: 'bg-statusviolet-500', text: 'text-statusviolet-600' },
   { key: 'absentCount', label: 'Absent', bar: 'bg-rose-500', dot: 'bg-rose-500', text: 'text-rose-600' },
 ] as const;
 

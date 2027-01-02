@@ -13,6 +13,7 @@ import type {
   TodayAttendanceData,
   CorrectionRequestPayload,
 } from '../types/attendance.types';
+import { istTime } from '@/shared/utils/ist';
 import { workRequestsApi } from '../api/work-requests.api';
 import { fetchMyTeam, getBrowserLocation, fetchRegularizationPolicy, punchInAs, setWorkMode, startBreak, savePunchLocation, resumeWork, type WorkMode } from '../api/attendance.api';
 import { mapApiDashboardToUiModel, mapApiDayDetail, mapApiTodayBlock } from '../utils/attendance-mappers';
@@ -145,12 +146,7 @@ export function usePunchActions({ month, onConflict, onAnnounce }: PunchMutation
     },
     onSuccess: (data) => {
       updateTodayData(data);
-      const timeStr = data.check_in_at
-        ? new Date(data.check_in_at).toLocaleTimeString('en-US', {
-            hour: '2-digit',
-            minute: '2-digit',
-          })
-        : 'now';
+      const timeStr = istTime(data.check_in_at) ?? 'now';
       onAnnounce?.(`Punched in at ${timeStr}`);
     },
     onError: (err: any) => {
@@ -303,7 +299,7 @@ export function useAttendanceReports(params: AttendanceReportsQuery) {
 
 /** The people who report to me, today. Everybody may ask: the answer is empty for a person without a team. */
 export function useMyTeam() {
-  return useQuery({ queryKey: ['attendance_my_team'], queryFn: fetchMyTeam, staleTime: 60 * 1000, refetchInterval: 2 * 60 * 1000 });
+  return useQuery({ queryKey: ['attendance_my_team'], queryFn: fetchMyTeam, staleTime: 60 * 1000, refetchOnMount: 'always', refetchInterval: 2 * 60 * 1000 });
 }
 
 /** The company's rules, and what I have left in the month of that date */

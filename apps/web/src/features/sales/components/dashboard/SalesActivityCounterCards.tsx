@@ -138,7 +138,7 @@ export const SalesActivityCounterCards: React.FC<SalesActivityCounterCardsProps>
             label="Today's Follow-ups"
             icon={CalendarCheck2}
             tone="violet"
-            hint="Follow-up status on selected date"
+            hint={data?.todays_follow_ups.whole_team ? 'Follow-ups of the whole team on the selected date' : 'Follow-up status on selected date'}
           >
             <div className="flex w-full items-end justify-between">
               <div>
@@ -162,7 +162,7 @@ export const SalesActivityCounterCards: React.FC<SalesActivityCounterCardsProps>
             label="Total Follow-ups Done"
             icon={ListChecks}
             tone="emerald"
-            hint={`Period: ${data?.total_follow_ups_done.period || 'This Month'}`}
+            hint={`Period: ${data?.total_follow_ups_done.period || 'This Month'}${data?.todays_follow_ups.whole_team ? '. Whole team' : ''}`}
           >
             <Value>{data?.total_follow_ups_done.count ?? 0}</Value>
             <Unit>completed</Unit>

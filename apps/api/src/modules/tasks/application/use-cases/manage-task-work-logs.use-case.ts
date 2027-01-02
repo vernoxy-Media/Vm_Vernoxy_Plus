@@ -98,6 +98,7 @@ export class ManageTaskWorkLogsUseCase {
       assigneeIds: task.assignees.map((a) => a.employee_id),
       leadEmployeeId: task.lead_employee_id ?? null,
       issueTypeCode: task.issue_type_code ?? null,
+      taskTypeCode: hist.taskTypeCode ?? null,
       hasQaFailHistory: hist.hasQaFailHistory,
       hasReopenHistory: hist.hasReopenHistory,
     });
@@ -235,7 +236,7 @@ export class ManageTaskWorkLogsUseCase {
 
   private parseCategory(raw: string): WorkLogCategory {
     if (!(WORK_LOG_CATEGORIES as readonly string[]).includes(raw)) {
-      throw new AssigneeValidationError('Category must be Development, QA or Bug-fix.');
+      throw new AssigneeValidationError('Category must be Development, QA or Rework / bug-fix.');
     }
     return raw as WorkLogCategory;
   }

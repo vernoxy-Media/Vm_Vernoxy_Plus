@@ -40,6 +40,7 @@ type PrismaQuotationRow = {
   root_quotation_id: number | null;
   parent_quotation_id: number | null;
   quotation_date: Date;
+  valid_until: Date | null;
   status: string;
   template_id: number | null;
   service_type: string;
@@ -104,6 +105,7 @@ function mapSummary(row: PrismaQuotationRow): QuotationSummary {
     root_quotation_id: row.root_quotation_id,
     parent_quotation_id: row.parent_quotation_id,
     quotation_date: toDateStr(row.quotation_date),
+    valid_until: row.valid_until ? toDateStr(row.valid_until) : null,
     status: row.status as QuotationStatus,
     template_id: row.template_id,
     service_type: row.service_type,
@@ -263,6 +265,7 @@ export class PrismaQuotationRepository implements QuotationRepositoryPort {
           offer_sequence_no: seqNo,
           revision: 0,
           quotation_date: new Date(`${input.quotation_date}T00:00:00Z`),
+          valid_until: input.valid_until ? new Date(`${input.valid_until}T00:00:00Z`) : null,
           status: 'draft',
           template_id: input.template_id ?? null,
           service_type: input.service_type,
@@ -344,6 +347,7 @@ export class PrismaQuotationRepository implements QuotationRepositoryPort {
         data: {
           offer_number: offerNumber,
           quotation_date: new Date(`${input.quotation_date}T00:00:00Z`),
+          valid_until: input.valid_until ? new Date(`${input.valid_until}T00:00:00Z`) : null,
           template_id: input.template_id ?? null,
           service_type: input.service_type,
           project_id: input.project_id ?? null,
@@ -428,6 +432,7 @@ export class PrismaQuotationRepository implements QuotationRepositoryPort {
         },
         _max: { revision: true },
       });
+      const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
       const nextRev = (maxRow._max.revision ?? source.revision) + 1;
       const offerNumber = formatOfferNumber({
         company: source.kind_attn_company_name,
@@ -445,7 +450,11 @@ export class PrismaQuotationRepository implements QuotationRepositoryPort {
           revision: nextRev,
           root_quotation_id: rootId,
           parent_quotation_id: source.quotation_id,
-          quotation_date: new Date(),
+          quotation_date: today,
+          // The new revision stays open for as many days as the one before it.
+          valid_until: source.valid_until
+            ? new Date(today.getTime() + Math.max(0, source.valid_until.getTime() - source.quotation_date.getTime()))
+            : null,
           status: 'draft',
           template_id: source.template_id,
           service_type: source.service_type,

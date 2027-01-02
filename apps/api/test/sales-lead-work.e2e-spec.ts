@@ -184,13 +184,14 @@ describe('Sales - contacts, conversations, notes and lead status actions (e2e)',
       expect((await prisma.leads.findUniqueOrThrow({ where: { lead_id: t.leadId } })).lead_stage).toBe('New');
     });
 
-    it('only the Lead By user or the Admin works on a lead; anyone can read it', async () => {
+    it('only the Lead By user or the Admin works on a lead or reads it', async () => {
       const t = await newLead('Ownership');
       await logConv(t.leadId, dhruv, {}, t.person.person_id).expect(403);
       await api().post(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(dhruv)).send({ note_type: 'General', note: 'x' }).expect(403);
       await logConv(t.leadId, boss, {}, t.person.person_id).expect(201);
-      await api().get(`/api/v1/sales/leads/${t.leadId}/conversations`).set(as(dhruv)).expect(200);
-      await api().get(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(dhruv)).expect(200);
+      await api().get(`/api/v1/sales/leads/${t.leadId}/conversations`).set(as(dhruv)).expect(403);
+      await api().get(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(dhruv)).expect(403);
+      await api().get(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(kishan)).expect(200);
     });
 
     it('company level: belongs to the company before a lead exists, to the open lead after', async () => {
@@ -274,14 +275,14 @@ describe('Sales - contacts, conversations, notes and lead status actions (e2e)',
       await logConv(t.leadId, kishan, { next_follow_up: { follow_up_on: hoursFromNow(24), type: 'Call' } }, t.person.person_id).expect(201);
       await api().post(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(kishan)).send({ note_type: 'Budget', note: 'older note' }).expect(201);
       await api().post(`/api/v1/sales/leads/${t.leadId}/notes`).set(as(kishan)).send({ note_type: 'General', note: 'pinned one', is_pinned: true }).expect(201);
-      const tl = await api().get(`/api/v1/sales/leads/${t.leadId}/timeline`).set(as(dhruv)).expect(200);
+      const tl = await api().get(`/api/v1/sales/leads/${t.leadId}/timeline`).set(as(kishan)).expect(200);
       const kinds = tl.body.items.map((i: { kind: string; pinned: boolean }) => (i.kind === 'note' && i.pinned ? 'pinned_note' : i.kind));
       expect(kinds[0]).toBe('follow_up');
       expect(kinds[1]).toBe('pinned_note');
       expect(kinds).toEqual(expect.arrayContaining(['conversation', 'note', 'status_change']));
       const times = tl.body.items.slice(2).map((i: { at: string }) => new Date(i.at).getTime());
       expect([...times].sort((a, b) => b - a)).toEqual(times);
-      const history = await api().get(`/api/v1/sales/leads/${t.leadId}/history`).set(as(dhruv)).expect(200);
+      const history = await api().get(`/api/v1/sales/leads/${t.leadId}/history`).set(as(kishan)).expect(200);
       expect(history.body.items.map((h: { event: string }) => h.event)).toEqual(expect.arrayContaining(['CREATED', 'STATUS_CHANGED', 'CONVERSATION_LOGGED', 'FOLLOW_UP_SCHEDULED', 'NOTE_ADDED']));
     });
   });

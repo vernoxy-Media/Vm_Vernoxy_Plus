@@ -250,6 +250,15 @@ export function useSoftwareDetailsQuery(id: number) {
   });
 }
 
+/** Whether this employee may open the register and the reports; everybody else sees only their own software. */
+export function useLicenseAccessQuery() {
+  return useQuery({
+    queryKey: ['license-access'],
+    queryFn: () => customFetch<{ can_manage: boolean }>('/api/v1/licenses/access'),
+    staleTime: 5 * 60_000,
+  });
+}
+
 export function useMySoftwareQuery() {
   return useQuery({
     queryKey: ['my-software'],

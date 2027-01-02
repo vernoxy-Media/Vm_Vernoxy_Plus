@@ -2634,6 +2634,7 @@ export const ProjectDetailPage: React.FC = () => {
         isOpen={selectedBugId !== null}
         onClose={() => setSelectedBugId(null)}
         onBugUpdated={loadProjectData}
+        members={project.members ?? []}
       />
 
       {/* Reason Modal for On-Hold or Cancelled Status (BFD Section 2.8) */}

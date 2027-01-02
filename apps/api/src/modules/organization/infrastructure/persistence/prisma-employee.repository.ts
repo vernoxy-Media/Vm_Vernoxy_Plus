@@ -1,7 +1,7 @@
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
 import {
-  EmployeeRepositoryPort,
+  EmployeeRepositoryPort, OpenWork,
   EmployeeListFilter,
 } from '../../application/ports/employee.repository.port';
 import { Employee } from '../../domain/entities/employee.entity';
@@ -938,6 +938,32 @@ export class PrismaEmployeeRepository implements EmployeeRepositoryPort {
     }
 
     return this.mapToEntity(updated);
+  }
+
+  async getOpenWork(empId: number): Promise<OpenWork> {
+    const open = { deleted_at: null, stage: { not: 'completed' as const }, OR: [{ project_id: null }, { projects: { is: { deleted_at: null } } }] };
+    const byStage = async (where: Prisma.tasksWhereInput) => {
+      const rows = await this.prisma.tasks.groupBy({ by: ['stage'], where: { AND: [open, where] }, _count: { _all: true }, orderBy: { stage: 'asc' } });
+      return rows.map((r) => ({ stage: String(r.stage), count: r._count._all }));
+    };
+    const [tasks, qaTasks, leadTasks, bugs] = await Promise.all([
+      byStage({ task_assignees: { some: { employee_id: empId, deleted_at: null } } }),
+      byStage({ qa_assignee_id: empId }),
+      this.prisma.tasks.count({ where: { AND: [open, { lead_employee_id: empId, has_sub_tasks: true }] } }),
+      this.prisma.project_bugs.groupBy({
+        by: ['project_id'],
+        where: { assigned_to: empId, deleted_at: null, status: { notIn: ['done', 'not_a_bug'] }, projects: { deleted_at: null } },
+        _count: { _all: true },
+      }),
+    ]);
+    const projects = bugs.length
+      ? await this.prisma.projects.findMany({
+          where: { project_id: { in: bugs.map((b) => b.project_id) } },
+          select: { project_id: true, project_name: true },
+          orderBy: { project_name: 'asc' },
+        })
+      : [];
+    return { tasks, qa_tasks: qaTasks, lead_tasks: leadTasks, bugs: bugs.reduce((n, b) => n + b._count._all, 0), bug_projects: projects };
   }
 
   async getDirectReports(

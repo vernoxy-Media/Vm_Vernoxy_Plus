@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { describeLocationAccuracy, googleMapEmbedUrl, reverseGeocode } from '../api/attendance.api';
 import { createPortal } from 'react-dom';
+import { istMinutes, istTime } from '@/shared/utils/ist';
 import {
   X,
   Clock,
@@ -127,11 +128,7 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
     if (timeStr.includes('T')) {
       const dt = new Date(timeStr);
       if (!isNaN(dt.getTime())) {
-        return dt.toLocaleTimeString('en-US', {
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: true,
-        });
+        return istTime(dt) ?? '--:--';
       }
     }
     // Parse HH:MM
@@ -158,14 +155,14 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
   const statusChip =
     record?.status === 'present' ? 'bg-emerald-100 text-emerald-700'
     : record?.status === 'absent' || record?.status === 'incomplete' || record?.status === 'short_hours' ? 'bg-rose-100 text-rose-700'
-    : record?.status === 'leave' || record?.status === 'half_day' ? 'bg-violet-100 text-violet-700'
+    : record?.status === 'leave' || record?.status === 'half_day' ? 'bg-statusviolet-100 text-statusviolet-700'
     : 'bg-slate-100 text-slate-600';
 
   const clockMinutes = (t: string | null) => {
     if (!t) return null;
     if (t.includes('T')) {
       const dt = new Date(t);
-      return isNaN(dt.getTime()) ? null : dt.getHours() * 60 + dt.getMinutes();
+      return isNaN(dt.getTime()) ? null : istMinutes(dt);
     }
     const m = t.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
     if (!m) return null;
@@ -225,7 +222,7 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
                 {workPlace(record?.check_in_mode)}
                 {record?.is_regularized && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">Regularized</span>}
                 {leaveChip && (
-                  <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700">{leaveChip}</span>
+                  <span className="rounded-full bg-statusviolet-100 px-2 py-0.5 text-[10px] font-bold uppercase text-statusviolet-700">{leaveChip}</span>
                 )}
               </div>
             </div>
@@ -295,7 +292,7 @@ export const AttendanceInsightDrawer: React.FC<AttendanceInsightDrawerProps> = (
                   >
                     {leaveWindow && (
                       <div
-                        className="absolute top-1/2 h-3 -translate-y-1/2 rounded-sm bg-violet-400"
+                        className="absolute top-1/2 h-3 -translate-y-1/2 rounded-sm bg-statusviolet-400"
                         style={{ left: `${((leaveWindow[0] - T0) / SPAN) * 100}%`, width: `${((leaveWindow[1] - leaveWindow[0]) / SPAN) * 100}%` }}
                         title={record?.leave_half === 'FIRST_HALF' ? 'First half on leave' : 'Second half on leave'}
                       />

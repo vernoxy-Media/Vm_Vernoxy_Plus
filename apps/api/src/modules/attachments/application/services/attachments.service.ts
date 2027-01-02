@@ -10,6 +10,7 @@ import { Readable } from 'stream';
 import * as path from 'path';
 import * as fs from 'fs';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
+import { isQaRoleName } from '../../../../core/utils/qa-role';
 import { CreateAttachmentDto } from '../../presentation/dto/attachment.dto';
 import { AttachmentFileStore, CLOUD_URL_PREFIX } from './attachment-file-store';
 import { findStoredFile } from './storage-root';
@@ -326,15 +327,28 @@ export class AttachmentsService {
           bug_id: true,
           assigned_to: true,
           reported_by: true,
-          projects: { select: { project_manager_id: true } },
+          qa_assignee_id: true,
+          projects: {
+            select: {
+              project_manager_id: true,
+              project_members: { where: { employee_id: actorEmpId, deleted_at: null }, select: { member_id: true } },
+            },
+          },
         },
       });
       if (!bug) throw new NotFoundException(`Bug #${entityId} not found`);
       if (await this.isAdmin(actorEmpId)) return;
       if (bug.projects?.project_manager_id === actorEmpId) return;
-      if (bug.assigned_to === actorEmpId || bug.reported_by === actorEmpId) return;
+      if (bug.assigned_to === actorEmpId || bug.reported_by === actorEmpId || bug.qa_assignee_id === actorEmpId) return;
+      // A QA person reads every bug of the projects they belong to
+      if (bug.projects?.project_members.length && (await this.isQaPerson(actorEmpId))) return;
       throw new ForbiddenException('You do not have permission to access attachments on this bug.');
     }
+  }
+
+  private async isQaPerson(empId: number): Promise<boolean> {
+    const employee = await this.prisma.employees.findUnique({ where: { emp_id: empId }, select: { roles_employees_role_idToroles: { select: { role_name: true } } } });
+    return isQaRoleName(employee?.roles_employees_role_idToroles?.role_name);
   }
 
   async assertCanDeleteAttachment(attachmentId: number, actorEmpId: number) {

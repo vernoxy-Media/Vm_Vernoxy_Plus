@@ -38,8 +38,8 @@ export async function recomputeTaskActualMinutesTx(tx: any, taskId: number): Pro
 export async function hasQaFailOrReopenHistoryTx(
   tx: any,
   taskId: number,
-): Promise<{ hasQaFailHistory: boolean; hasReopenHistory: boolean }> {
-  const rows: Array<{ has_qa_fail: boolean; has_reopen: boolean }> = await tx.$queryRaw`
+): Promise<{ hasQaFailHistory: boolean; hasReopenHistory: boolean; taskTypeCode: string | null }> {
+  const rows: Array<{ has_qa_fail: boolean; has_reopen: boolean; task_type_code: string | null }> = await tx.$queryRaw`
     SELECT
       EXISTS(
         SELECT 1 FROM activity_logs
@@ -53,11 +53,13 @@ export async function hasQaFailOrReopenHistoryTx(
         WHERE entity_type = 'TASK'
           AND entity_id = ${taskId}
           AND event = 'reopened'
-      ) AS has_reopen
+      ) AS has_reopen,
+      (SELECT ml.code FROM tasks t JOIN master_lookup ml ON ml.lookup_id = t.task_type_id WHERE t.task_id = ${taskId}) AS task_type_code
   `;
   return {
     hasQaFailHistory: Boolean(rows[0]?.has_qa_fail),
     hasReopenHistory: Boolean(rows[0]?.has_reopen),
+    taskTypeCode: rows[0]?.task_type_code ?? null,
   };
 }
 
@@ -78,6 +80,7 @@ export async function recordTimerSessionTx(
     assigneeIds: params.assigneeIds,
     leadEmployeeId: params.leadEmployeeId,
     issueTypeCode: params.issueTypeCode ?? null,
+    taskTypeCode: hist.taskTypeCode,
     hasQaFailHistory: hist.hasQaFailHistory,
     hasReopenHistory: hist.hasReopenHistory,
   });

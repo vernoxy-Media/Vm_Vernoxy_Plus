@@ -8,6 +8,8 @@ import {
   useDeleteEmployeeMutation,
 } from '@/features/organization/hooks/use-organization';
 import { useAuth } from '@/features/auth/context/AuthContext';
+import { OpenWorkNotice } from '../components/OpenWorkNotice';
+import { useAddressState } from '@/shared/hooks/useAddressState';
 import { AdminLayout } from '@/shared/layouts/AdminLayout';
 import { AddEmployeeModal } from '../components/AddEmployeeModal';
 import { EmployeeDashboardTab } from '../components/dashboard/EmployeeDashboardTab';
@@ -101,7 +103,13 @@ function formatDate(dateString?: string | Date | null): string {
   });
 }
 
-type StatusFilter = 'Active' | 'Inactive' | 'Onboarding' | 'All';
+const STATUS_FILTERS = ['Active', 'Inactive', 'Onboarding', 'All'] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
+const SORT_FIELDS = ['name', 'joining_date', 'emp_id'] as const;
+type SortField = (typeof SORT_FIELDS)[number];
+
+/** What the list shows, kept in the address: opening a person and pressing Back brings the same page back. */
+const LIST_DEFAULTS = { q: '', dep_id: '', role_id: '', status: 'All', sort: 'emp_id', dir: 'asc', page: '1' };
 
 export const EmployeesPage: React.FC = () => {
   const { user: currentUser } = useAuth();
@@ -109,10 +117,7 @@ export const EmployeesPage: React.FC = () => {
 
   // Filter states - default shows everyone (Active, Inactive and Onboarding) so a newly converted employee is visible right away
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialStatus = (searchParams.get('status') as StatusFilter) || 'All';
-  const initialDepId = searchParams.get('dep_id') ? Number(searchParams.get('dep_id')) : undefined;
-  const initialRoleId = searchParams.get('role_id') ? Number(searchParams.get('role_id')) : undefined;
-  const initialQ = searchParams.get('q') || '';
+  const [filters, setFilters] = useAddressState(LIST_DEFAULTS);
 
   const currentTab = searchParams.get('tab') === 'dashboard' ? 'dashboard' : 'employees';
 
@@ -126,27 +131,18 @@ export const EmployeesPage: React.FC = () => {
     setSearchParams(next, { replace: true });
   };
   
-  const [search, setSearch] = useState(initialQ);
-  const [selectedDepId, setSelectedDepId] = useState<number | undefined>(initialDepId);
-  const [selectedRoleId, setSelectedRoleId] = useState<number | undefined>(initialRoleId);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
-
-  React.useEffect(() => {
-    const qParam = searchParams.get('q');
-    const depParam = searchParams.get('dep_id');
-    const roleParam = searchParams.get('role_id');
-    const statusParam = searchParams.get('status');
-
-    if (qParam !== null) setSearch(qParam);
-    if (depParam !== null) setSelectedDepId(depParam ? Number(depParam) : undefined);
-    if (roleParam !== null) setSelectedRoleId(roleParam ? Number(roleParam) : undefined);
-    if (statusParam === 'Active' || statusParam === 'Inactive' || statusParam === 'Onboarding' || statusParam === 'All') {
-      setStatusFilter(statusParam);
-    }
-  }, [searchParams]);
-  const [sortField, setSortField] = useState<'name' | 'joining_date' | 'emp_id'>('emp_id');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
-  const [currentPage, setCurrentPage] = useState(1);
+  const search = filters.q;
+  const selectedDepId = Number(filters.dep_id) || undefined;
+  const selectedRoleId = Number(filters.role_id) || undefined;
+  const statusFilter: StatusFilter = STATUS_FILTERS.find((s) => s === filters.status) ?? 'All';
+  const sortField: SortField = SORT_FIELDS.find((s) => s === filters.sort) ?? 'emp_id';
+  const sortDirection = filters.dir === 'desc' ? 'desc' : 'asc';
+  const currentPage = Math.max(1, Math.floor(Number(filters.page)) || 1);
+  const setSearch = (q: string) => setFilters({ q });
+  const setSelectedDepId = (id: number | undefined) => setFilters({ dep_id: id ? String(id) : '' });
+  const setSelectedRoleId = (id: number | undefined) => setFilters({ role_id: id ? String(id) : '' });
+  const setStatusFilter = (status: StatusFilter) => setFilters({ status });
+  const setCurrentPage = (page: number) => setFilters({ page: String(page) });
   const [isAddEmployeeModalOpen, setIsAddEmployeeModalOpen] = useState(false);
   // /admin/employees/new lands here with ?add=1
   const addFormOpen = isAddEmployeeModalOpen || searchParams.has('add');
@@ -169,13 +165,7 @@ export const EmployeesPage: React.FC = () => {
   };
 
   const handleToggleSort = (field: 'name' | 'joining_date') => {
-    if (sortField === field) {
-      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortField(field);
-      setSortDirection('asc');
-    }
-    setCurrentPage(1);
+    setFilters({ sort: field, dir: sortField === field && sortDirection === 'asc' ? 'desc' : 'asc', page: '1' });
   };
 
   const [deletingEmp, setDeletingEmp] = useState<EmployeeResponseDto | null>(null);
@@ -232,11 +222,7 @@ export const EmployeesPage: React.FC = () => {
   };
 
   const handleClearFilters = () => {
-    setSearch('');
-    setSelectedDepId(undefined);
-    setSelectedRoleId(undefined);
-    setStatusFilter('All');
-    setCurrentPage(1);
+    setFilters({ q: '', dep_id: '', role_id: '', status: 'All', page: '1' });
   };
 
   const hasActiveFilters = Boolean(
@@ -281,10 +267,9 @@ export const EmployeesPage: React.FC = () => {
   );
 
   React.useEffect(() => {
-    if (currentPage > totalPages && totalPages > 0) {
-      setCurrentPage(totalPages);
-    }
-  }, [totalPages, currentPage]);
+    // Only once the list is here: while it loads there is one empty page, and the page in the address must survive that
+    if (data && currentPage > totalPages) setFilters({ page: String(totalPages) });
+  }, [data, totalPages, currentPage, setFilters]);
 
   const getPaginationRange = () => {
     if (totalPages <= 5) {
@@ -1134,6 +1119,8 @@ export const EmployeesPage: React.FC = () => {
                 <span className="font-semibold text-slate-900">"{deletingEmp.name}"</span>?
                 This operation preserves historical records and revokes all active auth sessions.
               </p>
+
+              <OpenWorkNotice empId={deletingEmp.emp_id} name={deletingEmp.name} className="mb-4" />
 
               {errorMessage && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-start gap-2 text-left mb-4">

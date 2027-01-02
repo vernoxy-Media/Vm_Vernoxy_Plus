@@ -1,7 +1,8 @@
 import * as ExcelJS from 'exceljs';
 import { formatYmdToDDMMYYYY, formatYmdToFilenameDate } from '../../../data-transfer/public-api';
 import { SalesActor } from '../ports/sales-access-policy.port';
-import { CompanyCallExcelPort, SalesReportCallCounts, SalesReportCallRecord, SalesReportRepositoryPort } from '../ports/sales-report.repository.port';
+import { SalesRightsUseCases } from './rights.use-cases';
+import { CompanyCallExcelPort, SalesReportCallCounts, SalesReportCallRecord, SalesReportCallStatus, SalesReportRepositoryPort } from '../ports/sales-report.repository.port';
 import {
   buildCompanyCallRows,
   CompanyCallAttempt,
@@ -37,6 +38,7 @@ export class SalesReportUseCases {
   constructor(
     private readonly repo: SalesReportRepositoryPort,
     private readonly excel: CompanyCallExcelPort,
+    private readonly rights: SalesRightsUseCases,
   ) {}
 
   /** One row per company with at least one received call in the period, searched and sorted. */
@@ -48,6 +50,7 @@ export class SalesReportUseCases {
 
   /** The same rows, in the same order, as an Excel file. */
   async exportCompanyCalls(query: SalesReportQuery, view: CompanyCallView, actor: SalesActor) {
+    await this.rights.require(actor, 'export');
     const { items } = await this.companyCalls(query, view, actor);
     return {
       buffer: await this.excel.build(items),
@@ -67,6 +70,7 @@ export class SalesReportUseCases {
     query: SalesReportQuery,
     actor: SalesActor,
   ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+    await this.rights.require(actor, 'export');
     const report = await this.summary(query, actor);
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Vernoxy Pulse';
@@ -213,6 +217,12 @@ export class SalesReportUseCases {
     const { period, personId, campaignId } = this.filters(query, actor);
     const items = await this.repo.receivedCalls(period, { personId, campaignId }, outcome === OUTCOME_NOT_RECORDED ? null : outcome);
     return { items };
+  }
+
+  /** The calls a card counts: not received, or saved without a status. */
+  async calls(query: SalesReportQuery, status: SalesReportCallStatus, actor: SalesActor): Promise<{ items: CompanyCallAttempt[] }> {
+    const { period, personId, campaignId } = this.filters(query, actor);
+    return { items: await this.repo.callsByStatus(period, { personId, campaignId }, status) };
   }
 
   private filters(query: SalesReportQuery, actor: SalesActor) {

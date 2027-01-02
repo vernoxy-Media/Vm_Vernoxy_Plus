@@ -34,6 +34,7 @@ export interface QuotationSummaryDto {
   root_quotation_id: number | null;
   parent_quotation_id: number | null;
   quotation_date: string;
+  valid_until?: string | null;
   status: QuotationStatus;
   template_id: number | null;
   service_type: string;
@@ -75,6 +76,7 @@ export interface QuotationDto extends QuotationSummaryDto {
 
 export interface QuotationPayload {
   quotation_date: string;
+  valid_until?: string | null;
   template_id?: number | null;
   service_type: string;
   project_id?: number | null;

@@ -47,6 +47,7 @@ import {
   toDateStr,
   todayStr,
 } from '../../domain/leave-dates';
+import { NEXT_YEAR_NOTICE_DAYS, expectedNextYearCredit, nextYearOpensOn } from '../../domain/next-year-leave';
 
 export type ValidationMode = 'EMPLOYEE' | 'ADMIN_ADD' | 'APPROVE';
 
@@ -89,6 +90,8 @@ interface ValidationResult {
   balanceAfter: number | null;
   attachmentRequired: boolean;
   isShortNotice: boolean;
+  /** Days the next leave year will credit by the From Date. 0 for the running year. */
+  expectedCredit: number;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -135,6 +138,7 @@ export class LeaveService {
       errors, warnings, settings, emp,
       type: null, rule: null, calc: null, leaveYear: null, balance: null,
       available: null, pending: 0, balanceAfter: null, attachmentRequired: false, isShortNotice: false,
+      expectedCredit: 0,
     };
 
     if (emp.status !== 'Active') {
@@ -196,9 +200,10 @@ export class LeaveService {
     result.leaveYear = yFrom;
     if (yFrom !== yTo) err('to_date', 'ACROSS_YEARS', 'Please apply separately for dates in each leave year.');
     const currentYear = leaveYearOf(today, settings.start_month);
-    if (yFrom > currentYear) {
-      const { start } = leaveYearRange(yFrom, settings.start_month);
-      err('from_date', 'NEXT_YEAR', `Leave for the ${leaveYearLabel(yFrom, settings.start_month)} leave year can be applied from its first day (${fmtDate(start)}).`);
+    const opensOn = input.mode === 'APPROVE' ? null : nextYearOpensOn(from, today, settings.start_month);
+    if (opensOn) {
+      err('from_date', 'NEXT_YEAR',
+        `Leave in the next leave year can be applied up to ${NEXT_YEAR_NOTICE_DAYS} days ahead. You can apply for this date from ${fmtDate(opensOn)}.`);
     }
     if (input.mode === 'EMPLOYEE' && from < today) {
       const back = diffDays(from, today);
@@ -267,7 +272,8 @@ export class LeaveService {
       const row = await this.balances.ensureRow(this.prisma, input.empId, type.leave_type_id, yFrom);
       result.balance = row;
       const ownBooked = input.mode === 'APPROVE' && input.request?.status === 'PENDING' ? num(input.request.leave_days) : 0;
-      const available = round2(row.available + ownBooked);
+      result.expectedCredit = expectedNextYearCredit(rule, from, today, settings.start_month);
+      const available = round2(row.available + ownBooked + result.expectedCredit);
       result.available = available;
       result.pending = round2(row.days_booked - ownBooked);
       result.balanceAfter = round2(available - calc.leave_days);
@@ -369,6 +375,7 @@ export class LeaveService {
       available: v.available,
       pending: v.pending,
       balance_after: v.balanceAfter,
+      expected_credit: v.expectedCredit,
       attachment_required: v.attachmentRequired,
       attachment_after_days: v.rule?.attachment_after_days ?? null,
       is_short_notice: v.isShortNotice,
@@ -406,7 +413,11 @@ export class LeaveService {
       JOIN leave_types t ON t.leave_type_id = r.leave_type_id
       LEFT JOIN employees d ON d.emp_id = r.decided_by
       WHERE r.emp_id = ${empId}
-        AND COALESCE(r.leave_year, EXTRACT(YEAR FROM r.from_date)::int) = ${year}
+        AND (
+          COALESCE(r.leave_year, EXTRACT(YEAR FROM r.from_date)::int) = ${year}
+          -- Leave already asked for in the next leave year shows with the running year: that year cannot be picked yet.
+          OR (${year} = ${currentYear} AND COALESCE(r.leave_year, EXTRACT(YEAR FROM r.from_date)::int) > ${year})
+        )
       ORDER BY (r.status = 'PENDING') DESC, r.applied_at DESC;
     `;
 
@@ -641,9 +652,10 @@ export class LeaveService {
       }
       if (type.balance_tracked) {
         const row = await this.balances.ensureRow(tx, p.empId, type.leave_type_id, year, true);
-        if (row.available + 0.001 < calc.leave_days) {
+        const available = round2(row.available + v.expectedCredit);
+        if (available + 0.001 < calc.leave_days) {
           throw new BadRequestException({
-            message: `Only ${this.core.fmtDays(row.available)} days of ${type.name} are available. This request needs ${this.core.fmtDays(calc.leave_days)}.`,
+            message: `Only ${this.core.fmtDays(available)} days of ${type.name} are available. This request needs ${this.core.fmtDays(calc.leave_days)}.`,
             field: 'leave_type_id',
             code: 'NOT_ENOUGH_BALANCE',
           });
@@ -781,6 +793,14 @@ export class LeaveService {
       SELECT leave_date FROM leave_request_days WHERE request_id = ${requestId} ORDER BY leave_date ASC;
     `;
     return rows.map((r) => toDateStr(r.leave_date));
+  }
+
+  /** The dates of a request that are half a day, and which half. */
+  private async halfDays(db: Db, requestId: number): Promise<Map<string, 'first' | 'second'>> {
+    const rows = await db.$queryRaw<Array<{ leave_date: Date; day_part: string }>>`
+      SELECT leave_date, day_part::text AS day_part FROM leave_request_days WHERE request_id = ${requestId} AND day_part::text <> 'FULL_DAY';
+    `;
+    return new Map(rows.map((r) => [toDateStr(r.leave_date), r.day_part === 'FIRST_HALF' ? 'first' : 'second']));
   }
 
   private async lockRequest(db: Db, requestId: number): Promise<any> {
@@ -947,7 +967,9 @@ export class LeaveService {
         adminId, { remarks: dto.remarks || null, self_approved: selfApproved },
       );
       const dates = await this.requestDates(tx, requestId);
-      await this.core.logHistory(tx, requestId, 'Attendance updated', `Set to L: ${dates.map(fmtDayMonth).join(', ')}`, null, {
+      const halves = await this.halfDays(tx, requestId);
+      const marked = dates.map((d) => `${fmtDayMonth(d)}${halves.has(d) ? ` (${halves.get(d)} half)` : ''}`);
+      await this.core.logHistory(tx, requestId, 'Attendance updated', `Set to L: ${marked.join(', ')}`, null, {
         dates, action: 'SET_L',
       });
       return r;
@@ -1316,15 +1338,18 @@ export class LeaveService {
     let balance: any = null;
     if (req.balance_tracked) {
       const row = await this.balances.ensureRow(this.prisma, req.emp_id, req.leave_type_id, year);
-      const credited = round2(row.opening_balance + row.credited_days + row.carried_forward_days + Math.max(0, row.adjusted_days));
+      const expected = expectedNextYearCredit(rule, from, today, settings.start_month);
+      const available = round2(row.available + expected);
+      const credited = round2(row.opening_balance + row.credited_days + row.carried_forward_days + Math.max(0, row.adjusted_days) + expected);
       const thisRequest = num(req.leave_days);
       const pendingOwn = req.status === 'PENDING' ? thisRequest : 0;
       balance = {
         credited,
         taken: round2(row.days_taken - (['APPROVED', 'CANCELLATION_REQUESTED'].includes(req.status) ? thisRequest : 0)),
         this_request: thisRequest,
-        available: row.available,
-        balance_after_approval: round2(row.available + pendingOwn - (['PENDING'].includes(req.status) ? thisRequest : 0)),
+        available,
+        expected_credit: expected,
+        balance_after_approval: round2(available + pendingOwn - (['PENDING'].includes(req.status) ? thisRequest : 0)),
         other_pending: round2(row.days_booked - pendingOwn),
       };
     }
@@ -1477,7 +1502,7 @@ export class LeaveService {
       ORDER BY e.name ASC;
     `;
     const rules = await this.prisma.$queryRaw<any[]>`
-      SELECT r.policy_id, r.leave_type_id, t.name, t.code, t.balance_tracked, t.is_paid, t.calendar_color
+      SELECT r.policy_id, r.leave_type_id, r.credit_frequency::text AS credit_frequency, t.name, t.code, t.balance_tracked, t.is_paid, t.calendar_color
       FROM leave_policy_rules r JOIN leave_types t ON t.leave_type_id = r.leave_type_id
       WHERE t.status = 'ACTIVE' ORDER BY r.rule_id;
     `;
@@ -1508,6 +1533,7 @@ export class LeaveService {
               name: r.name,
               code: r.code,
               balance_tracked: r.balance_tracked,
+              from_overtime: r.credit_frequency === 'FROM_APPROVED_OT',
               opening_balance: n?.opening_balance ?? 0,
               credited: n ? round2(n.opening_balance + n.credited_days + n.carried_forward_days + Math.max(0, n.adjusted_days)) : 0,
               taken: n?.days_taken ?? 0,

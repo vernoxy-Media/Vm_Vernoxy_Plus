@@ -24,7 +24,7 @@ import { arrivalOf, describeMinutes, formatClock, overtimeMinutes, resolveShift,
 import { KIND_LABEL, sayMinutes } from '../utils/work-requests';
 import { Pagination } from '@/shared/ui/Pagination';
 
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istMinutes, istTime, istToday } from '@/shared/utils/ist';
 export interface RecentAttendanceRecordsCardProps {
   records: DayRecord[];
   shift?: {
@@ -70,7 +70,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
   const [pendingRequestsCount, setPendingRequestsCount] = useState<number>(0);
 
   const [missingDayOpen, setMissingDayOpen] = useState(false);
-  const todayStr = useMemo(() => localToday(), []);
+  const todayStr = useMemo(() => istToday(), []);
 
   const loadPendingCount = () => {
     fetchRegularizations({ scope: 'me', status: 'pending' })
@@ -289,7 +289,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
     );
     return (
       <>
-        {main && tag(main, half || r.status === 'leave' ? 'bg-violet-200 text-violet-900' : 'bg-[#E4DBC8] text-[#5F5236]')}
+        {main && tag(main, half || r.status === 'leave' ? 'bg-statusviolet-200 text-statusviolet-900' : 'bg-[#E4DBC8] text-[#5F5236]')}
         {workPlace(r.check_in_mode)}
         {partial && tag('PARTIAL', 'bg-amber-100 text-amber-900', `Partial day of ${sayMinutes(partial.minutes ?? 0)} approved`)}
         {r.is_regularized && tag('REGULARIZED', 'bg-slate-200 text-slate-700')}
@@ -309,8 +309,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
 
   // Work sessions of a day: the punch-in/out split by its breaks, as "09:30 AM" strings
   const sessionsOf = (r: DayRecord): Array<{ in: string; out: string | null }> => {
-    const fmt = (iso: string) =>
-      new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    const fmt = (iso: string) => istTime(iso) ?? '—';
     const gaps = (r.breaks || []).filter((b) => b.ended_at);
     if (gaps.length === 0) return [{ in: r.punch_in ?? '—', out: r.punch_out }];
     const out: Array<{ in: string; out: string | null }> = [];
@@ -446,23 +445,19 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
                 const isSelected = selectedDate === record.date;
                 const problem = problemOf(record);
                 const onLeave = record.status === 'leave' || Boolean(record.leave_half);
-                const tint = isSelected ? 'bg-sky-50' : onLeave ? 'bg-violet-50 hover:bg-violet-100/70' : off ? 'bg-[#FAF7F0] hover:bg-[#F5F0E4]' : 'hover:bg-slate-50';
+                const tint = isSelected ? 'bg-sky-50' : onLeave ? 'bg-statusviolet-50 hover:bg-statusviolet-100/70' : off ? 'bg-[#FAF7F0] hover:bg-[#F5F0E4]' : 'hover:bg-slate-50';
 
                 // Timeline on a 6 AM – 10 PM track
                 const inM = toMinutes(record.punch_in);
                 let outM = toMinutes(record.punch_out);
-                if (inM !== null && outM === null && record.date === todayStr) outM = new Date().getHours() * 60 + new Date().getMinutes();
+                if (inM !== null && outM === null && record.date === todayStr) outM = istMinutes(new Date());
                 const T0 = 360;
                 const SPAN = 960;
                 const pct = (m: number) => Math.min(100, Math.max(0, ((m - T0) / SPAN) * 100));
                 const left = inM === null ? 0 : Math.min(98, pct(inM));
                 const width = inM === null || outM === null ? 0 : Math.min(100 - left, Math.max(1.5, pct(outM) - pct(inM)));
-                const localMin = (iso: string) => {
-                  const d = new Date(iso);
-                  return d.getHours() * 60 + d.getMinutes();
-                };
                 const gaps = (record.breaks || [])
-                  .map((b) => ({ s: localMin(b.started_at), e: b.ended_at ? localMin(b.ended_at) : outM }))
+                  .map((b) => ({ s: istMinutes(b.started_at), e: b.ended_at ? istMinutes(b.ended_at) : outM }))
                   .filter((g): g is { s: number; e: number } => g.e !== null && g.e > g.s);
                 // The half of the shift that is on leave (shift 09:00 – 17:30, split at 13:15)
                 const sh = resolveShift(shiftOf(record, shift));
@@ -527,7 +522,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
                           >
                             {leaveWindow && (
                               <div
-                                className="absolute top-1/2 h-2 -translate-y-1/2 rounded-full bg-violet-400"
+                                className="absolute top-1/2 h-2 -translate-y-1/2 rounded-full bg-statusviolet-400"
                                 style={{ left: `${pct(leaveWindow[0])}%`, width: `${pct(leaveWindow[1]) - pct(leaveWindow[0])}%` }}
                                 title={record.leave_half === 'FIRST_HALF' ? 'First half on leave' : 'Second half on leave'}
                               />
@@ -725,7 +720,7 @@ export const RecentAttendanceRecordsCard: React.FC<RecentAttendanceRecordsCardPr
             const tone = selectedDate === record.date
               ? 'border-sky-200 bg-sky-50'
               : record.status === 'leave' || record.leave_half
-                ? 'border-violet-200 bg-violet-50'
+                ? 'border-statusviolet-200 bg-statusviolet-50'
                 : off
                   ? 'border-[#EBE3D2] bg-[#FAF7F0]'
                   : 'border-[#E4E8EF] bg-white';

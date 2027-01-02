@@ -10,6 +10,7 @@ import {
   useKbVersionsQuery,
   useRecordViewMutation,
 } from '../hooks/use-kb-articles';
+import { ArticleBody } from '../components/ArticleBody';
 import {
   ArrowLeft,
   Calendar,
@@ -384,10 +385,7 @@ export const ArticleDetailPage: React.FC = () => {
             {/* Article Body Content */}
             <div className="px-6 sm:px-8 py-6 sm:py-8">
               {activeVersion?.content ? (
-                <div
-                  className="prose prose-slate max-w-none text-slate-800 text-sm leading-relaxed whitespace-pre-wrap font-sans"
-                  dangerouslySetInnerHTML={{ __html: activeVersion.content }}
-                />
+                <ArticleBody content={activeVersion.content} />
               ) : (
                 <div className="text-center py-12">
                   <BookOpen className="w-10 h-10 text-slate-300 mx-auto mb-3" />

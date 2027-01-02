@@ -27,6 +27,10 @@ import { ProjectFilterBar, ViewMode } from '../components/ProjectFilterBar';
 import { CreateProjectModal } from '../components/CreateProjectModal';
 import { ProjectDashboardTab } from '../components/dashboard/ProjectDashboardTab';
 import { SectionLoader } from '@/shared/ui/Loader';
+import { useAddressState } from '@/shared/hooks/useAddressState';
+
+/** What the list shows, kept in the address: opening a project and pressing Back brings the same list back. */
+const LIST_DEFAULTS = { view: 'list', q: '', status: 'all', pm: 'all', from: '', to: '' };
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -49,12 +53,15 @@ export const ProjectsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // View & Filters
-  const [viewMode, setViewMode] = useState<ViewMode>('list');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [pmFilter, setPmFilter] = useState('all');
-  const [startDateFilter, setStartDateFilter] = useState('');
-  const [endDateFilter, setEndDateFilter] = useState('');
+  const [filters, setFilters] = useAddressState(LIST_DEFAULTS);
+  const { q: search, status: statusFilter, pm: pmFilter, from: startDateFilter, to: endDateFilter } = filters;
+  const viewMode = filters.view as ViewMode;
+  const setViewMode = (view: ViewMode) => setFilters({ view });
+  const setSearch = (q: string) => setFilters({ q });
+  const setStatusFilter = (status: string) => setFilters({ status });
+  const setPmFilter = (pm: string) => setFilters({ pm });
+  const setStartDateFilter = (from: string) => setFilters({ from });
+  const setEndDateFilter = (to: string) => setFilters({ to });
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const openProject = (p: ProjectItem) => navigate(`/projects/${p.project_id}`);
@@ -140,12 +147,13 @@ export const ProjectsPage: React.FC = () => {
   }, [projects, search]);
 
   const stats = useMemo(() => {
-    const total = projects.length;
-    const inProgress = projects.filter((p) => p.project_status === 'in_progress').length;
-    const delivered = projects.filter((p) => p.project_status === 'delivered').length;
-    const onHold = projects.filter((p) => p.project_status === 'on_hold').length;
+    // The same list that is shown, so the totals follow every filter, the search box too
+    const total = filteredProjects.length;
+    const inProgress = filteredProjects.filter((p) => p.project_status === 'in_progress').length;
+    const delivered = filteredProjects.filter((p) => p.project_status === 'delivered').length;
+    const onHold = filteredProjects.filter((p) => p.project_status === 'on_hold').length;
     return { total, inProgress, delivered, onHold };
-  }, [projects]);
+  }, [filteredProjects]);
 
   const handleCreateProject = async (payload: CreateProjectPayload): Promise<ProjectItem> => {
     const newProject = await createProject(payload);
@@ -174,11 +182,7 @@ export const ProjectsPage: React.FC = () => {
     Boolean(search);
 
   const handleClearFilters = () => {
-    setStatusFilter('all');
-    setPmFilter('all');
-    setStartDateFilter('');
-    setEndDateFilter('');
-    setSearch('');
+    setFilters({ ...LIST_DEFAULTS, view: viewMode });
   };
 
   return (

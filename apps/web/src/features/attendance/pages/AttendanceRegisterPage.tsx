@@ -24,11 +24,12 @@ import type { AttendanceRegisterRecord } from '../api/attendance.api';
 import { AttendanceDetailModal } from '../components/AttendanceDetailModal';
 import { AttendanceReportsSection } from '../components/AttendanceReportsSection';
 
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 import { Spinner } from '@/shared/ui/Loader';
 /** What is special about the day: worked elsewhere, changed by hand, outside the office, a penalty */
 const DayMarks: React.FC<{ row: AttendanceRegisterRecord }> = ({ row }) => {
   const marks = [
+    row.leave_half ? [`${row.leave_half === 'FIRST_HALF' ? '1st' : '2nd'} half on leave${row.leave_type ? ` (${row.leave_type})` : ''}`, 'text-statusblue-700'] : null,
     row.late_minutes ? [`${describeMinutes(row.late_minutes)} late`, 'text-amber-700'] : null,
     row.location_check === 'outside' ? ['Outside the office', 'text-rose-700'] : null,
     row.penalty_days ? ['Penalty', 'text-rose-700'] : null,
@@ -65,9 +66,9 @@ const STATUS_COLORS: Record<string, string> = {
   Present: 'bg-emerald-100 text-emerald-700',
   Absent: 'bg-red-100 text-red-700',
   'Half Day': 'bg-amber-100 text-amber-700',
-  'On Leave': 'bg-blue-100 text-blue-700',
+  'On Leave': 'bg-statusblue-100 text-statusblue-700',
   'Weekly Off': 'bg-slate-100 text-slate-600',
-  Holiday: 'bg-purple-100 text-purple-700',
+  Holiday: 'bg-statusviolet-100 text-statusviolet-700',
   'Missing Punch': 'bg-orange-100 text-orange-700',
   Late: 'bg-yellow-100 text-yellow-700',
 };
@@ -108,7 +109,7 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
     }
   };
 
-  const todayStr = useMemo(() => localToday(), []);
+  const todayStr = useMemo(() => istToday(), []);
 
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [departmentFilter, setDepartmentFilter] = useState<number | undefined>(undefined);
@@ -202,7 +203,7 @@ export const AttendanceRegisterPage: React.FC<AttendanceRegisterPageProps> = ({ 
     { label: 'Employees', count: summary.total_employees, icon: Users, color: 'bg-slate-50 border-slate-200 text-slate-700', badgeColor: 'bg-slate-600' },
     { label: 'Present', count: summary.present_count, icon: CheckCircle2, color: 'bg-emerald-50 border-emerald-200 text-emerald-700', badgeColor: 'bg-emerald-600' },
     { label: 'Absent', count: summary.absent_count, icon: XCircle, color: 'bg-red-50 border-red-200 text-red-700', badgeColor: 'bg-red-600' },
-    { label: 'On Leave', count: summary.on_leave_count, icon: CalendarOff, color: 'bg-blue-50 border-blue-200 text-blue-700', badgeColor: 'bg-blue-600' },
+    { label: 'On Leave', count: summary.on_leave_count, icon: CalendarOff, color: 'bg-statusblue-50 border-statusblue-200 text-statusblue-700', badgeColor: 'bg-statusblue-600' },
     { label: 'Half Day', count: summary.half_day_count, icon: Clock, color: 'bg-amber-50 border-amber-200 text-amber-700', badgeColor: 'bg-amber-600' },
     { label: 'Missing Punch', count: summary.missing_punch_count, icon: AlertTriangle, color: 'bg-orange-50 border-orange-200 text-orange-700', badgeColor: 'bg-orange-600' },
   ];

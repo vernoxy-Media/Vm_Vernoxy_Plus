@@ -90,6 +90,7 @@ import {
   SprintReportQueryDto,
   StartSprintDto,
   UpdateBugDatesDto,
+  UpdateBugQaAssigneeDto,
   UpdateBugStatusDto,
   UpdateProjectDto,
   UpdateProjectStatusDto,
@@ -124,7 +125,7 @@ import { mapTaskErrorToHttp } from '../../../tasks/presentation/tasks-error.mapp
 import { ProjectFinancialsService } from '../../application/services/project-financials.service';
 import { ProjectAccessService, type ProjectRole } from '../../application/services/project-access.service';
 import { deliveryBlockMessage, evaluateDelivery } from '../../domain/services/delivery';
-import { bugReviewerIds, canMoveBug, canSeeActivity, canSeeBug, canSeeDiscussionMessage, isTesterOf, seesEverything, type Viewer } from '../../domain/services/visibility';
+import { bugReviewerIds, bugTesterId, canMoveBug, canSeeActivity, canSeeBug, canSeeDiscussionMessage, isTesterOf, seesEverything, type Viewer } from '../../domain/services/visibility';
 import { sanitizeDiscussionAttachments } from '../../domain/services/discussion-attachments';
 
 /** Project BFD 3.6: allowed bug status moves ("If QA fails, the bug goes back to Ready for Dev"). */
@@ -135,9 +136,13 @@ const BUG_FLOW: Record<string, string[]> = {
   dev_in_progress: ['ready_for_qa'],
   ready_for_qa: ['qa_in_progress'],
   qa_in_progress: ['done', 'ready_for_dev'],
-  done: [],
-  not_a_bug: [],
+  // Reopened, always with a reason: a fixed bug goes back to its developer, a rejected one is triaged again
+  done: ['ready_for_dev'],
+  not_a_bug: ['open'],
 };
+
+/** A notification's text holds 300 characters; the bug's history keeps the whole reason. */
+const clip = (text: string): string => (text.length > 300 ? `${text.slice(0, 299)}…` : text);
 
 /** A bug title may take 200 of the 300 characters a notification text holds. */
 const shortBugTitle = (title: string): string => (title.length > 120 ? `${title.slice(0, 119)}…` : title);
@@ -215,7 +220,7 @@ export class ProjectsController {
   private async notifyBug(
     recipientId: number | null | undefined,
     actorId: number,
-    n: { kind: 'bug_assigned' | 'bug_ready_for_qa' | 'bug_review_requested' | 'bug_rejected'; title: string; body: string; bugId: number },
+    n: { kind: 'bug_assigned' | 'bug_ready_for_qa' | 'bug_review_requested' | 'bug_rejected' | 'bug_verified'; title: string; body: string; bugId: number },
   ) {
     if (!recipientId || recipientId === actorId) return;
     await this.createNotificationUseCase
@@ -336,6 +341,16 @@ export class ProjectsController {
       throw new ForbiddenException('Only the Admin can create a project.');
     }
     return this.projectRepo.checkProjectKey(key, name);
+  }
+
+  @Get('name-check')
+  @ApiOperation({ summary: 'Tell whether another project already has this name (Admin only)' })
+  async checkProjectName(@Req() req: Request, @Query('name') name?: string, @Query('except') except?: string) {
+    if (!(await this.access.isAdmin(req.user!.emp_id))) {
+      throw new ForbiddenException('Only the Admin can create a project.');
+    }
+    const other = name?.trim() ? await this.projectRepo.projectNamed(name, Number(except) || undefined) : null;
+    return { used_by: other ? (other.project_key ?? other.project_no) : null };
   }
 
   @Get('assignable-employees')
@@ -1121,9 +1136,11 @@ export class ProjectsController {
   ) {
     const user = req.user!;
     await this.access.assertMember(id, user.emp_id);
-    if (!(await this.access.memberIds(id)).includes(Number(dto.assigned_to))) {
+    const memberIds = await this.access.memberIds(id);
+    if (!memberIds.includes(Number(dto.assigned_to))) {
       throw new BadRequestException('A bug can be assigned only to an employee of this project.');
     }
+    this.assertBugTester(dto.qa_assignee_id, Number(dto.assigned_to), memberIds);
     // Priority and Type are Master Data lists: the code must be one of the active rows
     const [priorityCodes, typeCodes] = await Promise.all([
       this.projectRepo.activeLookupCodes('bug_priority'),
@@ -1208,6 +1225,36 @@ export class ProjectsController {
     return bug;
   }
 
+  @Patch(':id/bugs/:bugId/qa-assignee')
+  @ApiOperation({ summary: 'Choose who tests a bug (Admin, PM or the person who reported it)' })
+  async updateBugQaAssignee(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('bugId', ParseIntPipe) bugId: number,
+    @Body() dto: UpdateBugQaAssigneeDto,
+  ) {
+    const user = req.user!;
+    const viewer = this.viewerOf(await this.access.assertMember(id, user.emp_id), user.emp_id);
+    const bugRef = await this.access.bugInProject(id, bugId);
+    if (!bugRef) throw new NotFoundException('Bug not found in this project.');
+    if (!seesEverything(viewer) && bugRef.reported_by !== user.emp_id) {
+      throw new ForbiddenException('Only the project manager, an admin or the person who reported this bug can choose who tests it.');
+    }
+    if (dto.qa_assignee_id) this.assertBugTester(dto.qa_assignee_id, bugRef.assigned_to, await this.access.memberIds(id));
+    const bug = await this.projectRepo.setBugQaAssignee(id, bugId, dto.qa_assignee_id, user.emp_id);
+    this.eventsService.emitToProject(id, 'bug:updated', bug);
+    const tester = bugTesterId(bug);
+    if (bug.status === 'ready_for_qa' && tester !== bugTesterId(bugRef)) {
+      await this.notifyBug(tester, user.emp_id, {
+        kind: 'bug_ready_for_qa',
+        title: `Bug ready for QA: ${bug.bug_code}`,
+        body: clip(`"${shortBugTitle(bug.title)}" (${bug.bug_code}) is fixed and ready for you to test.`),
+        bugId,
+      });
+    }
+    return bug;
+  }
+
   @Get(':id/bugs/:bugId')
   @ApiOperation({ summary: 'Get bug details including time tracking, comments, and history' })
   async getProjectBugDetail(
@@ -1219,7 +1266,7 @@ export class ProjectsController {
     const viewer = this.viewerOf(await this.access.assertMember(id, empId), empId);
     await this.assertBugInProject(id, bugId);
     const bug = await this.projectRepo.getBugDetail(bugId);
-    if (!canSeeBug(viewer, bug)) throw new ForbiddenException('You can open only the bugs assigned to you or reported by you.');
+    if (!canSeeBug(viewer, bug)) throw new ForbiddenException('You can open only the bugs assigned to you, tested by you or reported by you.');
     return bug;
   }
 
@@ -1243,7 +1290,11 @@ export class ProjectsController {
           ? 'Only the project manager or an admin can triage a bug.'
           : current === 'ready_for_dev' || current === 'dev_in_progress'
             ? 'Only the person this bug is assigned to can work on its fix.'
-            : 'Only the person who reported this bug can verify it.',
+            : current === 'done' || current === 'not_a_bug'
+              ? 'Only the project manager, an admin, the tester or the person who reported this bug can reopen it.'
+              : bugRef.qa_assignee_id
+                ? 'Only the QA person of this bug can verify it.'
+                : 'Only the person who reported this bug can verify it.',
       );
     }
     const allowed = BUG_FLOW[current] || [];
@@ -1259,6 +1310,17 @@ export class ProjectsController {
       if (!note) throw new BadRequestException('Please enter the reason why this is not a bug.');
       if (note.length > 200) throw new BadRequestException('The reason can have at most 200 characters.');
     }
+    // The developer has to know what failed
+    const qaFailed = current === 'qa_in_progress' && dto.status === 'ready_for_dev';
+    if (qaFailed) {
+      if (!note) throw new BadRequestException('Please enter what failed in QA.');
+      if (note.length > 500) throw new BadRequestException('The reason can have at most 500 characters.');
+    }
+    const reopened = current === 'done' || current === 'not_a_bug';
+    if (reopened) {
+      if (!note) throw new BadRequestException('Please enter why this bug is opened again.');
+      if (note.length > 500) throw new BadRequestException('The reason can have at most 500 characters.');
+    }
     const updated = await this.projectRepo.updateBugStatus(bugId, user.emp_id, current, dto.status, note);
     // Starting work on this bug stops whatever else the person was timing (one timer per person)
     const others = updated.is_timer_running ? await this.taskTimers?.pauseOthersForBug(user.emp_id, bugId) : undefined;
@@ -1267,15 +1329,41 @@ export class ProjectsController {
     if (dto.status === 'ready_for_dev') {
       await this.notifyBug(bugRef.assigned_to, user.emp_id, {
         kind: 'bug_assigned',
-        title: `Bug ready for you to fix: ${updated.bug_code}`,
-        body: `"${updated.title}" (${updated.bug_code}) is ready for development.`,
+        title: reopened ? `Bug reopened: ${updated.bug_code}` : qaFailed ? `Bug failed QA: ${updated.bug_code}` : `Bug ready for you to fix: ${updated.bug_code}`,
+        body: clip(
+          reopened
+            ? `"${shortBugTitle(updated.title)}" (${updated.bug_code}) was opened again. Reason: ${note}`
+            : qaFailed
+            ? `"${shortBugTitle(updated.title)}" (${updated.bug_code}) failed QA. Reason: ${note}`
+            : `"${updated.title}" (${updated.bug_code}) is ready for development.`,
+        ),
         bugId,
       });
     } else if (dto.status === 'ready_for_qa') {
-      await this.notifyBug(bugRef.reported_by, user.emp_id, {
+      await this.notifyBug(bugTesterId(bugRef), user.emp_id, {
         kind: 'bug_ready_for_qa',
         title: `Bug ready for QA: ${updated.bug_code}`,
         body: `"${updated.title}" (${updated.bug_code}) is fixed and ready for you to test.`,
+        bugId,
+      });
+    } else if (dto.status === 'open' && reopened) {
+      const reviewers = bugReviewerIds(await this.access.managerIds(id), user.emp_id);
+      await Promise.all(
+        reviewers.map((reviewer) =>
+          this.notifyBug(reviewer, user.emp_id, {
+            kind: 'bug_review_requested',
+            title: `Bug reopened: ${updated.bug_code}`,
+            body: clip(`"${shortBugTitle(updated.title)}" was closed as not a bug and is open again. Reason: ${note}`),
+            bugId,
+          }),
+        ),
+      );
+    } else if (dto.status === 'done' && bugTesterId(bugRef) !== bugRef.reported_by) {
+      // Somebody else tested it, so the person who reported it learns that it is fixed
+      await this.notifyBug(bugRef.reported_by, user.emp_id, {
+        kind: 'bug_verified',
+        title: `Bug fixed: ${updated.bug_code}`,
+        body: clip(`"${shortBugTitle(updated.title)}" (${updated.bug_code}) passed QA and is closed.`),
         bugId,
       });
     } else if (dto.status === 'not_a_bug') {
@@ -1283,8 +1371,7 @@ export class ProjectsController {
       await this.notifyBug(bugRef.reported_by, user.emp_id, {
         kind: 'bug_rejected',
         title: `Marked as not a bug: ${updated.bug_code}`,
-        // The column holds 300 characters; the bug's history keeps the whole reason
-        body: text.length > 300 ? `${text.slice(0, 299)}…` : text,
+        body: clip(text),
         bugId,
       });
     }
@@ -1323,7 +1410,14 @@ export class ProjectsController {
 
   /** The viewer of a project: what the access service found out about them, in the shape the visibility rules use. */
   private viewerOf(role: ProjectRole, empId: number): Viewer {
-    return { empId, isAdmin: role.isAdmin, isPM: role.isPM };
+    return { empId, isAdmin: role.isAdmin, isPM: role.isPM, isQA: role.isQA };
+  }
+
+  /** The tester is somebody of the project other than the person who fixes the bug, as on a task. */
+  private assertBugTester(testerId: number | null | undefined, assigneeId: number, memberIds: number[]): void {
+    if (!testerId) return;
+    if (!memberIds.includes(Number(testerId))) throw new BadRequestException('The QA person must be an employee of this project.');
+    if (Number(testerId) === assigneeId) throw new BadRequestException('The QA person must be different from the person who fixes the bug.');
   }
 
   private async assertBugInProject(projectId: number, bugId: number): Promise<string> {

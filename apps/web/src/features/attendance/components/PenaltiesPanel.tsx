@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { parseApiError } from '@/shared/utils/api-error';
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 import { attendanceAdminApi } from '../api/work-requests.api';
 import { useRefreshRequests } from '../hooks/use-work-requests';
 import type { PenaltyRow } from '../types/work-requests.types';
@@ -15,7 +15,7 @@ const dayText = (n: number) => (n === 1 ? '1 day' : `${n} day`);
 
 /** Late-arrival penalties of a month; an administrator can take one back with a reason. */
 export const PenaltiesPanel: React.FC = () => {
-  const [month, setMonth] = useState(localToday().slice(0, 7));
+  const [month, setMonth] = useState(istToday().slice(0, 7));
   const [waive, setWaive] = useState<PenaltyRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const refresh = useRefreshRequests();
@@ -35,7 +35,7 @@ export const PenaltiesPanel: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <Field label="Month" htmlFor="pen-month"><input id="pen-month" type="month" max={localToday().slice(0, 7)} value={month} onChange={(e) => setMonth(e.target.value)} className={`${inputCls} sm:w-48`} /></Field>
+        <Field label="Month" htmlFor="pen-month"><input id="pen-month" type="month" max={istToday().slice(0, 7)} value={month} onChange={(e) => setMonth(e.target.value)} className={`${inputCls} sm:w-48`} /></Field>
         {rule?.enabled && <button type="button" disabled={run.isPending} onClick={() => run.mutate()} className={primaryBtn}><Busy on={run.isPending} /> Calculate again</button>}
       </div>
       {rule && (

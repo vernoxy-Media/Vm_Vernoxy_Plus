@@ -7,6 +7,7 @@ import { LicenseReportsService } from './application/services/license-reports.se
 import { LicenseController } from './presentation/controllers/license.controller';
 import { LicenseSettingsController } from './presentation/controllers/license-settings.controller';
 import { LicenseReportsController } from './presentation/controllers/license-reports.controller';
+import { LicenseAdminGuard, LicenseManagerGuard } from './presentation/guards/license-manager.guard';
 
 @Module({
   imports: [PrismaModule, AuthModule],
@@ -19,6 +20,8 @@ import { LicenseReportsController } from './presentation/controllers/license-rep
     LicenseService,
     LicenseSettingsService,
     LicenseReportsService,
+    LicenseManagerGuard,
+    LicenseAdminGuard,
   ],
   exports: [
     LicenseService,

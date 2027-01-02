@@ -24,7 +24,7 @@ import type { BugWorkRefusal, BugWorkRepositoryPort, TimeTrackingSettingsPort } 
 import { EventsService } from '../../../websockets/events.service';
 import { ProjectAccessService } from '../../application/services/project-access.service';
 import { PROJECT_TOKENS, type ProjectRepositoryPort } from '../../domain/ports/project.repository.port';
-import { canMoveBug, canSeeBug, seesEverything, type Viewer } from '../../domain/services/visibility';
+import { bugTesterId, canMoveBug, canSeeBug, seesEverything, type Viewer } from '../../domain/services/visibility';
 import { BugHoldDto, BugTimerDto, BugWorkLogDto } from '../dto/bug-work.dto';
 
 const REFUSED: Record<BugWorkRefusal, string> = {
@@ -129,7 +129,7 @@ export class BugWorkController {
 
   private async member(req: Request, projectId: number, bugId: number) {
     const role = await this.access.assertMember(projectId, req.user!.emp_id);
-    const viewer: Viewer = { empId: req.user!.emp_id, isAdmin: role.isAdmin, isPM: role.isPM };
+    const viewer: Viewer = { empId: req.user!.emp_id, isAdmin: role.isAdmin, isPM: role.isPM, isQA: role.isQA };
     const bug = await this.access.bugInProject(projectId, bugId);
     if (!bug) throw new NotFoundException(REFUSED.not_found);
     if (!canSeeBug(viewer, bug)) throw new ForbiddenException('You can work only on bugs assigned to you or reported by you.');
@@ -151,13 +151,13 @@ export class BugWorkController {
     throw new ConflictException(REFUSED[why]);
   }
 
-  private async entry(dto: BugWorkLogDto, bug: { assigned_to: number; reported_by: number }, viewer: Viewer) {
+  private async entry(dto: BugWorkLogDto, bug: { assigned_to: number; reported_by: number; qa_assignee_id: number | null }, viewer: Viewer) {
     const cfg = await this.settings.getSettings().catch(() => null);
     const spent = parseJiraDuration(dto.time_spent, { maxMinutes: MAX_LOG_MINUTES, config: cfg });
     if (!spent.valid || !spent.minutes) throw new BadRequestException(spent.error ?? 'Enter the time spent, e.g. 1h 30m.');
     const started = dto.started_at ? new Date(dto.started_at) : new Date(Date.now() - spent.minutes * 60_000);
     if (started.getTime() > Date.now() + CLOCK_TOLERANCE_MS) throw new BadRequestException('Date started cannot be in the future.');
-    const isTester = bug.reported_by === viewer.empId && bug.assigned_to !== viewer.empId;
+    const isTester = bug.assigned_to !== viewer.empId && (bugTesterId(bug) === viewer.empId || Boolean(viewer.isQA));
     return { category: dto.category ?? (isTester ? ('qa' as const) : ('development' as const)), started_at: started, duration_minutes: spent.minutes, description: dto.description || null };
   }
 
@@ -174,9 +174,9 @@ export class BugWorkController {
     return bug;
   }
 
-  /** The project manager, the assignee and the reporter hear about a hold, except whoever did it. */
-  private async tell(actor: { empId: number; managerId: number }, bug: { bug_id: number; assigned_to: number; reported_by: number }, kind: string, title: string, body: string) {
-    const people = [...new Set([actor.managerId, bug.assigned_to, bug.reported_by])].filter((p) => p && p !== actor.empId);
+  /** The project manager, the assignee, the tester and the reporter hear about a hold, except whoever did it. */
+  private async tell(actor: { empId: number; managerId: number }, bug: { bug_id: number; assigned_to: number; reported_by: number; qa_assignee_id: number | null }, kind: string, title: string, body: string) {
+    const people = [...new Set([actor.managerId, bug.assigned_to, bug.reported_by, bugTesterId(bug)])].filter((p) => p && p !== actor.empId);
     if (!people.length) return;
     await this.notifications
       .executeMany(people.map((recipient_id) => ({ recipient_id, kind, title, body, entity_type: 'bug', entity_id: bug.bug_id, created_by: actor.empId })))

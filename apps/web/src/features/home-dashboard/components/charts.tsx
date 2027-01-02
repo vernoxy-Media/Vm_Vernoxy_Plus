@@ -80,8 +80,12 @@ export function priorityData(rows: CountByKey[], to: string): ChartDatum[] {
 /** Same thresholds as the Project dashboard's progress chart: under 40% red, 40 to 69% amber, 70% and over green. */
 export const progressColor = (pct: number) => (pct < 40 ? '#ef4444' : pct < 70 ? '#f59e0b' : '#22c55e');
 
-export function projectProgressData(rows: Array<{ project_id: number; project_name: string; progress: number }>): ChartDatum[] {
-  return rows.map((r) => ({ key: String(r.project_id), label: r.project_name, value: r.progress, color: progressColor(r.progress), to: `/projects/${r.project_id}` }));
+/** "V09 · VM-048": the key tells two projects with the same name apart. */
+export const projectLabel = (p: { project_key?: string | null; project_name: string | null }): string =>
+  p.project_name ? (p.project_key ? `${p.project_key} · ${p.project_name}` : p.project_name) : '—';
+
+export function projectProgressData(rows: Array<{ project_id: number; project_key?: string | null; project_name: string; progress: number }>): ChartDatum[] {
+  return rows.map((r) => ({ key: String(r.project_id), label: projectLabel(r), value: r.progress, color: progressColor(r.progress), to: `/projects/${r.project_id}` }));
 }
 
 /** Candidate stages come in lower case ("on hold", "did_not_join"): normalise and merge like the Recruitment dashboard. */

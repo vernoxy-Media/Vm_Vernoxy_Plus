@@ -20,10 +20,14 @@ export interface TimesheetDay {
   is_non_working: boolean;
   holiday_name: string | null;
   total_minutes: number;
+  /** More than 16 hours: most likely a timer left running or a typing mistake. */
+  is_unusually_long?: boolean;
 }
 
 export interface TimesheetRow {
-  task_id: number;
+  /** Null on a bug's row, which has a `bug_id`. */
+  task_id: number | null;
+  bug_id: number | null;
   task_code: string;
   title: string;
   project_id: number | null;
@@ -101,14 +105,61 @@ export interface TimeReportPersonRow {
   bug_fix_minutes: number;
 }
 
+export interface TimeReportBugRow {
+  bug_id: number;
+  bug_code: string;
+  title: string;
+  status: string;
+  logged_minutes: number;
+  /** All development on the bug; `rework_minutes` is the part after a failed QA. */
+  fix_minutes: number;
+  rework_minutes: number;
+  qa_minutes: number;
+  rework_count: number;
+}
+
+export interface ReturnPersonRow {
+  employee_id: number;
+  name: string;
+  tasks: number;
+  bugs: number;
+  total: number;
+}
+
+export interface ReturnEvent {
+  kind: 'task' | 'bug';
+  id: number;
+  code: string;
+  title: string;
+  reason: 'qa_failed' | 'sent_back' | 'reopened';
+  note: string | null;
+  at: string;
+  returned_by: { employee_id: number; name: string } | null;
+  developers: Array<{ employee_id: number; name: string }>;
+}
+
+/** How often work came back to its developer. */
+export interface ReturnsReport {
+  total: number;
+  qa_failed: number;
+  sent_back: number;
+  reopened: number;
+  by_developer: ReturnPersonRow[];
+  by_returner: ReturnPersonRow[];
+  items: ReturnEvent[];
+}
+
 export interface ProjectTimeReport {
   project_id: number;
-  totals: TimeSplit & { issues: number; over_estimate_issues: number };
+  /** Time spent includes the work on bugs (`bug_work_minutes`). */
+  totals: TimeSplit & { issues: number; over_estimate_issues: number; bug_work_minutes: number };
   by_epic: TimeReportGroupRow[];
   by_sprint: TimeReportGroupRow[];
   by_person: TimeReportPersonRow[];
   issues: TimeReportIssueRow[];
+  bugs: TimeReportBugRow[];
   top_over_estimate: TimeReportIssueRow[];
+  returns?: ReturnsReport;
 }
 
 export interface TimeReportQuery {

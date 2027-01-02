@@ -7,6 +7,8 @@ export interface TeamMemberDay {
   checkOutAt: Date | null;
   checkInMode: string | null;
   onBreak: boolean;
+  /** Minutes of break so far today, with the one that is still open */
+  breakMinutes: number;
   productionMinutes: number;
   leaveType: string | null;
   leavePart: 'FULL_DAY' | 'FIRST_HALF' | 'SECOND_HALF' | null;

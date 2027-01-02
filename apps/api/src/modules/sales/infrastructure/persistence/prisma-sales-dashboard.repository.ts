@@ -929,12 +929,14 @@ export class PrismaSalesDashboardRepository implements SalesDashboardRepositoryP
       },
     });
 
-    // Today's Follow-ups
+    // Today's Follow-ups: the person's own, like the calls above; the whole team only for the Admin without a person chosen
+    const ownFollowUps = ownerEmpId ? { assigned_to: ownerEmpId } : {};
     const scheduledToday = await this.prisma.crm_follow_ups.count({
       where: {
         follow_up_on: { gte: targetDate, lte: targetDateEnd },
         status: { not: 'Cancelled' },
         deleted_at: null,
+        ...ownFollowUps,
       },
     });
     const completedToday = await this.prisma.crm_follow_ups.count({
@@ -942,6 +944,7 @@ export class PrismaSalesDashboardRepository implements SalesDashboardRepositoryP
         done_on: { gte: targetDate, lte: targetDateEnd },
         status: 'Completed',
         deleted_at: null,
+        ...ownFollowUps,
       },
     });
 
@@ -953,6 +956,7 @@ export class PrismaSalesDashboardRepository implements SalesDashboardRepositoryP
         status: 'Completed',
         done_on: { gte: fuFrom, lte: fuTo },
         deleted_at: null,
+        ...ownFollowUps,
       },
     });
 
@@ -1020,6 +1024,7 @@ export class PrismaSalesDashboardRepository implements SalesDashboardRepositoryP
         arrow: emailsToday > emailsYesterday ? 'up' : emailsToday < emailsYesterday ? 'down' : 'neutral',
       },
       todays_follow_ups: {
+        whole_team: !ownerEmpId,
         scheduled_today: scheduledToday,
         completed_today: completedToday,
       },

@@ -12,7 +12,7 @@ import {
 import { useAttendanceReports } from '../hooks/use-attendance';
 import { Pagination } from '@/shared/ui/Pagination';
 
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 const REPORT_TYPES = [
   { id: 'daily', label: 'Daily Attendance', icon: Calendar, desc: 'Attendance of all employees for one or several days' },
   { id: 'monthly_summary', label: 'Monthly Summary', icon: FileSpreadsheet, desc: 'One row per employee, one column per day' },
@@ -28,9 +28,9 @@ const STATUS_BADGE_COLORS: Record<string, string> = {
   Present: 'bg-emerald-100 text-emerald-700',
   Absent: 'bg-rose-100 text-rose-700',
   'Half Day': 'bg-amber-100 text-amber-700',
-  'On Leave': 'bg-blue-100 text-blue-700',
+  'On Leave': 'bg-statusblue-100 text-statusblue-700',
   'Weekly Off': 'bg-slate-100 text-slate-600',
-  Holiday: 'bg-purple-100 text-purple-700',
+  Holiday: 'bg-statusviolet-100 text-statusviolet-700',
   'Missing Punch': 'bg-orange-100 text-orange-700',
   Late: 'bg-yellow-100 text-yellow-700',
   pending: 'bg-amber-100 text-amber-700',
@@ -39,7 +39,7 @@ const STATUS_BADGE_COLORS: Record<string, string> = {
 };
 
 export const AttendanceReportsSection: React.FC = () => {
-  const todayStr = useMemo(() => localToday(), []);
+  const todayStr = useMemo(() => istToday(), []);
   const firstOfMonthStr = useMemo(() => {
     const [y, m] = todayStr.split('-');
     return `${y}-${m}-01`;
@@ -569,9 +569,9 @@ export const AttendanceReportsSection: React.FC = () => {
                           <td className="px-3 py-2.5 text-center font-bold text-emerald-700">{row.present}</td>
                           <td className="px-3 py-2.5 text-center font-bold text-rose-700">{row.absent}</td>
                           <td className="px-3 py-2.5 text-center font-bold text-amber-700">{row.half_day}</td>
-                          <td className="px-3 py-2.5 text-center font-bold text-blue-700">{row.leave}</td>
+                          <td className="px-3 py-2.5 text-center font-bold text-statusblue-700">{row.leave}</td>
                           <td className="px-3 py-2.5 text-center font-bold text-slate-600">{row.weekly_off}</td>
-                          <td className="px-3 py-2.5 text-center font-bold text-purple-700">{row.holiday}</td>
+                          <td className="px-3 py-2.5 text-center font-bold text-statusviolet-700">{row.holiday}</td>
                           <td className="px-3 py-2.5 text-center font-bold text-orange-700">{row.late_marks}</td>
                           <td className="px-3 py-2.5 text-right font-bold text-slate-900 font-mono">{row.total_hours}</td>
                         </tr>
@@ -626,7 +626,7 @@ export const AttendanceReportsSection: React.FC = () => {
                         <th className="px-4 py-3 text-center text-emerald-700">Present</th>
                         <th className="px-4 py-3 text-center text-rose-700">Absent</th>
                         <th className="px-4 py-3 text-center text-amber-700">Half Day</th>
-                        <th className="px-4 py-3 text-center text-blue-700">Leave</th>
+                        <th className="px-4 py-3 text-center text-statusblue-700">Leave</th>
                         <th className="px-4 py-3 text-center text-orange-700">Late Marks</th>
                         <th className="px-4 py-3 text-right">Average Hours</th>
                       </tr>
@@ -639,7 +639,7 @@ export const AttendanceReportsSection: React.FC = () => {
                           <td className="px-4 py-3.5 text-center font-bold text-emerald-700">{row.present}</td>
                           <td className="px-4 py-3.5 text-center font-bold text-rose-700">{row.absent}</td>
                           <td className="px-4 py-3.5 text-center font-bold text-amber-700">{row.half_day}</td>
-                          <td className="px-4 py-3.5 text-center font-bold text-blue-700">{row.leave}</td>
+                          <td className="px-4 py-3.5 text-center font-bold text-statusblue-700">{row.leave}</td>
                           <td className="px-4 py-3.5 text-center font-bold text-orange-700">{row.late_marks}</td>
                           <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">{row.average_hours}</td>
                         </tr>

@@ -342,6 +342,12 @@ export const ApplyLeaveModal: React.FC<Props> = ({
               <div className="flex min-h-10 w-full items-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] font-medium text-slate-700">
                 {availableText}
               </div>
+              {(preview?.expected_credit ?? 0) > 0 && (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Next leave year. Includes {fmtDays(preview!.expected_credit!)} days that will be credited by then; days carried
+                  forward are added after the year ends.
+                </p>
+              )}
             </div>
           </div>
 

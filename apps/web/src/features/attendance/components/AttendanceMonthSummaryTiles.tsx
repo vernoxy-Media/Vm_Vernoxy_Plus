@@ -2,13 +2,13 @@ import React from 'react';
 import { AlarmClock, CalendarOff, CheckCircle2, Hourglass, Sunrise, UserX } from 'lucide-react';
 import type { DayRecord } from '../types/attendance.types';
 
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 export interface AttendanceMonthSummaryTilesProps {
   records: DayRecord[];
 }
 
 export const AttendanceMonthSummaryTiles: React.FC<AttendanceMonthSummaryTilesProps> = ({ records }) => {
-  const todayStr = localToday();
+  const todayStr = istToday();
 
   // Filter only past dates and today (future dates do not contribute to stats)
   const activeRecords = records.filter((r) => r.date <= todayStr);
@@ -40,7 +40,7 @@ export const AttendanceMonthSummaryTiles: React.FC<AttendanceMonthSummaryTilesPr
     { label: 'Present', value: presentCount, Icon: CheckCircle2, card: 'from-emerald-50 border-emerald-100', icon: 'bg-emerald-500 text-white shadow-emerald-500/30', num: 'text-emerald-900' },
     { label: 'Absent', value: absentCount, Icon: UserX, card: 'from-rose-50 border-rose-100', icon: 'bg-rose-500 text-white shadow-rose-500/30', num: 'text-rose-900' },
     { label: 'Half Day', value: halfDayCount, Icon: Sunrise, card: 'from-amber-50 border-amber-100', icon: 'bg-amber-500 text-white shadow-amber-500/30', num: 'text-amber-900' },
-    { label: 'On Leave', value: leaveCount, Icon: CalendarOff, card: 'from-sky-50 border-sky-100', icon: 'bg-sky-500 text-white shadow-sky-500/30', num: 'text-sky-900' },
+    { label: 'On Leave', value: leaveCount, Icon: CalendarOff, card: 'from-statusblue-50 border-statusblue-100', icon: 'bg-statusblue-500 text-white shadow-statusblue-500/30', num: 'text-statusblue-900' },
     { label: 'Late Marks', value: lateMarksCount, Icon: AlarmClock, card: 'from-orange-50 border-orange-100', icon: 'bg-orange-500 text-white shadow-orange-500/30', num: 'text-orange-900' },
     { label: 'Total Hours', value: totalHoursFormatted, Icon: Hourglass, card: 'from-violet-50 border-violet-100', icon: 'bg-violet-500 text-white shadow-violet-500/30', num: 'text-violet-900' },
   ];

@@ -10,6 +10,7 @@ import {
   ContactBodyDto,
   ConversationBodyDto,
   HoldBodyDto,
+  LeadDealBodyDto,
   LostBodyDto,
   MoveStageBodyDto,
   NoteBodyDto,
@@ -116,14 +117,14 @@ export class SalesActivityController {
 
   @Get('leads/:id/timeline')
   @ApiOperation({ summary: 'Activity tab: pending follow-ups first, pinned notes next, then conversations, notes and status changes, newest first' })
-  timeline(@Param('id', ParseIntPipe) id: number, @Query() q: PageQueryDto) {
-    return run(() => this.activity.timeline(id, q.page ?? 1, q.limit ?? DEFAULT_LIMIT));
+  timeline(@Param('id', ParseIntPipe) id: number, @Query() q: PageQueryDto, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.activity.timeline(id, q.page ?? 1, q.limit ?? DEFAULT_LIMIT, actor));
   }
 
   @Get('leads/:id/history')
   @ApiOperation({ summary: 'Lead History tab: every change, who and when' })
-  history(@Param('id', ParseIntPipe) id: number, @Query() q: PageQueryDto) {
-    return run(() => this.activity.leadHistory(id, q.page ?? 1, q.limit ?? DEFAULT_LIMIT));
+  history(@Param('id', ParseIntPipe) id: number, @Query() q: PageQueryDto, @CurrentSalesActor() actor: SalesActor) {
+    return run(() => this.activity.leadHistory(id, q.page ?? 1, q.limit ?? DEFAULT_LIMIT, actor));
   }
 }
 
@@ -185,6 +186,12 @@ export class SalesLeadStatusController {
   @ApiOperation({ summary: 'Reopen: Lost goes back to Contacted, On Hold goes back to the status it had before' })
   reopen(@Param('id', ParseIntPipe) id: number, @CurrentSalesActor() actor: SalesActor) {
     return run(async () => this.withLead(id, await this.status.reopen(id, actor)));
+  }
+
+  @Patch(':id/deal')
+  @ApiOperation({ summary: 'Set the deal value and the expected close date (the Lead By user or the Admin)' })
+  updateDeal(@Param('id', ParseIntPipe) id: number, @Body() body: LeadDealBodyDto, @CurrentSalesActor() actor: SalesActor) {
+    return run(async () => this.withLead(id, await this.status.updateDeal(id, body, actor)));
   }
 
   @Post(':id/change-lead-by')

@@ -1,11 +1,14 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service';
+import { isQaRoleName } from '../../../../core/utils/qa-role';
 
 export interface ProjectRole {
   projectId: number;
   isAdmin: boolean;
   isPM: boolean;
   isMember: boolean;
+  /** A tester by role name; only widens which bugs they may read. */
+  isQA: boolean;
   project: {
     project_id: number;
     project_name: string;
@@ -48,6 +51,7 @@ export class ProjectAccessService {
         deadline: Date;
         is_admin: boolean;
         is_member: boolean;
+        role_name: string | null;
       }>
     >`
       SELECT p.project_id, p.project_name, p.project_manager_id, p.project_status::text AS project_status, p.category, p.start_date, p.deadline,
@@ -58,15 +62,16 @@ export class ProjectAccessService {
              EXISTS (
                SELECT 1 FROM project_members m
                WHERE m.project_id = p.project_id AND m.employee_id = ${empId} AND m.deleted_at IS NULL
-             ) AS is_member
+             ) AS is_member,
+             (SELECT r.role_name FROM employees e JOIN roles r ON r.role_id = e.role_id WHERE e.emp_id = ${empId}) AS role_name
       FROM projects p
       WHERE p.project_id = ${projectId} AND p.deleted_at IS NULL
       LIMIT 1`;
     const row = rows[0];
     if (!row) throw new NotFoundException('Project not found.');
-    const { is_admin, is_member, ...project } = row;
+    const { is_admin, is_member, role_name, ...project } = row;
     const isPM = project.project_manager_id === empId;
-    return { projectId, isAdmin: Boolean(is_admin), isPM, isMember: Boolean(is_member) || isPM, project };
+    return { projectId, isAdmin: Boolean(is_admin), isPM, isMember: Boolean(is_member) || isPM, isQA: isQaRoleName(role_name), project };
   }
 
   /** Admin, the Project Manager or a project employee. */
@@ -99,13 +104,13 @@ export class ProjectAccessService {
     return (await this.prisma.projects.count({ where: { project_manager_id: empId, deleted_at: null } })) > 0;
   }
 
-  /** Status and the two people a bug belongs to, if it is in the project. */
-  async bugInProject(projectId: number, bugId: number): Promise<{ status: string; assigned_to: number; reported_by: number } | null> {
+  /** Status and the people a bug belongs to, if it is in the project. */
+  async bugInProject(projectId: number, bugId: number): Promise<{ status: string; assigned_to: number; reported_by: number; qa_assignee_id: number | null } | null> {
     const bug = await this.prisma.project_bugs.findFirst({
       where: { bug_id: bugId, project_id: projectId, deleted_at: null },
-      select: { status: true, assigned_to: true, reported_by: true },
+      select: { status: true, assigned_to: true, reported_by: true, qa_assignee_id: true },
     });
-    return bug ? { status: String(bug.status), assigned_to: bug.assigned_to, reported_by: bug.reported_by } : null;
+    return bug ? { status: String(bug.status), assigned_to: bug.assigned_to, reported_by: bug.reported_by, qa_assignee_id: bug.qa_assignee_id } : null;
   }
 
   /** Active employees who may triage the bugs of a project: its Project Manager and every Admin. */

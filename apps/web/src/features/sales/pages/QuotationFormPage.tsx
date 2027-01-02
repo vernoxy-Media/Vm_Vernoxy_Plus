@@ -53,6 +53,8 @@ import {
   QuotationStickyToolbar,
 } from '../components/quotations/QuotationRichText';
 import { parseApiError } from '../utils/error';
+import { gstTermsConflict, termsWithGstIncluded } from '../utils/gst-terms';
+import { templatesForService } from '../utils/template-service';
 import { Spinner } from '@/shared/ui/Loader';
 
 const INPUT =
@@ -167,6 +169,7 @@ export const QuotationFormPage: React.FC = () => {
 
   // Form state
   const [quotationDate, setQuotationDate] = useState(today);
+  const [validUntil, setValidUntil] = useState('');
   const [templateId, setTemplateId] = useState<number | null>(templateIdNum ?? null);
   const [serviceType, setServiceType] = useState(serviceParam);
   const [projectId, setProjectId] = useState<number | null>(initialProjectId ?? null);
@@ -294,9 +297,9 @@ export const QuotationFormPage: React.FC = () => {
       setSystemOverview(built.overview);
       setKeyHighlights(built.highlights || tpl.key_highlights || '');
     } else {
-      // No project selected: leave project-linked fields empty for manual entry
-      setSystemOverview('');
-      setKeyHighlights('');
+      // No project selected: the template's own overview, like its title, items and terms
+      setSystemOverview(tpl.system_overview ?? '');
+      setKeyHighlights(tpl.key_highlights ?? '');
     }
     setOverviewEditedByUser(false);
   };
@@ -347,6 +350,7 @@ export const QuotationFormPage: React.FC = () => {
   useEffect(() => {
     if (existing) {
       setQuotationDate(existing.quotation_date);
+      setValidUntil(existing.valid_until ?? '');
       setTemplateId(existing.template_id);
       if (existing.template_id) {
         setSelectedTemplateId(existing.template_id);
@@ -432,11 +436,16 @@ export const QuotationFormPage: React.FC = () => {
     return `Vernoxy Media/${comp}/${svc}/${mm}${yy}/001/00`;
   }, [existing, quotationDate, kindAttnCompanyName, serviceType]);
 
-  const filteredTemplates = useMemo(() => {
-    const normalized = serviceType.trim().toLowerCase();
-    if (!normalized) return [];
-    return allActiveTemplates.filter((t) => t.service_type.trim().toLowerCase() === normalized);
-  }, [allActiveTemplates, serviceType]);
+  const gstWarning = useMemo(() => gstTermsConflict(termsAndConditions, parsedGstPercent), [termsAndConditions, parsedGstPercent]);
+  const correctedTerms = useMemo(
+    () => (gstWarning ? termsWithGstIncluded(termsAndConditions, parsedGstPercent) : null),
+    [gstWarning, termsAndConditions, parsedGstPercent],
+  );
+
+  const filteredTemplates = useMemo(
+    () => templatesForService(allActiveTemplates, serviceType, serviceOptions.map((s) => s.label)),
+    [allActiveTemplates, serviceType, serviceOptions],
+  );
 
   const applyProjectSelection = (project: QuotationProjectOptionDto | null) => {
     if (!project) {
@@ -482,8 +491,7 @@ export const QuotationFormPage: React.FC = () => {
     if (nextService === serviceType) return;
     const apply = () => {
       setServiceType(nextService);
-      const norm = nextService.trim().toLowerCase();
-      const matching = allActiveTemplates.filter((t) => t.service_type.trim().toLowerCase() === norm);
+      const matching = templatesForService(allActiveTemplates, nextService, serviceOptions.map((s) => s.label));
       if (templateId && !matching.some((t) => t.template_id === templateId)) {
         setTemplateId(null);
         setSelectedTemplateId(undefined);
@@ -552,6 +560,7 @@ export const QuotationFormPage: React.FC = () => {
 
   const buildPayload = () => ({
     quotation_date: quotationDate,
+    valid_until: validUntil || null,
     template_id: templateId,
     service_type: serviceType.trim(),
     project_id: projectId,
@@ -1090,6 +1099,24 @@ export const QuotationFormPage: React.FC = () => {
           </div>
 
           <div>
+            <label htmlFor="quotation-valid-until" className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Valid Until <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input
+              id="quotation-valid-until"
+              type="date"
+              disabled={readOnly}
+              min={quotationDate || undefined}
+              value={validUntil}
+              onChange={(e) => setValidUntil(e.target.value)}
+              className={INPUT}
+            />
+            {validUntil && quotationDate && validUntil < quotationDate && (
+              <p className="mt-1 text-xs font-medium text-rose-600">Valid until cannot be before the quotation date.</p>
+            )}
+          </div>
+
+          <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">Revision</label>
             <input type="text" disabled value={currentRev} className={INPUT} />
           </div>
@@ -1617,6 +1644,7 @@ export const QuotationFormPage: React.FC = () => {
                   {parsedGstPercent > 0 ? `Incl. ${parsedGstPercent}% GST` : 'GST extra'}
                 </span>
               </div>
+              {gstWarning && !readOnly && <p className="text-amber-800">The terms below say something else about GST.</p>}
             </div>
           </div>
         </div>
@@ -1640,6 +1668,23 @@ export const QuotationFormPage: React.FC = () => {
             }}
             minHeightClass="min-h-[220px]"
           />
+          {gstWarning && !readOnly && (
+            <div role="alert" className="mt-2 flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+              <span>{gstWarning}</span>
+              {correctedTerms && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTermsAndConditions(correctedTerms);
+                    setIsDirty(true);
+                  }}
+                  className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  Correct the terms
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div>

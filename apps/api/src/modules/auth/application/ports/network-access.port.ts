@@ -51,5 +51,7 @@ export interface NetworkAccessRepository {
   findEmployee(empId: number): Promise<RemoteEmployee | null>;
   listRemoteEmployees(now: Date): Promise<RemoteEmployee[]>;
   addEvent(event: NewNetworkAccessEvent): Promise<void>;
+  /** Who was outside the office since then, and from which address. */
+  listOutsideUses(since: Date): Promise<Array<{ ip: string; empId: number; at: Date }>>;
   listEvents(filter: { empId?: number; beforeId?: number; limit: number }): Promise<NetworkAccessEvent[]>;
 }

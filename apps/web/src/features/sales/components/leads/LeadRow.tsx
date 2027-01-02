@@ -4,7 +4,7 @@ import { User, Eye, MapPin, FileSpreadsheet } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge';
 import { FollowUpFlagBadge } from '../common/FollowUpFlagBadge';
 import { formatDateIST, } from '../../utils/date';
-import { getInitials, getAvatarColor } from '../../utils/formatters';
+import { formatCurrencyINR, getInitials, getAvatarColor } from '../../utils/formatters';
 import type { LeadListItem } from '../../types/sales.types';
 
 export interface LeadRowProps {
@@ -139,6 +139,12 @@ export const LeadRow: React.FC<LeadRowProps> = ({
           </div>
         </td>
 
+        {/* Deal value and expected close date */}
+        <td className="py-3.5 px-4 whitespace-nowrap text-xs">
+          {lead.expected_value != null ? <span className="font-semibold text-gray-900">{formatCurrencyINR(lead.expected_value)}</span> : <span className="text-gray-400">—</span>}
+          {lead.expected_close_date && <span className="mt-0.5 block text-2xs text-gray-500">Close by {formatDateIST(lead.expected_close_date)}</span>}
+        </td>
+
         {/* Date Added */}
         <td className="py-3.5 px-4 text-xs text-gray-500 whitespace-nowrap">
           {formatDateIST(lead.date_added)}
@@ -242,6 +248,18 @@ export const LeadRow: React.FC<LeadRowProps> = ({
               )}
             </dd>
           </div>
+          {(lead.expected_value != null || lead.expected_close_date) && (
+            <>
+              <div className="min-w-0">
+                <dt className="text-[11px] text-gray-400">Deal value</dt>
+                <dd className="mt-0.5 truncate font-medium text-gray-800">{formatCurrencyINR(lead.expected_value)}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] text-gray-400">Expected close</dt>
+                <dd className="mt-0.5 font-medium text-gray-800">{formatDateIST(lead.expected_close_date)}</dd>
+              </div>
+            </>
+          )}
         </dl>
 
         <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50/60 px-4 py-2.5">

@@ -12,8 +12,8 @@ export interface TimesheetResult extends Timesheet {
 }
 
 /**
- * Weekly timesheet. Everyone sees their own week; a PM sees other people's time only on the
- * projects they manage; an Admin sees anyone's.
+ * Weekly timesheet. Everyone sees their own week; a reporting manager sees the whole week of the people who report
+ * to them; a PM sees other people's time only on the projects they manage; an Admin sees anyone's.
  */
 export class GetTimesheetUseCase {
   constructor(
@@ -29,10 +29,12 @@ export class GetTimesheetUseCase {
       throw new AssigneeValidationError((e as Error).message);
     }
     const target = cmd.employeeId ?? cmd.viewerEmpId;
-    const managed = cmd.isAdmin ? [] : await this.repo.managedProjectIds(cmd.viewerEmpId);
+    const [managed, reports] = cmd.isAdmin
+      ? [[], []]
+      : await Promise.all([this.repo.managedProjectIds(cmd.viewerEmpId), this.repo.directReports(cmd.viewerEmpId)]);
 
     let onlyProjects: number[] | null = null;
-    if (target !== cmd.viewerEmpId && !cmd.isAdmin) {
+    if (target !== cmd.viewerEmpId && !cmd.isAdmin && !reports.some((p) => p.emp_id === target)) {
       if (managed.length === 0) throw new TaskPermissionDeniedError('You can only see your own timesheet.');
       onlyProjects = managed;
     }
@@ -42,7 +44,7 @@ export class GetTimesheetUseCase {
 
     const end = new Date(monday);
     end.setDate(end.getDate() + 7);
-    const [logs, holidays, cfg, people] = await Promise.all([
+    const [logs, holidays, cfg, others] = await Promise.all([
       this.repo.logsFor(target, monday, end, onlyProjects),
       this.repo.holidays(monday, end),
       this.settings ? this.settings.getSettings() : Promise.resolve({ working_hours_per_day: 8, working_days_per_week: 5 }),
@@ -58,6 +60,8 @@ export class GetTimesheetUseCase {
       workingDaysPerWeek: cfg.working_days_per_week,
     });
     const self = { emp_id: cmd.viewerEmpId, name: (await this.repo.employeeName(cmd.viewerEmpId)) ?? 'Me' };
+    const known = new Set(others.map((p) => p.emp_id));
+    const people = [...others, ...reports.filter((p) => !known.has(p.emp_id))].sort((a, b) => a.name.localeCompare(b.name));
     const list = people.some((p) => p.emp_id === self.emp_id) ? people : [self, ...people];
     return { ...sheet, people: list, scoped_to_managed_projects: onlyProjects !== null, working_hours_per_day: cfg.working_hours_per_day };
   }

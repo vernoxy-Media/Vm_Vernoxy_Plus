@@ -90,6 +90,30 @@ export function isInNetworks(ip: string | null, networks: AllowedNetwork[]): boo
   return list.check(ip, family(ip));
 }
 
+/** This many different people blocked from one address is an office line, not somebody's home. */
+export const SHARED_ADDRESS_PEOPLE = 3;
+
+/** Addresses outside the list that several different people used: most likely an office line missing from the list. */
+export function findSharedAddresses(
+  uses: Array<{ ip: string; empId: number; at: Date }>,
+  networks: AllowedNetwork[],
+): Array<{ network: string; people: number; last_at: Date }> {
+  const byNetwork = new Map<string, { people: Set<number>; last: Date }>();
+  for (const u of uses) {
+    const ip = normalizeIp(u.ip);
+    if (!ip || isPrivateIp(ip) || isInNetworks(ip, networks)) continue;
+    const network = suggestedNetwork(ip);
+    const row = byNetwork.get(network) ?? { people: new Set<number>(), last: u.at };
+    row.people.add(u.empId);
+    if (u.at > row.last) row.last = u.at;
+    byNetwork.set(network, row);
+  }
+  return [...byNetwork]
+    .filter(([, r]) => r.people.size >= SHARED_ADDRESS_PEOPLE)
+    .map(([network, r]) => ({ network, people: r.people.size, last_at: r.last }))
+    .sort((a, b) => b.people - a.people || b.last_at.getTime() - a.last_at.getTime());
+}
+
 export function hasRemoteAccess(until: Date | null, now: Date): boolean {
   return until !== null && new Date(until).getTime() > now.getTime();
 }

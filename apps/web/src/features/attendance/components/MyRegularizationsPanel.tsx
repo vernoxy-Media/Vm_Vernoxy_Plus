@@ -5,7 +5,7 @@ import { useAuth } from '@/features/auth/context/AuthContext';
 import { parseApiError } from '@/shared/utils/api-error';
 import { approveRegularizationRequest, fetchAttendanceDashboard, fetchEmployeeAttendanceDashboard, fetchRegularizations, rejectRegularizationRequest } from '../api/attendance.api';
 import { useRefreshAttendance, useRegularizationPolicy } from '../hooks/use-attendance';
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istToday } from '@/shared/utils/ist';
 import type { AttendanceRegularization, DayRecord } from '../types/attendance.types';
 import { AddRegularizationModal } from './AddRegularizationModal';
 import { RegularizationDetailModal } from './RegularizationDetailModal';
@@ -89,6 +89,9 @@ const RowMenu: React.FC<{
   );
 };
 
+/** Days to correct that are listed before "Show all". */
+const MISSED_SHOWN = 10;
+
 const TABS = ['all', 'pending', 'approved', 'rejected', 'cancelled'] as const;
 type Tab = (typeof TABS)[number];
 
@@ -121,6 +124,7 @@ export const MyRegularizationsPanel: React.FC<{
   const [records, setRecords] = useState<DayRecord[]>([]);
   const [selectedRequest, setSelectedRequest] = useState<AttendanceRegularization | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [showAllMissed, setShowAllMissed] = useState(false);
 
   const loadRequests = async () => {
     setIsLoading(true);
@@ -154,12 +158,11 @@ export const MyRegularizationsPanel: React.FC<{
 
   /** Past working days where the check-out is missing or nothing was punched, and no request is open or approved yet. */
   const missed = useMemo(() => {
-    const today = localToday();
+    const today = istToday();
     const handled = new Set(requests.filter((r) => r.status === 'pending' || r.status === 'approved').map((r) => r.workDate.slice(0, 10)));
     return records
       .filter((r) => r.date < today && !r.is_today && (r.status === 'incomplete' || r.status === 'absent') && !handled.has(r.date))
-      .sort((a, b) => (a.date < b.date ? 1 : -1))
-      .slice(0, 10);
+      .sort((a, b) => (a.date < b.date ? 1 : -1));
   }, [records, requests]);
 
   const counts = useMemo(() => {
@@ -312,7 +315,7 @@ export const MyRegularizationsPanel: React.FC<{
             </div>
           </header>
           <ul className="divide-y divide-amber-200/60">
-            {missed.map((d) => {
+            {(showAllMissed ? missed : missed.slice(0, MISSED_SHOWN)).map((d) => {
               const day = formatDay(d.date);
               const none = d.status === 'absent';
               return (
@@ -347,6 +350,11 @@ export const MyRegularizationsPanel: React.FC<{
               );
             })}
           </ul>
+          {missed.length > MISSED_SHOWN && (
+            <button type="button" onClick={() => setShowAllMissed((v) => !v)} className="w-full border-t border-amber-200/70 px-4 py-2.5 text-[13px] font-semibold text-amber-800 transition hover:bg-amber-100/60 cursor-pointer">
+              {showAllMissed ? 'Show fewer' : `Show all ${missed.length} days`}
+            </button>
+          )}
         </section>
       )}
 
@@ -474,7 +482,7 @@ export const MyRegularizationsPanel: React.FC<{
         isOpen={isAddOpen}
         empId={viewing?.emp_id}
         employeeName={viewing?.name}
-        initialDate={addDate ?? localToday()}
+        initialDate={addDate ?? istToday()}
         onClose={() => setIsAddOpen(false)}
         onSuccess={(text) => {
           say(text);

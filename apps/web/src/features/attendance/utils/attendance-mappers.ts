@@ -1,9 +1,9 @@
-import { localToday } from '@/shared/utils/schedule.utils';
+import { istTime, istToday } from '@/shared/utils/ist';
 import type { AttendanceDashboardResponse, DayDetailResponse, TodayAttendanceData } from '../types/attendance.types';
 
 export function mapApiTodayBlock(t: any): TodayAttendanceData {
   if (!t) {
-    const todayStr = localToday();
+    const todayStr = istToday();
     return {
       date: todayStr,
       company_timezone: 'Asia/Kolkata',
@@ -30,8 +30,7 @@ export function mapApiTodayBlock(t: any): TodayAttendanceData {
       : null;
 
   const timeline = (t.events || []).map((e: any, idx: number) => {
-    const d = new Date(e.at);
-    const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    const timeStr = istTime(e.at) ?? '';
     let label = `Punch In at ${timeStr}`;
     if (e.type === 'punch_out') label = `Punch Out at ${timeStr}`;
     else if (e.type === 'break_start') {
@@ -120,12 +119,8 @@ export function mapApiDashboardToUiModel(apiData: any): AttendanceDashboardRespo
   const records = rawDays.map((d: any) => {
     const dateObj = new Date(d.date);
     const dayOfWeek = dateObj.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-    const punchIn = d.check_in_at
-      ? new Date(d.check_in_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-      : null;
-    const punchOut = d.check_out_at
-      ? new Date(d.check_out_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-      : null;
+    const punchIn = istTime(d.check_in_at);
+    const punchOut = istTime(d.check_out_at);
 
     return {
       date: d.date,
@@ -195,8 +190,7 @@ export function mapApiDayDetail(apiData: any): DayDetailResponse {
     production_seconds: (detail.production_minutes ?? 0) * 60,
     break_seconds: (detail.break_minutes ?? 0) * 60,
     timeline: events.map((e: any, idx: number) => {
-      const d = new Date(e.at);
-      const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+      const timeStr = istTime(e.at) ?? '';
       let label = `${e.type.replace('_', ' ')} at ${timeStr}`;
       if (e.type === 'break_start') {
         const typeStr = e.break_type || 'Break';
