@@ -35,6 +35,7 @@ import { ClientPortalModule } from './modules/client-portal/client-portal.module
 import { PreferencesModule } from './modules/preferences/preferences.module';
 import { HomeDashboardModule } from './modules/home-dashboard/public-api';
 import { AutomationModule } from './modules/automation/public-api';
+import { AssistantModule } from './modules/assistant/assistant.module';
 
 @Module({
 
@@ -75,6 +76,7 @@ import { AutomationModule } from './modules/automation/public-api';
     PreferencesModule,
     HomeDashboardModule,
     AutomationModule,
+    AssistantModule,
   ],
   controllers: [HealthController],
   providers: [
